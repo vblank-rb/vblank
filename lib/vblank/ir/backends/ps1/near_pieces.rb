@@ -5,8 +5,9 @@ module VBlank
     module Backends
       class PS1
         # A near face in perspective cut into equal pieces in its own space, worked out in Ruby:
-        # the rules the maths chip's loop is to follow, number for number. Nothing is drawn by
-        # them yet: PlaceFaces mixes them in and draws near faces by FacePieces' cells.
+        # the rules the maths chip's loop follows, number for number (PS1::Runtime::PlacePieces).
+        # PlaceFaces mixes them in and draws a near face with no light by them; a lit one it cuts
+        # into FacePieces' cells.
         #
         # ### Why a near face is cut
         #
@@ -19,9 +20,11 @@ module VBlank
         # ### How many pieces
         #
         # Each edge is cut into 1, 2, 4, 8 or 16 parts, its count from its own two points alone
-        # (.side_count), so two faces sharing an edge count it alike, and never into more than the
-        # place's smallest picture has texels (.finest_count): a part narrower than a texel would
-        # have its corners rounded to the texel before. A face takes, each way, the
+        # (.side_count), and no face is cut finer than its own picture has texels (#face_caps): a
+        # part narrower than a texel would have its corners rounded to the texel before. An edge two
+        # faces share is cut as finely as the finer of them asks, so both count it alike. A face of
+        # one plain colour, a picture of one texel, has no texel a cut could put wrong, so it is cut
+        # only as far as a face beside it asks. A face takes, each way, the
         # largest of the counts of its two edges running that way and of its own
         # (.counted_parts): an edge can lie off the screen where it comes near, above the top of it
         # say, while the face's middle is seen there, so the face is counted at the nearest any of
@@ -87,12 +90,16 @@ module VBlank
 
           # How far a point of a piece can be, along one of the viewer's arrows, from where the
           # face's corners as turned put it: its point in the shape is rounded down, and so is each
-          # turning. It is under ten; this allows more.
+          # turning. It is under ten, and this is the power of two over that, which the loop's
+          # shifts need. A smaller one paints nothing wrong in the views the tests try, but it is
+          # the bound that keeps every point inside, which no set of views can show.
           TURNING_SLACK = 16
 
-          # How many pixels past a side of the window a point must be to count as past it: the chip
-          # rounds to the nearest pixel and its divide is not exact (psx-spx, "GTE Division
-          # Inaccuracy").
+          # How many pixels past a side of the window a point must be to count as past it. The chip
+          # puts a point on the nearest pixel, and its divide can be off, by more for a point far
+          # to the side (psx-spx, "GTE Division Inaccuracy"). Less paints nothing wrong in the
+          # views the tests try; the margin is kept for the corner they do not reach, and costs
+          # only a piece drawn that could have been left out.
           SIDE_MARGIN_PIXELS = 4
 
           # A side's numbers are held to this many fewer bits, so a row's sum with them is one word.
@@ -119,6 +126,14 @@ module VBlank
 
           # The fraction bits of a screen ratio (.screen_ratio).
           SCREEN_RATIO_BITS = 16
+
+          # The most parts a face is cut into: +face+ for its own count each way, by its own
+          # picture, and +edges+ for its four sides', each by the finest face on that edge. +plain+
+          # is whether it can only show pictures of one texel.
+          Caps = Data.define(:face, :edges, :plain) do
+            # As the cartridge reads them: a power of two in three bits each, the face's first.
+            def packed = [face, *edges].each_with_index.sum { |most, k| (most.bit_length - 1) << (3 * k) }
+          end
 
           # One piece of a face: the triangles the chip is sent for it, none for a piece left out,
           # and +slow+ for one the processor cuts.
@@ -148,6 +163,24 @@ module VBlank
                      least_change: (length + LENGTH_SHARE_COUNTED_DEEPER - 1) / LENGTH_SHARE_COUNTED_DEEPER)
           end
 
+          # The least depth from which no edge of a face with the corners +corners+ (packed points)
+          # and the caps +caps+ is cut, under +focal+: a face that far ahead is one piece, and so is
+          # every edge it shares with a face beside it, which is counted no nearer (.side_count).
+          # An edge's depth changes by no more than its length and the turning's rounding. Nought
+          # where no edge of the face is cut.
+          def uncut_depth(corners, caps, focal:)
+            depths = EDGES.zip(caps.edges).filter_map do |(a, b), most|
+              next if most == 1
+
+              from, to = corners.values_at(a, b)
+              edge = edge_measure(from, to, focal: focal)
+              squared = from.zip(to).sum { |one, other| (one - other) * (one - other) }
+              change = [Integer.sqrt(squared) + TURNING_SLACK, edge.least_change].max
+              Integer.sqrt(change.clamp(0, MOST_COUNTED_DEPTH) * edge.weight) + 1
+            end
+            depths.max || 0
+          end
+
           # What a point's distance to the side is multiplied by to give the depth at which it
           # comes on to the screen: the chip's projection distance over the pixels from the middle
           # to the screen's farther edge, with SCREEN_RATIO_BITS of fraction. +middle+ is in
@@ -160,16 +193,16 @@ module VBlank
           # How many parts the edge from +from+ to +to+ (PlaceFaces::KeptPoint) is cut into, with
           # its +edge+ (Edge), the screen's +ratios+ across and down, and +near+, the near limit as
           # a depth. One for an edge wholly behind the near limit.
-          def side_count(from, to, edge, ratios, near, finest)
+          def side_count(from, to, edge, ratios, near, most)
             return 1 if from.behind? && to.behind?
 
-            counted_parts(counted_depth([from, to], ratios, near), (from.turned[2] - to.turned[2]).abs, edge, finest)
+            counted_parts(counted_depth([from, to], ratios, near), (from.turned[2] - to.turned[2]).abs, edge, most)
           end
 
-          # The most parts anything is cut into on a place whose pictures are +pictures+: no more
-          # than the fewest texels any of them has across or down, a power of two.
-          def finest_count(pictures)
-            texels = pictures.map { |picture| [picture.width, picture.height].min }.min
+          # The most parts a face showing +picture+ is cut into: no more than the texels it has
+          # across or down, a power of two.
+          def finest_count(picture)
+            texels = [picture.width, picture.height].min
             [FINEST_COUNT, 1 << (texels.bit_length - 1)].min
           end
 
@@ -185,11 +218,11 @@ module VBlank
           end
 
           # The least count of parts for +edge+ (Edge), whose depth changes by +change+, seen at
-          # +depth+, and no more than +finest+.
-          def counted_parts(depth, change, edge, finest)
+          # +depth+, and no more than +most+.
+          def counted_parts(depth, change, edge, most)
             counted = [change, edge.least_change].max.clamp(0, MOST_COUNTED_DEPTH)
             count = COARSE_COUNTS.find { |coarse| coarse * coarse * depth * depth >= counted * edge.weight }
-            [count || FINEST_COUNT, finest].min
+            [count || FINEST_COUNT, most].min
           end
 
           # The nearest something whose points lie +distances+ to the same side of the viewer can
@@ -286,21 +319,40 @@ module VBlank
 
           public
 
-          # ### A drawing
+          # ### The most parts each face is cut into
 
-          # The triangles the chip is sent for +request+ with its near faces in equal pieces, in
-          # order. The pieces of a face that the processor cuts come after its others: a face is
-          # flat, so its pieces do not overlap and the picture is the same, and the loop reaches
-          # them with nothing of the face's pieces left to do.
-          def triangles_in_pieces(request)
-            turned = turn_points(request, viewer_in_shape(request))
-            face_numbers(request).flat_map do |number|
-              face = PlaceFaces::Face.read(request.faces, number)
-              next face_triangles(request, face, turned) unless cut_in_pieces?(request, face, turned)
-
-              cut, quads = face_in_pieces(request, face, turned).partition(&:slow)
-              (quads + cut).flat_map(&:triangles)
+          # The Caps of every face of +faces+ on +line+, in order: +points+ its points and +sizes+
+          # its pictures, in their order. Two edges are one where their two ends are at the same
+          # places.
+          def face_caps(line, faces:, points:, sizes:)
+            read = (0...(faces.length / PlaceDrawing::FACE_STRIDE)).map { |number| PlaceFaces::Face.read(faces, number) }
+            held = read.map { |face| pictures_held(line, face, sizes) }
+            own = held.map { |pictures| pictures.map { |picture| NearPieces.finest_count(picture) }.max }
+            ends = read.map { |face| edge_ends(face, points) }
+            on_edge = ends.zip(own).each_with_object({}) do |(edges, most), found|
+              edges.each { |edge| found[edge] = [found.fetch(edge, 1), most].max }
             end
+            read.each_index.map do |number|
+              plain = held[number].all? { |picture| picture.width == 1 && picture.height == 1 }
+              Caps.new(face: own[number], edges: ends[number].map { |edge| on_edge.fetch(edge) }, plain: plain)
+            end
+          end
+
+          # The same of the faces +request+ draws.
+          def caps_of(request)
+            face_caps(request.line, faces: request.faces, points: request.points,
+                                    sizes: request.pictures.map(&:first))
+          end
+
+          # ### A face's pieces
+
+          # The triangles the chip is sent for +face+ cut into its pieces, in order. The pieces the
+          # processor cuts come after the others: a face is flat, so its pieces do not overlap and
+          # the picture is the same, and the loop reaches them with nothing else of the face's
+          # pieces left to do.
+          def piece_triangles(request, face, turned, caps)
+            cut, quads = face_in_pieces(request, face, turned, caps).partition(&:slow)
+            (quads + cut).flat_map(&:triangles)
           end
 
           # The pieces (Piece) face +number+ of +request+ is sent as, or nil for one not cut into
@@ -308,7 +360,8 @@ module VBlank
           def pieces(request, number, dropping: true)
             turned = turn_points(request, viewer_in_shape(request))
             face = PlaceFaces::Face.read(request.faces, number)
-            face_in_pieces(request, face, turned, dropping: dropping) if cut_in_pieces?(request, face, turned)
+            caps = caps_of(request)[number]
+            face_in_pieces(request, face, turned, caps, dropping: dropping) if cut_in_pieces?(request, face, turned, caps)
           end
 
           # The columns of each row of pieces of face +number+ of +request+ that can show
@@ -316,42 +369,60 @@ module VBlank
           def shown_columns(request, number)
             turned = turn_points(request, viewer_in_shape(request))
             face = PlaceFaces::Face.read(request.faces, number)
-            return unless cut_in_pieces?(request, face, turned)
+            caps = caps_of(request)[number]
+            return unless cut_in_pieces?(request, face, turned, caps)
 
-            shown_rows(request, face, turned, *counts_of(request, face, turned))
+            shown_rows(request, face, turned, *counts_of(request, face, turned, caps))
           end
 
           # The count of each side of face +number+ of +request+: top, right, bottom and left.
           def side_counts(request, number)
             turned = turn_points(request, viewer_in_shape(request))
-            counts_of(request, PlaceFaces::Face.read(request.faces, number), turned).first
+            counts_of(request, PlaceFaces::Face.read(request.faces, number), turned, caps_of(request)[number]).first
           end
 
           # The columns and rows of pieces face +number+ of +request+ is cut into.
           def piece_counts(request, number)
             turned = turn_points(request, viewer_in_shape(request))
-            counts_of(request, PlaceFaces::Face.read(request.faces, number), turned).last
+            counts_of(request, PlaceFaces::Face.read(request.faces, number), turned, caps_of(request)[number]).last
           end
 
           # The points face +number+ of +request+ is cut at, a row of packed points each.
           def piece_points(request, number)
             turned = turn_points(request, viewer_in_shape(request))
             face = PlaceFaces::Face.read(request.faces, number)
-            grid_of(request, face, turned).map { |row| row.map(&:vector) }
+            grid_of(request, face, turned, caps_of(request)[number]).map { |row| row.map(&:vector) }
           end
 
           private
 
-          def cut_in_pieces?(request, face, turned)
+          # The pictures +face+ can show of +sizes+: every one where the game changes its slot,
+          # which it can point at any of them, and its own otherwise. Where the place's pictures
+          # are all of one size the two answer alike. Where they are not, the face goes the slower
+          # way (PlaceFaces#always_clipped?), and this decides only how finely a face beside it
+          # cuts the edge they share, so no picture on the screen is known to tell them apart.
+          def pictures_held(line, face, sizes)
+            changed = @changed_slots.fetch(PlaceDrawing.name_of(line.place, :slots), [])
+            changed.include?(face.slot) || changed.include?(false) ? sizes : [sizes.fetch(face.slot)]
+          end
+
+          # Each edge of +face+ by where its two ends are, the lesser first.
+          def edge_ends(face, points)
+            EDGES.map do |ends|
+              ends.map { |k| points[face.corners[k].first * PlaceDrawing::POINT_STRIDE, PlaceDrawing::POINT_STRIDE] }.sort
+            end
+          end
+
+          def cut_in_pieces?(request, face, turned, caps)
             return false if request.view.perspective == Nodes::FillFace::PERSPECTIVE_NONE
 
             picture = shape_of(request.pictures[picture_number(request, face)].first)
-            !sent_as_one?(request, face, picture, turned) && !always_clipped?(request.line, face, picture)
+            !sent_as_one?(request, face, picture, turned, caps) && !always_clipped?(request.line, face, picture)
           end
 
           # The count of each edge of +face+ (top, right, bottom and left), and the columns and
           # rows of pieces it is cut into.
-          def counts_of(request, face, turned)
+          def counts_of(request, face, turned, caps)
             view = request.view
             corners = face.points.map { |point| turned.points[point] }
             vectors = face.points.map { |point| turned.vectors[point] }
@@ -360,25 +431,24 @@ module VBlank
                        .map { |middle, size| NearPieces.screen_ratio(distance, middle, size) }
             near = PlaceFaces.near_depth(view.near, turned.bits)
             face_depth = NearPieces.counted_depth(corners, ratios, near)
-            finest = NearPieces.finest_count(request.pictures.map(&:first))
-            sides, own = EDGES.map do |a, b|
+            sides, own = EDGES.zip(caps.edges).map do |(a, b), most|
               from, to = corners.values_at(a, b)
               edge = NearPieces.edge_measure(vectors[a], vectors[b], focal: view.focal)
               change = (from.turned[2] - to.turned[2]).abs
-              [NearPieces.side_count(from, to, edge, ratios, near, finest),
-               NearPieces.counted_parts(face_depth, change, edge, finest)]
+              [NearPieces.side_count(from, to, edge, ratios, near, most),
+               NearPieces.counted_parts(face_depth, change, edge, caps.face)]
             end.transpose
             [sides, [0, 1].map { |way| (sides.values_at(way, way + 2) + own.values_at(way, way + 2)).max }]
           end
 
           # The grid of +face+ (.grid) as Corners.
-          def grid_of(request, face, turned)
+          def grid_of(request, face, turned, caps)
             picture = shape_of(request.pictures[picture_number(request, face)].first)
             lights = levels_of(request).zero? ? [0, 0, 0, 0] : PlaceFaces.corner_lights(face, request.point_lights)
             corners = face.points.zip(texels(face, picture), lights).map do |point, (u, v), light|
               [*turned.vectors[point], u, v, light]
             end
-            sides, (columns, rows) = counts_of(request, face, turned)
+            sides, (columns, rows) = counts_of(request, face, turned, caps)
             NearPieces.grid(corners, sides, columns, rows).map do |row|
               row.map { |x, y, z, u, v, light| Corner.new(vector: [x, y, z], u: u, v: v, light: light) }
             end
@@ -394,20 +464,21 @@ module VBlank
             (0...rows).map { |row| NearPieces.shown_row(sides, counts, row, columns, rows) }
           end
 
-          def face_in_pieces(request, face, turned, dropping: true)
+          def face_in_pieces(request, face, turned, caps, dropping: true)
             corners = face.points.map { |point| turned.points[point] }
             return [] if corners.all?(&:behind?)
 
             marked = corners.any?(&:mark)
+            return [] if dropping && !marked && far_past_window?(corners, request.clip)
             return [] unless marked || front?(request.view, corners)
 
-            grid = grid_of(request, face, turned)
+            grid = grid_of(request, face, turned, caps)
             chip = configured_gte(request.view, viewer_in_shape(request), PlaceFaces.middle_of(request.points),
                                   turned.bits)
             near = PlaceFaces.near_depth(request.view.near, turned.bits)
             kept = grid.map { |row| row.map { |corner| turn_point(chip, corner.vector, near) } }
             number = picture_number(request, face)
-            shown = shown_rows(request, face, turned, *counts_of(request, face, turned)) if dropping
+            shown = shown_rows(request, face, turned, *counts_of(request, face, turned, caps)) if dropping
             (0...(grid.length - 1)).flat_map do |row|
               (0...(grid[row].length - 1)).map do |column|
                 next Piece.new(triangles: [], slow: false) if shown && !column.between?(shown[row][0], shown[row][1] - 1)
@@ -435,6 +506,14 @@ module VBlank
               end
             end
             Piece.new(triangles: cut_piece(request, number, corners, points, bits: bits), slow: true)
+          end
+
+          # Does a face with unmarked +points+ lie wholly past one side of +clip+ by more than the
+          # rounding of its pieces' points, so that no piece of it draws anything?
+          def far_past_window?(points, clip)
+            left, top, right, bottom = clip
+            margin = SIDE_MARGIN_PIXELS
+            past_window?(points, [left - margin, top - margin, right + margin, bottom + margin])
           end
 
           # Does a piece with unmarked +points+ lie wholly past one side of +clip+, so that it draws

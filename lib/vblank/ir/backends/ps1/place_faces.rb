@@ -24,11 +24,17 @@ module VBlank
         # "GPU Render Polygon Commands"), so the corners are given in the order 1, 0, 2, 3 to make
         # the triangles the face's halves either side of the diagonal from corner 0 to corner 2.
         #
-        # Any other face goes the slower way: cut at the near limit, its marked corners worked out
-        # by the processor, then clipped to the BOX and sent as triangles, in perspective cut into
-        # cells (PS1::FacePieces).
+        # A face of a line in perspective, not lit, is cut into equal pieces in its own space
+        # (PS1::NearPieces), each sent as a quadrangle from points the chip turns. Any other face
+        # goes the slower way: cut at the near limit, its marked corners worked out by the
+        # processor, then clipped to the BOX and sent as triangles, in perspective cut into cells
+        # (PS1::FacePieces).
         #
         # ### When a face in perspective is one piece
+        #
+        # On a line not lit, a near face is cut into equal pieces (PS1::NearPieces), and it is one
+        # piece only from the depth no edge of it is cut (NearPieces.uncut_depth): a face beside it
+        # then cuts the edge they share no more than it does. A lit face is cut into cells:
         #
         # The chip steps a picture straight across a triangle, so a face whose depth changes a lot
         # for its size bends its picture; FacePieces cuts such a face into cells. The question it
@@ -326,7 +332,10 @@ module VBlank
           # the faces its list names, in the list's order, a number that names no face left out.
           def triangles(request)
             turned = turn_points(request, viewer_in_shape(request))
-            face_numbers(request).flat_map { |number| face_triangles(request, Face.read(request.faces, number), turned) }
+            caps = caps_of(request)
+            face_numbers(request).flat_map do |number|
+              face_triangles(request, Face.read(request.faces, number), turned, caps[number])
+            end
           end
 
           # The numbers of the faces a drawing draws, in order.
@@ -345,7 +354,7 @@ module VBlank
             turned = turn_points(request, viewer_in_shape(request))
             face = Face.read(request.faces, number)
             picture = request.pictures[picture_number(request, face)].first
-            sent_as_one?(request, face, shape_of(picture), turned)
+            sent_as_one?(request, face, shape_of(picture), turned, caps_of(request)[number])
           end
 
           # The records +line+'s loop reads, eight words a face, eleven on a lit line: +faces+ its
@@ -362,13 +371,14 @@ module VBlank
           # colours of corners 0, 2 and 3 (.corner_colors), each with no light the game adds.
           def records(line, faces:, points:, pictures:, levels: 0)
             vectors = packed_vectors(line.view, points)
+            caps = face_caps(line, faces: faces, points: points, sizes: pictures)
             (0...(faces.length / PlaceDrawing::FACE_STRIDE)).map do |number|
               face = Face.read(faces, number)
               picture = pictures.fetch(face.slot)
               sent_as_is = !always_clipped?(line, face, picture)
               c0, c1, c2, c3 = face.points.map { |point| sent_as_is ? (point + 1) * KEPT_POINT_BYTES : 0 }
               t0, t1, t2, t3 = texels(face, picture).map { |u, v| u | (v << 8) }
-              window, box = vectors ? one_piece_depths(line.view, face, vectors) : [0, 0]
+              window, box = vectors ? one_piece_depths(line.view, face, vectors, line, caps[number]) : [0, 0]
               words = [c1 | (c0 << 16), c2 | (c3 << 16), picture.window, RECORD_COMMAND,
                        t1 | picture.table, t0 | picture.page, t2 | (t3 << 16), window | (box << 16)]
               levels.zero? ? words : lit_words(words, self.class.corner_colors(face, nil, levels))
@@ -428,9 +438,17 @@ module VBlank
 
           # The depths +face+ is one piece from, as its record holds them: in the window and in the
           # BOX, each one less, and held to the most the chip gives, which no corner then passes.
-          def one_piece_depths(view, face, packed)
+          # On a line not lit, both are the depth no edge of it is cut from
+          # (NearPieces.uncut_depth): nought for a face of one texel none of whose edges a neighbour
+          # cuts, which is then sent from any depth the chip can draw it at.
+          def one_piece_depths(view, face, packed, line, caps)
             vectors, bits = packed
             corners = face.points.map { |point| vectors[point] }
+            unless line.lit
+              depth = (NearPieces.uncut_depth(corners, caps, focal: view.focal) - 1).clamp(0, 0xFFFF)
+              return [depth, depth]
+            end
+
             [SCREEN, BOX].map do |region|
               (self.class.one_piece_depth(corners, view, bits, region) - 1).clamp(0, 0xFFFF)
             end
@@ -446,17 +464,17 @@ module VBlank
           end
 
           # Is +face+, showing +picture+, sent as one quadrangle from its own corners?
-          def sent_as_one?(request, face, picture, turned)
+          def sent_as_one?(request, face, picture, turned, caps)
             corners = face.points.map { |point| turned.points[point] }
             return false if always_clipped?(request.line, face, picture)
             return false unless corners.all? { |corner| drawable_by_chip?(corner) }
             return true if request.view.perspective == Nodes::FillFace::PERSPECTIVE_NONE
 
-            far_enough?(request, face, corners, turned)
+            far_enough?(request, face, corners, turned, caps)
           end
 
-          def far_enough?(request, face, corners, turned)
-            window, box = one_piece_depths(request.view, face, [turned.vectors, turned.bits])
+          def far_enough?(request, face, corners, turned, caps)
+            window, box = one_piece_depths(request.view, face, [turned.vectors, turned.bits], request.line, caps)
             nearest = corners.map(&:depth).min
             return true if nearest > box
 
@@ -494,12 +512,14 @@ module VBlank
             whole.map { |u, v| [[u - base_u, 255].min, [v - base_v, 255].min] }
           end
 
-          def face_triangles(request, face, turned)
+          def face_triangles(request, face, turned, caps)
             number = picture_number(request, face)
             shape = shape_of(request.pictures[number].first)
             corners = face.points.map { |point| turned.points[point] }
-            if sent_as_one?(request, face, shape, turned)
+            if sent_as_one?(request, face, shape, turned, caps)
               quad_triangles(request, face, corners, texels(face, shape), number)
+            elsif levels_of(request).zero? && cut_in_pieces?(request, face, turned, caps)
+              piece_triangles(request, face, turned, caps)
             else
               clipped_triangles(request, face, corners, shape, number, turned.bits)
             end

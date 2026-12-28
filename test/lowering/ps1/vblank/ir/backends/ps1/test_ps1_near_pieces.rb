@@ -24,14 +24,19 @@ class TestPS1NearPieces < Minitest::Test
   ONE = 1 << 16
   WHITE = Ractor.make_shareable(Array.new(64, 0x7FFF))
   CORNERS_OF_PICTURE = Ractor.make_shareable([[0, 0], [8, 0], [8, 8], [0, 8]])
+  CORNERS_OF_PLAIN = Ractor.make_shareable([[0, 0], [1, 0], [1, 1], [0, 1]])
 
-  # A game drawing one place of +points+ and +faces+ (each the numbers of its corners' points),
-  # in perspective.
+  # A game drawing one place of +points+ and +faces+ (each the numbers of its corners' points, or
+  # that with the picture it shows), in perspective.
   def self.game(points, faces)
-    listed = faces.map { |corners| { points: corners, picture: :tile, on_picture: CORNERS_OF_PICTURE } }
+    listed = faces.map do |face|
+      corners, picture = face.is_a?(Hash) ? face.values_at(:points, :picture) : [face, :tile]
+      { points: corners, picture: picture, on_picture: picture == :plain ? CORNERS_OF_PLAIN : CORNERS_OF_PICTURE }
+    end
     VBlank.game("NEAR PIECES", consoles: %i[ps1]) do
       screen :bitmap, tear_free: true
       image :tile, width: 8, height: 8, data: WHITE
+      image :plain, width: 1, height: 1, data: [0x7C00]
       place :shape, points: points, faces: listed
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
       game_loop do
@@ -107,10 +112,10 @@ class TestPS1NearPieces < Minitest::Test
   # the view turns.
   def test_no_pixel_shows_between_faces_as_the_view_turns
     require File.expand_path("examples/lit_corridor.rb", VBlank.root)
-    rules, request = rules_and_request(LitCorridor::GAME)
+    rules, request = rules_and_request(LitCorridor::GAME, lit: false)
     cracked = [0.0, 1.3, 4.0].product([0, 17, 45, 90]).reject do |ahead, degrees|
       screen = Reference::Framebuffer.new(width: 320, height: 240, fill: 0x001F)
-      paint(screen, rules, request, rules.triangles_in_pieces(seen_from(request, ahead, degrees)))
+      paint(screen, rules, request, rules.triangles(seen_from(request, ahead, degrees)))
       crack_pixels(screen, 0x001F).zero?
     end
 
@@ -146,7 +151,7 @@ class TestPS1NearPieces < Minitest::Test
   # only whole texels, many pixels apart.
   def test_a_straight_line_of_a_picture_stays_within_two_pixels
     require File.expand_path("examples/lit_corridor.rb", VBlank.root)
-    rules, request = rules_and_request(LitCorridor::GAME)
+    rules, request = rules_and_request(LitCorridor::GAME, lit: false)
     worst = [[1.0, 20, 0.0], [0.9, 35, 0.3], [0.0, 0, 0.0], [4.0, 45, -0.5]].map do |ahead, degrees, across|
       worst_line_distance(rules, seen_from(request, ahead, degrees, across))
     end
@@ -215,7 +220,41 @@ class TestPS1NearPieces < Minitest::Test
 
     painting = pieces.reject { |piece| piece.triangles.empty? }
     assert_operator painting.index(&:slow), :<, painting.rindex { |piece| !piece.slow }, "a cut piece before a quad"
-    assert_equal (quads + cut).flat_map(&:triangles), rules.triangles_in_pieces(request)
+    assert_equal (quads + cut).flat_map(&:triangles), rules.triangles(request)
+  end
+
+  # A wall, and a floor that shares its bottom edge, seen from close.
+  WALL_AND_FLOOR = Ractor.make_shareable([[1.0, 1.0, 1.0], [1.0, 1.0, 9.0], [1.0, -1.0, 9.0], [1.0, -1.0, 1.0],
+                                          [-1.0, -1.0, 9.0], [-1.0, -1.0, 1.0]])
+  WALL_FACE = Ractor.make_shareable([0, 1, 2, 3])
+  FLOOR_FACE = Ractor.make_shareable({ points: [3, 2, 4, 5], picture: :plain })
+
+  # No face is cut finer than its own picture has texels, so a face of one plain colour, a
+  # picture of one texel, leaves the wall beside it cut as it is alone. The edge the two share is
+  # counted as the wall counts it, and the plain face is cut no further than that asks.
+  def test_a_plain_face_leaves_the_wall_beside_it_cut_as_it_is_alone
+    alone_rules, alone = rules_and_request(self.class.game(WALL_AND_FLOOR, [WALL_FACE]))
+    rules, request = rules_and_request(self.class.game(WALL_AND_FLOOR, [WALL_FACE, FLOOR_FACE]))
+
+    assert_operator alone_rules.piece_counts(alone, 0).max, :>, 1
+    assert_equal alone_rules.side_counts(alone, 0), rules.side_counts(request, 0)
+    assert_equal alone_rules.piece_counts(alone, 0), rules.piece_counts(request, 0)
+
+    shared = rules.side_counts(request, 0)[2]
+
+    assert_equal [shared, 1, 1, 1], rules.side_counts(request, 1)
+    assert_equal [shared, 1], rules.piece_counts(request, 1)
+  end
+
+  # A plain face has no texel a cut could put wrong, so one the chip can draw from its corners
+  # is sent as one however near it is, unless it shares an edge with a face that is cut there.
+  def test_a_plain_face_is_one_piece_however_near_unless_the_face_beside_it_is_cut
+    floor = [[-1.0, -1.0, 9.0], [1.0, -1.0, 9.0], [1.0, -1.0, 1.0], [-1.0, -1.0, 1.0]]
+    alone_rules, alone = rules_and_request(self.class.game(floor, [{ points: [0, 1, 2, 3], picture: :plain }]))
+    rules, request = rules_and_request(self.class.game(WALL_AND_FLOOR, [WALL_FACE, FLOOR_FACE]))
+
+    assert alone_rules.one_piece?(alone, 0)
+    refute rules.one_piece?(request, 1)
   end
 
   private
@@ -312,7 +351,7 @@ class TestPS1NearPieces < Minitest::Test
   # The corridor from 24 views and the two rooms' drawings from 15: each with the rules it is
   # asked of.
   def corridor_and_room_views
-    corridor_rules, corridor = rules_and_request(LitCorridor::GAME)
+    corridor_rules, corridor = rules_and_request(LitCorridor::GAME, lit: false)
     program = TwoRooms::GAME.program(console: :ps1)
     recorder = Recorder.new
     Reference.new.draw_places_with(recorder).run(program, frames: 1)
@@ -355,8 +394,8 @@ class TestPS1NearPieces < Minitest::Test
     end
   end
 
-  def rules_and_request(game)
-    program = game.program(console: :ps1)
+  def rules_and_request(game, settings = {})
+    program = game.program(console: :ps1, settings: settings)
     recorder = Recorder.new
     Reference.new.draw_places_with(recorder).run(program, frames: 1)
     [PS1::PlaceFaces.new(program), recorder.requests.last]

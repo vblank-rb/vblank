@@ -19,7 +19,8 @@ require "lowering/ps1/vblank/ir/backends/ps1/test_ps1_many_rooms_pace"
 #   the ones that draw nothing and cut at the near limit.
 # - +filling+: the runtime's face routines, which clip to the screen, cut into squares in perspective
 #   and send to the graphics chip, and the list of drawing commands sent to the chip, their waits on
-#   the chip included.
+#   the chip included. So is all of a near face in perspective cut into pieces
+#   (PS1::Runtime::PlacePieces).
 #
 # `screen_spot` draws nothing and is counted apart, and so is the game's own code.
 module PS1PlaceParts
@@ -105,6 +106,7 @@ module PS1PlaceParts
     return routine_part(routine.delete_prefix("routine ")) if routine.start_with?("routine ")
 
     case routine
+    when /\Art_(place_)?pieces/ then :filling
     # The maths chip's loop (PS1::Runtime::PlaceLoop): its setting of the chip and turning of the
     # points; the faces gone through, the usual one sent to the drawing list as it goes; and a
     # face cut at the near limit.

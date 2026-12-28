@@ -32,7 +32,8 @@ module VBlank
             COLUMNS_OFFSET_BYTES = 4 # the power of two the columns are
             ROWS_OFFSET_BYTES = 5
             FRONT_TESTED_OFFSET_BYTES = 6 # one where each piece is told front or back
-            INSIDE_OFFSET_BYTES = 7 # one where the whole face is inside the window and in front
+            INSIDE_OFFSET_BYTES = 7 # one where the face is inside the window, no corner marked
+            SIDES_PAST_OFFSET_BYTES = 358 # a bit for each side of the window, and the near limit
             CORNERS_OFFSET_BYTES = 32 # x, y, z and the texel, a word each, by corner
             CORNER_BYTES = 16
             STEP_LEFT_OFFSET_BYTES = 96 # the left side's change over all the rows
@@ -58,12 +59,15 @@ module VBlank
             LAST_POINT_OFFSET_BYTES = 353
             # How many of the face's pieces are listed to be cut by the processor, a halfword.
             CUT_COUNT_OFFSET_BYTES = 354
+            # The most parts the face is cut into (NearPieces::Caps), a halfword: three bits for its
+            # own count and three for each side's, a power of two.
+            CAPS_OFFSET_BYTES = 356
             STEP_RIGHT_STACK_OFFSET_BYTES = 144
             RIGHT_STACK_OFFSET_BYTES = 160
 
             unless SECOND_ROW_OFFSET_BYTES + (ROW_SLOTS * SLOT_BYTES) <= RANGES_OFFSET_BYTES &&
                    DISTANCE_OFFSET_BYTES + 4 <= RANGES_OFFSET_BYTES &&
-                   CUT_COUNT_OFFSET_BYTES + 2 <= Faces::BYTES &&
+                   SIDES_PAST_OFFSET_BYTES + 1 <= Faces::BYTES &&
                    ROW_SLOTS * SLOT_BYTES <= STEP_RIGHT_STACK_OFFSET_BYTES &&
                    RIGHT_STACK_OFFSET_BYTES + 16 <= Faces::FILL_STACK_BYTES
               raise "the pieces' rows do not fit in the scratchpad"
@@ -74,6 +78,12 @@ module VBlank
             # makes a cut piece again. An entry is the piece's four kept words, then its column and
             # row, a byte each. A face has no more pieces than the finest count each way, all of
             # which can be cut.
+            # The numbers of a face's corners past each side of its window and past the near
+            # limit, and how far is past that side, kept from the check of the whole face until
+            # its rows are taken by them.
+            SIDES_LIST = "sides of a near face"
+            SIDE_ENTRY_BYTES = 20
+
             CUT_LIST = "pieces of a face to cut"
             CUT_ENTRY_BYTES = 20
             CUT_COLUMN_OFFSET_BYTES = 16
@@ -105,15 +115,19 @@ module VBlank
 
             # The list of the pieces a face's processor cuts, for a game whose loop cuts its near
             # faces.
-            def reserve(memory) = memory.reserve(CUT_LIST, CUT_LIST_BYTES)
+            def reserve(memory)
+              memory.reserve(CUT_LIST, CUT_LIST_BYTES)
+              memory.reserve(SIDES_LIST, 5 * SIDE_ENTRY_BYTES)
+            end
 
             def emit(asm, memory, places)
               asm.label("rt_place_pieces")
               emit_face_seen(asm, places)
               asm.sh(:zero, face_at(places, CUT_COUNT_OFFSET_BYTES), :fp)
               emit_corners(asm, places)
+              emit_sides_checked(asm, memory, places)
               emit_counts(asm, places)
-              emit_ranges(asm, places)
+              emit_ranges(asm, memory, places)
               emit_rows(asm, memory, places)
               emit_row_built(asm, places)
               emit_row_turned(asm, places)
@@ -149,6 +163,14 @@ module VBlank
                 asm.sltiu(:t0, :t0, 1)
                 asm.or(:v1, :v1, :t0)
               end
+              # A face with a marked corner is never one whose pieces are all drawn: each is
+              # looked at for the mark as it is sent (rt_pieces_send), however well inside the
+              # window the face lies.
+              asm.sltiu(:t0, :v1, 1)
+              asm.sb(:t0, face_at(places, INSIDE_OFFSET_BYTES), :fp)
+              asm.bne(:v1, :zero, "rt_pieces_look")
+              emit_off_window_rejected(asm)
+              asm.label("rt_pieces_look")
               asm.lw(:t0, line_offset(:both_sides), :a3)
               asm.nop
               asm.beq(:t0, :zero, "rt_pieces_one_side")
@@ -173,6 +195,37 @@ module VBlank
               asm.label("rt_pieces_seen")
             end
 
+            # A face with no marked corner that lies wholly past one side of the window, by more
+            # than the rounding of a piece's points, draws nothing (NearPieces.far_past_window?):
+            # passed over before anything is worked out for it. t2 to t5 = the corners' screen
+            # words, s7 and at the window's corners with the box's bias. Changes t0, t1, t6 to t8
+            # and a0.
+            def emit_off_window_rejected(asm)
+              margin = PS1::NearPieces::SIDE_MARGIN_PIXELS
+              { x: PlaceFaces::BOX_LEFT, y: PlaceFaces::BOX_TOP }.each do |axis, box|
+                { t0: [:s7, box - margin], t1: [:at, box + margin] }.each do |into, (corner, past)|
+                  axis == :x ? asm.andi(into, corner, 0xFFFF) : asm.srl(into, corner, 16)
+                  asm.addiu(into, into, past)
+                end
+                asm.move(:t6, :zero) # one once a corner is this side of the near side's line
+                asm.move(:t7, :zero) # and of the far one's
+                %i[t2 t3 t4 t5].each do |corner|
+                  if axis == :x
+                    asm.sll(:a0, corner, 16)
+                    asm.sra(:a0, :a0, 16)
+                  else
+                    asm.sra(:a0, corner, 16)
+                  end
+                  asm.slt(:t8, :t0, :a0)
+                  asm.or(:t6, :t6, :t8)
+                  asm.slt(:t8, :a0, :t1)
+                  asm.or(:t7, :t7, :t8)
+                end
+                asm.beq(:t6, :zero, "rt_place_reject")
+                asm.beq(:t7, :zero, "rt_place_reject")
+              end
+            end
+
             # Each corner's packed vector and texel, and where it is to the viewer.
             def emit_corners(asm, places)
               asm.lw(:t0, line_offset(:records), :a3)
@@ -184,6 +237,12 @@ module VBlank
               asm.sll(:t3, :t0, 5)
               asm.addu(:t2, :t2, :t3)
               asm.sw(:t2, face_at(places, MEASURES_OFFSET_BYTES), :fp)
+              asm.lw(:t3, line_offset(:caps), :a3)
+              asm.sll(:t4, :t0, 1)
+              asm.addu(:t3, :t3, :t4)
+              asm.load(:lhu, :t3, 0, :t3)
+              asm.nop
+              asm.sh(:t3, face_at(places, CAPS_OFFSET_BYTES), :fp)
               asm.sll(:t3, :t0, 6)
               asm.sll(:t0, :t0, 2)
               asm.addu(:t0, :t0, :t3) # a face's row is 68 bytes
@@ -225,13 +284,11 @@ module VBlank
             end
 
             # The counts (NearPieces#counts_of). v0 = the near limit, v1 and a0 = the screen's
-            # ratios across and down, a1 = the finest count's power of two, s2 = the face's depth
-            # squared, a3 = the line.
+            # ratios across and down, s2 = the face's depth squared, a3 = the line.
             def emit_counts(asm, places)
               asm.lw(:v0, line_offset(:near), :a3)
               asm.lw(:v1, line_offset(:ratio_across), :a3)
               asm.lw(:a0, line_offset(:ratio_down), :a3)
-              asm.lw(:a1, line_offset(:finest), :a3)
               asm.sb(:zero, face_at(places, COLUMNS_OFFSET_BYTES), :fp)
               asm.sb(:zero, face_at(places, ROWS_OFFSET_BYTES), :fp)
               emit_depth(asm, places, "rt_pieces_face", [0, 1, 2, 3])
@@ -264,6 +321,7 @@ module VBlank
               # Kept for the edge's own count, past the depth's working.
               asm.sw(:t5, face_at(places, PRODUCT_OFFSET_BYTES), :fp)
               asm.sw(:t6, face_at(places, PRODUCT_OFFSET_BYTES + 4), :fp)
+              emit_cap_loaded(asm, places, 0)
               asm.jal("rt_pieces_parts") { asm.move(:a2, :s2) }
               emit_count_taken(asm, places, "#{name}_own", edge) # the face's, by this edge
               # Both ends behind the near limit: one part.
@@ -278,10 +336,19 @@ module VBlank
               asm.multu(:t0, :t0)
               asm.lw(:t5, face_at(places, PRODUCT_OFFSET_BYTES), :fp)
               asm.lw(:t6, face_at(places, PRODUCT_OFFSET_BYTES + 4), :fp)
+              emit_cap_loaded(asm, places, edge + 1)
               asm.jal("rt_pieces_parts") { asm.mflo(:a2) }
               asm.sb(:t7, face_at(places, SIDES_OFFSET_BYTES + edge), :fp)
               emit_count_taken(asm, places, "#{name}_mine", edge)
               asm.label("#{name}_behind")
+            end
+
+            # a1 = the most parts, as a power of two, the +field+th of the face's caps.
+            def emit_cap_loaded(asm, places, field)
+              asm.load(:lhu, :a1, face_at(places, CAPS_OFFSET_BYTES), :fp)
+              asm.nop
+              asm.srl(:a1, :a1, 3 * field) unless field.zero?
+              asm.andi(:a1, :a1, 7)
             end
 
             # t7, a count, taken into the columns or the rows where it is more: edges 0 and 2 run
@@ -398,32 +465,85 @@ module VBlank
               asm.jr(:ra)
             end
 
-            # The columns of each row that can show (NearPieces.shown_row), a first and one past the
-            # last a byte each at RANGES: every column to start with, and each side the face reaches
-            # past takes some away (rt_pieces_side). Changes t0 to t9, a0 to a3, v0, v1, s2 and ra.
-            def emit_ranges(asm, places)
+            # The face against the window's four sides and the near limit, before anything is
+            # counted for it (NearPieces.sides_of). One with every corner past one of them draws
+            # nothing, and is passed over. One with a corner past a side, or near it, is no longer
+            # inside (#emit_face_seen). A side with some corner past it keeps its numbers, for the
+            # rows to be taken by (#emit_ranges). Changes t0 to t7, a0, a1, a3 and v1.
+            def emit_sides_checked(asm, memory, places)
+              asm.sb(:zero, face_at(places, SIDES_PAST_OFFSET_BYTES), :fp)
+              emit_far_left_whole(asm, places)
+              emit_reaches(asm, places)
+              [[0, 1], [0, -1], [1, 1], [1, -1]].each_with_index do |(axis, sign), side|
+                emit_window_side(asm, places, axis, sign, side)
+                emit_side_checked(asm, memory, places, side)
+              end
+              emit_near_side(asm, places)
+              emit_side_checked(asm, memory, places, 4)
+              asm.b("rt_pieces_checked")
+              asm.label("rt_pieces_unchecked")
+              asm.sb(:zero, face_at(places, INSIDE_OFFSET_BYTES), :fp)
+              asm.label("rt_pieces_checked")
+            end
+
+            # Side +side+: t0 to t3 = how far past it each corner is, t4 = how far is past it.
+            # Changes t5 to t7.
+            def emit_side_checked(asm, memory, places, side)
+              checked = "rt_pieces_checked#{side}"
+              # Not inside where a corner is within the threshold of this side, or past it.
+              asm.subu(:t7, :zero, :t4)
+              asm.slt(:t5, :t7, :t0)
+              %i[t1 t2 t3].each do |value|
+                asm.slt(:t6, :t7, value)
+                asm.or(:t5, :t5, :t6)
+              end
+              asm.beq(:t5, :zero, checked)
+              asm.sb(:zero, face_at(places, INSIDE_OFFSET_BYTES), :fp)
+              asm.slt(:t5, :t4, :t0) # one once a corner is past it
+              asm.move(:t6, :t5) # and while every one is
+              %i[t1 t2 t3].each do |value|
+                asm.slt(:t7, :t4, value)
+                asm.or(:t5, :t5, :t7)
+                asm.and(:t6, :t6, :t7)
+              end
+              # Passed over as the next face is, with the list's end still in s3.
+              asm.bne(:t6, :zero, "rt_place_reject")
+              asm.beq(:t5, :zero, checked)
+              asm.li(:t6, memory[SIDES_LIST] + (side * SIDE_ENTRY_BYTES))
+              %i[t0 t1 t2 t3 t4].each_with_index { |value, i| asm.sw(value, i * 4, :t6) }
+              asm.load(:lbu, :t5, face_at(places, SIDES_PAST_OFFSET_BYTES), :fp)
+              asm.nop
+              asm.ori(:t5, :t5, 1 << side)
+              asm.sb(:t5, face_at(places, SIDES_PAST_OFFSET_BYTES), :fp)
+              asm.label(checked)
+            end
+
+            # Each row's columns that can show: all of them, then what each side with a corner past
+            # it takes away (rt_pieces_side). Changes t0 to t9, a0 to a3, v0, v1, s2 and ra.
+            def emit_ranges(asm, memory, places)
               asm.load(:lbu, :t0, face_at(places, COLUMNS_OFFSET_BYTES), :fp)
               asm.load(:lbu, :t1, face_at(places, ROWS_OFFSET_BYTES), :fp)
               asm.li(:t2, 1)
               asm.sllv(:t0, :t2, :t0)
               asm.sll(:t0, :t0, 8) # first nought, past the columns
               asm.sllv(:t1, :t2, :t1)
-              asm.sb(:t2, face_at(places, INSIDE_OFFSET_BYTES), :fp)
               asm.addiu(:t3, :fp, face_at(places, RANGES_OFFSET_BYTES))
               asm.label("rt_pieces_range_start")
               asm.sh(:t0, 0, :t3)
               asm.addiu(:t1, :t1, -1)
               asm.bgtz(:t1, "rt_pieces_range_start") { asm.addiu(:t3, :t3, 2) }
-              emit_far_left_whole(asm, places)
-              emit_reaches(asm, places)
-              [[0, 1], [0, -1], [1, 1], [1, -1]].each_with_index do |(axis, sign), side|
-                emit_window_side(asm, places, axis, sign, side)
+              5.times do |side|
+                untaken = "rt_pieces_ranged#{side}"
+                asm.load(:lbu, :t5, face_at(places, SIDES_PAST_OFFSET_BYTES), :fp)
+                asm.nop
+                asm.andi(:t5, :t5, 1 << side)
+                asm.beq(:t5, :zero, untaken)
+                asm.li(:t5, memory[SIDES_LIST] + (side * SIDE_ENTRY_BYTES))
+                %i[t0 t1 t2 t3 t4].each_with_index { |value, i| asm.lw(value, i * 4, :t5) }
+                asm.nop
+                asm.jal("rt_pieces_side")
+                asm.label(untaken)
               end
-              emit_near_side(asm, places)
-              asm.b("rt_pieces_ranged")
-              asm.label("rt_pieces_unlooked")
-              asm.sb(:zero, face_at(places, INSIDE_OFFSET_BYTES), :fp)
-              asm.label("rt_pieces_ranged")
             end
 
             # A face with a corner too far for the sides' numbers to fit a word, or seen with too
@@ -444,9 +564,9 @@ module VBlank
               asm.cfc2(:t0, :h)
               asm.srl(:v1, :v1, PS1::NearPieces::MOST_TURNED_OFFSET.bit_length - 1)
               asm.andi(:t0, :t0, 0xFFFF)
-              asm.bne(:v1, :zero, "rt_pieces_unlooked")
+              asm.bne(:v1, :zero, "rt_pieces_unchecked")
               asm.sltiu(:t1, :t0, PS1::NearPieces::MOST_DROPPING_DISTANCE)
-              asm.beq(:t1, :zero, "rt_pieces_unlooked")
+              asm.beq(:t1, :zero, "rt_pieces_unchecked")
               asm.sw(:t0, face_at(places, DISTANCE_OFFSET_BYTES), :fp)
             end
 
@@ -502,7 +622,7 @@ module VBlank
               asm.addu(:t4, :t4, :a0)
               # The slack is a power of two, under the two the values are shifted by.
               asm.srl(:t4, :t4, PS1::NearPieces::SIDE_SHIFT - (PS1::NearPieces::TURNING_SLACK.bit_length - 1))
-              asm.jal("rt_pieces_side") { asm.addiu(:t4, :t4, 1) }
+              asm.addiu(:t4, :t4, 1)
             end
 
             def emit_near_side(asm, places)
@@ -512,7 +632,7 @@ module VBlank
               asm.lw(:a3, places.place + PlaceLoop::LINE_OFFSET_BYTES, :fp)
               asm.lw(:a0, line_offset(:near), :a3)
               %i[t0 t1 t2 t3].each { |value| asm.subu(value, :a0, value) }
-              asm.jal("rt_pieces_side") { asm.li(:t4, PS1::NearPieces::TURNING_SLACK) }
+              asm.li(:t4, PS1::NearPieces::TURNING_SLACK)
             end
 
             # rt_pieces_side: t0 to t3 = how far past a side each corner is, t4 = how far is past
@@ -524,22 +644,6 @@ module VBlank
             # and s2 the least along the row's left and right ends; a1 = the row.
             def emit_side_taken(asm, places)
               asm.label("rt_pieces_side")
-              # Not inside where a corner is within the threshold of this side, or past it.
-              asm.subu(:t7, :zero, :t4)
-              asm.slt(:t8, :t7, :t0)
-              %i[t1 t2 t3].each do |value|
-                asm.slt(:t6, :t7, value)
-                asm.or(:t8, :t8, :t6)
-              end
-              asm.beq(:t8, :zero, "rt_pieces_side_within")
-              asm.sb(:zero, face_at(places, INSIDE_OFFSET_BYTES), :fp)
-              asm.label("rt_pieces_side_within")
-              asm.slt(:t5, :t4, :t0)
-              %i[t1 t2 t3].each do |value|
-                asm.slt(:t6, :t4, value)
-                asm.or(:t5, :t5, :t6)
-              end
-              asm.beq(:t5, :zero, "rt_pieces_side_done")
               asm.load(:lbu, :a2, face_at(places, ROWS_OFFSET_BYTES), :fp)
               asm.load(:lbu, :t5, face_at(places, SIDES_OFFSET_BYTES + 3), :fp) # the left edge's
               asm.load(:lbu, :t6, face_at(places, SIDES_OFFSET_BYTES + 1), :fp) # the right edge's

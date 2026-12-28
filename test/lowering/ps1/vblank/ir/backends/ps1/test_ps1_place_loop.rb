@@ -620,6 +620,108 @@ class TestPS1PlaceLoop < Minitest::Test
                                      lines: [{ perspective: :every_8_pixels }])
   end
 
+  # A floor just under the eye that runs past it, so that of the pieces it is cut into some are
+  # the processor's to cut, and beyond it a wall seen at a slant whose picture runs further than
+  # the chip's texels reach, which the processor cuts in perspective. Either way round, the face
+  # drawn second reads what drawing the first one left.
+  def self.pieces_and_filler_game(floor_first:)
+    floor = [[2.0, -0.1, -2.0], [-2.0, -0.1, -2.0], [-2.0, -0.1, 6.0], [2.0, -0.1, 6.0]]
+    wall = [[-2.0, 1.5, 2.0], [1.5, 1.5, 9.0], [1.5, -0.05, 9.0], [-2.0, -0.05, 2.0]]
+    faces = [{ points: [0, 1, 2, 3], picture: :tile, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]] },
+             { points: [4, 5, 6, 7], picture: :tile, on_picture: [[0, 0], [400, 0], [400, 8], [0, 8]] }]
+    faces.reverse! unless floor_first
+    VBlank.game("PIECES AND FILLER", consoles: %i[ps1]) do
+      screen :bitmap, tear_free: true
+      image :tile, width: 8, height: 8, data: STRIPES
+      place :shape, points: floor + wall, faces: faces
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      game_loop do
+        eye.move :ahead, by: 0.03
+        eye.move :left, by: 0.02
+        clear_screen :black
+        draw_place :shape, seen_by: eye, perspective: :every_8_pixels, window: [30, 30, 260, 190]
+      end
+    end
+  end
+
+  def test_near_pieces_cut_by_the_processor_and_a_face_it_fills_after_them
+    [true, false].each do |floor_first|
+      game = self.class.pieces_and_filler_game(floor_first: floor_first)
+      assert_drawn_by_the_loop(game)
+      PS1::CheckedRun.new.run(game.program(console: :ps1), frames: 6)
+    end
+    pass
+  end
+
+  # A brick wall seen close, and a floor of one plain colour under it that shares its bottom
+  # edge: the wall is cut finer than the floor's one texel, and the floor only as far as that
+  # edge asks. The viewer walks up to them, both sides of each drawn, so that pieces come to
+  # cross the near limit and leave the screen.
+  def self.plain_floor_game
+    points = [[1.0, 1.0, 1.0], [1.0, 1.0, 9.0], [1.0, -1.0, 9.0], [1.0, -1.0, 1.0],
+              [-1.0, -1.0, 9.0], [-1.0, -1.0, 1.0]]
+    corners = [[0, 0], [8, 0], [8, 8], [0, 8]]
+    faces = [{ points: [0, 1, 2, 3], picture: :tile, on_picture: corners },
+             { points: [3, 2, 4, 5], picture: :plain, on_picture: [[0, 0], [1, 0], [1, 1], [0, 1]] }]
+    VBlank.game("PLAIN FLOOR", consoles: %i[ps1]) do
+      screen :bitmap, tear_free: true
+      image :tile, width: 8, height: 8, data: STRIPES
+      image :plain, width: 1, height: 1, data: [0x7C00]
+      place :shape, points: points, faces: faces
+      eye = viewer :eye, at: [0.0, 0.0, -2.0]
+      game_loop do
+        eye.move :ahead, by: 0.4
+        clear_screen :black
+        draw_place :shape, seen_by: eye, perspective: :every_8_pixels, both_sides: true
+      end
+    end
+  end
+
+  def test_a_face_of_one_plain_colour_beside_a_near_wall
+    game = self.class.plain_floor_game
+    assert_drawn_by_the_loop(game)
+    PS1::CheckedRun.new.run(game.program(console: :ps1), frames: 10)
+    pass
+  end
+
+  # A line in perspective, whose near faces are cut into pieces.
+  IN_PERSPECTIVE = Ractor.make_shareable([{ perspective: :every_16_pixels }])
+
+  # A wall three wholes to the right, from two ahead to two behind: corners of it marked, and all
+  # of it past the right side of the screen.
+  WALL_PAST_THE_RIGHT = Ractor.make_shareable([[3.0, 1.0, 2.0], [3.0, 1.0, -2.0], [3.0, -1.0, -2.0], [3.0, -1.0, 2.0]])
+
+  # A face of one line wholly past a side of the window is passed over, and the faces already in
+  # the list stay in it.
+  def test_a_face_wholly_past_a_side_keeps_the_faces_before_it
+    assert_loop_draws_as_interpreter(points: self.class.square(30.0) + WALL_PAST_THE_RIGHT,
+                                     faces: [[0, 1, 2, 3], [4, 5, 6, 7]], lines: IN_PERSPECTIVE)
+  end
+
+  # A face with a corner the chip marks, here for being farther than it can hold, is cut into
+  # pieces that are each looked at for the mark, though it lies well inside the window.
+  def test_a_face_too_far_for_the_chip_inside_the_window
+    square = [[-1.5, 1.5, 150.0], [1.5, 1.5, 150.0], [1.5, -1.5, 150.0], [-1.5, -1.5, 150.0]]
+    aside = [[59.0, 3.0, 120.0], [65.0, 3.0, 120.0], [65.0, -3.0, 120.0], [59.0, -3.0, 120.0]]
+    [square, aside].each { |points| assert_loop_draws_as_interpreter(points: points, lines: IN_PERSPECTIVE) }
+  end
+
+  # A wall with a corner behind the viewer, seen from its back: each of its pieces is told front
+  # or back on its own, and none is drawn.
+  def test_no_piece_of_a_near_wall_seen_from_behind_is_drawn
+    wall = [[1.0, 1.0, -1.0], [1.0, 1.0, 6.0], [1.0, -1.0, 6.0], [1.0, -1.0, -1.0]]
+    assert_loop_draws_as_interpreter(points: self.class.square(30.0) + wall,
+                                     faces: [[0, 1, 2, 3], [4, 5, 6, 7]], lines: IN_PERSPECTIVE)
+  end
+
+  # A floor that runs past the viewer, so that the processor cuts some of its pieces, then a face
+  # the loop passes over, then one it draws: the loop goes on from face to face as before.
+  def test_faces_after_one_with_pieces_the_processor_cuts
+    floor = [[2.0, -0.1, -2.0], [-2.0, -0.1, -2.0], [-2.0, -0.1, 6.0], [2.0, -0.1, 6.0]]
+    assert_loop_draws_as_interpreter(points: floor + WALL_PAST_THE_RIGHT + self.class.square(30.0),
+                                     faces: [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11]], lines: IN_PERSPECTIVE)
+  end
+
   # A floor of 100 points, three of its faces drawn by a list, short enough that their points are
   # turned one at a time. Faces 40 and 49 show their picture +across+ times over, and where +side+
   # is not 8 the game changes the floor's picture to one of that size.

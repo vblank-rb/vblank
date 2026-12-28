@@ -30,16 +30,21 @@ class TestPS1PlaceFaces < Minitest::Test
   # A game drawing one place of +points+ and +faces+ (each the numbers of its corners' points),
   # every face's picture 8 by 8 laid corner to corner unless +on_picture+ says otherwise. With
   # +slot_change+ the game can show another picture in its place, +other_side+ pixels each way.
+  # With +light+, a light for each corner, the place has a shading and its faces are lit.
   def self.game(points, faces, picture: PlaceGames::TILE, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]],
                 both_sides: false, at: nil, facing: nil, slot_change: false, other_side: 8,
-                near: 0.25, perspective: :none)
+                near: 0.25, perspective: :none, light: nil)
     other = other_side == 8 ? picture : Array.new(other_side * other_side, 0x7FFF)
-    listed = faces.map { |corners| { points: corners, picture: :tile, on_picture: on_picture.first(corners.length) } }
+    listed = faces.map do |corners|
+      { points: corners, picture: :tile, on_picture: on_picture.first(corners.length), light: light }.compact
+    end
     VBlank.game("PLACE FACES", consoles: %i[ps1]) do
       screen :bitmap, tear_free: true
       image :tile, width: 8, height: 8, data: picture
       image :other, width: other_side, height: other_side, data: other if slot_change
-      place :shape, points: points, faces: listed, pictures: slot_change ? %i[tile other] : []
+      shading :fade, colors: [0x7FFF, 0x0000], levels: Array.new(8) { [1, 1] } if light
+      place :shape, points: points, faces: listed, pictures: slot_change ? %i[tile other] : [],
+                    shading: (:fade if light)
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
       game_loop do
         change_picture :shape, slot: :tile, to: :other if slot_change && pressed(:start)
@@ -359,26 +364,20 @@ class TestPS1PlaceFaces < Minitest::Test
     assert taken?(self.class.game(SQUARE_POINTS, [[0, 1, 2, 3]], perspective: :every_16_pixels))
   end
 
-  # Every face the loop sends in one piece is one the cells rule would send whole
-  # (FacePieces.one_cell?), so it bends its picture no more than that rule allows: faces of every
-  # size and lean, flat and not, anywhere in front that the box holds.
-  def test_a_face_sent_in_one_piece_bends_no_more_than_the_cells_rule
-    %i[every_16_pixels every_pixel].each do |perspective|
-      game = self.class.game(SQUARE_POINTS, [[0, 1, 2, 3]], perspective: perspective)
-      rules, request = rules_and_request(game)
-      random = Random.new(7)
-      whole = cut = 0
-      bent = (0...6000).reject do
-        drawing = request.with(points: any_face(random), faces: LISTED_FACE)
-        next (cut += 1) || true unless rules.one_piece?(drawing, 0)
+  # Every face a lit line's loop sends in one piece is one the cells rule would send whole
+  # (FacePieces.one_cell?), so it bends its picture no more than that rule allows.
+  def test_a_lit_face_sent_in_one_piece_bends_no_more_than_the_cells_rule
+    assert_every_face_sent_whole("bend too far", light: [1.0, 1.0, 1.0, 1.0]) do |rules, drawing|
+      one_cell?(rules, drawing)
+    end
+  end
 
-        whole += 1
-        one_cell?(rules, drawing)
-      end
-
-      assert_empty bent, "#{perspective}: #{bent.length} of #{whole} in one piece bend too far"
-      assert_operator whole, :>, 500, "#{perspective}: the faces tried are nearly all cut"
-      assert_operator cut, :>, 500, "#{perspective}: nearly every face tried is one piece"
+  # A face with no light is cut into equal pieces instead (PS1::NearPieces), and one the loop sends
+  # in one piece is one that rule does not cut, nor any edge of it, which a face beside it may
+  # share.
+  def test_a_face_with_no_light_sent_in_one_piece_is_one_the_pieces_rule_does_not_cut
+    assert_every_face_sent_whole("are cut by the pieces rule") do |rules, drawing|
+      rules.piece_counts(drawing, 0) == [1, 1] && rules.side_counts(drawing, 0).all?(1)
     end
   end
 
@@ -447,6 +446,29 @@ class TestPS1PlaceFaces < Minitest::Test
       [point.x * 16, point.y * 16, 0, 0, PS1::PlaceFaces.nearness(point.depth, bits)]
     end
     PS1::FacePieces.one_cell?(corners, drawing.view.perspective)
+  end
+
+  # Draws faces of every size and lean, flat and not, anywhere in front that the box holds, and
+  # asks the block of each one the loop sends in one piece: it must answer true.
+  private def assert_every_face_sent_whole(wrongly, **settings)
+    %i[every_16_pixels every_pixel].each do |perspective|
+      game = self.class.game(SQUARE_POINTS, [[0, 1, 2, 3]], perspective: perspective, **settings)
+      rules, request = rules_and_request(game)
+      faces = settings.key?(:light) ? request.faces : LISTED_FACE
+      random = Random.new(7)
+      whole = cut = 0
+      wrong = (0...6000).reject do
+        drawing = request.with(points: any_face(random), faces: faces)
+        next (cut += 1) || true unless rules.one_piece?(drawing, 0)
+
+        whole += 1
+        yield rules, drawing
+      end
+
+      assert_empty wrong, "#{perspective}: #{wrong.length} of #{whole} in one piece #{wrongly}"
+      assert_operator whole, :>, 500, "#{perspective}: the faces tried are nearly all cut"
+      assert_operator cut, :>, 500, "#{perspective}: nearly every face tried is one piece"
+    end
   end
 
   private def records_of(rules, request, pictures)

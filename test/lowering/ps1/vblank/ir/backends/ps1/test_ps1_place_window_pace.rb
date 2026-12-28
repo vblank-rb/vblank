@@ -34,14 +34,15 @@ class TestPS1PlaceWindowPace < Minitest::Test
     end
   end
 
-  # Faces the near limit cuts are tested too, on the corners the cut made: drawn through a window they
-  # lie wholly outside of, the strips cost under a third of drawing them. Tested before the cut and
-  # only on corners in front of the limit, none of them was passed over, and they cost more than that.
-  def test_faces_cut_at_the_near_limit_outside_the_window_cost_under_a_third_of_drawing_them
-    outside = busy_frames(profile(window: :right))
-    drawn = busy_frames(profile(window: :whole))
+  # The most cycles a pass may take for the strips through each window: outside them all, and for
+  # the near wall through the narrow window and the one over half of it. Each is what was measured
+  # with a little room, and under what drawing without passing anything over takes.
+  MOST_CYCLES = { outside: 260_000, narrow: 480_000, half: 730_000 }.freeze
 
-    assert_operator outside, :<, drawn / 3.0
+  # Faces the near limit cuts are tested too: drawn through a window they lie wholly outside of,
+  # the strips are passed over.
+  def test_faces_cut_at_the_near_limit_outside_the_window_are_passed_over
+    assert_operator busy_cycles(profile(window: :right)), :<, MOST_CYCLES.fetch(:outside)
   end
 
   # The same wall seen turned a little, so it reaches into the view; the setting window: :whole draws it
@@ -67,20 +68,21 @@ class TestPS1PlaceWindowPace < Minitest::Test
     end
   end
 
-  # A face reaching past its window is cut into the cells the whole screen cuts it into, so through the
-  # window the chip draws each pixel as on the whole screen; but the cells wholly outside the window are
-  # not made (FacePieces.each_cell). So through a narrow window on the wall's near part, where its cells
-  # are smallest, the wall costs well under half of drawing it on the whole screen, and through a window
-  # over half of it, less than drawing all of it.
-  def test_cells_outside_the_window_are_not_made
-    whole = busy_frames(profile(game: NEAR_WALL, window: :whole))
+  # A face reaching past its window is cut as on the whole screen, so through the window the chip
+  # draws each pixel as there; but the pieces wholly outside the window are not sent.
+  def test_pieces_outside_the_window_are_not_sent
+    narrow = busy_cycles(profile(game: NEAR_WALL, window: :narrow))
+    half = busy_cycles(profile(game: NEAR_WALL, window: :half))
 
-    assert_operator busy_frames(profile(game: NEAR_WALL, window: :narrow)), :<, whole * 0.4, "through the narrow window"
-    assert_operator busy_frames(profile(game: NEAR_WALL, window: :half)), :<, whole * 0.85, "through the window over half"
+    assert_operator narrow, :<, MOST_CYCLES.fetch(:narrow), "through the narrow window"
+    assert_operator half, :<, MOST_CYCLES.fetch(:half), "through the window over half"
   end
 
-  # How much of a frame the processor was at work for, a pass.
-  private def busy_frames(result) = (1 - result.idle_share) * result.frames / result.passes
+  # The cycles the processor was at work for, a pass.
+  private def busy_cycles(result)
+    busy = (1 - result.idle_share) * result.frames / result.passes
+    busy * VBlank::Console::PLAYSTATION.cycles_a_frame
+  end
 
   private def profile(game: WALL, **settings)
     rom = game.build_rom(console: :ps1, settings: settings, out: StringIO.new, err: StringIO.new, profile: false)

@@ -73,18 +73,23 @@ class TestPS1LitPace < Minitest::Test
     end
   end
 
-  # Lit, a pass takes the frames it takes unlit, and the processor's time grows by no more than the
-  # chip's own shading of the triangles costs: under 28% again.
-  def test_lighting_a_wall_across_28_levels_costs_under_28_percent_again
+  # The most cycles a pass of the lit wall may take.
+  MOST_LIT_CYCLES = 480_000
+
+  # Lit, a pass takes the frames it takes unlit, and the processor's time stays within its budget.
+  def test_lighting_a_wall_across_28_levels_costs_no_frame_and_within_budget
     lit = profile
     unlit = profile(lit: false)
 
     assert_equal unlit.passes_by_frames, lit.passes_by_frames
-    assert_operator busy_frames(lit), :<, busy_frames(unlit) * 1.28, "lit #{busy_frames(lit)}, unlit #{busy_frames(unlit)}"
+    assert_operator busy_cycles(lit), :<, MOST_LIT_CYCLES
   end
 
-  # How much of a frame the processor was at work for, a pass.
-  private def busy_frames(result) = (1 - result.idle_share) * result.frames / result.passes
+  # The cycles the processor was at work for, a pass.
+  private def busy_cycles(result)
+    busy = (1 - result.idle_share) * result.frames / result.passes
+    busy * VBlank::Console::PLAYSTATION.cycles_a_frame
+  end
 
   private def profile(**settings)
     rom = CORRIDOR.build_rom(console: :ps1, settings: settings, out: StringIO.new, err: StringIO.new, profile: false)

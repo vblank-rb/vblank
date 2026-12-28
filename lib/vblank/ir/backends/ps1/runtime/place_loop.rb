@@ -67,7 +67,7 @@ module VBlank
                              points_end kept faces records records_end slots pictures
                              last_picture middle_x middle_y focal both_sides spans
                              coarse_cut_mask list listed turn_view record_bytes light_floor
-                         lights lights_copy light_count slot_count slots_copy measures finest
+                         lights lights_copy light_count slot_count slots_copy measures caps
                          ratio_across ratio_down].freeze
 
             # A face's record (PlaceFaces#records) and its node in the drawing list: a header, the

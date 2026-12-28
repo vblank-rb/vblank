@@ -172,20 +172,19 @@ module VBlank
             def shading_levels(line) = shading_named(line.shading).levels.length
 
             # A line's words for cutting its near faces into equal pieces (Runtime::PlacePieces):
-            # where its faces' edges' measures are, the finest count as a power of two, and the
+            # where its faces' edges' measures and the most parts each is cut into are, and the
             # screen's ratios across and down. Nought on a line that cuts none.
             def line_piece_words(line, records_label)
               view = line.view
               unless Runtime::PlaceLoop::Variant.of(line).pieces?
-                return { measures: 0, finest: 0, ratio_across: 0, ratio_down: 0 }
+                return { measures: 0, caps: 0, ratio_across: 0, ratio_down: 0 }
               end
 
               distance = PlaceFaces.projection_distance(view.focal)
-              pictures = line.pictures.to_a.map { |name| face_pictures.fetch([name, nil]) }
               ratios = [[view.middle_x, FacePieces::SCREEN_WIDTH], [view.middle_y, FacePieces::SCREEN_HEIGHT]]
                        .map { |middle, size| NearPieces.screen_ratio(distance, middle, size) }
               { measures: "#{records_label[:label]} measures",
-                finest: NearPieces.finest_count(pictures).bit_length - 1,
+                caps: "#{records_label[:label]} caps",
                 ratio_across: ratios.first, ratio_down: ratios.last }
             end
 
@@ -279,6 +278,15 @@ module VBlank
               [asm.section]
             end
 
+            # The most parts each face of +line+'s is cut into (NearPieces::Caps), a halfword a
+            # face.
+            def emit_face_caps(asm, label, line, faces:, points:, sizes:)
+              packed = place_faces.face_caps(line, faces: faces, points: points, sizes: sizes).map(&:packed)
+              packed << 0 if packed.length.odd?
+              asm.label("#{label} caps")
+              asm.data_halves(*packed)
+            end
+
             # +place+'s points from its middle with +bits+ fraction bits, two words each as the chip
             # takes a vector, the last repeated to a whole three, and three more past the end, which
             # the chip turns while the loop reads the last three's answers.
@@ -314,6 +322,7 @@ module VBlank
 
               asm.label("#{label} measures")
               asm.data_words(*place_faces.edge_measures(line, faces: faces, points: points).flatten)
+              emit_face_caps(asm, label, line, faces: faces, points: points, sizes: pictures)
             end
           end
         end
