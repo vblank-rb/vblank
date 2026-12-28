@@ -162,23 +162,24 @@ module VBlank
 
         def read
           @read_while_empty = true if @held.nil?
-          @builder.unmade_handles.note_read_from(@site, @held) if @counted && @held.is_a?(FixedField)
+          @builder.unmade_handles.note_read_from(@site, @held) if @nil_after_made && @held.is_a?(FixedField)
           @held&.read
         end
         def read_after(given) = @held&.read_after(given)
 
         def write(value, place)
           if @held.nil?
+            @nil_after_made = @counted if value.nil?
             return self if value.nil?
 
             learn(value, place)
           end
-          if @held.is_a?(FixedField) && (@held.needs_pick?(value) || (value.nil? && @held.nameable_apart?))
+          if @held.is_a?(FixedField) && (@held.needs_pick?(value) || (value.nil? && @held.nameable_apart?) || (one_of_several?(value) && @held.nameable_with?))
             become_choice!([*@held.seen, value].compact, place)
             return self
           end
           @held.write(value, place)
-          @builder.unmade_handles.note_given(@site) if @counted && @held.is_a?(FixedField)
+          note_handle_given(value) if @counted && @held.is_a?(FixedField)
           self
         end
 
@@ -189,6 +190,7 @@ module VBlank
           handles.each { |each| @builder.choices.note_given(@site, each, place) }
           @builder.choices.note_undecided(@site)
           @builder.choices.note_choice_found(@site)
+          @builder.note_or_nil(@site)
         end
 
         # A handle (a sprite, a table) is about to be written inside a branch or loop played.
@@ -204,6 +206,18 @@ module VBlank
         def write_decrease(amount) = @held.write_decrease(amount)
 
         private
+
+        # Is +value+ read from a place that keeps which of several it holds?
+        def one_of_several?(value) = value.is_a?(Choice) || (value.is_a?(OrNil) && !value.choice.nil?)
+
+        # The place is given +handle+. Where the line that makes the handle gives it here, the place
+        # holds nil until that line runs, and no longer. Given by any other line, or where a line
+        # sets the place back to nil, the place can hold nil after the handle is made, and only the
+        # place can say so (UnmadeHandles::HeldPlace).
+        def note_handle_given(handle)
+          @nil_after_made ||= !@builder.unmade_handles.just_made?(handle)
+          @builder.unmade_handles.note_given(@site)
+        end
 
         def learn(value, place)
           return learn_thing(value, place) if value.is_a?(DSL::Pool::Instance) || (value.is_a?(OrNil) && value.kind == :thing)

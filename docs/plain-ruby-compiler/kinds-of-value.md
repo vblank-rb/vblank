@@ -116,16 +116,16 @@ walk (Loops#slices_walk). `tally` is refused in plain words: the Hash it makes h
   (UnmadeHandles). The tests are played only once the game has settled without them, and one whose
   other side cannot be built is answered by the build, as yes. At most three readings go to it: a
   game that would take more keeps every answer of the build's. (A read past an Array's end on one of those
-  sides can take one more, as any such read does.) A place that several bodies give a sprite
+  sides can take one more, as any such read does.) Where a place that keeps which sprite it holds (below)
+  is refused, that place alone is left out, and the other tests have three readings of their own. A place that several bodies give a sprite
   each, that one body gives and another sets back to nil, or that is given one on a side of a test,
   keeps the number of the one it holds, or nil's (FixedField#unset_handle_for?,
-  NilVariable#write, Walk#note_handle_given_on_side). So does a place that one
-  body gives a sprite setup made, where a line tests it for nil (UnmadeHandles::HeldPlace). `==`,
-  `!=`, `equal?` and a `when` between two sprites ask both places for nil: two are equal while both
-  hold nil, and a sprite is not equal to a place it has not been given to
-  (NilCalls#compare_of_sprites). Still
-  answered yes: a test of an item picked in play from several sprites, and, once the sprite is made,
-  of a place that one body gives a sprite another body made.
+  NilVariable#write, Walk#note_handle_given_on_side). So does a place that
+  can hold nil after its sprite is made, where a line tests it for nil: one given a sprite of setup's
+  or of another body's, or set to nil by a body too (UnmadeHandles::HeldPlace). `==`, `!=`, `equal?`
+  and a `when` between two sprites ask both places for nil: two are equal while both hold nil, and a
+  sprite is not equal to a place it has not been given to (NilCalls#compare_of_sprites). Still
+  answered yes: a test of an item picked in play from several sprites.
   A written-out Array or Hash takes what such a place holds as its line runs, and a walk of the Array
   is written out item by item (ArrayCalls#walk_of_choices); an Array worked out from it (`dup`, `+`,
   `compact`), or read at a place the game works out, is refused.

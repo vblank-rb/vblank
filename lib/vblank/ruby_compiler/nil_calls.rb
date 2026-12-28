@@ -356,11 +356,10 @@ module VBlank
         name == :!= ? opposite_test(equal) : equal
       end
 
-      # Asks for nil the places that +handle+, where setup made it, was read from: one can hold nil
-      # while another holds the handle. A handle that a line of the game made is in no place before
-      # the line has run, so a compare that found it has no need to ask.
+      # Asks for nil the places that +handle+ was read from, where one can hold nil while another
+      # holds the handle.
       def ask_places_given(handle)
-        nil_test(handle) unless @builder.unmade_handles.made_by_line?(handle)
+        nil_test(handle) if @builder.unmade_handles.held_elsewhere?(handle)
       end
 
       # Can both +given+, a value that may be nil, and +handle+, a sprite the build knows, be nil

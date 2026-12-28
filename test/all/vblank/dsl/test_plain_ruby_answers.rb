@@ -13140,6 +13140,134 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # A place given a sprite that another `func` made holds nil until it is given it, though the
+  # sprite is there before. The three places are a local, a field and a Struct's field.
+  def test_a_place_given_a_sprite_another_func_made_is_nil_until_then
+    agrees("given what another func made", reads: %i[a b c d e], passes: 9) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = a = b = c = d = e = 0
+      me = foe = nil
+      @near = nil
+      hand = Struct.new(:held).new(nil)
+      func(:make) { me = sprite :dot, at: [60, 50] }
+      func(:give) { foe = me }
+      func(:give_near) { @near = me }
+      func(:give_held) { hand.held = foe }
+      func(:drop) { foe = nil }
+      func :look do
+        a += foe ? foe.x : 1
+        b += @near.nil? ? 1 : 100
+        c += hand.held ? 100 : 1
+        d += me == foe ? 1 : 100
+        e += me ? 100 : 1
+      end
+      game_loop do
+        pass += 1
+        call :make if pass == 3
+        call :give_near if pass == 2 || pass == 7
+        call :give if pass == 5
+        call :give_held if pass == 6
+        call :drop if pass == 8
+        call :look
+      end
+    end
+  end
+
+  # Two bodies give one place a sprite, one of them only while it holds none, and a body written
+  # between them reads it. Both orders of the two.
+  def test_a_place_made_unless_it_is_there_and_given_by_another_func
+    agrees("made unless there, given first", reads: %i[a b], passes: 8) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = a = b = 0
+      item = sprite :dot, at: [20, 30]
+      me = nil
+      func(:take) { me = item }
+      func(:look) { a += me ? me.x : 1 }
+      func(:make) { me = sprite :dot, at: [60, 50] unless me }
+      func(:look_again) { b += 1 if me.nil? }
+      game_loop do
+        pass += 1
+        call :look
+        call :look_again
+        call :make if pass == 3
+        call :take if pass == 5
+        call :make if pass == 6
+      end
+    end
+    agrees("made first, given unless there", reads: %i[a], passes: 8) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = a = 0
+      @me = nil
+      func(:make) { @me = sprite :dot, at: [60, 50] }
+      func(:look) { a += @me ? @me.x : 1 }
+      func(:other) { @me ||= sprite :dot, at: [90, 9] }
+      game_loop do
+        pass += 1
+        call :look
+        call :other if pass == 3
+        call :make if pass == 5
+      end
+    end
+  end
+
+  # A place that a body gives what a place of several holds, or nil, and another body a sprite.
+  def test_a_place_given_what_a_place_of_several_holds_and_a_sprite
+    agrees("given what a place of several holds", reads: %i[a b], passes: 10) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = a = b = 0
+      @near = nil
+      far = nil
+      func(:look) { a += 1 unless far }
+      func(:hand_on) { @near = far }
+      func(:drop) { far = nil }
+      func(:make_near) { @near = sprite :dot, at: [28, 44] }
+      func(:make_far) { far = sprite :dot, at: [37, 41] }
+      func(:look_near) { b += @near ? @near.x : 1 }
+      game_loop do
+        pass += 1
+        call :look
+        call :look_near
+        call :hand_on if pass == 2 || pass == 7
+        call :make_near if pass == 4
+        call :make_far if pass == 6
+        call :drop if pass == 8
+        call :hand_on if pass == 9
+      end
+    end
+  end
+
+  # A `func` that sets a place back to nil is written above the one that gives it its sprite.
+  def test_a_place_set_to_nil_by_a_func_above_the_one_that_makes_its_sprite
+    agrees("nil written above", reads: %i[a b], passes: 9) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = a = b = 0
+      me = nil
+      @foe = nil
+      func :drop do
+        me = nil
+        @foe = nil
+      end
+      func(:make) { me = sprite :dot, at: [60, 50] }
+      func(:make_foe) { @foe = sprite :dot, at: [90, 50] }
+      func :look do
+        a += me ? 100 : 1
+        b += @foe ? @foe.y : 1
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :make if pass == 2 || pass == 7
+        call :make_foe if pass == 3
+        call :drop if pass == 5
+      end
+    end
+  end
+
   # Each item of a written-out Array is the sprite its place holds as the line runs, or nil.
   def test_a_written_out_array_of_places_that_hold_one_of_several_sprites
     agrees("walked and asked", reads: %i[a b c d e f moved], passes: 8) do
@@ -13233,6 +13361,88 @@ class TestPlainRubyAnswers < Minitest::Test
         call :make if pass == 2
         call :give if pass == 3 || pass == 6
         call :drop if pass == 5
+      end
+    end
+  end
+
+  # `foe` is given a sprite in one body and tested in another, and an Array holds it besides. No
+  # test of it, or of another sprite, answers otherwise for that.
+  def test_a_sprite_place_in_a_written_out_array_leaves_every_nil_test_right
+    { each: true, splat: false }.each do |written, straight|
+      agrees("tested beside an Array, #{written}", reads: %i[seen other], passes: 7) do
+        screen :tiled
+        image(:dot, "#" => :white) { "########\n" * 8 }
+        pass = seen = other = 0
+        bat = sprite :dot, at: [20, 30]
+        me = foe = nil
+        func(:make) { me = sprite :dot, at: [60, 50] }
+        func(:give) { foe = me }
+        func :look do
+          (straight ? [bat, foe] : [bat, *[foe]]).each { |thing| thing.x += 1 if thing }
+          seen += foe ? 1 : 100
+          other += me ? 1 : 100
+        end
+        game_loop do
+          pass += 1
+          call :look
+          call :make if pass == 2
+          call :give if pass == 4
+        end
+      end
+    end
+  end
+
+  # An Array built of two others cannot hold a place of several sprites yet. That gives up the
+  # tests of that place only: those of `me` are played.
+  def test_a_place_the_build_cannot_put_in_an_array_leaves_other_nil_tests_right
+    agrees("tested beside a refused place", reads: %i[other missing], passes: 7) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = other = missing = 0
+      bat = sprite :dot, at: [20, 30]
+      me = foe = nil
+      func(:make) { me = sprite :dot, at: [60, 50] }
+      func(:give) { foe = me }
+      func :look do
+        ([bat] + [foe]).each { |thing| thing.x += 1 if thing }
+        other += me ? 1 : 100
+        missing += 1 if me.nil?
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :make if pass == 2
+        call :give if pass == 4
+      end
+    end
+  end
+
+  # The refused line is in a test that asks for `me` first and is no wider than it. Giving up that
+  # test leaves the one of `baz` played.
+  def test_a_refused_line_beside_a_test_of_two_sides_leaves_other_nil_tests_right
+    agrees("refused under ||", reads: %i[other], passes: 7) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = other = 0
+      bat = sprite :dot, at: [60, 50]
+      me = foe = baz = nil
+      func(:make) { foe = sprite :dot, at: [50, 90] }
+      func(:give) { me = foe }
+      func(:give_bat) { baz = bat }
+      func :look do
+        if me || pass > 0
+          seen += 1
+        else
+          seen += File.read("none").size
+        end
+        other += baz ? 2 : 20
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :give_bat if pass == 2
+        call :make if pass == 4
+        call :give if pass == 4
       end
     end
   end

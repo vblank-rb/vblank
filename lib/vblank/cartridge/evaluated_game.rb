@@ -216,26 +216,29 @@ module VBlank
       # Reads the game of +trial+ until a reading settles with nil tests played, and gives that
       # round and the block to read after it. Nil where none did in the readings a trial has.
       private def played_handle_tests(trial, make)
-        RubyCompiler::HandleTrial::READINGS.times do
-          round = @block = trial.reading
-          following = read_round(round, make)
-          # A line refused now could pass once the game knows more, but a trial has no readings to
-          # wait for that: the test around it keeps the build's answer.
-          refused = @builder.kept_error and raise(refused)
-          asked = round.undecided_handle_tests(@builder)
-          if round_settled?(round, following) && asked.empty?
-            refuse_failed_checks!
-            return [round, following]
-          end
+        trial = trial_after_reading(trial, make) { |*played| return played } while trial
+      end
 
-          trial = trial.learning(following || round, asked)
-        rescue StandardError => e
-          VBlank.logger.info("handle tests") { "a reading that plays them was refused: #{e.class}: #{e.message.lines.first&.chomp}" }
-          trial = trial.without_refused(e, @builder.unmade_handles) or return
-        ensure
-          round&.release_builder
+      # Reads the game of +trial+ once, and gives the trial to read after it, or nil where none is
+      # left. Yields the round and the block to read after it where the reading settled.
+      private def trial_after_reading(trial, make)
+        round = @block = trial.reading
+        following = read_round(round, make)
+        # A line refused now could pass once the game knows more, but a trial has no readings to
+        # wait for that: the test around it keeps the build's answer.
+        refused = @builder.kept_error and raise(refused)
+        asked = round.undecided_handle_tests(@builder)
+        if round_settled?(round, following) && asked.empty?
+          refuse_failed_checks!
+          yield round, following
         end
-        nil
+
+        trial.learning(following || round, asked)
+      rescue StandardError => e
+        VBlank.logger.info("handle tests") { "a reading that plays them was refused: #{e.class}: #{e.message.lines.first&.chomp}" }
+        trial.without_refused(e, @builder.unmade_handles)
+      ensure
+        round&.release_builder
       end
 
       private def passes_checks?

@@ -23,13 +23,15 @@ module VBlank
     # which notes the lines whose handles were asked about (#lines_asked). HandleTrial then has it
     # read again with those tests played.
     #
-    # ### A handle that setup made
+    # ### A place that can hold nil after its handle is made
     #
-    # With `held = item` in a `func`, where setup made `item`, the sprite is there from power-on and
-    # no line that makes it can tell whether `held` holds it yet. So where a line tests `held` for
-    # nil, the place is noted (HeldPlace) and not a line, and in the readings that play the test it
-    # keeps which handle it holds, or nil. `item` is the same handle, so a test of `item` notes the
-    # place too. That costs a variable and changes no answer.
+    # With `held = item` in a `func`, where setup or another body made `item`, the sprite can be
+    # there before `held` is given it, and the line that made it cannot tell. Nor can it where a
+    # body sets the place back to nil. So where a line tests such a place for nil, the place is
+    # noted (HeldPlace), and in the readings that play the test it keeps which handle it holds, or
+    # nil.
+    # `item` is the same handle, so a test of `item` notes the place too. That costs a variable and
+    # changes no answer.
     #
     # Method: the annotation of a prebuilt constant that can be None, as RPython's annotator keeps
     # it (SomePBC.can_be_None): None and one object is a fact of its own, a test of it is played,
@@ -41,10 +43,14 @@ module VBlank
       Tested = Data.define(:line)
       Untested = Data.define(:line)
 
-      # A place that starts nil and is given +handle+, one that setup made, by its site and the
-      # name Choices gives the handle (Choices::APart). It is asked, tested and left out as a line
-      # is.
-      HeldPlace = Data.define(:site, :handle)
+      # A place that starts nil, is given +handle+, and can hold nil after the handle is made, by
+      # its site and the name Choices gives the handle (Choices::APart). It is asked, tested and
+      # left out as a line is.
+      HeldPlace = Data.define(:site, :handle) do
+        # Does a line of a body make the handle? That line has a byte of its own, so a test of the
+        # place has an answer without the place too: what the byte says.
+        def made_by_line? = handle.key.first == :body
+      end
 
       # What a build knows that plays the nil tests of +line+'s handles. One of a HeldPlace is
       # played by the place keeping which handle it holds, or nil (Kinds::ChoiceVariable).
@@ -96,11 +102,15 @@ module VBlank
       # The place at +site+, which started nil, is given a handle, and holds it from here on.
       def note_given(site) = @given_at[site] << @builder.statement_mark
 
+      # Has a line of game code made +handle+ on every way to here? A place given it now is given it
+      # each time the line runs, so the line's byte says whether the place holds it.
+      def just_made?(handle) = @lines.key?(handle) && made_on_way_here?(handle)
+
       # The handle of +field+ (a Kinds::FixedField) is read from the place at +site+, which started
-      # nil.
+      # nil and can hold nil after the handle is made.
       def note_read_from(site, field)
         handle = field.read
-        return if @lines.key?(handle) || on_way_here?(@given_at.fetch(site, []))
+        return if on_way_here?(@given_at.fetch(site, []))
 
         @read_from[handle][site] = field
       end
@@ -121,8 +131,8 @@ module VBlank
       # made does not say whether the place holds one.
       def note_several(handles) = handles.each { |handle| @several[handle] = true }
 
-      # Did a line of game code make +handle+?
-      def made_by_line?(handle) = @lines.key?(handle)
+      # Was +handle+ read from a place that can hold nil after the handle is made?
+      def held_elsewhere?(handle) = @read_from.key?(handle)
 
       # Can a place that +handle+ was read from hold nil still? Asked before a line asks for nil
       # (#place_of), where the answer can turn on another handle.
@@ -142,19 +152,20 @@ module VBlank
       end
 
       # The lines of the handles whose tests the build answered and the game is to play, and the
-      # places that hold one setup made. A place read as the last of several is left as it is.
+      # places that were asked (HeldPlace). A place read as the last of several is left as it is.
       def lines_asked
         lines = @asked.keys.reject { |handle| @several.key?(handle) }.map { |handle| @lines.fetch(handle) }
         lines.uniq + @places_asked.select { |_, field| field.seen.one? }.keys
       end
 
-      # Of the lines that make a handle, those whose nil test holds a line that +error+ names, the
+      # Of +tested+, the lines and places whose nil test holds a line that +error+ names, the
       # innermost test of each. Where none does (`return unless me` and a refused line after it),
       # the one asked about last before the first line named. None where +error+ names no such line.
-      def lines_tested_around(error)
-        places = error.message.scan(/([^\s:()`"]+):(\d+)/).map { |file, line| [File.basename(file), line.to_i] }
-        around = places.filter_map { |file, line| spans_in(file).select { |span| span.lines.cover?(line) }.min_by { |span| span.lines.size } }
-        around = places.filter_map { |file, line| spans_in(file).select { |span| span.lines.begin <= line }.max_by { |span| span.lines.begin } }.take(1) if around.empty?
+      def tested_around(error, tested)
+        spans = @asked_in.select { |line, _| tested.include?(line) }.values.flatten.group_by(&:file)
+        named = error.message.scan(/([^\s:()`"]+):(\d+)/).map { |file, line| [spans.fetch(File.basename(file), []), line.to_i] }
+        around = named.filter_map { |near, line| near.select { |span| span.lines.cover?(line) }.min_by { |span| span.lines.size } }
+        around = named.filter_map { |near, line| near.select { |span| span.lines.begin <= line }.max_by { |span| span.lines.begin } }.take(1) if around.empty?
         around.map(&:made_by).uniq
       end
 
@@ -179,8 +190,6 @@ module VBlank
         span = Span.new(made_by: line, file: File.basename(file), lines: location.start_line..location.end_line)
         spans << span unless spans.include?(span)
       end
-
-      def spans_in(file) = @asked_in.values.flatten.select { |span| span.file == file }
 
       def line_may_not_have_run?(handle) = @beside_nil.key?(handle) && @lines.key?(handle) && !made_on_way_here?(handle)
 
@@ -223,32 +232,69 @@ module VBlank
     # A read past an Array's end that the tests' other sides hold, tried as nil after them as any
     # such read is (Cartridge::EvaluatedGame), can take a reading on top.
     #
+    # ### Where a reading is refused
+    #
+    # The place that keeps which sprite it holds is the test most often refused, since the game may
+    # put it somewhere that takes one sprite and not one of several. Its sprite's line has a byte,
+    # which answers the test as well as it can without the place. So a refusal leaves out such
+    # places first, the one whose test is innermost round the refused line and then the next, and
+    # every line keeps its byte: a test that one place loses changes no answer of another. With the
+    # last of them left out, or all of them where the readings are spent, the lines' tests have
+    # READINGS readings of their own.
+    #
     # Where nothing is refused, two readings are the least for a game whose tests have a side left
     # out before. The first walks that side and finds the variables only it writes, and only a
     # reading that starts knowing them plays them from the game's first line. The tests cannot be
     # played in the readings that settle the game: a mistake of the author's would be met there with
     # the tests in the way, and what a refused side taught could not be told from what the game
     # itself did.
-    HandleTrial = Data.define(:settled, :tested, :reading) do
-      def self.of(settled, lines) = new(settled: settled, tested: lines, reading: reading_of(settled, lines))
+    HandleTrial = Data.define(:settled, :tested, :reading, :readings_left) do
+      def self.of(settled, lines, readings_left = self::READINGS)
+        new(settled: settled, tested: lines, reading: reading_of(settled, lines), readings_left: readings_left)
+      end
 
       def self.reading_of(block, lines)
         block.rebuilt_with(known: block.known | lines.flat_map { |line| UnmadeHandles.known_to_test(line) })
       end
 
       # The trial after a reading that found more to know, which +following+ knows, and the tests of
-      # the handles that +lines+ make, which no side walked before asked for.
-      def learning(following, lines) = with(tested: tested + lines, reading: self.class.reading_of(following, lines))
+      # the handles that +lines+ make, which no side walked before asked for. Nil where no reading
+      # is left.
+      def learning(following, lines)
+        learnt = with(tested: tested + lines, reading: self.class.reading_of(following, lines), readings_left: readings_left - 1)
+        return learnt if learnt.readings_left.positive?
+
+        without_places(learnt.places_of_lines) if learnt.places_of_lines.any?
+      end
 
       # The trial after its reading was refused with +error+, without the tests around the lines it
       # names (+handles+, the UnmadeHandles of that reading, says which). Nil where it names none,
-      # or no test is left.
+      # or no test or reading is left.
       def without_refused(error, handles)
-        refused = handles.lines_tested_around(error) & tested
+        if places_of_lines.any?
+          around = handles.tested_around(error, places_of_lines)
+          return without_places(around.empty? || readings_left == 1 ? places_of_lines : around)
+        end
+        refused = handles.tested_around(error, tested)
         left = tested - refused
-        return if refused.empty? || left.empty?
+        return if refused.empty? || left.empty? || readings_left == 1
 
-        self.class.of(settled.answering_handle_tests(refused), left)
+        self.class.of(settled.answering_handle_tests(refused), left, readings_left - 1)
+      end
+
+      # The tested places whose handle a line makes.
+      def places_of_lines = tested.grep(UnmadeHandles::HeldPlace).select(&:made_by_line?)
+
+      private
+
+      # The trial with +places+ left out, and the readings that the tests left can take. Nil where
+      # no test is left.
+      def without_places(places)
+        left = tested - places
+        return if left.empty?
+
+        more = (places_of_lines - places).any?
+        self.class.of(settled.answering_handle_tests(places), left, more ? readings_left - 1 : self.class::READINGS)
       end
     end
     HandleTrial::READINGS = 3

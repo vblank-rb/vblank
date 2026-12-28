@@ -164,6 +164,112 @@ class TestReadingsOfNilTests < Minitest::Test
     end
   end
 
+  # A game whose `look` tests a place that is given a sprite another `func` made (:given), one of
+  # two such in turn (:chosen), or no place (:none). It holds one of several sprites or nil.
+  def game_handing_on(tested)
+    readings = @readings
+    VBlank.game("HANDS", consoles: %i[gba]) do
+      File.write(readings, "x", mode: "a")
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = 0
+      me = you = held = nil
+      func(:make_me) { me = sprite :dot, at: [18, 4] }
+      func(:make_you) { you = sprite :dot, at: [27, 4] }
+      func(:take_me) { held = me }
+      func(:take_you) { held = you }
+      func :look do
+        seen += held ? held.x : 1 if tested == :chosen
+        seen += 1 if tested == :given && held.nil?
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :make_me if pass == 2
+        call :make_you if pass == 3
+        call :take_me if pass == 4
+        call :take_you if pass == 5
+      end
+    end
+  end
+
+  def test_a_place_given_what_other_bodies_made_takes_the_few_readings_of_a_nil_test
+    without, = readings_of(game_handing_on(:none))
+    %i[given chosen].each do |tested|
+      with, stopped = readings_of(game_handing_on(tested))
+
+      assert_nil stopped
+      assert_operator with, :<=, without + MOST_MORE, tested.to_s
+      refute_match(/handle tests/, @said.string)
+    end
+  end
+
+  # A game of six places, each given a sprite another `func` made. Where +tested+, one line asks for
+  # them all, with a call no build makes on its other side, so they are given up one at a time.
+  def game_of_refused_places(tested)
+    readings = @readings
+    VBlank.game("REFUSED", consoles: %i[gba]) do
+      File.write(readings, "x", mode: "a")
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = 0
+      me = h0 = h1 = h2 = h3 = h4 = h5 = nil
+      func(:make) { me = sprite :dot, at: [18, 4] }
+      func(:take) { h0 = h1 = h2 = h3 = h4 = h5 = me }
+      func :look do
+        next unless tested
+
+        seen += h0 && h1 && h2 && h3 && h4 && h5 ? 1 : File.read("none").size
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :make if pass == 2
+        call :take if pass == 4
+      end
+    end
+  end
+
+  # Leaving out the places takes the few readings, and the tests of the lines the same few after.
+  def test_refused_places_cost_twice_the_few_readings_however_many_there_are
+    without, = readings_of(game_of_refused_places(false))
+    with, stopped = readings_of(game_of_refused_places(true))
+
+    assert_nil stopped
+    assert_operator with, :<=, without + (2 * MOST_MORE)
+  end
+
+  # A game whose `look` tests, where +tested+, a place that two bodies each give one of setup's.
+  def game_of_two_givers(tested)
+    readings = @readings
+    VBlank.game("GIVERS", consoles: %i[gba]) do
+      File.write(readings, "x", mode: "a")
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = 0
+      near = sprite :dot, at: [0, 4]
+      far = sprite :dot, at: [9, 4]
+      held = nil
+      func(:take_near) { held = near }
+      func(:take_far) { held = far }
+      func(:look) { seen += held ? held.x : 1 if tested }
+      game_loop do
+        pass += 1
+        call :look
+        call :take_near if pass == 2
+        call :take_far if pass == 4
+      end
+    end
+  end
+
+  # The reading that finds the place holds one of several finds that it can hold nil too.
+  def test_a_place_two_bodies_give_a_sprite_of_setups_takes_no_reading_more
+    without, = readings_of(game_of_two_givers(false))
+    with, = readings_of(game_of_two_givers(true))
+
+    assert_equal without, with
+  end
+
   # The mistake is told as it is, before any test of a sprite is played.
   def test_a_mistake_of_the_authors_is_told_with_no_reading_more
     without, = readings_of(game_testing(8, tested: false, mistaken: true))

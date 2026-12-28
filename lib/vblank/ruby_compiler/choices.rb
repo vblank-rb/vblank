@@ -398,8 +398,9 @@ module VBlank
       def note_unmade(known)
         unless @unmade.include?(known)
           @unmade << known
-          @unmade_readers[known] = @builder.walking_body&.routine
+          @unmade_readers[known] = []
         end
+        @unmade_readers[known] |= [@builder.walking_body&.routine]
         nil
       end
 
@@ -408,7 +409,7 @@ module VBlank
       # build on, when the part is there. Anything else is a part the place can hold before it
       # is made (Places#note_held_before_made).
       def walk_reader_later_or_refuse(known, made)
-        reader = @unmade_readers[known]
+        reader, *others = @unmade_readers[known]
         maker = known.key.first == :body ? known.key[1] : nil
         return @places.note_held_before_made(made) unless maker
         reader ||= Places::GAME_LOOP_ROUTINE
@@ -419,6 +420,9 @@ module VBlank
 
         @places.note_loop_gates(@builder.scene_gates_now) if reader == Places::GAME_LOOP_ROUTINE
         @places.note_late_routine(reader)
+        # The body that makes the part asks for it too, before it makes it. The build after this one
+        # would find that out, and a build that plays nil tests has few more readings (HandleTrial).
+        @places.note_rehearsed_body(maker) if others.include?(maker) && @places.tested_handle_lines.any?
       end
 
       # +reader+ was walked after the others and still asked for a part +maker+ makes: the two
