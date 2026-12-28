@@ -22,22 +22,15 @@ module VBlank
             ROW_SLOTS = 18
             SLOT_BYTES = 8
 
-            # Where things are in FACE and FILL_STACK, which hold nothing of rt_fill_face's here.
+            # Where things are in FACE and FILL_STACK. In FACE, bytes 8 to 31 and 128 to 159 hold
+            # what a line sets for rt_fill_face (its window, its cuts in perspective, the box it
+            # clips to), and a face of the same line can be filled after one cut into pieces, so
+            # nothing here goes there.
             SIDES_OFFSET_BYTES = 0 # a byte an edge: top, right, bottom, left; each a power of two
             COLUMNS_OFFSET_BYTES = 4 # the power of two the columns are
             ROWS_OFFSET_BYTES = 5
             FRONT_TESTED_OFFSET_BYTES = 6 # one where each piece is told front or back
             INSIDE_OFFSET_BYTES = 7 # one where the whole face is inside the window and in front
-            # The points of the line being built that are turned: the first and the last.
-            FIRST_POINT_OFFSET_BYTES = 8
-            LAST_POINT_OFFSET_BYTES = 9
-            # Held only while the rows' columns are worked out: the pixels to each side of the
-            # window from the screen's middle, and the chip's projection distance.
-            REACHES_OFFSET_BYTES = 8
-            DISTANCE_OFFSET_BYTES = 24
-            # Two bytes a row of pieces: the first of its columns that can show, and the one past
-            # the last.
-            RANGES_OFFSET_BYTES = 128
             CORNERS_OFFSET_BYTES = 32 # x, y, z and the texel, a word each, by corner
             CORNER_BYTES = 16
             STEP_LEFT_OFFSET_BYTES = 96 # the left side's change over all the rows
@@ -47,14 +40,26 @@ module VBlank
             CURRENT_OFFSET_BYTES = 168
             MEASURES_OFFSET_BYTES = 172
             SECOND_ROW_OFFSET_BYTES = 176
-            # Two words kept while the counts are worked out, before any row is built.
-            PRODUCT_OFFSET_BYTES = SECOND_ROW_OFFSET_BYTES
-            TURNED_OFFSET_BYTES = 320 # x, y and z to the viewer, by corner
+            # Held before any row is built, where the second row's buffer comes to be: x, y and z to
+            # the viewer by corner; two words while the counts are worked out; and, while the rows'
+            # columns are, the pixels from the screen's middle to each side of the window and the
+            # chip's projection distance.
+            TURNED_OFFSET_BYTES = SECOND_ROW_OFFSET_BYTES
+            PRODUCT_OFFSET_BYTES = TURNED_OFFSET_BYTES + 48
+            REACHES_OFFSET_BYTES = PRODUCT_OFFSET_BYTES + 8
+            DISTANCE_OFFSET_BYTES = REACHES_OFFSET_BYTES + 16
+            # Two bytes a row of pieces: the first of its columns that can show, and the one past
+            # the last.
+            RANGES_OFFSET_BYTES = 320
+            # The points of the line being built that are turned: the first and the last.
+            FIRST_POINT_OFFSET_BYTES = 352
+            LAST_POINT_OFFSET_BYTES = 353
             STEP_RIGHT_STACK_OFFSET_BYTES = 144
             RIGHT_STACK_OFFSET_BYTES = 160
 
-            unless SECOND_ROW_OFFSET_BYTES + (ROW_SLOTS * SLOT_BYTES) <= TURNED_OFFSET_BYTES &&
-                   TURNED_OFFSET_BYTES + 48 <= Faces::BYTES &&
+            unless SECOND_ROW_OFFSET_BYTES + (ROW_SLOTS * SLOT_BYTES) <= RANGES_OFFSET_BYTES &&
+                   DISTANCE_OFFSET_BYTES + 4 <= RANGES_OFFSET_BYTES &&
+                   LAST_POINT_OFFSET_BYTES < Faces::BYTES &&
                    ROW_SLOTS * SLOT_BYTES <= STEP_RIGHT_STACK_OFFSET_BYTES &&
                    RIGHT_STACK_OFFSET_BYTES + 16 <= Faces::FILL_STACK_BYTES
               raise "the pieces' rows do not fit in the scratchpad"
