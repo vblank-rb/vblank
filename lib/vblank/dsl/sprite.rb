@@ -349,8 +349,23 @@ module VBlank
       # Draw the sprite for the first time at its start (used by the sprite verb when
       # the sprite begins shown): capture what's under it and draw it there.
       def draw_initial # :nodoc:
-        paint_nodes.each { |node| record(node) }
+        @first_paint = paint_nodes.each { |node| record(node) }
         self
+      end
+
+      # The statements #draw_initial recorded, or nil for a sprite not painted where it is declared.
+      attr_reader :first_paint # :nodoc:
+
+      # Take this sprite off the picture while one behind it is painted, and put it back in front
+      # (see Builder::Sprites#finalize_first_paints). The two go together: the first leaves the
+      # sprite marked as on the picture, so the second draws only a sprite the first took off,
+      # and not one the game cleared the screen under, which waits for the next repaint.
+      def lift_node # :nodoc:
+        Build.if_(on_picture, put_back_covered).default_source!(@source)
+      end
+
+      def put_back_in_front_node # :nodoc:
+        Build.if_(on_picture, *save_and_draw_nodes).default_source!(@source)
       end
 
       private
@@ -460,9 +475,10 @@ module VBlank
 
       # Put back what the sprite covered, if it is on the picture, and mark that it no longer is.
       def take_off_picture
-        Build.if_(on_picture, Build.restore_region(@buffer, ref(@old_x), ref(@old_y)),
-                  Build.set(@painted, Build.int(0)))
+        Build.if_(on_picture, put_back_covered, Build.set(@painted, Build.int(0)))
       end
+
+      def put_back_covered = Build.restore_region(@buffer, ref(@old_x), ref(@old_y))
     end
   end
 end

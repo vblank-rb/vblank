@@ -882,6 +882,7 @@ module VBlank
 
       drop_waits_in_handler_funcs # before the finalize passes that fill in what follows each boundary
       finalize_scene_sprite_handover # first: it settles what each sprite waits for before it is painted
+      finalize_first_paints
       finalize_sprite_repaints
       finalize_sprite_clears
       finalize_animation_steps

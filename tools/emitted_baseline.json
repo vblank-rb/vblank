@@ -466,23 +466,23 @@
       "data": 787
     },
     "sprite_mover": {
-      "code": 8960,
+      "code": 10408,
       "data": 0
     },
     "sprite_mover@gbc": {
       "code": 11004,
-      "data": 8096
+      "data": 8320
     },
     "sprite_mover@genesis": {
-      "code": 4744,
+      "code": 4844,
       "data": 134
     },
     "sprite_mover@ps1": {
-      "code": 9496,
+      "code": 9632,
       "data": 164
     },
     "sprite_mover@snes": {
-      "code": 15269,
+      "code": 15411,
       "data": 2407
     },
     "tiles": {

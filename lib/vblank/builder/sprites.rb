@@ -1037,6 +1037,44 @@ module VBlank
         handle
       end
 
+      # Every software sprite, back to front: the one order they are painted in, wherever that is,
+      # and turned round the one they are rubbed out in. A sprite remembers the pixels of those
+      # behind it, so any two places that disagree on the order leave a piece of one on the
+      # picture. So it is worked out over all of them, and a place that paints only some takes
+      # those out of it: where some sprites name no layer, ordering just the some can give
+      # another order (IR::Stacking).
+      def sprites_back_to_front = IR::Stacking.order_by_stack(@sprites, @layer_stack, &:layer)
+
+      # Make each sprite painted where it is declared go behind the ones already on the picture
+      # that its layer puts in front of it. Those are taken off, front first, and drawn again
+      # over it, back to front. Painted straight over them, it would remember their pixels, and
+      # the first repaint, which rubs out front to back, would put those back for good.
+      #
+      # A game whose layers follow the order its sprites are declared in has none of this.
+      #
+      # It is done here because a sprite declared later, a scene's too, can change which of two
+      # earlier ones is in front.
+      def finalize_first_paints
+        order = sprites_back_to_front
+        @sprites.each_with_index do |sprite, nth|
+          painted = sprite.first_paint or next
+          in_front = order.drop(order.index(sprite) + 1) & @sprites.take(nth)
+          next if in_front.empty?
+
+          insert_beside(painted.first, 0, in_front.reverse.map(&:lift_node))
+          insert_beside(painted.last, 1, in_front.map(&:put_back_in_front_node))
+        end
+      end
+
+      # Put +nodes+ into the program next to +node+: before it for +offset+ 0, after it for 1.
+      def insert_beside(node, offset, nodes)
+        siblings = node.parent&.children
+        at = siblings&.index { |each| each.equal?(node) } or return
+
+        nodes.each { |each| each.parent = node.parent }
+        siblings.insert(at + offset, *nodes)
+      end
+
       # Put the two repaint passes at every frame boundary: every sprite rubbed out from where
       # it was, front to back, then every sprite drawn where it is, back to front (see
       # ControlFlow#emit_frame_boundary for why two passes and why in opposite orders).
@@ -1050,19 +1088,19 @@ module VBlank
       # straight after the wait, so they land in front of this, as they did when the repaint
       # was written with the boundary.
       def finalize_sprite_repaints
+        order = sprites_back_to_front
         @sprite_repaints.each do |wait_node, declared|
           container = wait_node.parent
           at = container&.children&.index(wait_node)
           next unless at
 
-          repainted = @sprites.select { |sprite| declared.include?(sprite) || @routine_sprites.include?(sprite) }
-          painted = IR::Stacking.order_by_stack(repainted, @layer_stack, &:layer)
+          painted = order.select { |sprite| declared.include?(sprite) || @routine_sprites.include?(sprite) }
           # Only these statements are marked as the repaint: a scene's own that rub sprites out
           # are statements of their own. A boundary written before some sprite is declared draws
           # fewer of them and leaves another picture than the rest, so it goes unmarked.
           rubs = painted.reverse.map(&:erase_node)
           draws = painted.map(&:draw_node)
-          if repainted.size == @sprites.size
+          if painted.size == @sprites.size
             rubs.each { |node| node.sprite_repaint = :rub_out }
             draws.each { |node| node.sprite_repaint = :draw }
           end
@@ -1159,7 +1197,7 @@ module VBlank
         others = owned.reject { |sprite| sprite.scene == scene }
         return (others + shared).map(&:forget_painting_node) unless painted_screen?(scene)
 
-        IR::Stacking.order_by_stack(others, @layer_stack, &:layer).reverse.map(&:erase_node)
+        (sprites_back_to_front & others).reverse.map(&:erase_node)
       end
 
       # Declare a hidden variable that starts the game holding +value+.

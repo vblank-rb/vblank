@@ -50,6 +50,30 @@ module SpriteGames
     builder.finalize_program
     builder.program
   end
+
+  # Overlapping sprites, each in the layer of its own colour: +declared+ is the order they are
+  # declared in, and +stack+ is the layers, back to front. All of them overlap until they leave,
+  # one a frame from frame 6 on. A block given is run each frame, with the sprites by colour and
+  # the frame.
+  BLOB_PLACES = { red: [50, 50], green: [54, 53], white: [47, 55] }.freeze
+  BLOB_ENDS = { red: [100, 20], green: [100, 50], white: [100, 80] }.freeze
+  WHOLE_BLOB = 8 * 8
+
+  private def layered_blobs_program(declared:, stack:, &each_frame)
+    VBlank.game("LAYERTRAIL", consoles: [game_console]) do
+      screen :bitmap
+      layers(*stack)
+      declared.each { |color| image(:"blob_#{color}", "#" => color) { (["#" * 8] * 8).join("\n") } }
+      clear_screen :black # with three sprites, the 4 colours a Color shows in a square
+      blobs = declared.to_h { |color| [color, layer(color) { sprite :"blob_#{color}", at: BLOB_PLACES[color] }] }
+      frame = 0
+      game_loop do
+        frame += 1
+        instance_exec(blobs, frame, &each_frame) if each_frame
+        blobs.each_with_index { |(color, blob), nth| blob.move_to(*BLOB_ENDS[color]) if frame == 6 + nth }
+      end
+    end.program(console: game_console, variant: VBlank::Testing.variant)
+  end
 end
 
 # The `sprite` helper: a named image that moves around leaving no trail, repainted
@@ -150,6 +174,104 @@ class TestSprite < Minitest::Test
                  "a copy of the sprite behind was left in the overlap"
     assert_equal whole_sprite, count_color(screen, :green), "there is more than one green block"
     assert_equal whole_sprite, count_color(screen, :red), "there is more than one red block"
+  end
+
+  # The same in a game whose layers put the sprites in another order than they were declared in
+  # (SpriteGames#layered_blobs_program).
+  private def layered_blobs(frames:, **order, &each_frame)
+    game_player.run(layered_blobs_program(**order, &each_frame), frames: frames).screen
+  end
+
+  private def assert_whole_blobs(screen, colors, told = nil)
+    colors.each { |color| assert_equal WHOLE_BLOB, count_color(screen, color), ["pixels of #{color}", told].compact.join(", ") }
+  end
+
+  def test_overlapping_sprites_layered_against_their_declaration_leave_nothing_behind
+    screen = layered_blobs(declared: %i[red green], stack: %i[green red], frames: 12)
+
+    assert_equal Color.resolve(:black), screen.pixel(55, 54), "a piece of a sprite was left in the overlap"
+    assert_whole_blobs(screen, %i[red green])
+  end
+
+  def test_three_overlapping_sprites_leave_nothing_behind_whatever_order_they_are_declared_in
+    BLOB_PLACES.keys.permutation do |declared|
+      screen = layered_blobs(declared: declared, stack: %i[red green white], frames: 12)
+      assert_whole_blobs(screen, declared, "declared #{declared.join(", ")}")
+    end
+  end
+
+  def test_a_layered_sprite_hidden_and_shown_again_over_another_leaves_nothing_behind
+    hide_and_show = proc do |blobs, frame|
+      blobs[:red].hide if frame == 2
+      blobs[:red].show if frame == 4
+    end
+    away = layered_blobs(declared: %i[red green], stack: %i[green red], frames: 3, &hide_and_show)
+    assert_equal 0, count_color(away, :red), "the front sprite is hidden"
+    assert_whole_blobs(away, %i[green], "with the front one hidden")
+
+    screen = layered_blobs(declared: %i[red green], stack: %i[green red], frames: 12, &hide_and_show)
+    assert_whole_blobs(screen, %i[red green])
+  end
+
+  def test_the_sprite_in_the_front_layer_is_drawn_on_top_while_they_overlap
+    [1, 2, 5].each do |frames|
+      screen = layered_blobs(declared: %i[red white green], stack: %i[white green red], frames: frames)
+      assert_whole_blobs(screen, %i[red], "after #{frames} frames")
+      assert_equal Color.resolve(:green), screen.pixel(54, 60), "the middle one is over the back one"
+    end
+  end
+
+  # Clearing the screen takes the sprites off it, so what the setting up paints after that is under
+  # them, though a sprite of a layer behind was declared in between.
+  def test_a_wall_painted_after_a_clear_is_kept_under_layered_sprites
+    program = VBlank.game("LAYERWALL", consoles: [game_console]) do
+      screen :bitmap
+      layers :back, :front
+      image(:blob_red, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      image(:blob_green, "#" => :green) { (["#" * 8] * 8).join("\n") }
+      front = layer(:front) { sprite :blob_red, at: [50, 50] }
+      clear_screen :black
+      back = layer(:back) { sprite :blob_green, at: [54, 53] }
+      fill_rect 48, 50, 4, 4, :white
+      frame = 0
+      game_loop do
+        frame += 1
+        front.move_to(100, 20) if frame == 3
+        back.move_to(100, 50) if frame == 4
+      end
+    end.program(console: game_console, variant: VBlank::Testing.variant)
+    screen = game_player.run(program, frames: 8).screen
+
+    assert_equal 4 * 4, count_color(screen, :white), "the wall has a hole where the sprite stood"
+    assert_whole_blobs(screen, %i[red green])
+  end
+
+  # A scene's sprite is declared after the ones above the loop, and here goes behind both of them:
+  # one of the two is in no layer, and the order of those two is the one the whole game gives.
+  def test_a_scenes_layered_sprite_leaves_no_piece_of_the_ones_above_the_loop
+    program = VBlank.game("LAYERSCENE", consoles: [game_console]) do
+      screen :bitmap
+      layers :back, :front
+      %i[red green white].each { |color| image(:"blob_#{color}", "#" => color) { (["#" * 8] * 8).join("\n") } }
+      clear_screen :black
+      red = layer(:front) { sprite :blob_red, at: [50, 50] }
+      green = sprite :blob_green, at: [54, 53]
+      frame = 0
+      mode = 0
+      scene :only do
+        layer(:back) { sprite :blob_white, at: [100, 80] }
+      end
+      game_loop do
+        frame += 1
+        red.move_to(100, 20) if frame == 4
+        green.move_to(100, 50) if frame == 5
+        case mode
+        when 0 then call :only
+        end
+      end
+    end.program(console: game_console, variant: VBlank::Testing.variant)
+
+    assert_whole_blobs(game_player.run(program, frames: 10).screen, %i[red green white])
   end
 
   def test_steering_with_held_input_moves_the_sprite

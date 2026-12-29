@@ -26,4 +26,14 @@ class TestSpriteCartridge < Minitest::Test
     moved = (START[0] + BLOCK..200).any? { |x| v.pixel_is?(x, START[1] + 1, :red) }
     assert moved, "sprite not found to the right on hardware"
   end
+
+  def test_sprites_layered_against_their_declaration_leave_nothing_behind_on_the_console
+    program = layered_blobs_program(declared: %i[red white green], stack: %i[white green red])
+    rom = ROM.assemble(GBA.new.lower(program), title: "SPRLAYER", code: "BSPL", maker: "01")
+    v = assert_emulator_loads_rom(rom, frames: 20)
+    %i[red green white].each do |color|
+      shown = 240.times.sum { |x| 160.times.count { |y| v.pixel_is?(x, y, color) } }
+      assert_equal WHOLE_BLOB, shown, "pixels of #{color} on hardware"
+    end
+  end
 end
