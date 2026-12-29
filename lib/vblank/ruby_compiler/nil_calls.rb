@@ -513,6 +513,8 @@ module VBlank
       # a test of it changes what the call is given.
       def note_reads_refused_as_nil(node, receiver, name, arguments, keywords)
         written = node.respond_to?(:arguments) && node.arguments or return
+        return note_reads_into_drawn_fields(written.arguments, name, arguments) if receiver.is_a?(DrawnArray)
+
         positional = written.arguments.reject { |given| given.type == :keyword_hash_node }
         return unless positional.size == arguments.size
 
@@ -526,6 +528,50 @@ module VBlank
         return unless nil_argument_rule(node, receiver, name, arguments, keywords, &may_be_nil) == :refused
 
         reads.each { |site, _| @builder.nil_answers.note_refused_as_nil(site) }
+      end
+
+      # The calls that add a thing to an Array drawn as sprites.
+      DRAWN_ADDS = %i[<< push append].freeze
+
+      # A field of a thing drawn as a sprite takes no nil either, so a read written straight into
+      # one, where the thing is made on the line that adds it, is not tried as nil.
+      def note_reads_into_drawn_fields(written, name, arguments)
+        return unless DRAWN_ADDS.include?(name) && written.size == 1 && arguments.size == 1
+
+        making = written.first
+        return unless making.is_a?(Prism::CallNode) && made_by_struct_new?(arguments.first, making)
+
+        making.arguments&.arguments.to_a.flat_map { |field| values_passed_on(field) }.each do |value|
+          site = @unproven_reads[value] and @builder.nil_answers.note_refused_as_nil(site)
+        end
+      end
+
+      # Did the walk answer +node+ with a Struct's own `new`, what it is given going into the
+      # fields of +thing+? The thing keeps where it was made (Making#make_object), so one that a
+      # `new` of the game's own returns is made elsewhere.
+      def made_by_struct_new?(thing, node)
+        node.name == :new && thing.is_a?(Kinds::Made) && thing.kind < Struct && thing.sites.to_a.include?(making_site(node, thing.kind))
+      end
+
+      # The expressions +written+ can take its value from as it is: each keyword's, either side of
+      # an `if` or a `? :`, what brackets hold, or else itself.
+      def values_passed_on(written)
+        case written
+        when Prism::KeywordHashNode then keywords_kept(written).flat_map { |value| values_passed_on(value) }
+        when Prism::IfNode then values_passed_on(written.statements) + values_passed_on(written.subsequent)
+        when Prism::ElseNode then values_passed_on(written.statements)
+        when Prism::ParenthesesNode then values_passed_on(written.body)
+        when Prism::StatementsNode then values_passed_on(written.body.last)
+        when nil then []
+        else [written]
+        end
+      end
+
+      # The value of each keyword of +hash+ that nothing written after it can replace: Ruby keeps
+      # the last of a keyword written twice, and a `**` after one may hold it again.
+      def keywords_kept(hash)
+        pairs = hash.elements.reverse.take_while { |element| element.is_a?(Prism::AssocNode) }
+        pairs.uniq { |pair| pair.key.is_a?(Prism::SymbolNode) ? pair.key.unescaped : pair.key.slice }.map(&:value)
       end
 
       # The calls of an Array whose first argument is a place in it.

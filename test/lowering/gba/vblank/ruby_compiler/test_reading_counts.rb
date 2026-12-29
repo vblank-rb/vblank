@@ -9,6 +9,21 @@ require "stringio"
 # one has a reason to say: see the table of readings in
 # docs/plain-ruby-compiler/where-it-sits-and-build-speed.md.
 class TestReadingCounts < Minitest::Test
+  # A thing drawn as a sprite that carries a number besides where it is.
+  Walker = Struct.new(:x, :y, :health) { drawn_as :dot }
+
+  # The game's own code that puts a Walker in, as one with a keyword a caller may leave out does.
+  class Nursery
+    def initialize
+      @health = [3, 1, 2]
+      @walkers = Array.new(capacity: 4)
+    end
+
+    def put(kind, health: nil)
+      @walkers << Walker.new(x: kind * 10, y: 10, health: health.nil? ? @health[kind] : health)
+    end
+  end
+
   runs_on_the_main_ractor! # a trace on methods of the compiler
 
   # The readings and bodies of a build of +game+ from nothing.
@@ -78,6 +93,21 @@ class TestReadingCounts < Minitest::Test
     end
   end
 
+  # Walkers put in by a number worked out, so the read of their health can go past the end.
+  private def game_putting_reads_into_drawn_fields
+    VBlank.game("WALKERS", consoles: %i[gba]) do
+      screen :tiled
+      image(:dot, "#" => :red) { "########\n" * 8 }
+      nursery = Nursery.new
+      at = 0
+      game_loop do
+        at += 1
+        nursery.put(at % 5) if at % 60 == 1
+        nursery.put(at % 5, health: 5) if at % 90 == 1
+      end
+    end
+  end
+
   def test_the_names_a_game_has_beside_a_tables_do_not_add_to_what_is_read
     assert_equal([2, 100], counts(board(3)))
     assert_equal([2, 100], counts(board(30)))
@@ -92,5 +122,9 @@ class TestReadingCounts < Minitest::Test
 
   def test_reads_past_an_arrays_end_are_tried_as_nil_once_the_game_has_settled
     assert_equal([4, 19], counts(game_reading_past_the_end))
+  end
+
+  def test_a_read_written_into_a_drawn_field_is_not_tried_as_nil
+    assert_equal([2, 29], counts(game_putting_reads_into_drawn_fields))
   end
 end
