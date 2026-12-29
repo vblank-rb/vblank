@@ -41,6 +41,11 @@ module PS1SceneBudgets
     case scene
     when :draw_place_calls then boxes(size, sorted: true)
     when :draw_place_calls_as_written then boxes(size, sorted: false)
+    when :turned_draw_place_calls then boxes(size, sorted: true, turned: true)
+    when :shaded_draw_place_calls then boxes(size, sorted: true, shaded: true)
+    when :turned_shaded_draw_place_calls then boxes(size, sorted: true, turned: true, shaded: true)
+    when :turning_board then turning_board(size, lit: true)
+    when :turning_board_unlit then turning_board(size, lit: false)
     else faces(size, *FACE_ROWS.fetch(scene))
     end
   end
@@ -80,20 +85,62 @@ module PS1SceneBudgets
     end
   end
 
-  # +count+ boxes in a square, each drawn by a draw_place of its own.
-  def self.boxes(count, sorted:)
+  # +count+ boxes in a square, each drawn by a draw_place of its own, turning where +turned+,
+  # and lit by a shading where +shaded+.
+  def self.boxes(count, sorted:, turned: false, shaded: false)
     VBlank.build("BOXES", console: :ps1, out: StringIO.new, err: StringIO.new, profile: false) do
       screen :bitmap, tear_free: true
-      place(:box) { box size: 0.6, color: :red }
+      shading :dusk, colors: %i[black orange white], levels: [[0, 0, 0], [0, 1, 2]] if shaded
+      place(:box, shading: (:dusk if shaded)) { box size: 0.6, color: (shaded ? :white : :red) }
       eye = viewer :eye, at: [0.0, 7.0, -8.0]
       eye.look_at [0, 0, 0]
       across = Math.sqrt(count).ceil
       xs = Array.new(count) { |i| (i % across) - ((across - 1) / 2.0) }
       zs = Array.new(count) { |i| (i / across) - ((across - 1) / 2.0) }
+      # a viewer of its own, only to hold which way the boxes face
+      spin = viewer :spin, at: [0, 0, 0]
       game_loop do
         eye.orbit :left, around: [0.0, 0.0, 0.0], by: 0.5
+        spin.turn :right, by: 3 if turned
         clear_screen :black
-        xs.each_with_index { |x, k| draw_place :box, at: [x, 0.0, zs[k]], seen_by: eye, sorted: sorted }
+        way = turned ? spin.facing : nil
+        xs.each_with_index { |x, k| draw_place :box, at: [x, 0.0, zs[k]], facing: way, seen_by: eye, sorted: sorted }
+      end
+    end
+  end
+
+  # A board of checkers seen from a corner as the camera circles it, with +count+ pieces of twelve
+  # sides on it, each turning, lit as it turns where +lit+.
+  def self.turning_board(count, lit:)
+    VBlank.build("BOARD", console: :ps1, out: StringIO.new, err: StringIO.new, profile: false) do
+      screen :bitmap, tear_free: true
+      place :board do
+        box size: [8, 0.4, 8], at: [0, -0.2, 0], color: :orange
+        # the dark squares, flat on its top
+        8.times do |row|
+          8.times do |column|
+            next if (row + column).even?
+
+            left = column - 4
+            near = row - 4
+            face point(left, 0, near + 1), point(left + 1, 0, near + 1),
+                 point(left + 1, 0, near), point(left, 0, near), color: :gray
+          end
+        end
+      end
+      place(:piece) { disc radius: 0.4, height: 0.2, sides: 12, color: :red }
+      eye = viewer :eye, at: [-4, 6, -6]
+      eye.look_at [0, 0, 0]
+      spin = viewer :spin, at: [0, 0, 0]
+      game_loop do
+        eye.orbit :left, around: [0, 0, 0], by: 0.5
+        spin.turn :right, by: 3
+        clear_screen :black
+        draw_place :board, seen_by: eye
+        count.times do |k|
+          at = [(k % 8) - 3.5, 0, (k / 8) - 3.5]
+          draw_place :piece, at: at, facing: spin.facing, seen_by: eye, lit: lit
+        end
       end
     end
   end

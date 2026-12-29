@@ -18,7 +18,10 @@ module VBlank
           SceneBudget.new(:small_faces_in_perspective, "faces in perspective, about 15 pixels across", 450, 900),
           SceneBudget.new(:large_faces_in_perspective, "faces in perspective, about 45 pixels across", 40, 100),
           SceneBudget.new(:draw_place_calls, "`draw_place` calls with `at:`, each of a small `box`", 50, 100),
-          SceneBudget.new(:draw_place_calls_as_written, "the same calls with `sorted: false`", 80, 180)
+          SceneBudget.new(:draw_place_calls_as_written, "the same calls with `sorted: false`", 80, 180),
+          SceneBudget.new(:turned_draw_place_calls, "`draw_place` calls with `at:` and `facing:`, of the same `box`", 35, 70),
+          SceneBudget.new(:shaded_draw_place_calls, "`draw_place` calls with `at:`, each of a small `box` that a shading lights", 45, 90),
+          SceneBudget.new(:turned_shaded_draw_place_calls, "the same calls with `facing:`, all turned one way", 30, 60)
         ])
 
         def self.scene_budget_rows
@@ -148,8 +151,14 @@ module VBlank
             A straight face is a plain color in a place with no shading, or any face drawn with
             `perspective: :none`. A face in perspective has a picture or a shading and is drawn without that.
             Each row is a scene of one kind alone: a scene of two kinds shares the frame between them. A board
-            of 64 squares, 24 discs of 12 sides and a moving camera take under half a frame. `vblank profile`
-            tells what a game takes.
+            of 64 squares, 24 discs of 12 sides and a moving camera take under half a frame. When the 24 discs
+            turn one way, the same scene takes under two thirds of a frame.
+
+            A shape that `facing:` turns gets new light only when it faces a different way than the last shape
+            drawn of its place. Under a shading, boxes that each turn their own way take about twice the time
+            that they take with `lit: false`. With no shading, they take about a fifth more. To spend less time
+            on this, give the line `lit: false`. Then the light turns with the shape, and in a place with a
+            shading there is no light. `vblank profile` tells what a game takes.
           MARKDOWN
         end
       end
