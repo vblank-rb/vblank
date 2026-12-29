@@ -61,6 +61,14 @@ module VBlank
       POOL = "(?:_?[^_])+"
       POOL_NAME = /\A#{POOL}\z/
 
+      # What ends the name of the copy of a place that a turned, lit drawing draws
+      # (DSL::RelitPlace): a report calls it by the place's own name.
+      LIT_PLACE_END = "~lit"  # The lit copy of a place with no shading, which has the place's own points
+      SPLIT_PLACE_END = "~split"  # The lit copy of a place with a shading, which has points of its own
+
+      # The name the game gave the place that +place+ is, or is a lit copy of.
+      def self.written_place(place) = place.to_s.delete_suffix(LIT_PLACE_END).delete_suffix(SPLIT_PLACE_END)
+
       # What a report calls each of a pool's routines.
       POOL_JOBS = { remove: "removing an instance of pool :%s",
                     release_removed: "freeing the slots of pool :%s that a walk removed",
@@ -258,7 +266,11 @@ module VBlank
         # draws it (IR::PlaceDrawing).
         place_part: Kind.new(spelling: "__place_%{place}__%{part}", parts: { place: POOL, part: PLAIN },
                              words: lambda do |parts|
-                               "drawing place :#{parts[:place]}" if parts[:part] == "draw"
+                               verb = case parts[:part]
+                                      when "draw" then "drawing"
+                                      when "light", "light_toward", "light_sides" then "lighting"
+                                      end
+                               "#{verb} place :#{written_place(parts[:place])}" if verb
                              end),
         # The picture of one pixel that a face of a place in one color shows.
         color_face: Kind.new(spelling: "__color_face_%{color}", parts: { color: "\\d+" }, words: nil),
@@ -338,7 +350,7 @@ module VBlank
         when :canvas_part then "canvas :#{parts[:canvas]}"
         when :tile_pictures_part then "tile_pictures :#{parts[:group]}"
         when :draw_order then "draw_in_order ##{parts[:number]}"
-        when :place_part then "place :#{parts[:place]}"
+        when :place_part then "place :#{written_place(parts[:place])}"
         when :run_part then "the faces draw_place keeps to draw farthest first"
         when :start_list then "the copy start_over keeps of #{collection_words(parts[:list], arrays)}"
         when :fixed_faces then "an Array given to `draw_place` as faces:"

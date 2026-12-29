@@ -115,7 +115,18 @@ module VBlank
       Held = Data.define(:slots, :point_lights, :faces)
 
       # The name of +part+ of place +place+ (a table, a list, a variable or a routine).
-      def self.name_of(place, part) = Messages::MadeNames.make(:place_part, place: place, part: part)
+      # The lit copy of a place with no shading (DSL::RelitPlace) has the same points, so it has no
+      # table of them, and no list of corners, of its own: its names for them are the place's.
+      def self.name_of(place, part)
+        place = place.to_s.delete_suffix(Messages::MadeNames::LIT_PLACE_END) if PARTS_SHARED_WITH_LIT_COPY.include?(part)
+        Messages::MadeNames.make(:place_part, place: place, part: part)
+      end
+
+      # The table of a place's points, and the list the corners of one face are in while it is
+      # filled. The lists a drawing keeps about each point (.seen, .codes) are not shared, though
+      # the points are: a point's entry is marked with the count of the drawings of one copy, and
+      # one face's four marks are tested at once on the rule that none is past that count.
+      PARTS_SHARED_WITH_LIT_COPY = %i[points corners].freeze
 
       # +place+ is the place's name, +faces+ and +points+ how many it has, and +pictures+ the
       # pictures it can show, in order: a face's slot holds how far its picture is along these

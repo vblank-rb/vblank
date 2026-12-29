@@ -99,13 +99,15 @@ module VBlank
                      active kept expired lo dx dy dz across reach big small grown middled stored snapshot_top].freeze
 
       # +faces+ and +things+ are the most a run holds; +viewer_parts+ how many numbers a viewer
-      # is; and +snapshot+ the most words a shape's copied lists take.
-      def initialize(faces:, things:, viewer_parts:, snapshot: 0)
+      # is; +snapshot+ the most words a shape's copied lists take; and +light_parts+ how many
+      # numbers of light are kept with a shape whose sides are set as it is drawn.
+      def initialize(faces:, things:, viewer_parts:, snapshot: 0, light_parts: 0)
         @faces = faces
         @things = things
         @viewer_parts = viewer_parts
         @snapshot = snapshot
-        @roomy_lists = [*FACE_LISTS.keys, :corners, :snapshots].map { name(_1) }
+        @light_parts = light_parts
+        @roomy_lists = [*FACE_LISTS.keys, :corners, :snapshots, :lights].map { name(_1) }
       end
 
       def self.name_of(part) = Messages::MadeNames.make(:run_part, part: part)
@@ -138,7 +140,7 @@ module VBlank
            [name(:corners), @faces * KEPT_WORDS_PER_FACE, :word],
            [name(:digits), [LOW_DIGITS, HIGH_DIGITS, KEY_DIGITS, @things].max, :half],
            [filled_list, Nodes::FillFace::MOST_CORNERS * CORNER_NUMBERS, :word]] +
-          snapshot_lists
+          snapshot_lists + light_lists
       end
 
       def variables = VARIABLES.map { |part| name(part) }
@@ -157,6 +159,9 @@ module VBlank
       # The kept viewer's +part+th number of the shape being drawn.
       def kept_viewer(part) = item(:viewers, Build.binop(:+, Build.binop(:*, var(:thing), @viewer_parts), part))
 
+      # The kept light's +part+th number of the shape being drawn.
+      def kept_light(part) = item(:lights, Build.binop(:+, Build.binop(:*, var(:thing), @light_parts), part))
+
       # The kept window's +edge+ of the shape being drawn.
       def kept_clip(edge) = item(edge, var(:thing))
 
@@ -172,8 +177,9 @@ module VBlank
       # A shape joining the run at its line, the +line+th of the run's lines, filled the way
       # numbered +fill+: the +viewer+ (values) its drawing was handed, the window +edges+ (values,
       # left, top, right and bottom), its ball's +middle+ (three values) and +radius+ (a value),
-      # the +eye+ the shapes are seen from (three values) and the lists to copy, +copied+ (names).
-      def record_statements(line:, fill:, viewer:, edges:, middle:, radius:, eye:, copied:)
+      # the +eye+ the shapes are seen from (three values), the lists to copy, +copied+ (names),
+      # and the numbers of +light+ to keep (values).
+      def record_statements(line:, fill:, viewer:, edges:, middle:, radius:, eye:, copied:, light: [])
         here = var(:things)
         first = Build.if_(Build.binop(:==, here, 0),
                           *AXES.zip(eye).map { |axis, value| Build.set(name(:"eye_#{axis}"), value) },
@@ -188,6 +194,9 @@ module VBlank
          *AXES.zip(middle).map { |axis, value| set_item(:"middle_#{axis}", here, value) },
          set_item(:radius, here, radius),
          set_item(:snapshot_at, here, var(:snapshot_top)),
+         *light.each_with_index.map do |value, part|
+           Build.list_set(name(:lights), Build.binop(:+, Build.binop(:*, here, @light_parts), part), value)
+         end,
          *copied.flat_map { |list| copy_statements(list) },
          Build.add(name(:things), 1)]
       end
@@ -259,6 +268,12 @@ module VBlank
       end
 
       private
+
+      def light_lists
+        return [] if @light_parts.zero?
+
+        [[name(:lights), @things * @light_parts, :word]]
+      end
 
       def snapshot_lists
         return [] if @snapshot.zero?

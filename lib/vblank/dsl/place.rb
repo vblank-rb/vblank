@@ -65,6 +65,9 @@ module VBlank
       # The most of a value's inspect a refusal shows.
       INSPECT_LENGTH = 60 # :nodoc:
 
+      # A whole fraction of sixteen bits, to give a light already worked out as one.
+      ONE_AS_FRACTION = (1 << Fraction::DEFAULT_BITS).to_f # :nodoc:
+
       # +name+ is the place's name, +images+ each declared picture's [width, height] by name,
       # +shaded+ whether a shading lights the place, and +light_steps+ how many steps a shape's
       # color is darkened in where none does. The block gives the name of the picture of one pixel
@@ -79,6 +82,7 @@ module VBlank
         @faces = []
         @listed_pictures = []
         @color_pictures = []
+        @shape_faces = {}
         @point_label = POINT_LABEL
         @face_label = FACE_LABEL
       end
@@ -101,6 +105,35 @@ module VBlank
       # picture of each color a face has. A color's slot comes after them, so a face in one color
       # changes no picture's number.
       def drawn_pictures = @listed_pictures + @color_pictures # :nodoc:
+
+      # The pictures of one pixel its faces in one color show.
+      attr_reader :color_pictures # :nodoc:
+
+      # How many slots its faces show pictures through.
+      def slot_count = drawn_pictures.length # :nodoc:
+
+      # A face the light of a shape is on: its color (nil for a face with a picture) and the way
+      # the light reads it looking, one for the whole face where nothing shades the place, and
+      # one for each corner where a shading does (IR::ShapeLight).
+      ShapeFace = Data.define(:color, :ways) # :nodoc:
+
+      # The faces the light of a shape is on, each a ShapeFace by the face's number.
+      attr_reader :shape_faces # :nodoc:
+
+      # The copy of the place that a turned, lit drawing draws (RelitPlace), or nil for a place
+      # no light of a shape is on.
+      def relit # :nodoc:
+        return if from_pack? || @shape_faces.empty?
+
+        RelitPlace.new(self, light_steps: @light_steps, &@one_color_picture)
+      end
+
+      # The name the game gave the place.
+      def written_name = @name # :nodoc:
+
+      # The slot from which every slot shows only pictures of one pixel, where the build knows
+      # that (RelitPlace).
+      def one_pixel_slots_from = nil # :nodoc:
 
       # The shading the place is lit by (`place :mine, shading: :fade`), or nil.
       attr_accessor :shading # :nodoc:
@@ -225,7 +258,8 @@ module VBlank
       # given and its other sides are darker. In a place with a shading, that is the light of each
       # corner, as `face ..., light:` gives it, and the shading says what each color becomes. In a
       # place with none, each face's color is darkened when the place is made, and a picture is
-      # shown as it is. The light stays with the shape, so it turns with a shape drawn turned.
+      # shown as it is. The light stays where it is: a shape drawn turned (`draw_place ...,
+      # facing:`) is lit by the way its sides face now.
       #
       # Returns the numbers of its faces, which `draw_place ..., faces:` takes to draw them alone.
       def box(size:, at: MIDDLE, color: nil, picture: nil, lit: true)
@@ -636,17 +670,27 @@ module VBlank
         numbers = shape.points.map { |spot| point(*spot) }
         shape.sides.map do |side|
           corners = side.corners.map { |k| numbers[k] }
-          light = lit && @shaded ? side.normals.map { |normal| Shapes.light_level(normal) } : 1.0
+          ways = lit && @shaded ? side.normals.map { |normal| IR::ShapeLight.direction(normal) } : nil
+          light = ways ? ways.map { |way| IR::ShapeLight.corner_light(way) / ONE_AS_FRACTION } : 1.0
+          ways += [ways.last] if ways && ways.length == 3
           if picture && (color.nil? || side.part == :cap)
             spots = side.spots.map { |across, down| [across * width, down * height] }
-            face(*corners, picture: picture, on_picture: spots, light: light)
+            number = face(*corners, picture: picture, on_picture: spots, light: light)
           else
-            shown = lit && !@shaded ? Shapes.lit_color(color, side.normals, @light_steps) : color
-            add_color_face(corners, shown, light, made_by_light: shown != color)
+            ways = [Shapes.side_direction(side.normals)] if lit && !@shaded
+            shown = lit && !@shaded ? lit_color(color, ways.first) : color
+            number = add_color_face(corners, shown, light, made_by_light: shown != color)
           end
+          @shape_faces[number] = ShapeFace.new(color: (color unless @shaded), ways: ways) if ways
+          number
         end
       ensure
         @point_label, @face_label = outer_labels
+      end
+
+      # +color+ as a flat side looking +way+ shows it with no shading.
+      def lit_color(color, way)
+        IR::ShapeLight.shade(color, IR::ShapeLight.step(IR::ShapeLight.level(way), @light_steps), @light_steps)
       end
 
       # The [width, height] of a shape's +picture+, named as a face names one.

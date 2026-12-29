@@ -140,11 +140,11 @@ draw_place :piece, at: [x, 0.0, z], seen_by: eye
   when the game is built. To move a shape as the game runs, make a place of it alone and draw it
   with `draw_place ..., at:, facing:` (below). The shape's own `at:` is then counted from the
   spot that the drawing gives.
-- **A shape is lit as it is made**, from above, a little to the left of the near side and in
+- **A shape is lit** from above, a little to the left of the near side and in
   front. Its top is its color as given, so it matches a face written by hand in that color. The
   near side is darker, then the left, the right, the far side and the bottom, and none is black.
   `lit: false` shows every side in its color as given.
-  - In a place **with no shading**, each face's color is darkened when the place is made, in steps
+  - In a place **with no shading**, each face's color is darkened, in steps
     of brightness. The Game Boy Advance has eight, so a ball takes at most seven shades of its color,
     the color as given among them, from the screen's 256. The PlayStation has 32, one for each level
     of a color. A picture is shown as it is. A disc with `picture:` and `color:` has a darkened side
@@ -152,8 +152,14 @@ draw_place :piece, at: [x, 0.0, z], seen_by: eye
   - In a place **with a shading** (below), the light is each corner's `light:`, smooth over a ball
     and round a disc's side, and sharp at a box's edges. Pictures are lit the same way. The shading
     says what each color becomes, so a color that is not in the shading's `colors:` is not darkened.
-  - The light stays with the shape, and nothing lights it while the game runs: a shape drawn turned
-    with `facing:` turns its light with it.
+  - **The light stays where it is while a shape turns.** A shape drawn turned with `facing:` is lit by
+    the way its sides face now, so a crate that turns shows each side brighten and darken as it comes
+    round. What the light of a shape is not on turns as it looks: a face written by hand, a shape or
+    a drawing with `lit: false`, and a picture in a place with no shading. Setting the light costs a
+    little, a side at a time, when a shape faces a different way than the last one drawn of its place,
+    and on every draw where the game adds point lights to a place with a shading. `lit: false` on the
+    line costs less. The light then turns with the shape, and in a place with a shading there is
+    no light.
 - Each one **gives back the numbers of its faces**, which `draw_place ..., faces:` takes, to draw
   one shape of a place alone.
 - A shape's faces look outward, and each shape is drawn whole from any side. **In a place drawn on

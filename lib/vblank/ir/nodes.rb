@@ -1164,6 +1164,11 @@ module VBlank
       #                   (IR::PlaceRun), rather than filling them
       #   +depth_points+  for +keeps+, the table of the four points each face takes its depth
       #                   from, or nil where each takes its own four
+      #   +one_pixel_slots_from+
+      #                   the number of the first slot from which every slot shows only pictures
+      #                   of one pixel, and only those are written at a slot worked out as the
+      #                   game runs (a copy whose shapes are lit as they turn,
+      #                   DSL::RelitPlace); nil where no slot is so
       class DrawPlace
         include Node
         kind :draw_place
@@ -1171,7 +1176,7 @@ module VBlank
         operands place: :name, viewer: :name, area: :list, perspective: :option, near: :int, view_angle: :int,
                  both_sides: :flag, lit: :flag, faces: :name, window: :list, at: :list, facing: :list,
                  pictures: :list, shading: :name, point_lights: :name, faces_used: :name, in_run: :flag,
-                 slots: :name, from_run: :flag, keeps: :flag, depth_points: :name
+                 slots: :name, from_run: :flag, keeps: :flag, depth_points: :name, one_pixel_slots_from: :int
         accesses_nothing
 
         # The view the place is drawn into (PlaceDrawing::View).

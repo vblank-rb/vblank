@@ -167,7 +167,7 @@ module VBlank
         distinct = colors_drawn_in(roots).uniq # first-seen order, deduped by resolved value
         extra = apart.map(&:slot_key).uniq.size
         needed = (distinct + [BLACK]).uniq.size + extra # one slot per color, plus reserved black
-        raise Overflow, overflow_message(distinct.size + extra) if needed > CAPACITY
+        raise Overflow, overflow_message(distinct.size + extra, from_light: colors_only_light_draws(roots, distinct)) if needed > CAPACITY
 
         # value(15-bit) => slot. Black goes in first so it lands at 0; the rest take
         # slots in first-seen order.
@@ -357,6 +357,25 @@ module VBlank
         names.uniq
       end
 
+      # How many of +distinct+ are on the screen only because of the light of a shape: colors its
+      # pictures hold and nothing else +roots+ draw does.
+      def colors_only_light_draws(roots, distinct)
+        lit, others = roots.flat_map { |root| root.walk.to_a }.partition do |node|
+          node.kind == :bitmap && lit_shape_picture?(node.name)
+        end
+        from_light = []
+        lit.each { |node| collect_bitmap(node, from_light) }
+        return 0 if from_light.empty?
+
+        elsewhere = []
+        others.each do |node|
+          next collect_bitmap(node, elsewhere) if node.kind == :bitmap
+
+          node.drawn_colors.each { |color| elsewhere << Graphics::Color.resolve(color) }
+        end
+        (distinct & (from_light - elsewhere - [BLACK])).size
+      end
+
       # A bitmap's pixels are already resolved BGR555 halfwords. Its transparent
       # pixels mean "don't draw" rather than a color, so they don't need a slot —
       # skip them before masking (the transparent marker sets a bit a real color
@@ -435,11 +454,21 @@ module VBlank
           "list. Give one list to all of them."
       end
 
-      def overflow_message(count)
+      def overflow_message(count, from_light: 0)
+        return light_overflow_message(count, from_light) if from_light.positive?
+
         "This program uses #{count} distinct colors, but the double-buffered display " \
           "shows at most #{CAPACITY} at once (one slot is reserved for a black background, " \
           "leaving #{CAPACITY - 1} for your colors). Reuse colors where you can, or switch to " \
           "the single-buffered screen with `screen :bitmap` (which allows thousands of colors)."
+      end
+
+      # A place needs the screen that does not tear, so the other screen is no way out here.
+      def light_overflow_message(count, from_light)
+        "This program uses #{count} distinct colors. A screen that does not tear shows at most " \
+          "#{CAPACITY - 1} of them, and a black background. The light of shapes turned with `facing:` " \
+          "makes #{from_light} of them. It draws each color of such a shape in darker steps. To fix this, " \
+          "give their `draw_place` lines `lit: false`, or use fewer colors."
       end
     end
   end

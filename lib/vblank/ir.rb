@@ -31,6 +31,7 @@ require_relative "ir/picked_tile"           # A tile picked as the program runs,
 require_relative "ir/save_list_moves"       # A whole list moved to or from save memory, as the loops it stands for
 require_relative "ir/list_packing"          # A list's items written into a list of bytes, as the loops it stands for
 require_relative "ir/depth_slots"          # Which slot of 2,048 a depth falls in, the order faces are drawn in
+require_relative "ir/shape_light"          # The light of a place's shapes, at build time and as the game runs
 require_relative "ir/place_drawing"        # How a place made of flat faces is drawn, as statements every target runs
 require_relative "ir/place_run"            # The faces of shapes drawn one after another, drawn farthest first
 require_relative "ir/run_sharing"          # Which drawings of shapes can share a run, and how many faces it holds

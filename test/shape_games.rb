@@ -20,11 +20,30 @@ module ShapeGames
                                   below: { at: [0.0, -5.0, 0.0], turn: [:up, 90] }
                                 })
 
+  # A shape's own arrows: as it was declared, turned by quarters about its upright, and tipped a
+  # quarter toward the viewer and away.
+  AS_DECLARED = Ractor.make_shareable({ right: [1, 0, 0], up: [0, 1, 0], ahead: [0, 0, 1] })
+  QUARTER_TURNS = Ractor.make_shareable([
+    AS_DECLARED,
+    { right: [0, 0, -1], up: [0, 1, 0], ahead: [1, 0, 0] },
+    { right: [-1, 0, 0], up: [0, 1, 0], ahead: [0, 0, -1] },
+    { right: [0, 0, 1], up: [0, 1, 0], ahead: [-1, 0, 0] },
+    { right: [1, 0, 0], up: [0, 0, -1], ahead: [0, 1, 0] },
+    { right: [1, 0, 0], up: [0, 0, 1], ahead: [0, -1, 0] }
+  ])
+
+  # A quarter turn about each of a shape's own arrows: ahead, up and right. The way to the light,
+  # three numbers along those arrows, keeps the number of the arrow turned about.
+  TURNS_ABOUT_EACH_ARROW = Ractor.make_shareable([
+    { right: [0, 1, 0], up: [-1, 0, 0], ahead: [0, 0, 1] }, QUARTER_TURNS[1], QUARTER_TURNS[4]
+  ])
+
   # A game drawing one place, :thing, whose block is +shapes+, every pass, from +at+ turned by
   # +turn+ ([:left, 90]). The picture :tile is every pixel its own colour. +faces+ picks, from what
   # the block gives back, the faces to draw. With +shading+, the place is lit by a shading of white
-  # and three darker colours (PlaceGames::SHADES).
-  def self.seen(at: [0.0, 0.0, -5.0], turn: nil, faces: nil, shading: false, &shapes)
+  # and three darker colours (PlaceGames::SHADES). +facing+ turns the shape to those arrows, and
+  # +lit+ false draws it asking for no light.
+  def self.seen(at: [0.0, 0.0, -5.0], turn: nil, faces: nil, shading: false, facing: nil, lit: true, &shapes)
     builder = VBlank::Builder.new
     builder.instance_eval do
       screen :bitmap, tear_free: true
@@ -39,9 +58,9 @@ module ShapeGames
       game_loop do
         clear_screen :black
         if drawn
-          draw_place :thing, seen_by: eye, faces: drawn
+          draw_place :thing, seen_by: eye, faces: drawn, facing: facing, lit: lit
         else
-          draw_place :thing, seen_by: eye
+          draw_place :thing, seen_by: eye, facing: facing, lit: lit
         end
       end
     end
@@ -50,8 +69,119 @@ module ShapeGames
   end
 
   # The same from one of VIEWS.
-  def self.seen_from(view, faces: nil, shading: false, &shapes)
-    seen(**VIEWS.fetch(view), faces: faces, shading: shading, &shapes)
+  def self.seen_from(view, faces: nil, shading: false, facing: nil, &shapes)
+    seen(**VIEWS.fetch(view), faces: faces, shading: shading, facing: facing, &shapes)
+  end
+
+  # Two boxes, five ahead of the viewer and a whole and a half either side, each turned its own
+  # way, drawn one after the other so that they are sorted together.
+  def self.turned_pair(left_facing, right_facing, shading: false)
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap, tear_free: true
+      shading(:fade, colors: PlaceGames::SHADES, levels: PlaceGames::SHADE_LEVELS) if shading
+      place(:thing, shading: (:fade if shading)) { box size: 1.0, color: (shading ? :white : :red) }
+      eye = viewer :eye, at: [0.0, 0.0, -5.0]
+      game_loop do
+        clear_screen :black
+        draw_place :thing, seen_by: eye, at: [-1.5, 0.0, 0.0], facing: left_facing
+        draw_place :thing, seen_by: eye, at: [1.5, 0.0, 0.0], facing: right_facing
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  # A disc with a picture on its top and bottom, in a color round its side, seen from above and
+  # turned a quarter. The game points the picture's slot at another, all white.
+  def self.turned_disc_given_another_picture
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap, tear_free: true
+      image :tile, width: 8, height: 8, data: PlaceGames::TILE
+      image :white, width: 8, height: 8, data: [:white] * 64
+      place(:thing, pictures: %i[tile white]) { disc radius: 1.0, height: 0.2, picture: :tile, color: :red }
+      eye = viewer :eye, at: [0.0, 4.0, 0.0]
+      eye.turn :down, by: 90
+      game_loop do
+        change_picture :thing, slot: :tile, to: :white
+        clear_screen :black
+        draw_place :thing, seen_by: eye, facing: QUARTER_TURNS[1]
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  # Two discs with a picture on top, seen from above and in front, each turned its own way, the
+  # game pointing the picture's slot at another before each. With +sorted+ they wait to be drawn
+  # farthest first; without, each is drawn where the game writes it. With +shading+, the place is
+  # lit by one, and the side of each disc is white.
+  def self.turned_discs_given_a_picture_each(sorted:, shading: false)
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap, tear_free: true
+      image :tile, width: 8, height: 8, data: PlaceGames::TILE
+      image :white, width: 8, height: 8, data: [:white] * 64
+      shading(:fade, colors: PlaceGames::SHADES, levels: PlaceGames::SHADE_LEVELS) if shading
+      place(:thing, shading: (:fade if shading), pictures: %i[tile white]) do
+        disc radius: 1.0, height: 0.6, picture: :tile, color: (shading ? :white : :red)
+      end
+      eye = viewer :eye, at: [0.0, 3.5, -3.5]
+      eye.turn :down, by: 45
+      game_loop do
+        clear_screen :black
+        change_picture :thing, slot: :tile, to: :white
+        draw_place :thing, seen_by: eye, at: [-1.3, 0.0, 0.0], facing: AS_DECLARED, sorted: sorted
+        change_picture :thing, slot: :tile, to: :tile
+        draw_place :thing, seen_by: eye, at: [1.3, 0.0, 0.0], facing: QUARTER_TURNS[4], sorted: sorted
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  # A white box under a shading, turned half way and seen from below, where it is darkest, the
+  # game adding all the light there is to each of its eight points.
+  def self.turned_box_with_point_lights
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap, tear_free: true
+      shading(:fade, colors: PlaceGames::SHADES, levels: PlaceGames::SHADE_LEVELS)
+      box = place(:thing, shading: :fade) { box size: 2.0, color: :white }
+      eye = viewer :eye, at: [0.0, -5.0, 0.0]
+      eye.turn :up, by: 90
+      game_loop do
+        8.times { |point| box.point_lights[point] = 1.0 }
+        clear_screen :black
+        draw_place :thing, seen_by: eye, facing: QUARTER_TURNS[2]
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  # Two boxes drawn in one pass, seen from above and in front, the first as declared and the
+  # second turned to +facing+. With +twice+ both are one place; without, each is a place of its own.
+  def self.box_as_declared_and_turned(facing, twice:, shading:)
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap, tear_free: true
+      shading(:fade, colors: PlaceGames::SHADES, levels: PlaceGames::SHADE_LEVELS) if shading
+      first, second = twice ? %i[thing thing] : %i[thing other]
+      [first, second].uniq.each do |name|
+        place(name, shading: (:fade if shading)) { box size: 1.4, color: (shading ? :white : :red) }
+      end
+      eye = viewer :eye, at: [0.0, 3.5, -3.5]
+      eye.turn :down, by: 45
+      game_loop do
+        clear_screen :black
+        draw_place first, seen_by: eye, at: [-1.3, 0.0, 0.0], facing: AS_DECLARED
+        draw_place second, seen_by: eye, at: [1.3, 0.0, 0.0], facing: facing
+      end
+    end
+    builder.finalize_program
+    builder.program
   end
 
   # A game drawing a box of one whole each way, four ahead of the viewer, `at:` an Array: one
@@ -74,6 +204,118 @@ module ShapeGames
           spot[0] = 1.0 if passes >= 1
           draw_place :thing, seen_by: eye, at: spot
         end
+        passes += 1
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  # A white box under a shading, seen from below and turned half way. From the third pass the game
+  # adds all the light there is to each of its eight points.
+  def self.point_lights_added_from_the_third_pass
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap, tear_free: true
+      shading :fade, colors: PlaceGames::SHADES, levels: PlaceGames::SHADE_LEVELS
+      crate = place(:thing, shading: :fade) { box size: 2.0, color: :white }
+      eye = viewer :eye, at: [0.0, -5.0, 0.0]
+      eye.turn :up, by: 90
+      passes = 0
+      game_loop do
+        passes += 1
+        8.times { |point| crate.point_lights[point] = 1.0 } if passes >= 3
+        clear_screen :black
+        draw_place :thing, seen_by: eye, facing: QUARTER_TURNS[2]
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  # A disc turned one way, seen from above. From the third pass the game points the slot of the
+  # picture on its top at another, all white.
+  def self.picture_changed_from_the_third_pass
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap, tear_free: true
+      image :tile, width: 8, height: 8, data: PlaceGames::TILE
+      image :white, width: 8, height: 8, data: [:white] * 64
+      place(:thing, pictures: %i[tile white]) { disc radius: 1.0, height: 0.2, picture: :tile, color: :red }
+      eye = viewer :eye, at: [0.0, 4.0, 0.0]
+      eye.turn :down, by: 90
+      passes = 0
+      game_loop do
+        passes += 1
+        change_picture :thing, slot: :tile, to: :white if passes >= 3
+        clear_screen :black
+        draw_place :thing, seen_by: eye, facing: QUARTER_TURNS[1]
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  # A box drawn at each of +spots+ in one pass, a spot's facing with it, nil for a box not turned.
+  def self.boxes_drawn(spots)
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap, tear_free: true
+      place(:thing) { box size: 1.6, color: :red }
+      eye = viewer :eye, at: [0.0, 0.0, -6.0]
+      game_loop do
+        clear_screen :black
+        spots.each { |spot, facing| draw_place :thing, seen_by: eye, at: spot, facing: facing }
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  # One box that two scenes draw, each turned its own way: the front scene for two passes, the
+  # side scene for two, then the front one again.
+  def self.one_box_turned_by_two_scenes
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap, tear_free: true
+      place(:thing) { box size: 1.6, color: :red }
+      eye = viewer :eye, at: [0.0, 0.0, -5.0]
+      passes = 0
+      mode = :front
+      scene :front do
+        draw_place :thing, seen_by: eye, facing: AS_DECLARED
+      end
+      scene :side do
+        draw_place :thing, seen_by: eye, facing: QUARTER_TURNS[1]
+      end
+      game_loop do
+        passes += 1
+        mode = :side if passes == 3
+        mode = :front if passes == 5
+        clear_screen :black
+        call mode
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  # A box turned one way in a part of the game that starts over on the third pass.
+  def self.turned_box_in_a_part_that_starts_over
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap, tear_free: true
+      part :play
+      place(:thing) { box size: 1.6, color: :red }
+      eye = viewer :eye, at: [0.0, 0.0, -5.0]
+      passes = 0
+      part :clock
+      ticks = 0
+      game_loop do
+        ticks += 1
+        start_over :play if ticks == 3
+        clear_screen :black
+        draw_place :thing, seen_by: eye, facing: QUARTER_TURNS[1]
         passes += 1
       end
     end
@@ -312,7 +554,168 @@ module ShapeGames
       assert_colors screen, shown(:green), [[90, 80], [150, 80], [120, 50], [120, 110]]
     end
 
-    private def picture(program) = game_player.run(program, frames: 2).screen
+    # Turned any quarter way or tipped, a cube is in the same space as it was, and it is the same
+    # picture: the light stays where it is while the shape turns under it.
+    def test_the_light_stays_where_it_is_while_a_box_turns
+      [false, true].each do |shading|
+        %i[front left].each do |view|
+          box = proc { box size: 2.0, color: :white }
+          unturned = every_pixel(picture(ShapeGames.seen_from(view, shading: shading, &box)))
+
+          ShapeGames::QUARTER_TURNS.each do |facing|
+            turned = picture(ShapeGames.seen_from(view, shading: shading, facing: facing, &box))
+
+            assert_equal unturned, every_pixel(turned), "turned to #{facing} from #{view}, shading: #{shading}"
+          end
+        end
+      end
+    end
+
+    # A ball turned half way is the same ball, so it is lit where the unturned one is.
+    def test_the_light_stays_where_it_is_while_a_ball_turns
+      spots = [[100, 80], [140, 80], [120, 60], [120, 100]]
+      [false, true].each do |shading|
+        lit = lambda do |facing|
+          screen = picture(ShapeGames.seen(shading: shading, facing: facing) { ball radius: 1.5, color: :white })
+          spots.map { |x, y| screen.pixel(x, y) & 0x1F }
+        end
+        turned = lit.call(ShapeGames::QUARTER_TURNS[2])
+
+        assert_equal lit.call(nil), turned, "shading: #{shading}"
+        assert_operator turned[2], :>, turned[3], "its top is brighter than its bottom, shading: #{shading}"
+      end
+    end
+
+    def test_a_turned_shape_shows_the_picture_the_game_points_its_slot_at
+      screen = picture(ShapeGames.turned_disc_given_another_picture)
+
+      assert_equal shown(:white), screen.pixel(120, 80)
+    end
+
+    def test_the_games_point_lights_add_to_the_light_of_a_turned_shape
+      unlit_by_the_game = picture(ShapeGames.seen_from(:below, shading: true) { box size: 2.0, color: :white })
+      screen = picture(ShapeGames.turned_box_with_point_lights)
+
+      refute_equal shown(:white), unlit_by_the_game.pixel(120, 80), "the bottom is darker without the game's light"
+      assert_equal shown(:white), screen.pixel(120, 80)
+    end
+
+    # A shape facing as it was declared is the same picture as one not turned at all.
+    def test_a_shape_facing_as_declared_is_lit_as_it_is_unturned
+      shapes = { box: proc { box size: 2.0, color: :white },
+                 disc: proc { disc radius: 1.2, height: 1.0, color: :white },
+                 ball: proc { ball radius: 1.5, color: :white } }
+
+      shapes.each do |name, shape|
+        [false, true].each do |shading|
+          %i[front above left].each do |view|
+            plain = picture(ShapeGames.seen_from(view, shading: shading, &shape))
+            turned = picture(ShapeGames.seen_from(view, shading: shading, facing: ShapeGames::AS_DECLARED, &shape))
+
+            assert_equal every_pixel(plain), every_pixel(turned), "the #{name} from #{view}, shading: #{shading}"
+          end
+        end
+      end
+    end
+
+    # Each shape sorted with others keeps the light it had where the game drew it.
+    def test_each_of_two_sorted_shapes_keeps_its_own_light
+      [false, true].each do |shading|
+        color = shading ? :white : :red
+        near = picture(ShapeGames.seen(shading: shading) { box size: 1.0, color: color }).pixel(120, 80)
+        screen = picture(ShapeGames.turned_pair(ShapeGames::QUARTER_TURNS[1], ShapeGames::QUARTER_TURNS[4], shading: shading))
+
+        assert_equal [near, near], [screen.pixel(84, 80), screen.pixel(156, 80)], "shading: #{shading}"
+      end
+    end
+
+    # The game points a slot somewhere else between two shapes that wait to be sorted: each is
+    # drawn with its own picture and its own light, as it is where it is drawn at once.
+    def test_sorted_shapes_the_game_points_slots_for_are_drawn_as_one_by_one
+      [false, true].each do |shading|
+        one_by_one, together = [false, true].map do |sorted|
+          picture(ShapeGames.turned_discs_given_a_picture_each(sorted: sorted, shading: shading))
+        end
+
+        assert_equal shown(:white), together.pixel(68, 70), "the first disc's top shows the picture set for it, shading: #{shading}"
+        assert_equal every_pixel(one_by_one), every_pixel(together), "shading: #{shading}"
+      end
+    end
+
+    # A shape's sides are set again only when the way to the light differs from the one they were
+    # last set for. Each turn here leaves one of its three numbers as it was.
+    def test_a_shape_drawn_twice_in_a_pass_is_lit_for_each_way_it_is_turned
+      ShapeGames::TURNS_ABOUT_EACH_ARROW.product([false, true]).each do |facing, shading|
+        apart, twice = [false, true].map do |twice|
+          every_pixel(picture(ShapeGames.box_as_declared_and_turned(facing, twice: twice, shading: shading)))
+        end
+
+        assert_equal apart, twice, "#{facing}, shading: #{shading}"
+      end
+    end
+
+    # A face the game wrote by hand, a shape told not to be lit, a drawing that asks for no light
+    # and a picture on a shape with no shading each look the same whichever way they are turned.
+    def test_what_is_not_lit_by_the_shape_turns_as_it_is
+      half = ShapeGames::QUARTER_TURNS[2]
+      flat = picture(ShapeGames.seen(facing: half) { box size: 2.0, color: :red, lit: false })
+      written = picture(ShapeGames.seen(facing: half) do
+        face point(1.0, 1.0, 1.0), point(-1.0, 1.0, 1.0), point(-1.0, -1.0, 1.0), point(1.0, -1.0, 1.0), color: :green
+      end)
+      unasked = picture(ShapeGames.seen(facing: half, lit: false) { box size: 2.0, color: :red })
+      far = picture(ShapeGames.seen_from(:back) { box size: 2.0, color: :red })
+      pictured = picture(ShapeGames.seen(facing: half) { box size: 2.0, picture: :tile })
+
+      assert_equal shown(:red), flat.pixel(120, 80), "lit: false on the shape"
+      assert_equal shown(:green), written.pixel(120, 80), "a face written by hand"
+      assert_equal far.pixel(120, 80), unasked.pixel(120, 80), "lit: false on the line keeps the far side's color"
+      assert_includes PlaceGames::TILE.map { |color| shown(color) }, pictured.pixel(120, 80), "a picture as it is"
+    end
+
+    # A shape left turned one way keeps the light it was given. The light the game adds to its
+    # points still shows on the pass it is added.
+    def test_point_lights_the_game_adds_later_show_on_a_shape_that_keeps_still
+      game = ShapeGames.point_lights_added_from_the_third_pass
+
+      refute_equal shown(:white), picture(game).pixel(120, 80)
+      assert_equal shown(:white), picture(game, frames: 6).pixel(120, 80)
+    end
+
+    def test_a_picture_the_game_changes_later_shows_on_a_shape_that_keeps_still
+      game = ShapeGames.picture_changed_from_the_third_pass
+
+      refute_equal shown(:white), picture(game).pixel(120, 80)
+      assert_equal shown(:white), picture(game, frames: 6).pixel(120, 80)
+    end
+
+    def test_a_shape_two_scenes_draw_is_lit_for_the_way_the_scene_shown_turns_it
+      game = ShapeGames.one_box_turned_by_two_scenes
+
+      { 4 => 1, 7 => 0 }.each do |frames, turn|
+        alone = picture(ShapeGames.seen(facing: ShapeGames::QUARTER_TURNS[turn]) { box size: 1.6, color: :red })
+
+        assert_equal every_pixel(alone), every_pixel(picture(game, frames: frames)), "after #{frames} frames"
+      end
+    end
+
+    def test_a_shape_is_still_lit_after_its_part_starts_over
+      alone = picture(ShapeGames.seen(facing: ShapeGames::QUARTER_TURNS[1]) { box size: 1.6, color: :red })
+      after = picture(ShapeGames.turned_box_in_a_part_that_starts_over, frames: 6)
+
+      assert_equal every_pixel(alone), every_pixel(after)
+    end
+
+    # A box and its lit copy have the same points. Each keeps what it has worked out about them
+    # as it saw them apart from the other's.
+    def test_a_box_drawn_plain_and_turned_in_one_pass_shows_as_each_drawn_alone
+      spots = [[[-1.7, 0.4, 0.0], nil], [[1.7, -0.4, 0.0], ShapeGames::QUARTER_TURNS[1]]]
+      plain, turned = spots.map { |spot| every_pixel(picture(ShapeGames.boxes_drawn([spot]))) }
+      either = plain.zip(turned).map { |one, other| one.zip(other).map { |a, b| a == BLACK ? b : a } }
+
+      assert_equal either, every_pixel(picture(ShapeGames.boxes_drawn(spots), frames: 4))
+    end
+
+    private def picture(program, frames: 2) = game_player.run(program, frames: frames).screen
 
     private def tile(across, down) = shown(PlaceGames.tile(across, down))
 

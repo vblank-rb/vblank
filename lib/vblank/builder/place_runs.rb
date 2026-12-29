@@ -74,13 +74,15 @@ module VBlank
         return if most.faces <= MOST_RUN_FACES
 
         line = most.lines.first
-        raise ArgumentError, "The shapes drawn one after another here, draw_place :#{line.place} among them, hold up to " \
+        place = @sorted_lines[line].shape.written_name
+        raise ArgumentError, "The shapes drawn one after another here, draw_place :#{place} among them, hold up to " \
                              "#{most.faces} faces, more than the #{MOST_RUN_FACES} a run can sort. To fix this, draw " \
                              "something else between some of them, or give some of them sorted: false."
       end
 
       def refuse_unbounded_run!(line)
-        raise ArgumentError, "draw_place :#{line.place} is drawn again and again with nothing else drawn between, " \
+        place = @sorted_lines[line].shape.written_name
+        raise ArgumentError, "draw_place :#{place} is drawn again and again with nothing else drawn between, " \
                              "more times than the build can count, so it cannot make room for them. To fix " \
                              "this, give it sorted: false, or loop over an Array with a known most, as " \
                              "Array.new(capacity: 20) has, or over a written number of times."
@@ -112,14 +114,16 @@ module VBlank
         lines.each_with_object({}.compare_by_identity) do |line, all|
           drawing = @sorted_lines[line].drawing
           point_lights = @sorted_lines[line].shape.point_lights&.name
-          all[line] = [drawing.slots_list, point_lights, line.faces].compact.select { written.include?(_1) }
+          read = [drawing.slots_list, point_lights, line.faces].compact - [list_set_in_run(@sorted_lines[line].shape)]
+          all[line] = read.select { written.include?(_1) }
         end
       end
 
       def make_run(most, copied, capacities)
         snapshot = copied.values.map { |lists| lists.sum { capacities.fetch(_1) + 1 } }.max
+        light_parts = copied.keys.any? { light_waits_for_run?(@sorted_lines[_1].shape) } ? IR::PlaceDrawing::AXES.length : 0
         IR::PlaceRun.new(faces: most.faces, things: most.things, viewer_parts: IR::PlaceDrawing::VIEWER_PARTS.length,
-                         snapshot: snapshot)
+                         snapshot: snapshot, light_parts: light_parts)
       end
 
       # The lists the run draws +line+'s shape from in place of its picture slots, point lights and
@@ -200,8 +204,11 @@ module VBlank
       def join_line(line, number)
         shown = line.children.last
         clips = shown.children.first(IR::PlaceDrawing::CLIP_EDGES.length)
+        light = shown.children.select { |statement| light_call?(statement) }
+        shape = @sorted_lines[line].shape
+        light = [Build.call(toward_routine_name(shape))] if light_waits_for_run?(shape)
         line.in_run = true
-        line.replace_child(shown, Build.if_(shown.cond, *clips, Build.call(IR::PlaceRun.record_routine(number))))
+        line.replace_child(shown, Build.if_(shown.cond, *clips, *light, Build.call(IR::PlaceRun.record_routine(number))))
       end
 
       def record_statements(line, number, fill, sorted, run, copied)
@@ -210,9 +217,18 @@ module VBlank
         edges = IR::PlaceDrawing::CLIP_EDGES.map { Build.var_ref(drawing.clip_var(_1)) }
         eye = sorted.viewer.variables.first(IR::PlaceDrawing::AXES.length).map { Build.var_ref(_1) }
         reach = IR::PlaceDrawing::Reach.around(sorted.shape.points)
+        light = light_waits_for_run?(sorted.shape) ? toward_variables(sorted.shape).map { Build.var_ref(_1) } : []
         run.record_statements(line: number, fill: fill, viewer: viewer, edges: edges,
                               middle: middle_statements(line, drawing, reach.middle, eye),
-                              radius: Build.int(reach.radius), eye: eye, copied: copied)
+                              radius: Build.int(reach.radius), eye: eye, copied: copied, light: light)
+      end
+
+      # The way to the light the shape was kept with put back, and its sides set from it.
+      def kept_light_statements(shape, run)
+        return [] unless light_waits_for_run?(shape)
+
+        [*toward_variables(shape).each_with_index.map { |variable, k| Build.set(variable, run.kept_light(k)) },
+         sides_statement(shape)]
       end
 
       # Where the middle +middle+ of the shape's ball stands in the place: the eye, and from it
@@ -253,7 +269,8 @@ module VBlank
          *clips, *drawing.outside_line_statements(window),
          drawing.handover_changed_statement, drawing.count_statement,
          *run.copy_start_statements,
-         *copies]
+         *copies,
+         *kept_light_statements(sorted.shape, run)]
       end
 
       # The list of +held+ that the copy of +list+ is put in.
@@ -293,7 +310,7 @@ module VBlank
                          both_sides: line.both_sides, faces: held&.faces || line.faces, window: window,
                          area: line.area, lit: line.lit, pictures: line.pictures.to_a, shading: line.shading,
                          point_lights: held&.point_lights || line.point_lights, faces_used: line.faces_used,
-                         slots: held&.slots, from_run: true, **kept)
+                         slots: held&.slots, from_run: true, one_pixel_slots_from: line.one_pixel_slots_from, **kept)
       end
 
       # The drawing of +shape+ that reads the +held+ lists, its routines made the first time.

@@ -448,8 +448,9 @@ module VBlank
           # way (PlaceFaces#always_clipped?), and this decides only how finely a face beside it
           # cuts the edge they share, so no picture on the screen is known to tell them apart.
           def pictures_held(line, face, sizes)
-            changed = @changed_slots.fetch(PlaceDrawing.name_of(line.place, :slots), [])
-            changed.include?(face.slot) || changed.include?(false) ? sizes : [sizes.fetch(face.slot)]
+            return [sizes.fetch(face.slot)] unless slot_changes?(line, face.slot)
+
+            one_pixel_slot?(line, face.slot) ? sizes.select { _1.width == 1 && _1.height == 1 } : sizes
           end
 
           # Each edge of +face+ by where its two ends are, the lesser first.

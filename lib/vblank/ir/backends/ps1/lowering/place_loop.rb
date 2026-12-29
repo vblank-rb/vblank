@@ -115,7 +115,8 @@ module VBlank
             def slot_list_name(line) = line.slots || PlaceDrawing.name_of(line.place, :slots)
 
             def retextures?(line)
-              list_written?(slot_list_name(line)) && place_faces.one_picture_size?(line)
+              list_written?(slot_list_name(line)) &&
+                (place_faces.one_picture_size?(line) || !line.one_pixel_slots_from.nil?)
             end
 
             # The routines the program needs: those it reaches, less the drawing of a place whose

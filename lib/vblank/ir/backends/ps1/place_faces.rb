@@ -276,6 +276,19 @@ module VBlank
             sizes.all? && sizes.uniq.one?
           end
 
+          # Can slot +slot+ of +line+'s place be pointed at another picture than its own? A line
+          # that names where its one-pixel slots start (Nodes::DrawPlace#one_pixel_slots_from)
+          # works out which slot it writes only from there on.
+          def slot_changes?(line, slot)
+            changed = @changed_slots.fetch(PlaceDrawing.name_of(line.place, :slots), [])
+            return true if changed.include?(slot)
+
+            changed.include?(false) && (!line.one_pixel_slots_from || one_pixel_slot?(line, slot))
+          end
+
+          # Is +slot+ one of +line+'s that only ever shows pictures of one pixel?
+          def one_pixel_slot?(line, slot) = !line.one_pixel_slots_from.nil? && slot >= line.one_pixel_slots_from
+
           # Does the loop draw the `draw_place` +line+ (.slow_reasons)?
           def takes?(line)
             return false if line.keeps && !sends_faces?
@@ -316,10 +329,11 @@ module VBlank
             # them all the same (.face_numbers_out_of_range?), so each may be repeated by it.
 
             faces = @tables.fetch(PlaceDrawing.name_of(line.place, :faces))
-            changed = @changed_slots.fetch(PlaceDrawing.name_of(line.place, :slots), [])
             (0...(faces.length / PlaceDrawing::FACE_STRIDE)).flat_map do |number|
               face = Face.read(faces, number)
-              next names if changed.include?(face.slot) || changed.include?(false)
+              if slot_changes?(line, face.slot)
+                next one_pixel_slot?(line, face.slot) ? names.select { @picture_sizes.fetch(_1) == [1, 1] } : names
+              end
               next names unless (0...names.length).cover?(face.slot)
 
               name = names.fetch(face.slot)
@@ -628,8 +642,7 @@ module VBlank
           # that may be of another size, or its places on the picture running further than the
           # chip's texels reach?
           def always_clipped?(line, face, picture)
-            changed = @changed_slots.fetch(PlaceDrawing.name_of(line.place, :slots), [])
-            changes = changed.include?(face.slot) || changed.include?(false)
+            changes = slot_changes?(line, face.slot) && !one_pixel_slot?(line, face.slot)
             return true if changes && !one_picture_size?(line)
 
             [[1, picture.width], [2, picture.height]].any? do |field, size|

@@ -29,6 +29,7 @@ require_relative "builder/input"
 require_relative "builder/local_view"
 require_relative "builder/drawing"
 require_relative "builder/places"
+require_relative "builder/place_light" # A turned shape's light, written again before it is drawn
 require_relative "builder/place_runs"  # Shapes drawn one after another, sorted by depth
 require_relative "builder/spotlights"  # The circle a spotlight lights, a row at a time
 require_relative "builder/variables"
@@ -113,6 +114,7 @@ module VBlank
     include LocalView  # drawing_for_local_player (what only this machine's person sees, in a networked match)
     include Drawing    # screen, pixel, fill_rect, clear_screen, draw_rect_at
     include Places     # place, viewer, draw_place (a first-person view of a place made of flat faces)
+    include PlaceLight # a turned shape lit again as it is drawn
     include PlaceRuns  # shapes drawn one after another, their faces drawn farthest first
     include Variables  # set/var, add, sub, copy, clamp, variables
     include ControlFlow # game_loop, wait_vblank, hold_frame, repeat, every, after, halt, debug_halt
@@ -919,6 +921,7 @@ module VBlank
       mark_unreached_scene_picks # every arm of every dispatch is in place
       finalize_pool_walks
       finalize_pool_colors
+      finalize_place_light # before the runs, which keep a copy of each list the game writes
       finalize_place_runs # after every pass that adds drawing: each one ends a run of shapes
       verify_targets_defined!
       verify_instance_routines!

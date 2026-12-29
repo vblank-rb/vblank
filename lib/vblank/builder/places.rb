@@ -267,6 +267,31 @@ module VBlank
       # `facing:`. Each drawing stands it afresh, so one shape is drawn as many times a pass as the
       # game likes.
       #
+      # A crate turning round. The light stays where it is, so each side brightens and darkens as
+      # it comes round:
+      #
+      # ```ruby picture=loop frames=180
+      # VBlank.game "TURN", consoles: %i[gba ps1] do
+      #   screen :bitmap, tear_free: true
+      #   place :crate do
+      #     box size: 1.4, color: :orange
+      #   end
+      #   eye = viewer :eye, at: [0.0, 1.6, -2.4]
+      #   eye.look_at [0.0, 0.0, 0.0]
+      #   # a viewer of its own, only to hold which
+      #   # way the crate faces
+      #   spin = viewer :spin, at: [0.0, 0.0, 0.0]
+      #   once_a_frame do
+      #     spin.turn :left, by: 2
+      #   end
+      #   game_loop do
+      #     clear_screen rgb(3, 4, 7)
+      #     draw_place :crate, seen_by: eye,
+      #                facing: spin.facing
+      #   end
+      # end
+      # ```
+      #
       # Shapes drawn at a spot or turned, one after another, are drawn farthest first, so a near
       # one covers a far one in whatever order the game draws them. A run of them ends at the next
       # line that paints anything else, and at the end of the pass, and each is drawn as it stood on
@@ -346,8 +371,10 @@ module VBlank
       # * `both_sides:` - `true` to draw a face seen from behind too.
       # * `faces:` - an Array of the face numbers to draw, in order. All of them when not given.
       # * `window:` - four numbers or values, the edges the faces are held to.
-      # * `lit:` - for a place with a shading, `true` (the default) to draw it lit or `false` to
-      #   draw it as its pictures are.
+      # * `lit:` - `true` (the default) draws the place lit: by its shading where it has one, and a
+      #   `box`, `disc` or `ball` turned with `facing:` by the way its sides face now. `false` draws
+      #   a place with a shading with no light, and lets the light of a turned shape turn with it.
+      #   Either costs less.
       # * `at:` - where the shape's own middle stands now, as `[x, y, z]`.
       # * `facing:` - which way the shape's own arrows point, as `viewer` takes them. `bot.facing`
       #   hands a viewer's over.
@@ -373,14 +400,18 @@ module VBlank
         refuse_pack_place_moved!("draw_place", shape) if stance
         refuse_bad_sorted!(name, sorted, stance)
 
+        # A turned shape's light changes as it turns, so it is drawn from a copy of the place.
+        relit = relit_shape(shape) if lit && stance&.turned?
+        shape = relit || shape
         drawing = place_drawing(shape)
         place_draw_routines(drawing)
         view = place_view(DSL::Fraction.scale(near, DSL::Fraction::DEFAULT_BITS), view_angle, both_sides, perspective,
                           lit: lit && !shape.shading.nil?)
         drawn = faces ? drawing.listed_statements(faces.name) : [Build.call(drawing.routine)]
-        drawn = [*place_clip(drawing, view, window_nodes), drawing.count_statement, *drawn]
+        drawn = [*place_clip(drawing, view, window_nodes), *[relit && light_call(relit)].compact, drawing.count_statement,
+                 *drawn]
         drawn = place_in_view_test(drawing, shape, drawn) if stance
-        line = record(Build.draw_place(name, seen_by.name, *place_handover(drawing, seen_by, view, stance), *drawn,
+        line = record(Build.draw_place(shape.name, seen_by.name, *place_handover(drawing, seen_by, view, stance), *drawn,
                                        perspective: perspective, near: view.near, view_angle: view_angle,
                                        both_sides: both_sides == true, faces: faces&.name, window: window_nodes,
                                        **place_request(shape, view, stance)))
@@ -669,7 +700,7 @@ module VBlank
 
       # The lists a place's drawing works in, wherever its points and faces come from.
       def declare_place_lists(shape)
-        list(IR::PlaceDrawing.name_of(shape.name, :slots), capacity: shape.drawn_pictures.length, full_of: 0)
+        list(IR::PlaceDrawing.name_of(shape.name, :slots), capacity: shape.slot_count, full_of: 0)
         list(IR::PlaceDrawing.name_of(shape.name, :corners),
              capacity: IR::Nodes::FillFace::MOST_CORNERS * IR::Nodes::FillFace::CORNER_NUMBERS, full_of: 0)
         list(IR::PlaceDrawing.name_of(shape.name, :seen), capacity: shape.point_count * IR::PlaceDrawing::SEEN_STRIDE,
@@ -765,7 +796,7 @@ module VBlank
         { area: view_area.dup, lit: view.lit == 1, at: stance&.spot&.map(&:copy),
           facing: stance&.arrows&.map { |arrow| arrow.map(&:copy) },
           pictures: shape.drawn_pictures, shading: shape.shading, point_lights: shape.point_lights&.name,
-          faces_used: shape.faces_used_table }
+          faces_used: shape.faces_used_table, one_pixel_slots_from: shape.one_pixel_slots_from }
       end
 
       # What the routine is told before it draws: where the viewer is and which way it faces, and

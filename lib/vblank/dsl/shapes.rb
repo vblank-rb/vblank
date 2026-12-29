@@ -11,9 +11,9 @@ module VBlank
     # draws. Each shape is convex, so leaving out the sides seen from behind leaves exactly the
     # part the viewer can see, in whatever order the sides are drawn.
     #
-    # The light is worked out here too, once, from which way each corner of a side looks: a
-    # shape is lit as it is made, and nothing lights it while the game runs. It comes from above,
-    # a little to the left and in front, and the top of a shape is its color as given.
+    # Which way each corner of a side looks is worked out here too, for the light on it
+    # (IR::ShapeLight): a shape is lit as it is made, and one drawn turned is lit again as the
+    # game runs.
     #++
     module Shapes # :nodoc:
       # How many sides round a disc or a ball has where the game gives no `sides:`, and the
@@ -21,13 +21,6 @@ module VBlank
       SIDES = 12
       FEWEST_SIDES = 3
       MOST_SIDES = 64
-
-      # Which way the light comes from: a unit [x, y, z], mostly up, some toward the near edge
-      # and a little to the left.
-      TOWARD_LIGHT = Ractor.make_shareable([-2 / 7.0, 6 / 7.0, -3 / 7.0])
-
-      # How lit a side that faces away from the light still is, so that no side is black.
-      DARKEST_LIGHT = 0.3
 
       # One flat side of a shape: the numbers of its points among the shape's own, where each of
       # them falls on a picture ([across, down], a picture's width and height each counted as
@@ -155,22 +148,9 @@ module VBlank
         below + between + above
       end
 
-      # How lit something that looks the way +normal+ (a unit [x, y, z]) is, from DARKEST_LIGHT
-      # to 1: by the angle between it and the light, a side that looks straight up being fully lit.
-      def light_level(normal)
-        facing = normal.zip(TOWARD_LIGHT).sum { |way, toward| way * toward }
-        share = [(1 + facing) / (1 + TOWARD_LIGHT[1]), 1.0].min
-        DARKEST_LIGHT + ((1 - DARKEST_LIGHT) * share)
-      end
-
-      # +color+ as a flat side looking the way +normals+ average shows it: each of red, green and
-      # blue darkened to the nearest of +steps+ steps of its light (Console::Description#light_steps).
-      def lit_color(color, normals, steps)
-        sum = normals.transpose.map(&:sum)
-        length = Math.sqrt(sum.sum { |way| way * way })
-        step = (light_level(sum.map { |way| way / length }) * steps).round
-        [0, 5, 10].sum { |at| (((((color >> at) & 31) * step) + (steps / 2)) / steps) << at }
-      end
+      # The one way a flat side looks whose corners look the ways +normals+, as IR::ShapeLight
+      # reads it: their average.
+      def side_direction(normals) = IR::ShapeLight.direction(normals.transpose.map(&:sum))
     end
   end
 end
