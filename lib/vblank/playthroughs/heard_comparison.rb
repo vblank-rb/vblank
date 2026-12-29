@@ -290,7 +290,7 @@ module VBlank
         listed = mixed.not_compared.reject { |stretch| stretch.why == :power_on_click }
         return listed.any?(&:too_short?) if listed.any?
 
-        never_heard(mixed).nil?
+        heard?(mixed)
       end
       private_class_method :chosen_recording_voices, :why_recordings_unread, :with_unread_listed, :recorded_settings,
                            :with_unjudged, :notes_on_one_side?, :unjudged_sound?
@@ -341,7 +341,7 @@ module VBlank
         found = [never_heard(mixed)].compact + mixed.differences.map { |difference| HeardDifference.new(found: difference) }
         speakers = nil
         if each_speaker && found.empty?
-          speakers = SPEAKERS.to_h { |speaker| [speaker, compare_sound(sides.map(&speaker), match, hiss)] }
+          speakers = SPEAKERS.to_h { |speaker| [speaker, compare_speaker(sides.map(&speaker), match, hiss)] }
           found = speakers.flat_map do |speaker, result|
             result.differences.map { |difference| HeardDifference.new(found: difference, speaker: speaker) }
           end
@@ -354,10 +354,23 @@ module VBlank
       def self.compare_sound(recordings, match, hiss) = Diagnostics::SoundMatch.compare(*recordings, hiss: hiss, **match)
       private_class_method :compare_sound
 
+      # One speaker of the two, compared where the mix was heard: a speaker silent on both sides,
+      # as of a sound panned away from it, is alike.
+      def self.compare_speaker(recordings, match, hiss)
+        result = compare_sound(recordings, match, hiss)
+        result.with(differences: result.differences.reject { |difference| difference.kind == :never_heard })
+      end
+      private_class_method :compare_speaker
+
+      # Whether +mixed+ compared a note: one of the first's, or one only the second has.
+      def self.heard?(mixed) = mixed.notes.positive? || mixed.differences.any? { |difference| difference.kind == :extra_note }
+      private_class_method :heard?
+
       # Both cartridges silent is a difference of its own: nothing was compared. (One silent is a
-      # note the other does not have.)
+      # note the other does not have.) SoundMatch finds it itself, except in two silent under
+      # +silent_below_db+, which it takes as alike.
       def self.never_heard(mixed)
-        return unless mixed.notes.zero? && mixed.differences.none? { |difference| difference.kind == :extra_note }
+        return if heard?(mixed) || mixed.differences.any? { |difference| difference.kind == :never_heard }
 
         HeardDifference.new(found: Diagnostics::SoundMatch::Difference.new(at: 0.0, kind: :never_heard, expected: nil, got: nil))
       end

@@ -367,6 +367,8 @@ module VBlank
       # is the loudest thing in the recording. Where every block of both, after the first
       # SETTLING_SECONDS (the power-on settling), is under that level in decibels from full scale,
       # the two are silent and alike. A note over it on either side is compared as ever.
+      # Without it, two recordings with no note are a :never_heard difference: nothing was
+      # compared.
       #
       # +recorded:+ says the recordings are of a voice that plays recordings, heard alone. Each note's pitch is then
       # read from its whole course too (#compare_recorded_pitch).
@@ -396,6 +398,7 @@ module VBlank
       def self.describe(difference)
         case difference.kind
         when :lag then "the second starts #{format('%.3f', difference.got)} s after the first, more than the #{format('%.3f', difference.expected)} s they may"
+        when :never_heard then "neither has a note, so nothing was compared"
         when :missing_note then "the first has a note the second does not"
         when :extra_note then "the second has a note the first does not"
         when :offset then "a note ends #{format('%.1f', difference.expected * 1000)} ms in the first and #{format('%.1f', difference.got * 1000)} ms in the second, after lining up"
@@ -447,11 +450,15 @@ module VBlank
         differences.concat(compare_windows)
         differences.concat(compare_notes_without_window)
         differences.concat(compare_recorded_pitch) if allowances.recorded
+        differences << never_heard if @sides[0].onsets.empty? && differences.none? { |found| found.kind == :extra_note }
         @result = Result.new(lag_seconds: @lag, differences: differences.sort_by(&:at), notes: @sides[0].onsets.size,
                              windows: @windows, judged: @judged, not_compared: @not_compared)
       end
 
       private
+
+      # Two silences with no +silent_below_db+: nothing was compared, which is not alike.
+      def never_heard = Difference.new(at: 0.0, kind: :never_heard, expected: nil, got: nil)
 
       # What two recordings that are both silent (+silent_below_db+) match as: nothing heard,
       # nothing different.
@@ -1138,7 +1145,9 @@ module VBlank
         def samples_between(from, to) = @samples[(from * @rate).round...(to * @rate).round] || []
         attr_reader :rate
 
-        def silence_level = (envelope.map { |value| decibels(value) }.max || 0) - SILENCE_DB
+        # Never under the figure decibels gives a silent block, so that no window of a silent
+        # recording is sounding.
+        def silence_level = [(envelope.map { |value| decibels(value) }.max || 0) - SILENCE_DB, decibels(0.0)].max
 
         # Whether a note starts in the window, or within ONSET_APART_SECONDS before it: the other
         # recording's note may start that much later, and its window is then still a note settling

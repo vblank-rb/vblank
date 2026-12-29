@@ -699,6 +699,35 @@ class TestSoundMatch < Minitest::Test
     end
   end
 
+  # --- Two silences ---
+  #
+  # Nothing was compared, so two silent recordings are not alike, unless a caller says that silence
+  # is what both are to be (+silent_below_db:+).
+
+  # A second of one level, which is silence whatever the level is.
+  def silence(level = 0) = Heard.new(Array.new(44_100, level), 44_100)
+
+  def test_two_silent_recordings_are_a_difference
+    [[silence, silence], [silence(400), silence(-900)]].each do |first, second|
+      result = SoundMatch.compare(first, second)
+
+      assert_equal [:never_heard], result.differences.map(&:kind)
+      assert_equal 0, result.windows, "a silent window was counted as compared"
+      assert_match(/neither has a note/, result.report)
+    end
+  end
+
+  def test_two_silent_recordings_match_where_silence_is_asked_for
+    assert_match_of(silence, silence, silent_below_db: -60.0)
+  end
+
+  def test_a_note_against_silence_counts_no_window
+    result = SoundMatch.compare(heard(held(440.0)), silence)
+
+    assert_includes result.differences.map(&:kind), :missing_note
+    assert_equal 0, result.windows
+  end
+
   # --- A voice that plays recordings (+recorded:+) ---
 
   def test_a_recording_played_a_quarter_tone_low_fails_naming_the_cents
