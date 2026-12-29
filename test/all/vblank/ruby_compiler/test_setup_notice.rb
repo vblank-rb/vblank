@@ -53,30 +53,72 @@ class TestSetupNotice < Minitest::Test
   # that is busy in the library ends in frames of no file.
   def test_the_build_helper_says_it_is_building
     Dir.mktmpdir do |folder|
+      written(folder, "wait_for_notice.rb", WAIT_FOR_NOTICE)
+      game_folder = File.join(folder, "game")
+      Dir.mkdir(game_folder)
       # The helper reads no setting for the time between notices, so the game's file sets one.
-      # Setup only declares the funcs: the time goes into reading them, when no line of the game is
-      # on the stack. There are enough of them that the build takes several of Ruby's thread turns
-      # (a tenth of a second each): the thread that gives the notice needs two, one to start and
-      # one when its sleep ends.
-      funcs = Array.new(400) { |i| "  func(:step_#{i}) { 12.times { |n| x += #{i} + n if x > n } }\n" }.join
-      calls = Array.new(400) { |i| "    call :step_#{i}\n" }.join
-      game = written(folder, "dots.rb", <<~GAME)
+      game = written(game_folder, "dots.rb", <<~GAME)
+        require_relative "../wait_for_notice"
         Ractor.current[:vblank_setup_notice_seconds] = 0.02
         VBlank.game("DOTS", consoles: %i[gba]) do
           x = 0
-        #{funcs}
+          func(:step) { x += 1 }
           game_loop do
-        #{calls}
+            call :step
             clear_screen :blue
           end
         end
       GAME
       said = helper_stderr(game, folder)
 
-      assert_match(/Still building after \d+ s/, said)
       refute_match(/ENOENT|terminated with exception/, said)
+      refute_match(/no notice came/, said)
+      assert_match(/Still building after \d+ s$/, said) # and names no line
     end
   end
+
+  # Holds the helper's build, once setup is over and the library works on the game's code, until a
+  # notice that began after that is over, however quick the build is. The time limit only catches a
+  # hang: a passing run never reaches it. The code is run by `eval` under a name in brackets, so
+  # its frames are of no file, and the stack is that of a build busy in the library.
+  WAIT_FOR_NOTICE = <<~'RUBY'
+    eval(<<~'HELD', TOPLEVEL_BINDING, "(wait for notice)", 1)
+      module WaitForNotice
+        @state = :building
+
+        class << self
+          attr_accessor :state
+        end
+
+        module HeldBuild
+          def finalize_program
+            if WaitForNotice.state == :building
+              WaitForNotice.state = :waiting
+              limit = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 60
+              until WaitForNotice.state == :noticed
+                break warn("no notice came") if Process.clock_gettime(Process::CLOCK_MONOTONIC) > limit
+
+                sleep 0.005
+              end
+            end
+            super
+          end
+        end
+
+        module TellsWhenSaid
+          def say(...)
+            waiting = WaitForNotice.state == :waiting
+            super
+          ensure
+            WaitForNotice.state = :noticed if waiting
+          end
+        end
+      end
+
+      VBlank::Builder.prepend(WaitForNotice::HeldBuild)
+      VBlank::RubyCompiler::SetupNotice.singleton_class.prepend(WaitForNotice::TellsWhenSaid)
+    HELD
+  RUBY
 
   private def notice(frames, game_folder)
     said = StringIO.new
