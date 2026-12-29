@@ -2,6 +2,10 @@
 
 Part of [the plain Ruby compiler](../plain-ruby-compiler.md).
 
+**When a build is slow, start here.** "Why a build reads a game more than once" says which readings are
+needed, and "Tried and set aside" what was measured and dropped. What a `TracePoint` costs a build, why
+each one is there and what could take its place is in [Watching setup](watching-setup.md).
+
 The compiler is a directory with one front door:
 
 ```
@@ -143,6 +147,7 @@ says it was not built.
 | Try a read past an end as nil from the first reading that meets it, before the build settles | A later reading could prove the read inside its Array, and its "may be nil" stayed. Giving a refused try up cost more readings than the tries saved. On the Advance a small board game took 15 readings and 818 billion instructions, against 10 and 662 with each read tried once the build has settled, and another game 11 and 657 against 8 and 514. Told from the start which reads must stop, the board game would take 6 and 463. Small games that read past an end usually pay one or two readings for this. Of the larger games measured, one went from 5 readings to 6 and one from 3 to 5, each with the same cartridge. |
 | On a refused early try, go back only to before the first one and keep what was learnt since | It made another cartridge for the board game, and took 18 readings and 1,026 billion instructions. |
 | Read again only what a new fact touched, from a graph of what each part of the walk read: a worklist fixed point ([data-flow analysis](https://en.wikipedia.org/wiki/Data-flow_analysis), Kildall's method), kept as incremental compilers keep it ([Salsa](https://salsa-rs.github.io/salsa/), [rustc's red-green marking](https://rustc-dev-guide.rust-lang.org/queries/incremental-compilation.html)) | Built and measured on six games. It helped one: a small board game on the Advance went from 1,050 billion instructions to 850, where trying reads as nil early, without a graph, gave 742. Four large games built in the same instructions as before, within one in a hundred. Its proofs that a read stays inside its Array also stopped games that Ruby plays on. Places written, handed to the second reading, is the one fact it could still give: at best one game would go from 4 readings to 2. |
+| Settle, inside one reading, every place where a whole number meets a fraction, in place of one step of it a reading | Not built. A large game's second reading was started with all 98 such facts already known, and the build took 6 readings either way: the same readings also learn which loop counts need a test, and which routines setup calls. |
 | Try no read as nil | The board game took 5 readings and 376 billion instructions, but games that Ruby plays on stopped. |
 | Go on reading after a class is found to need a room, in place of stopping there | It saved one reading at most. |
 | Follow "may be nil" along the writes a reading recorded, in place of one step of it a reading | Not built. It saves one reading of the board game's ten, and it can mark a place the walk would not, which changes cartridges. |

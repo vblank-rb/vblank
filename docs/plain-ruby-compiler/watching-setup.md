@@ -370,10 +370,12 @@ The builds stay with YJIT.
 ## What is left
 
 - **A build that also compiles a game's unpacking may gain nothing.** That is a port's first build,
-  and the next one after its unpacking changes. Pinball's took 1,748 billion cycles before and 1,795
+  and the next one after any of the game's files change: the unpacking is compiled to find whether
+  it is still the same program. Pinball's took 1,748 billion cycles before and 1,795
   and 2,022 after, the last on a busy machine, for the same number of instructions. `MachineReads`
   watches some unpacking routines with a trace over the whole process: in Pinball it was set 5
-  times, for 25 events, and every later round took about twice as long. Mean Bean Machine sets none,
+  times, for 25 events, and every later round took about twice as long. A fixed piece of work
+  shows it: 0.13 s before such a build, 1.01 s forty seconds into it, 0.6 s with YJIT off. Mean Bean Machine sets none,
   and its first build saves 14%. The question is about three objects only (`ENV`, `Ractor` and one
   of VBlank's), so a hook on those is the next thing to try. `UnseenHook` does this already for
   other objects, but it leaves out `object_id`, which the trace catches.
