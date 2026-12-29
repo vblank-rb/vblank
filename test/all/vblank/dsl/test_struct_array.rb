@@ -229,26 +229,31 @@ class TestStructArray < Minitest::Test
     assert_equal [0, 1, 9], things_in(loaded, :hatchery_eggs, Spark, :x).flatten.sort
   end
 
-  # The same part made on the first pass with `||=`, and kept: its fields are made as the game
-  # plays, and the game puts back a part by the line of setup that makes it, so the build says so.
-  def test_a_part_made_with_or_assign_in_a_scene_and_saved_is_refused
-    error = assert_raises(VBlank::RubyCompiler::Refused) do
-      game_of do
-        files = save_data(:file) { keep part: :hold }
-        part :hold
-        scene :play do
-          hatchery = (@hatchery ||= HatcheryPart.new(self))
-          hatchery.lay if pressed(:a)
+  # The same part made with `||=` in a scene belongs to the scene and the part its line is in, so
+  # the save keeps its Array, and the line does not fill it again after a load.
+  def test_a_part_filled_by_or_assign_in_a_scene_and_saved_is_not_filled_again_after_a_load
+    program = game_of do
+      part :hold
+      files = save_data(:file) { keep part: :hold }
+      files[0].load
+      scene :play do
+        hatchery = (@hatchery ||= HatcheryPart.new(self))
+        if pressed(:a)
+          hatchery.lay
+          files[0].save
         end
+      end
+      mode = :play
+      game_loop do
         mode = :play
-        game_loop do
-          mode = :play
-          call mode
-        end
-      end.then { |game| program_of(game) }
-    end
+        call mode
+      end
+    end.then { |game| program_of(game) }
+    store = SaveImage.new
+    game_player(save: store).input_each_frame(&presses_from_first_pass({ 2 => :a })).run(program, frames: 8)
+    loaded = game_player(save: store).run(program, frames: 2)
 
-    assert_match(/not held by one local of the game block/, error.message)
+    assert_equal [0, 1, 9], things_in(loaded, :hatchery_eggs, Spark, :x).flatten.sort
   end
 
   # A part kept in a local of the game block, its number changed and saved: a fresh power-on loads
@@ -280,26 +285,33 @@ class TestStructArray < Minitest::Test
     assert_equal 7, loaded[:shown]
   end
 
-  # The same part made with `||=` in the scene is made as the game plays, which the compiler refuses
-  # to put back or keep by a line of setup.
-  def test_a_part_made_with_or_assign_in_a_scene_and_saved_by_its_number_is_refused
-    error = assert_raises(VBlank::RubyCompiler::Refused) do
-      game_of do
-        files = save_data(:file) { keep part: :hold }
-        part :hold
-        scene :play do
-          tally = (@tally ||= KeptTally.new)
-          tally.bump if pressed(:a)
+  # The same part made with `||=` in the scene keeps its number too: loaded above the loop, the line
+  # does not set it back to its start on the first pass.
+  def test_a_part_made_with_or_assign_in_a_scene_and_saved_keeps_its_number_after_a_load
+    program = game_of do
+      part :hold
+      files = save_data(:file) { keep part: :hold }
+      files[0].load
+      shown = 0
+      scene :play do
+        tally = (@tally ||= KeptTally.new)
+        if pressed(:a)
+          tally.bump
+          files[0].save
         end
+        shown = tally.count
+      end
+      mode = :play
+      game_loop do
         mode = :play
-        game_loop do
-          mode = :play
-          call mode
-        end
-      end.then { |game| program_of(game) }
-    end
+        call mode
+      end
+    end.then { |game| program_of(game) }
+    store = SaveImage.new
+    game_player(save: store).input_each_frame(&presses_from_first_pass({ 2 => :a, 4 => :a })).run(program, frames: 8)
+    loaded = game_player(save: store).run(program, frames: 2)
 
-    assert_match(/`keep part:`/, error.message)
+    assert_equal 7, loaded[:shown]
   end
 
   # Only the part's own making is once: a push in another of its methods, called on every pass,
