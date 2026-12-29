@@ -79,7 +79,15 @@ module VBlank
       # The truth of +given+, a test the game makes. One that is true is not nil.
       def or_nil_truth(given)
         note_place_asked(given)
-        tested(given.truth(@builder), held: [taken(given)])
+        tested(given.truth(@builder), held: known_where_present(given))
+      end
+
+      # What is known not to be nil where +given+ (an OrNil) is not: +given+, and the place that
+      # says whether the line of the only handle it can be has run, where a test of that is played.
+      def known_where_present(given)
+        members = given.choice&.members
+        flag = @builder.unmade_handles.played_flag(members.first.object) if members&.one?
+        [taken(given), *(taken(flag) if flag)]
       end
 
       # +given+ (an OrNil) is asked for nil: where it is read from a place whose tests are being tried
@@ -97,7 +105,7 @@ module VBlank
         case given
         when Kinds::OrNil
           note_place_asked(given)
-          tested(given.nil_test(@builder), failed: [taken(given)])
+          tested(given.nil_test(@builder), failed: known_where_present(given))
         when Kinds::Mixed then given.nilable? ? given.nil_test : false
         when Kinds::Words then words_nil_test(given)
         else (nil_until_made = unmade_place(given)) ? nil_test(nil_until_made) : given.nil?
@@ -111,7 +119,7 @@ module VBlank
       def present_test(given)
         if or_nil?(given)
           note_place_asked(given)
-          return tested(given.present_test(@builder), held: [taken(given)])
+          return tested(given.present_test(@builder), held: known_where_present(given))
         end
 
         test = nil_test(given)

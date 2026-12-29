@@ -150,6 +150,10 @@ module VBlank
         found_flag(given, @lines.fetch(given))
       end
 
+      # The place that says whether +handle+'s line has run, where a test that this build plays
+      # asks it, or nil.
+      def played_flag(handle) = @flags[handle]
+
       # Has every test of a handle that this reading meets played, where the build does not know
       # what is to become of it (HandleTrial): the tests inside its other side are then met in the
       # same reading. Such a reading is never the one the game is built as, since the tests are

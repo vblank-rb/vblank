@@ -27,6 +27,50 @@ class TestReadingsOfNilTests < Minitest::Test
     FileUtils.rm_f(@readings)
   end
 
+  # --- a sprite handed from name to name ---
+
+  # A game whose sprite goes from a field through a method that may give nil, a name and an item of
+  # a Hash to the line that reads it, and is tested for nil on the way. Each of those is found to
+  # hold a sprite or nil in a reading of its own. None is there where +tested+ is false.
+  def game_handing_down(tested)
+    readings = @readings
+    VBlank.game("CHAIN", consoles: %i[gba]) do
+      File.write(readings, "x", mode: "a")
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = 0
+      @me = nil
+      func(:give) { @me = sprite :dot, at: [40, 20] }
+      def picked(now)
+        return @me unless now > 100
+
+        nil
+      end
+      func :look do
+        found = picked(pass) if tested
+        if tested && found
+          held = { it: found }
+          seen += held[:it].x
+        end
+      end
+      game_loop do
+        pass += 1
+        call :give if pass == 1
+        call :look
+      end
+    end
+  end
+
+  # What a test says of the name it asks holds for the sprite in it too, so the item given the
+  # sprite inside the test is not found to hold nil in one more reading.
+  def test_a_sprite_handed_from_name_to_name_takes_the_few_readings_of_a_nil_test
+    without, = readings_of(game_handing_down(false))
+    with, stopped = readings_of(game_handing_down(true))
+
+    assert_nil stopped
+    assert_operator with, :<=, without + MOST_MORE
+  end
+
   # A game of eight sprites, each made by a line of its own. The first two are asked for nil, and
   # where +sprites+ is more, all are, but none where +tested+ is false. The other side of the first
   # +refused+ tests holds a line no build makes. Where +mistaken+, a line draws in a way this screen
