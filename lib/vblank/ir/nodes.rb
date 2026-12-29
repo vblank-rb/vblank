@@ -491,7 +491,11 @@ module VBlank
         operands name: :name
         accesses reads_lists: :list_of_run
 
-        def list_of_run = root.walk.select { |node| node.kind == :tile_run && node.name == name }.map(&:list)
+        def list_of_run
+          root.asked_of_program([:list_of_run, name]) do
+            root.walk.select { |node| node.kind == :tile_run && node.name == name }.map(&:list)
+          end
+        end
       end
 
       # Copy every run in +runs+ whose list the game marked moved, as one step. Which runs those
@@ -506,7 +510,9 @@ module VBlank
         accesses reads: :masks, reads_lists: :lists_of_runs
 
         def lists_of_runs
-          root.walk.select { |node| node.kind == :tile_run && runs.include?(node.name) }.map(&:list)
+          root.asked_of_program([:lists_of_runs, runs]) do
+            root.walk.select { |node| node.kind == :tile_run && runs.include?(node.name) }.map(&:list)
+          end
         end
 
         RUNS_PER_MASK = 30
@@ -1423,15 +1429,19 @@ module VBlank
                  framework_writes: :scene_numbers_put_back
 
         def lists_sorted_to_place
-          sorts = root.walk.select do |node|
-            node.kind == :func && IR::Frames::BOUNDARY_ROUTINES.include?(Messages::MadeNames.read(node.name)&.first)
+          root.asked_of_program(:lists_sorted_to_place) do
+            sorts = root.walk.select do |node|
+              node.kind == :func && IR::Frames::BOUNDARY_ROUTINES.include?(Messages::MadeNames.read(node.name)&.first)
+            end
+            IR::Accesses.names(*sorts.flat_map { |sort| sort.walk.map(&:own_lists_written) })
           end
-          IR::Accesses.names(*sorts.flat_map { |sort| sort.walk.map(&:own_lists_written) })
         end
 
         def scene_numbers_put_back
-          numbers = root.walk.select { |node| node.kind == :case && IR::Frames.scene_dispatch?(node) }.map(&:var).uniq
-          numbers.flat_map { |number| [number, IR::Frames.scene_read_name(number), IR::Frames.scene_held_name(number)] }
+          root.asked_of_program(:scene_numbers_put_back) do
+            numbers = root.walk.select { |node| node.kind == :case && IR::Frames.scene_dispatch?(node) }.map(&:var).uniq
+            numbers.flat_map { |number| [number, IR::Frames.scene_read_name(number), IR::Frames.scene_held_name(number)] }
+          end
         end
       end
 
@@ -1616,10 +1626,12 @@ module VBlank
 
         # What the layer's amounts are worked out from, as the program declares the layer.
         def amounts_of_its_layer
-          declared = root.walk.select do |node|
-            %i[see_through_layer see_through_split].include?(node.kind) && node.name == layer
+          root.asked_of_program([:amounts_of_its_layer, layer]) do
+            declared = root.walk.select do |node|
+              %i[see_through_layer see_through_split].include?(node.kind) && node.name == layer
+            end
+            IR::Accesses.names(*declared.map(&:variables_read))
           end
-          IR::Accesses.names(*declared.map(&:variables_read))
         end
       end
 
@@ -2639,7 +2651,12 @@ module VBlank
         accesses reads_lists: :lists_of_light, framework_reads: :reads_of_light,
                  framework_writes: :writes_of_light
 
-        def lines_of_light = root.walk.select { |node| node.kind == :shade_outside }.flat_map { |light| light.walk.to_a }
+        def lines_of_light
+          root.asked_of_program(:lines_of_light) do
+            root.walk.select { |node| node.kind == :shade_outside }.flat_map { |light| light.walk.to_a }
+          end
+        end
+
         def reads_of_light = IR::Accesses.names(*lines_of_light.map(&:own_variables_read))
         def writes_of_light = IR::Accesses.names(*lines_of_light.map(&:own_variables_written))
         def lists_of_light = IR::Accesses.names(*lines_of_light.map(&:own_lists_read))

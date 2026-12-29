@@ -149,6 +149,35 @@ class TestParts < Minitest::Test
     assert_equal 4, run[:back]
   end
 
+  # A `start_over` that setup runs makes the routine's own lines lines of setup too, so what a
+  # later line is worked out from has been put back by then.
+  def test_start_over_that_setup_runs_leaves_what_setup_gave
+    run = game_player.run(built do
+      screen :tiled, backdrop: :black
+      part :play
+      x = 3
+      y = 0
+      part :saved
+      files = save_data(:f, copies: 1) { keep x }
+      files[0].load
+      start_over :play
+      repeat(rand(1..1)) { y = x + 1 }
+      passes = 0
+      back = 0
+      game_loop do
+        passes += 1
+        y += 10
+        x += 10
+        if passes == 3
+          start_over :play
+          back = y
+        end
+      end
+    end, frames: 8)
+
+    assert_equal 4, run[:back]
+  end
+
   # A record that keeps a part keeps a number setup drew, as it keeps one a line wrote: one a name
   # holds, one two names held, and an Array's item.
   def test_a_kept_part_keeps_a_number_setup_drew

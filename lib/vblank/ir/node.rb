@@ -292,27 +292,60 @@ module VBlank
       # The variables saying which map each background shows and whether it is held to a box,
       # which the framework puts back as a scene takes the screen
       # (IR::SceneHandover::Arrival#map_choices).
-      def numbers_put_back = root.walk.select { |node| node.kind == :background }.flat_map(&:numbers_of_its_own)
+      def numbers_put_back
+        root.asked_of_program(:numbers_put_back) do
+          root.walk.select { |node| node.kind == :background }.flat_map(&:numbers_of_its_own)
+        end
+      end
 
       # The variables the framework reads to put a background up where the game has it
       # (IR::SceneHandover#writes_on_put_up): where each is scrolled to and the row of each status
       # bar, now and as the last wait ended.
       def places_of_scenery
-        names = root.walk.select { |node| node.kind == :background }.map(&:name).uniq
-        scrolls = root.walk.select { |node| node.kind == :scroll_background }.map(&:variables_read)
-        IR::Accesses.names(*scrolls, *names.map { |name| Nodes::Background.place_vars(name) })
+        root.asked_of_program(:places_of_scenery) do
+          names = root.walk.select { |node| node.kind == :background }.map(&:name).uniq
+          scrolls = root.walk.select { |node| node.kind == :scroll_background }.map(&:variables_read)
+          IR::Accesses.names(*scrolls, *names.map { |name| Nodes::Background.place_vars(name) })
+        end
       end
 
       # What the program's see-through layers are mixed from, which a console reads where it tells
       # the display their amounts again: as a scene takes over, a fade lifts or a screen is put up.
       def amounts_of_see_through
-        layers = root.walk.select { |node| %i[see_through_layer see_through_split].include?(node.kind) }
-        IR::Accesses.names(*layers.map(&:variables_read))
+        root.asked_of_program(:amounts_of_see_through) do
+          layers = root.walk.select { |node| %i[see_through_layer see_through_split].include?(node.kind) }
+          IR::Accesses.names(*layers.map(&:variables_read))
+        end
       end
 
       # The lists the program's tiles and pictures are copied from, which a scene's arrival and a
       # change of screen copy in again (IR::SceneHandover#painted_tiles_of).
-      def lists_painted_from = root.walk.select { |node| node.kind == :tile_run }.map(&:list)
+      def lists_painted_from
+        root.asked_of_program(:lists_painted_from) { root.walk.select { |node| node.kind == :tile_run }.map(&:list) }
+      end
+
+      # Runs the block with each question a node asks of the whole program answered once, for a
+      # pass that asks them of many nodes. Call it on the program. The block must not add, take
+      # away or change a node: an answer already given would not see it.
+      def answering_program_once
+        return yield if @program_answers
+
+        begin
+          @program_answers = {}
+          yield
+        ensure
+          @program_answers = nil
+        end
+      end
+
+      # A question a node asks of the whole program, such as which lists its tiles are copied
+      # from, asked of the program itself. The block answers it, once only while
+      # #answering_program_once runs.
+      protected def asked_of_program(question)
+        answers = @program_answers or return yield
+
+        answers.fetch(question) { answers[question] = yield }
+      end
 
       # A statement is anything that belongs in the program tree (as opposed to an operand).
       def statement?
@@ -501,7 +534,7 @@ module VBlank
       end
 
       # The variables of a node that hold what is worked out again where it is loaded.
-      WORKED_OUT_VARIABLES = %i[@cache @kept_variable_sets].freeze
+      WORKED_OUT_VARIABLES = %i[@cache @kept_variable_sets @program_answers].freeze
 
       def marshal_load(variables)
         variables.each { |name, value| instance_variable_set(name, value) }

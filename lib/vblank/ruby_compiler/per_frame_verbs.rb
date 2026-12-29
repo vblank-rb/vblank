@@ -2734,11 +2734,11 @@ module VBlank
 
       # The list +name+ made again as power-on made it (Parts#emit_list_start), with the items
       # setup's Array gave it.
-      def emit_list_start(name)
+      def emit_list_start(name, made)
         pushes = @ruby_compiler_list_starts[name]
         return super if pushes.nil? || chosen_list_start?(name)
 
-        record(IR::Build.list_new_like(declared_list_node(name)))
+        record(IR::Build.list_new_like(made))
         pushes.each { |push| record(push.copy) }
       end
       private :emit_list_start

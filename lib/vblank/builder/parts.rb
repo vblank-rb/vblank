@@ -94,6 +94,48 @@ module VBlank
       # It shows where the last line of setup to show or hide it left it showing.
       SpriteShown = Data.define(:sprite, :shown)  # :nodoc:
 
+      # A line setup runs: +node+, in the program statement +statement+, the line +at+ in the order
+      # setup runs them. +from_save+ is true where what it writes came from a save.
+      SetupLine = Data.define(:at, :statement, :node, :from_save)  # :nodoc:
+
+      # The lines of setup that write each name, in the order setup runs them: +named+ holds them
+      # by the name, and +every+ holds those that can write any name (IR::ANY).
+      LinesByName = Data.define(:named, :every) do  # :nodoc:
+        # +lines+ under each name that the block gives for the node of a line.
+        def self.group(lines)
+          named = {}
+          every = []
+          lines.each do |line|
+            names = yield(line.node)
+            next every << line if names.equal?(IR::ANY)
+
+            names.uniq.each { |name| (named[name] ||= []) << line }
+          end
+          new(named: named, every: every)
+        end
+
+        def of(name)
+          found = named.fetch(name, [])
+          every.empty? ? found : (found + every).sort_by(&:at)
+        end
+      end
+
+      # What the body of a `start_over` routine asks about the game's lines, all gathered in one
+      # pass (#index_lines_for_start_over): the lines of setup that write each variable and each
+      # list, the names a line that runs after setup writes, the line that declares each list, by
+      # its name, and whether setup runs a `start_over`.
+      LineIndex = Data.define(:variable_lines, :list_lines, :played_variables, :played_lists,  # :nodoc:
+                              :list_declarations, :setup_runs_start_over) do
+        # The lines setup runs that write the variable +name+. What a line writes from a save is
+        # left out, whether a copy's load wrote it or a later line worked it out from what a load
+        # wrote: a new game has what was declared.
+        def setup_writes_of(name) = variable_lines.of(name).reject(&:from_save)
+
+        # Does a line that runs after setup change the variable +name+, or the list +name+?
+        def variable_changed_in_play?(name) = played_variables.include?(name)
+        def list_changed_in_play?(name) = played_lists.include?(name)
+      end
+
       # Sets which part the things the game declares belong to: from this line on, or, given a
       # block, inside the block.
       #
@@ -246,22 +288,77 @@ module VBlank
       # it up. Built last, once every line of the game is read, so every member is known.
       def emit_start_over(name, at)
         refuse_unknown_part!(name, at)
+        index = nil
         part_members.fetch(name, []).each do |member|
+          # One pass over the game's lines does for the whole routine: nothing recorded here
+          # changes an answer of it. What goes into this body is no line of play, and the copies
+          # put into setup (#start_value_variable, #start_list_copy) write only names made for
+          # them. A `start_over` that setup runs is the one case where this body is setup too, and
+          # then the lines are gathered again for each member.
+          index = index_lines_for_start_over if index.nil? || index.setup_runs_start_over
           case member.kind
-          when :var then emit_variable_start(member.thing, declared: member.as_declared)
+          when :var then emit_variable_start(member.thing, declared: member.as_declared, index: index)
           when :list
-            written = last_setup_list_write_to_copy(member.thing)
-            written ? emit_list_copied_back(member.thing, written) : emit_list_start(member.thing)
-          when :pool then pool_refill_nodes(member.thing).each { |node| record(node) }
-          when :shown then emit_shown_start(member.thing)
+            written = last_setup_list_write_to_copy(member.thing, index)
+            made = index.list_declarations.fetch(member.thing)
+            written ? emit_list_copied_back(member.thing, written, made) : emit_list_start(member.thing, made)
+          when :pool then pool_refill_nodes(member.thing, index.list_declarations).each { |node| record(node) }
+          when :shown then emit_shown_start(member.thing, index)
           end
         end
       end
 
+      # Gathers what LineIndex holds, going over setup once and over play once however many names
+      # are asked about after. A screen line asks the whole program which backgrounds and tiles it
+      # has, so each such question is answered once for the pass (IR::Node#answering_program_once).
+      def index_lines_for_start_over
+        @program.answering_program_once do
+          lines = setup_lines
+          played = nodes_played
+          LineIndex.new(
+            variable_lines: LinesByName.group(lines, &:own_variables_written),
+            list_lines: LinesByName.group(lines) { |node| node.kind == :list_new ? [] : node.own_lists_written },
+            played_variables: names_as_set(played.map(&:own_variables_written)),
+            played_lists: names_as_set(played.map(&:own_lists_written)),
+            list_declarations: list_declarations_by_name,
+            setup_runs_start_over: lines.any? { |line| line.node.callees.any? { |target| start_over_routine?(target) } }
+          )
+        end
+      end
+
+      # The names in +found+ (each as IR::Accesses.names takes them) as a set, or IR::ANY.
+      def names_as_set(found)
+        names = IR::Accesses.names(*found)
+        names.equal?(IR::ANY) ? names : names.to_set
+      end
+
+      # Every line setup runs, in the order it runs them, those of the routines it calls among
+      # them.
+      def setup_lines
+        saved = Set.new
+        run = setup_statements.flat_map do |statement|
+          nodes_run_by(statement, {}).map { |node, loading| [statement, node, loading] }
+        end
+        run.each_with_index.map do |(statement, node, loading), at|
+          from_save = loading || reads_from_save?(node, saved)
+          note_from_save(node, saved, from_save)
+          SetupLine.new(at: at, statement: statement, node: node, from_save: from_save)
+        end
+      end
+
+      # The line that declares each list, by the list's name: the first in the program, or else
+      # the first that waits to run at power-on (as Builder#declared_list_node finds one).
+      def list_declarations_by_name
+        [*@program.each, *@boot_inits].each_with_object({}) do |node, found|
+          found[node.name] ||= node if node.kind == :list_new
+        end
+      end
+
+      def start_over_routine?(name) = Messages::MadeNames.read(name)&.first == :start_over
+
       # The list made again as power-on made it: as declared, or holding the items a build started in
       # a chosen state gave it (ChosenStarts).
-      def emit_list_start(name)
-        made = declared_list_node(name)
+      def emit_list_start(name, made)
         return emit_chosen_list_start(name, made) if chosen_list_start?(name)
 
         record(Build.list_new_like(made))
@@ -270,14 +367,14 @@ module VBlank
       # The painted sprite of +state+ shown or hidden as setup left it. A `show` or `hide` under a
       # test or a `repeat` of the game's leaves what only setup's run knows, which is kept as a
       # variable's number is (#emit_variable_start).
-      def emit_shown_start(state)
+      def emit_shown_start(state, index)
         name = state.sprite.shown_variable
-        writes = setup_writes_of(name)
+        writes = index.setup_writes_of(name)
         if writes.all? { |write| written_on_every_run?(write, name) }
           shown = writes.empty? ? state.shown : writes.last.node.value.value == 1
           return shown ? state.sprite.show : state.sprite.hide
         end
-        return unless variable_changed_in_play?(name)
+        return unless index.variable_changed_in_play?(name)
 
         kept = Build.var_ref(start_value_variable(name, writes.last.statement))
         push_container(Build.if_(Build.binop(:!=, kept, Build.int(0)))) { state.sprite.show }
@@ -302,13 +399,13 @@ module VBlank
       # Where that is a number written in the code, the code holds it. Any other (a draw, a number
       # worked out from one) is kept in a variable of its own as setup writes it, and put back from
       # there. Where no line of the game changes such a variable, there is nothing to put back.
-      def emit_variable_start(name, declared:)
-        writes = setup_writes_of(name)
+      def emit_variable_start(name, declared:, index:)
+        writes = index.setup_writes_of(name)
         writes = writes.take(1) if declared
         if writes.all? { |write| number_set?(write, name) }
           return record(Build.set(name, Build.int(writes.empty? ? 0 : writes.last.node.value.value)))
         end
-        return unless variable_changed_in_play?(name)
+        return unless index.variable_changed_in_play?(name)
 
         record(Build.set(name, Build.var_ref(start_value_variable(name, writes.last.statement))))
       end
@@ -317,29 +414,18 @@ module VBlank
       # list declared again would not be that and the game changes it; nil where declaring it again
       # is enough. What a save puts in the list is no part of a new game, so the items are read
       # before the first line that does.
-      def last_setup_list_write_to_copy(name)
-        return if chosen_list_start?(name) || !list_changed_in_play?(name)
+      def last_setup_list_write_to_copy(name, index)
+        return if chosen_list_start?(name) || !index.list_changed_in_play?(name)
 
         declared = list_start_pushes(name) || []
-        saved = Set.new
-        from_save_at = nil
-        last = nil
-        rewritten = setup_statements.flat_map do |statement|
-          nodes_run_by(statement, {}).filter_map do |node, loading|
-            from_save = loading || reads_from_save?(node, saved)
-            note_from_save(node, saved, from_save)
-            next unless node.kind != :list_new && node.own_lists_written.include?(name)
-
-            from_save_at ||= statement if from_save
-            next if from_save_at
-
-            last = statement
-            node unless declared.any? { |push| push.equal?(node) } && !reads_number_play_changes?(node)
-          end
+        lines = index.list_lines.of(name)
+        saved_at = lines.index(&:from_save)
+        before = saved_at ? lines.take(saved_at) : lines
+        return if before.all? do |line|
+          declared.any? { |push| push.equal?(line.node) } && !reads_number_play_changes?(line.node, index)
         end
-        return if rewritten.empty?
 
-        from_save_at ? statement_before(from_save_at) : last
+        saved_at ? statement_before(lines[saved_at].statement) : before.last.statement
       end
 
       # The line of the program above +statement+, or +statement+ itself where it has none.
@@ -349,8 +435,8 @@ module VBlank
       end
 
       # Does +node+ read a variable the game changes after setup?
-      def reads_number_play_changes?(node)
-        node.walk.any? { |each| each.kind == :var_ref && variable_changed_in_play?(each.name) }
+      def reads_number_play_changes?(node, index)
+        node.walk.any? { |each| each.kind == :var_ref && index.variable_changed_in_play?(each.name) }
       end
 
       # The statements that make the list +name+ again as declared, where the plain Ruby compiler
@@ -359,8 +445,7 @@ module VBlank
 
       # The list +name+ emptied and given the items it held after +written+, the last statement of
       # setup that writes it: they are copied into a list of their own there.
-      def emit_list_copied_back(name, written)
-        made = declared_list_node(name)
+      def emit_list_copied_back(name, written, made)
         copy = start_list_copy(name, made, written)
         record(Build.list_new(name, made.capacity, width: made.width || :word, fast: made.fast))
         record(list_items_added(name, from: copy))
@@ -386,26 +471,9 @@ module VBlank
         end
       end
 
-      # A line setup runs that writes a variable: +node+, in the program statement +statement+.
-      SetupWrite = Data.define(:statement, :node)
-
       def number_set?(write, name)
         node = write.node
         node.equal?(write.statement) && node.kind == :set && node.var == name && node.value.kind == :int
-      end
-
-      # The lines setup runs that write +name+, in the order it runs them, those of the routines it
-      # calls among them. What a line writes from a save is left out, whether a copy's load wrote it
-      # or a later line worked it out from what a load wrote: a new game has what was declared.
-      def setup_writes_of(name)
-        saved = Set.new
-        setup_statements.flat_map do |statement|
-          nodes_run_by(statement, {}).filter_map do |node, loading|
-            from_save = loading || reads_from_save?(node, saved)
-            note_from_save(node, saved, from_save)
-            SetupWrite.new(statement: statement, node: node) if !from_save && node.own_variables_written.include?(name)
-          end
-        end
       end
 
       # Does +node+ read a number that came from a save: one of +names+, a save_var, or what a
@@ -451,17 +519,10 @@ module VBlank
 
       def save_made_name?(name) = Messages::MadeNames.read(name)&.first.to_s.start_with?("save_")
 
-      # Does a line that runs after setup change the variable +name+, or the list +name+?
-      def variable_changed_in_play?(name) = nodes_played.any? { |node| node.own_variables_written.include?(name) }
-
-      def list_changed_in_play?(name) = nodes_played.any? { |node| node.own_lists_written.include?(name) }
-
       # The nodes of the lines that run after setup: in the game loop, a routine or a timer's
       # handler. Another `start_over`'s routine only puts things back.
       def nodes_played
-        statements = @program.children.reject do |child|
-          child.kind == :func && Messages::MadeNames.read(child.name)&.first == :start_over
-        end
+        statements = @program.children.reject { |child| child.kind == :func && start_over_routine?(child.name) }
         first_loop = statements.index { |statement| statement.kind == :loop } || statements.size
         played = statements.each_with_index.select { |child, at| at >= first_loop || ROUTINE_KINDS.include?(child.kind) }
         played.flat_map { |child, _at| child.walk.to_a }

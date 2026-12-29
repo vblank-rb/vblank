@@ -865,15 +865,17 @@ module VBlank
       # of it emptied and filled again the way #setup_pool_storage fills it, and its counters
       # back at nought. A save_data record's `reset` runs this for a pool it keeps, since
       # emptying a pool's lists the way a kept list is emptied would leave it with no slots.
+      # +list_declarations+ is the line that declares each list, by name, from a caller that has
+      # gathered them all (Parts#list_declarations_by_name); any other list is looked up.
       # Hook behind a `save_data` record's `reset` of a kept pool, documented on `save_data`.
-      def pool_refill_nodes(pool)  # :nodoc:
+      def pool_refill_nodes(pool, list_declarations = {})  # :nodoc:
         lists, vars = pool.saved_lists_and_vars
         index = pool.part_name(:refill)
         ensure_var(index)
         # A list made full of one value is made full again, the way power-on made it; the rest
         # are emptied, and the free stack filled again a slot at a time.
         refilled = lists.map do |list|
-          made = declared_list_node(list)
+          made = list_declarations[list] || declared_list_node(list)
           if made.full_of
             Build.list_new_like(made)
           else

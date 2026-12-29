@@ -476,7 +476,7 @@ module VBlank
           save_memory: @save_memory, save_memories: save_memories, console: @console,
           fraction_bits: ->(name) { @fraction_vars[name] || @fraction_lists[name] },
           chosen_list_start: ->(name) { chosen_list_start?(name) },
-          emit_list_start: ->(name) { emit_list_start(name) },
+          emit_list_start: ->(name) { emit_list_start(name, declared_list_node(name)) },
           kept_part_name: lambda do |part|
             note_kept_part(part)
             kept_part_name(part)
