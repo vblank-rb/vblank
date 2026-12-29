@@ -10,7 +10,7 @@ class TestPlaceRun < Minitest::Test
   def test_every_routine_of_a_run_a_lowering_draws_its_own_way_is_listed_with_its_reason
     lowerings = { "GBA" => "gba", "GBC" => "gbc", "SNES" => "snes", "Genesis" => "genesis", "PS1" => "ps1",
                   "Computer" => "computer", "JS" => "js", "Native" => "native", "Ruby" => "ruby", "DOS" => "dos" }
-    routines = %i[draw_thing keep_thing send_faces]
+    routines = %i[order draw_thing keep_thing send_faces]
 
     lowerings.each do |name, folder|
       source = BACKENDS.glob("#{folder}{.rb,/**/*.rb}").map(&:read).join

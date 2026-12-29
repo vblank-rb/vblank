@@ -37,13 +37,34 @@ module VBlank
           # loop reads the list itself and writes neither, while the interpreter runs the walk
           # round its drawer's one call. No game can name either, and each walk writes both
           # before it reads them.
+          #
+          # And the variables a run's ordering statements set, for the PlayStation orders a run with
+          # a routine of its own (Runtime::PlaceOrder), which keeps those numbers in registers. No
+          # game can name one, and what the ordering gives, each shape's group and the order they
+          # are drawn in, is held to the statements' own by its test. The number of the shape being
+          # drawn is compared: the drawing writes it after the ordering, on both sides.
           def self.uncompared_variables(program)
             rules = PlaceFaces.new(program)
             listed = rules.lines.select { |line| line.faces && rules.takes?(line) }
-            listed.each_with_object(super) do |line, names|
-              %i[face listed].each { |part| names << PlaceDrawing.name_of(line.place, part) }
+            names = listed.each_with_object(super) do |line, set|
+              set << PlaceDrawing.name_of(line.place, :face) << PlaceDrawing.name_of(line.place, :listed)
             end
+            names.merge(ordering_variables(program))
           end
+
+          def self.ordering_variables(program)
+            ordering = program.walk.find { |node| node.kind == :func && node.name == PlaceRun.order_routine }
+            return [] unless ordering
+
+            written = ordering.walk.filter_map do |node|
+              case node.kind
+              when :set, :add then node.var
+              when :repeat then node.index
+              end
+            end
+            written - [PlaceRun.name_of(:thing)]
+          end
+          private_class_method :ordering_variables
 
           def initialize(save: SaveImage.new)
             super

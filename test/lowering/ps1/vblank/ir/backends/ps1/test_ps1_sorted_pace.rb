@@ -29,6 +29,15 @@ class TestPS1SortedPace < Minitest::Test
     assert_equal [1], result.passes_by_frames.keys, "passes by frames #{result.passes_by_frames}"
   end
 
+  # Ordering them takes what a frame has left after drawing them: with the run's statements in
+  # place of the routine written for the processor (PS1::Runtime::PlaceOrder), a pass of
+  # sixty-four runs past a frame.
+  def test_sixty_four_things_apart_keep_sixty_pictures_a_second
+    result = profile(count: 64)
+
+    assert_equal [1], result.passes_by_frames.keys, "passes by frames #{result.passes_by_frames}"
+  end
+
   # Every pair of two hundred is nearly twenty thousand tests of one against another, far more
   # than a frame holds. Tried only against those beside it, each pass takes under five frames.
   def test_two_hundred_things_apart_are_not_each_tried_against_every_other
@@ -68,8 +77,8 @@ class TestPS1SortedPace < Minitest::Test
     end
   end
 
-  def test_sixty_four_things_touching_keep_thirty_pictures_a_second
-    assert_every_pass_within(2, TOUCHING, count: 64)
+  def test_sixty_four_things_touching_keep_sixty_pictures_a_second
+    assert_every_pass_within(1, TOUCHING, count: 64)
   end
 
   # A shape held to a window is drawn a face at a time in its turn among shapes sorted together.

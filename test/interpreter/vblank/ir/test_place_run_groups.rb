@@ -27,6 +27,8 @@ class TestPlaceRunGroups < Minitest::Test
       "a lone shape, then two that touch" => [[0], [1, 2]],
       "three in a line, the middle one last" => [[0, 1, 2]],
       "just touching" => [[0, 1]],
+      "touching at one point" => [[0, 1]],
+      "two joined by one touching both" => [[0, 1, 2]],
       "just apart" => [[0], [1]],
       "a full room, written from the right" => [(0...MOST).to_a],
       "a full room, all apart" => Array.new(MOST) { [_1] } }.each do |name, groups|

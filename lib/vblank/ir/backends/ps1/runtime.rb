@@ -16,6 +16,7 @@ require_relative "runtime/collide"
 require_relative "runtime/faces"
 require_relative "runtime/place_loop"  # A place's faces drawn with the maths chip
 require_relative "runtime/place_kept"   # A run's faces, sent farthest first
+require_relative "runtime/place_order"  # A run's shapes put in the order they are drawn in
 require_relative "runtime/place_pieces" # A near face cut into equal pieces
 require_relative "runtime/sound"
 require_relative "runtime/driver_timer"

@@ -70,8 +70,10 @@ class TestPS1ShapeRingPace < Minitest::Test
   # What was measured for each ball, with about a tenth to spare.
   MOST_CYCLES_FOR_A_SPOT = 4400
   # ...and for each ball sorted by its distance, which also takes its ball's middle and radius and
-  # is put in order with the rest before any is drawn.
-  MOST_CYCLES_FOR_A_SORTED_SPOT = 5750
+  # is put in order with the rest before any is drawn. The run then draws them in turn through one
+  # routine, where each line as written has its own instructions for the instruction cache to take
+  # in.
+  MOST_CYCLES_FOR_A_SORTED_SPOT = 3750
   # The same eight balls in view, two ways, seen by a viewer that moves a little every pass as a
   # player's does: with the setting balls: :at_spots, one ball drawn at each of AHEAD; with
   # :declared, eight declared in one place where those stand, drawn once; with :none, nothing.

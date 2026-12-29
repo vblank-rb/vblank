@@ -39,6 +39,12 @@ module VBlank
       # lowering's name => why. A test holds them to this list.
       OWN_WAYS = Ractor.make_shareable(
         {
+          order: {
+            "PS1" => "Written for the processor (PS1::Runtime::PlaceOrder), the numbers a loop works with held " \
+                     "in registers and each ball's four numbers together. The shared statements load, check and " \
+                     "store a variable or a list slot at every step, each load from main RAM, and ordering the " \
+                     "shapes then costs most of a frame for a few dozen."
+          },
           send_faces: {
             "PS1" => "The maths chip turns a group's shapes (PS1::Runtime::PlaceLoop) and each face's command is " \
                      "linked into a list for its depth's slot and sent by the DMA (PS1::Runtime::PlaceKept). The " \
@@ -110,7 +116,8 @@ module VBlank
       # The routine that keeps a shape the +number+th way.
       def self.record_routine(number) = name_of(:"record_#{number}")
 
-      # The name a routine putting a run's shapes in order takes (#order_statements).
+      # The routine that puts a run's shapes in the order they are drawn in (#order_statements). A
+      # target can take it over (OWN_WAYS), giving the same order and groups.
       def self.order_routine = name_of(:order)
 
       # The routines the run's drawing hands a shape to: one draws it whole, one keeps its faces
@@ -203,7 +210,7 @@ module VBlank
 
       # The statements of the routine that draws the run and empties it.
       def draw_statements
-        ordered = Build.if_(Build.binop(:>, var(:things), 1), *order_statements)
+        ordered = Build.if_(Build.binop(:>, var(:things), 1), Build.call(self.class.order_routine))
         ordered.else = Build.else_(set_item(:owner, Build.int(0), 0), set_item(:thing_order, Build.int(0), 0))
         [Build.if_(Build.binop(:>, var(:things), 0),
                    ordered,
@@ -214,7 +221,8 @@ module VBlank
       # The routines the run's drawing calls, each name => its statements. +kinds+ are its lines'
       # ways of drawing, by number, and +fills+ the ways faces are filled, by number.
       def routines(kinds, fills)
-        { self.class.draw_thing_routine => each_kind(kinds) { |kind| kind.restore + kind.draw },
+        { self.class.order_routine => order_statements,
+          self.class.draw_thing_routine => each_kind(kinds) { |kind| kind.restore + kind.draw },
           self.class.keep_thing_routine => each_kind(kinds) { |kind| kind.restore + kind.keep },
           self.class.send_faces_routine => [*sort_face_statements,
                                             Build.repeat(var(:count), name(:at), *face_statements(fills))] }

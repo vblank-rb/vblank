@@ -42,6 +42,40 @@ module VBlank
 
             private
 
+            # The section of the game's routine +name+: its statements, or, for a run's ordering,
+            # the processor's own (Runtime::PlaceOrder, IR::PlaceRun::OWN_WAYS).
+            def game_routine_section(name)
+              label = self.class.routine_label(name)
+              said = @plan.routine_said(name)
+              return routine_section(label, @funcs.fetch(name).children, routine: said) unless name == PlaceRun.order_routine
+
+              routine_section(label, [], routine: said) { emit_place_order(label) }
+            end
+
+            def emit_place_order(label)
+              %i[things eye_x eye_y eye_z].zip(Runtime::ARGUMENTS).each do |part, register|
+                emit_load_variable(PlaceRun.name_of(part), register)
+              end
+              Runtime::PlaceOrder.emit(@asm, order_places, "#{label} order")
+            end
+
+            # Where the run's lists keep their first slots (they are full from power-on, so their
+            # first item is in their first slot), and room for its balls.
+            def order_places
+              lists = lambda do |part|
+                @lists.fetch(PlaceRun.name_of(part)).address + Runtime::Lists::HEADER
+              end
+              capacity = @lists.fetch(PlaceRun.name_of(:thing_order)).capacity
+              balls = @memory.reserve("run order balls", capacity * Runtime::PlaceOrder::BALL_BYTES)
+              Runtime::PlaceOrder::Places.new(
+                middle_x: lists.call(:middle_x), middle_y: lists.call(:middle_y), middle_z: lists.call(:middle_z),
+                radius: lists.call(:radius), balls: balls, keys: lists.call(:ball_keys), parent: lists.call(:parent),
+                alone: lists.call(:alone), owner: lists.call(:owner), order: lists.call(:thing_order),
+                taken: lists.call(:group_order), spare: lists.call(:spare), digits: lists.call(:digits),
+                next_member: lists.call(:rank), capacity: capacity
+              )
+            end
+
             # Room for the most faces a run holds (its list of keys), of the shapes with the most
             # points.
             def reserve_kept_faces

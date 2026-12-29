@@ -285,7 +285,7 @@ module VBlank
             routines = @called.to_h do |name|
               @lowering_scene = @scenes.key?(name) ? name : nil
               with_call_numbers_recorded_for(name) do
-                [name, routine_section(self.class.routine_label(name), @funcs.fetch(name).children, routine: @plan.routine_said(name))]
+                [name, game_routine_section(name)]
               end
             end
             @lowering_scene = nil

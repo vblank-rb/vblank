@@ -39,6 +39,11 @@ module PlaceOrderProgram
       set("shapes the same distance away", [5, 0, 0, 1], [-5, 0, 0, 1], [0, 5, 0, 1], [0, -5, 0, 1], eye: [0, 0, 0]),
       set("just touching", [0, 0, 10, 1], [2, 0, 10, 1]),
       set("just apart", [0, 0, 10, 1], [2.1, 0, 10, 1]),  # past what the run's scaled numbers round off
+      # Numbers as the run keeps them, too small to be scaled. A radius is taken 2 larger for what
+      # scaling rounds off, so two of 5 reach exactly 14 apart.
+      Shapes.new(name: "touching at one point", eye: [0, 0, -20], balls: [[0, 0, 0, 5], [14, 0, 0, 5]]),
+      Shapes.new(name: "two joined by one touching both", eye: [0, 0, -20],
+                 balls: [[0, 0, 0, 5], [28, 0, 0, 5], [14, 0, 0, 5]]),
       set("one that holds the others", [1, 1, 30, 1], [-1, 0, 30, 1], [0, 0, 30, 200], [50, 0, 30, 1]),
       set("very small beside very large", [0, 0, 10, 0.001], [3000, 0, 10, 2000], [-20, 0, 10, 0.001]),
       Shapes.new(name: "numbers at the limits", eye: [LEAST, MOST, 0],
@@ -62,6 +67,20 @@ module PlaceOrderProgram
       at = -> { random.rand(-spread..spread) }
       Shapes.new(name: "drawn set #{number} of seed #{seed}", eye: [at.call, at.call, at.call - spread],
                  balls: Array.new(shapes) { [at.call, at.call, at.call, random.rand(1..largest)] })
+    end
+  end
+
+  # +count+ sets drawn from +seed+ with numbers of every size a game's can be, a few bits to all
+  # thirty-two, where sums and squares wrap.
+  def wild(count, most, seed: 31)
+    random = Random.new(seed)
+    Array.new(count) do |number|
+      spread = (1 << [4, 10, 17, 24, 29, 31].sample(random: random)) - 1
+      shapes = random.rand(1..[most, [3, 12, 64, most].sample(random: random)].min)
+      at = -> { random.rand(-spread..spread) }
+      radius = -> { random.rand(0..[spread, 64 * ONE].min) >> random.rand(0..12) }
+      Shapes.new(name: "wild set #{number} of seed #{seed}", eye: [at.call, at.call, at.call],
+                 balls: Array.new(shapes) { [at.call, at.call, at.call, radius.call] })
     end
   end
 

@@ -101,7 +101,7 @@ class TestPS1LitPace < Minitest::Test
   # ...and sorted by distance, where the balls overlap and are one group, their faces sorted
   # together: half a frame. No face is sent before the farthest is known, so the pass's end waits
   # longer for the graphics chip, and each face's depth is worked out and linked in.
-  MOST_SORTED_BALLS_CYCLES = 282_000
+  MOST_SORTED_BALLS_CYCLES = 273_000
 
   # Lit, a pass takes the frames it takes unlit, and the processor's time stays within its budget.
   def test_lighting_a_wall_across_28_levels_costs_no_frame_and_within_budget
