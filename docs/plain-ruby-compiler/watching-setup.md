@@ -91,7 +91,7 @@ of Wolfenstein 3D.
 | 7 | `ReadingVerbs`, scenes | What does `initialize` begin with? | Each one: 40 | Same, set once |
 | 8 | `KeptPlaces`, `ReadingVerbs` | What does the caller hold? | Process: 689 | Caller: 1.7 M |
 | 9 | `SetupWatch` | Does a `once` block read what is played? | Process: 0 | Its methods: 0 |
-| 10 | `MachineReads` | Does unpacking read `ENV`? | Process: 25 | Process: 25 |
+| 10 | `MachineReads` | Does unpacking read `ENV`? | Process: 25 | Methods in front: 0 |
 | 11 | `OutsideState`, `InitializeWatch` | A fallback, where a wrapper fails | Both: 0 | Both: 0 |
 
 A count of 0 means the game has no such line. Number 10 runs only in a build that compiles the
@@ -100,8 +100,7 @@ unpacking. Numbers 1, 2, 8 and 9 still set a trace over the whole process in the
 more events than before, and they cost a build of 140 s about 0.6 s. A trace over the whole process
 costs far more by its marks than by its events.
 
-So a build of Pinball, Mean Bean Machine or Wolfenstein 3D now sets no trace over the whole process,
-but for number 10 in Pinball's first build.
+So a build of Pinball, Mean Bean Machine or Wolfenstein 3D now sets no trace over the whole process.
 
 Can each be answered with no trace, or with a narrow one?
 
@@ -118,11 +117,12 @@ Can each be answered with no trace, or with a narrow one?
 - **8, the caller's variables: yes.** A trace on that one method will do, or a debug inspector.
 - **9, a `once` block: a narrow one, for most.** It must see each call, and the build has already
   read which methods the block should call. Where that reading can be wrong, no.
-- **10, unpacking:** a hook on the objects it asks about could tell.
+- **10, unpacking: yes, for most builds.** It asks about three objects, so methods of VBlank's stand
+  in front of each while the build works a call out, and stop it.
 - **11, the fallbacks:** already the rare case.
 
-Three of these need to see every event, because they stop the build at the first bad one: 1, 9 and
-10. The rest need one moment: a method's start, or one line.
+Two of these need to see every event, because they stop the build at the first bad one: 1 and 9.
+The rest need one moment: a method's start, or one line.
 
 ## What was done
 
@@ -205,6 +205,34 @@ for byte.
 How much each piece gave, on Mean Bean Machine at 3,000 calls: YJIT alone made the build slower
 (22.6 s to 25.5 s). With the loop's trace gone too it was still no faster (26 s). With each trace
 set once as well it took 16.3 s. So the pieces work only together.
+
+**The unpacking's watch stands in front of the three things it asks about.** A call of an unpacking
+routine that the build works out by running it in Ruby must not read this machine: an environment
+variable, what a Ractor keeps, or whether the build is a shell's. It was a trace of every call over
+the whole process. It was set only a few times, in a build that compiles the unpacking, and every
+later reading of the game then ran on marked methods. Now an empty module is put in front of `ENV`
+and of `Ractor` as `MachineReads` is loaded. While a call is watched, the module holds a method for
+each name `ENV`'s own singleton class defines then and for each of a Ractor's own store, and each
+stops the call. `Original.copies_hidden?` asks for itself.
+
+The names `ENV` takes from elsewhere get no method. Enumerable's read through `each`, and Object's
+and Kernel's read no variable. A method that hides one of Object's, even for a moment, makes YJIT
+compile again much of what it had compiled: with all of them in front, a build of Pinball took 4%
+more instructions than with none, and with `ENV`'s own alone it took the same.
+
+The methods are there only while a call is watched. A method that stays in front breaks
+`alias_method`, which minitest's `stub` uses: the alias calls `super`, finds the new method, and
+calls itself for ever. An empty module has no method to alias and no line in an error's backtrace.
+
+The trace is still used where the methods can miss a read: in a Ractor other than the main one, where
+no state is shared; where `ENV` has other modules than it had as VBlank loaded, as after
+`ENV.extend`, or something was put in front of `Ractor`; where a Method or an UnboundMethod of `ENV`'s
+is held, which runs Ruby's own method; and where the constant `ENV` names another object. A walk of
+the heap finds the two kinds of method. The modules that `vblank build` puts in front, to note what a
+build reads, call `super`, and do not count. A trace costs the whole process: one set in another
+Ractor slows the main Ractor too, several times over. So the log says when one is used, and why. The
+comment on `MachineReads` names what neither way sees. `UnseenHook` was not used: it is put on one
+object as a build finds it, and stays there.
 
 ### How often a method must run
 
@@ -369,16 +397,6 @@ The builds stay with YJIT.
 
 ## What is left
 
-- **A build that also compiles a game's unpacking may gain nothing.** That is a port's first build,
-  and the next one after any of the game's files change: the unpacking is compiled to find whether
-  it is still the same program. Pinball's took 1,748 billion cycles before and 1,795
-  and 2,022 after, the last on a busy machine, for the same number of instructions. `MachineReads`
-  watches some unpacking routines with a trace over the whole process: in Pinball it was set 5
-  times, for 25 events, and every later round took about twice as long. A fixed piece of work
-  shows it: 0.13 s before such a build, 1.01 s forty seconds into it, 0.6 s with YJIT off. Mean Bean Machine sets none,
-  and its first build saves 14%. The question is about three objects only (`ENV`, `Ractor` and one
-  of VBlank's), so a hook on those is the next thing to try. `UnseenHook` does this already for
-  other objects, but it leaves out `object_id`, which the trace catches.
 - **A line `name = call { ... }` that something asks about** is still watched over the whole
   process: a game that puts a part back, and changes an object such a line gave it.
 - **A game that turns YJIT on itself** gets Ruby's 30, and so does a build from a script where

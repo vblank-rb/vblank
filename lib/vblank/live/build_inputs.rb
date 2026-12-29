@@ -343,6 +343,10 @@ module VBlank
         end
       end
 
+      # The modules above that stand in front of `ENV`. Each calls `super` whatever it notes, which
+      # RubyCompiler::MachineReads relies on.
+      ENV_NOTING = [SettingNoting, EnvironmentNoting].freeze
+
       # Notes a folder opened (Dir.new, Dir.open), which is then listed.
       module FolderOpenNoting
         def initialize(path, *, **)

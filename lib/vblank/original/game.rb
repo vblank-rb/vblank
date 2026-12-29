@@ -42,8 +42,12 @@ module VBlank
 
     COPIES_HIDDEN_KEY = :vblank_copies_hidden
 
-    # Whether a shell is being built on this thread now (Original.without_copies).
-    def self.copies_hidden? = Thread.current.thread_variable_get(COPIES_HIDDEN_KEY) == true
+    # Whether a shell is being built on this thread now (Original.without_copies). A call the
+    # build works out in Ruby is stopped here (RubyCompiler::MachineReads).
+    def self.copies_hidden?
+      RubyCompiler::MachineReads.stop_watched_run
+      Thread.current.thread_variable_get(COPIES_HIDDEN_KEY) == true
+    end
 
     # What an original from a computer names as its platform. An original names any platform: a
     # console's name (Console::KITS), this, or one VBlank does not list (:arcade, :nes).
