@@ -15,6 +15,9 @@ require "tmpdir"
 # recorded note, ranked above it and struck four times. Its answer key is the same game with the
 # tune never started, where the effect is the only sound.
 #
+# The recording is a square wave of sixteen samples, 500 Hz at C4, so its G5 is one whose pitch the
+# comparison reads in a window. A wave of two samples is past the highest it reads at G5.
+#
 # ### Where each strike ends
 #
 # What is heard says where a strike starts, how loud it is and its pitch, and not where it ends. The
@@ -37,18 +40,20 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
 # last whole frame it is heard on is the frame before that, on the tape's count from nought.
   LAST_WHOLE_FRAME = 199
 
-  # +tune+ starts the tune on the second pass; +volume+ is the effect's note's, and +note_length+
-  # how many frames it sounds. +spare_numbers+ are numbers the game keeps and nothing reads, which
-  # only make it longer to start.
-  private def game(tune: true, volume: 12, note_length: 10, spare_numbers: 0)
+  # +tune+ starts the tune on the second pass; +volume+ is the effect's note's, +key+ its note and
+  # +note_length+ how many frames it sounds. +strikes+ are the passes the effect is struck on, and
+  # +pan+ the speaker it sounds on where not both.
+  # +spare_numbers+ are numbers the game keeps and nothing reads, which only make it longer to
+  # start.
+  private def game(tune: true, volume: 12, key: :G5, note_length: 10, strikes: STRIKES, spare_numbers: 0, pan: nil)
     VBlank.build("EFFECTS", console: :snes, out: nil, err: nil) do
-      instrument :piano, pcm: [60, -60] * 16_000, rate: 8000, note: :C4
+      instrument :piano, pcm: ([60] * 8 + [-60] * 8) * 2000, rate: 8000, note: :C4
       parts = Array.new(8) do |k|
         Part.new(plays: :piano, notes: Array.new(12) { |n| Note.new(at: (n * 24) + (k * 3), key: :C3, length: 16) })
       end
       music = songs :music, [Score.new(tempo: 150, parts: parts)]
       strike = Score.new(tempo: 150, priority: 1, length: 14,
-                         parts: [Part.new(plays: :piano, notes: [Note.new(at: 0, key: :G5, length: note_length, volume: volume)])])
+                         parts: [Part.new(plays: :piano, notes: [Note.new(at: 0, key: key, length: note_length, volume: volume, pan: pan)])])
       sfx = sound_effects :sfx, [strike]
       pass = 0
       spare = [0] * spare_numbers if spare_numbers.positive?
@@ -56,7 +61,7 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
         spare[pass % spare.size] += 3 if spare_numbers.positive?
         pass += 1
         music.play 0 if tune && pass == 2
-        STRIKES.each { |at| sfx.play 0 if pass == at }
+        strikes.each { |at| sfx.play 0 if pass == at }
       end
     end
   end
@@ -185,11 +190,57 @@ class TestHeardSoundEffectsOnTheSuperNintendo < Minitest::Test
     assert_alike_but_for_the_ends effects_alone_beside(game(tune: false))
   end
 
-  # Nearest wrong: the same effect a little quieter.
-  def test_a_quieter_effect_does_not_sound_alike_with_the_ends_left_out
-    quieter = effects_alone_beside(game(tune: false, volume: 6))
+  # Each speaker's effects alone, of +ours+ and of +original+. The comparison reads the speakers one
+  # by one only where the two mixed have no difference, and against every voice they differ where
+  # each note ends. So here the answer key is heard by its effects too, which ends each note where
+  # the build's ends, and no difference is left out.
+  private def effects_on_each_speaker(original, ours)
+    VBlank::Playthroughs::HeardComparison.play(listen, ours, original, hearing: [:sound_effects, :sound_effects])
+  end
 
-    assert_raises(Minitest::Assertion) { assert_alike_but_for_the_ends quieter }
+  def test_the_effects_alone_sound_the_same_on_each_speaker
+    compared = effects_on_each_speaker(game(tune: false), game)
+
+    assert_predicate compared, :alike?, VBlank::Testing::HeardAlike.difference_message(compared)
+    assert_equal %i[left right], compared.speakers&.keys, "the speakers are compared one by one"
+    compared.speakers.each_value { |speaker| assert_operator speaker.notes, :>=, STRIKES.size, "every strike is heard on each speaker" }
+  end
+
+  # Nearest wrong: the effect on the left speaker where the right is wanted. Mixed, the two are
+  # alike, so every difference is one speaker's.
+  def test_an_effect_on_the_wrong_speaker_does_not_sound_alike
+    compared = effects_on_each_speaker(game(tune: false, pan: :right), game(pan: :left))
+
+    assert_equal %i[left right], compared.differences.map(&:speaker).uniq,
+                 VBlank::Testing::HeardAlike.difference_message(compared)
+  end
+
+  # The effect struck as +ours+ says, held to the effect with no tune, is a difference of +kind+.
+  private def assert_wrong_effect(kind, **ours)
+    compared = effects_alone_beside(game(tune: false), ours: game(tune: false, **ours))
+    failure = assert_raises(Minitest::Assertion) { assert_alike_but_for_the_ends compared }
+
+    assert_includes compared.differences.map { |difference| difference.found.kind }, kind, failure.message
+  end
+
+  # Nearest wrong: one strike a frame late.
+  def test_an_effect_struck_a_frame_late_does_not_sound_alike
+    assert_wrong_effect :onset, strikes: [40, 77, 114, 151]
+  end
+
+  # Nearest wrong: the same effect a semitone up.
+  def test_an_effect_a_semitone_off_does_not_sound_alike
+    assert_wrong_effect :pitch, key: :Gs5
+  end
+
+  # Nearest wrong: the same effect two and a half decibels quieter, 9 of the chip's 15 against 12.
+  def test_a_quieter_effect_does_not_sound_alike_with_the_ends_left_out
+    assert_wrong_effect :loudness, volume: 9
+  end
+
+  # Nearest wrong: one strike of the four missing.
+  def test_a_missing_effect_does_not_sound_alike
+    assert_wrong_effect :extra_note, strikes: [40, 77, 151]
   end
 
   def test_each_strike_ends_on_the_same_wake_as_with_no_tune
