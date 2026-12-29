@@ -16,7 +16,7 @@ module VBlank
     # class of each other one. What an object holds is not written: a routine that reads an
     # object's state is told apart only by the files it was built from.
     RoutineDeclaration = Data.define(:declared_by, :slots, :routines, :platform, :formats, :release, :console, :variant,
-                                     :screen_size)
+                                     :screen_size, :division)
 
     class RoutineDeclaration
       # How deep a list or a record inside another is written before it is named by its class alone.
@@ -31,7 +31,8 @@ module VBlank
           "platform #{platform.inspect}",
           "formats #{formats.map { |format| "#{format.name} #{format.format_name.inspect}" }.join(', ')}",
           "release #{release.name.inspect} #{release.size.inspect}",
-          "console #{console.inspect} #{variant.inspect} screen #{RoutineDeclaration.plain(screen_size)}"
+          "console #{console.inspect} #{variant.inspect} screen #{RoutineDeclaration.plain(screen_size)}",
+          "division #{division.inspect}"
         ].join("\n")
       end
 

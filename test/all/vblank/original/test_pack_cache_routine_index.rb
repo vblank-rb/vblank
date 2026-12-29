@@ -118,8 +118,9 @@ class TestPackCacheRoutineIndex < Minitest::Test
 
   # A folder of the repository's that git ignores, since a file read outside the routine's build is
   # passed over in the machine's folder for temporary files, which holds a build's own scratch.
+  # These count the routines built, so the routine is compiled, not run as plain Ruby.
   private def in_ignored_folder(&)
-    Dir.mktmpdir("pack-cache-index-", VBlank.root.join("build").tap(&:mkpath), &)
+    VBlank::Original::PlainUnpacking.turned_off { Dir.mktmpdir("pack-cache-index-", VBlank.root.join("build").tap(&:mkpath), &) }
   end
 
   def test_a_changed_file_read_before_the_pack_is_declared_builds_the_routine_again

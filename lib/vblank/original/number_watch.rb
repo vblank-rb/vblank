@@ -1,0 +1,231 @@
+# frozen_string_literal: true
+
+module VBlank
+  module Original
+    # Watches a routine run as plain Ruby (PlainUnpacking) for anything its compiled form would
+    # answer differently: a number past 32 bits or with a fraction, a shift by a count below
+    # nought, a division near either end of 32 bits, and a read of the machine. It sees what each
+    # method of the game's gives back, the operators among them, and the number a method was asked
+    # of. It gives the run up at the first.
+    #
+    # Its trace has no one target (no trace with one sees a method written in C give back), so
+    # it must only run in a process of its own (ForkedRun): in the build's process it would stop
+    # the JIT helping everything after it.
+    #
+    # ### Shifts
+    #
+    # Ruby shifts the other way for a count below nought, and a game gives an emptied number
+    # (IR::Int32.shift_left). No trace shows a method's arguments, but the number shifted and the
+    # answer tell the two apart: a left shift never brings a number nearer nought, and a right
+    # shift never takes it farther.
+    #
+    # ### Division toward zero
+    #
+    # `division: :toward_zero` compiles `/` and `%` to round as C does, where Ruby rounds down. The
+    # two differ only for an inexact division whose answer in Ruby is below nought, and a remainder
+    # that is not nought and has the other sign from the number divided. Either gives the run up.
+    #
+    # ### Division near an end of 32 bits
+    #
+    # The compiled way rounds a division down by dividing `number - number % divisor`, which can
+    # pass an end of 32 bits and wrap where Ruby does not (#compiled_division_may_wrap?).
+    #
+    # ### What is not watched
+    #
+    # A global such as `$$` and a constant such as `RUBY_VERSION` are read with no method call.
+    #
+    # A number no method gives back, such as a constant handed straight to a verb, is checked by
+    # the stand-in it reaches (PlainUnpacking.check_number). Numbers in code of VBlank's own are
+    # not watched: its stand-ins wrap what they work out, and a test holds them to the compiled
+    # way's bytes.
+    #
+    # Method: our own. Nothing found runs a routine as Ruby and checks that another number model
+    # would have agreed.
+    class NumberWatch
+      # The clock is looked at where a count of results has none of these bits.
+      CLOCK_EVERY_MASK = 4095
+
+      SHIFTS = %i[<< >>].freeze
+      # The methods the compiled way works out from a division rounded down.
+      DIVIDES_DOWN = %i[/ div divmod ceildiv].freeze
+      # The methods `division: :toward_zero` can round another way: `div` and `modulo` stay Ruby's.
+      ROUNDED_TOWARD_ZERO = %i[/ % divmod].freeze
+      # Methods of Kernel that read the machine or reach outside the build.
+      KERNEL_READS = %i[rand srand sleep system ` spawn exec exit exit! abort gets readline readlines open test
+                        caller caller_locations].freeze
+      # Methods that answer another way in another process or run, whatever they are asked of.
+      SEEDED_METHODS = %i[object_id __id__ hash shuffle shuffle! sample].freeze
+      # Another thread, or this one's own locals. A thread the routine starts is not watched.
+      THREAD_READS = %i[current new start fork].freeze
+      # What asks an object about itself and reads nothing, on the objects below too.
+      REFLECTION = %i[== != === equal? is_a? respond_to? class name].freeze
+
+      # The objects every method of which reads the machine. The files, folders and clocks are among
+      # them: the compiled way refuses a routine that names one at all (a time or a date it can
+      # build is in the machine's time zone).
+      def self.read_by_any_method
+        [ENV, ARGV, File, IO, Dir, FileTest, Process, GC, ObjectSpace, Random, Time,
+         (::Date if defined?(::Date)), (::DateTime if defined?(::DateTime)), (::Etc if defined?(::Etc))].compact
+      end
+
+      CLOCK = defined?(Process::CLOCK_THREAD_CPUTIME_ID) ? Process::CLOCK_THREAD_CPUTIME_ID : Process::CLOCK_MONOTONIC
+
+      # +seconds+ is how much processor time the run may take; +division+ how the game rounds `/`
+      # and `%` (:floor or :toward_zero); +library+ the folder of VBlank's own files, ending in "/".
+      def initialize(seconds:, division: :floor, library: RoutineFiles::VBLANK_FOLDER)
+        @seconds = seconds
+        # The operators whose answers are told apart by the number they were asked of.
+        @rounded_toward_zero = (division == :toward_zero ? ROUNDED_TOWARD_ZERO : []).to_h { |name| [name, true] }
+        @checked_operators = (SHIFTS + DIVIDES_DOWN + @rounded_toward_zero.keys).to_h { |name| [name, true] }
+        @library = library
+        @reason = nil
+        @out_of_time = false
+        # The objects whose methods read the machine, looked up by identity: a receiver may be a
+        # BasicObject.
+        @read_by_any = {}.compare_by_identity
+        NumberWatch.read_by_any_method.each { |receiver| @read_by_any[receiver] = true }
+        @machine_receivers = @read_by_any.dup
+        [Ractor, Original, Kernel].each { |receiver| @machine_receivers[receiver] = true }
+        @machine_methods = (KERNEL_READS + SEEDED_METHODS + THREAD_READS + [:initialize]).to_h { |name| [name, true] }
+      end
+
+      # Why the run was given up, or nil. Set even where the routine rescued the stop itself.
+      attr_reader :reason
+
+      # Whether it was given up for the time it took, which another build may not take.
+      def out_of_time? = @out_of_time
+
+      # Runs the block with the watch on this thread.
+      def watching(&)
+        @seen = 0
+        @started = Process.clock_gettime(CLOCK)
+        TracePoint.new(:c_return, :return) { |point| look_at(point) }.enable(target_thread: Thread.current, &)
+      end
+
+      private
+
+      # Every operator of the routine comes through here, and every one the stand-ins work with,
+      # tens of millions of them in a big port's. So the stand-ins' own (most of them) are passed
+      # over early, and the common answer, a small whole number, is told in one method with little
+      # work.
+      #
+      # A call on an object that reads the machine is looked at wherever it gives back from: VBlank
+      # wraps some of them in methods of its own (Live::BuildInputs, the environment's reads).
+      # Every test of a value's kind puts the kind first (`Integer === value`): a value may be a
+      # BasicObject, which answers no question.
+      def look_at(point)
+        @seen += 1
+        give_up_for_time if (@seen & CLOCK_EVERY_MASK).zero? && over_time?
+        receiver = point.self
+        reads = @machine_receivers[receiver]
+        return if !reads && point.path.start_with?(@library)
+
+        name = point.method_id
+        machine = reads || @machine_methods[name] || Random === receiver # rubocop:disable Style/CaseEquality -- as above
+        reason = "`#{name}` reads the machine the build runs on" if machine && machine_read?(point, receiver, name)
+        reason ||= answer_reason(point, name)
+        give_up(reason) if reason
+      end
+
+      # Why what +name+ gave back gives the run up, or nil.
+      def answer_reason(point, name)
+        value = point.return_value
+        return other_answer_reason(point, name, value) unless Integer === value # rubocop:disable Style/CaseEquality -- as above
+        # `bit_length` is at most 31 for exactly the numbers a whole number of 32 bits holds.
+        return "`#{name}` gives a number past 32 bits" if value.bit_length > 31
+
+        operator_reason(point, name, value) if @checked_operators[name]
+      end
+
+      def over_time? = Process.clock_gettime(CLOCK) - @started > @seconds
+
+      # Asked again at each method the stop unwinds, so the mark is set once and stays.
+      def give_up_for_time
+        @out_of_time ||= @reason.nil?
+        give_up("it ran for more than #{@seconds} seconds")
+      end
+
+      # Why an answer that is no whole number gives the run up, or nil.
+      def other_answer_reason(point, name, value)
+        case value
+        when Float, Rational, Complex then "`#{name}` gives a number that is not a whole number"
+        when Array then divmod_reason(point, name, value) if name == :divmod
+        end
+      end
+
+      def divmod_reason(point, name, pair)
+        return "`#{name}` gives a number past 32 bits" if pair.any? { |item| Integer === item && item.bit_length > 31 } # rubocop:disable Style/CaseEquality -- as above
+        return "`#{name}` gives a number that is not a whole number" unless pair.all? { |item| Integer === item } # rubocop:disable Style/CaseEquality -- as above
+
+        operator_reason(point, name, pair.first) if @checked_operators[name]
+      end
+
+      # Why a shift or a division gives the run up, or nil.
+      def operator_reason(point, name, value)
+        number = point.self
+        return unless Integer === number # rubocop:disable Style/CaseEquality -- the object's kind, whatever its class says
+
+        case name
+        # A count below nought, told from the number shifted and the answer. -1 shifted left gives
+        # -1 both for a count of nought and, in Ruby, for one below it, so it is given up too.
+        when :<<
+          reversed = (number.positive? && value < number) || (number.negative? && value > number) || (number == -1 && value == -1)
+          "it has a shift count below 0" if reversed
+        when :>>
+          "it has a shift count below 0" if (number.positive? && value > number) || (number.negative? && value < number)
+        else division_reason(name, number, value) unless division_inside_ceildiv?(point, name)
+        end
+      end
+
+      # Ruby writes `ceildiv` in Ruby, as a `div` by the divisor negated. The compiled way negates
+      # the number instead, and the `ceildiv` itself is looked at as it gives back.
+      def division_inside_ceildiv?(point, name) = name == :div && point.path == "<internal:numeric>"
+
+      # +answer+ is what +name+ gave +number+: the quotient, or for `%` the remainder.
+      def division_reason(name, number, answer)
+        if DIVIDES_DOWN.include?(name) && compiled_division_may_wrap?(name, number, answer)
+          "`#{name}` divides a number near the end of 32 bits, which the compiled way works out another way"
+        elsif @rounded_toward_zero[name]
+          differs = name == :% ? !answer.zero? && answer.negative? != number.negative? : answer.negative?
+          "`#{name}` divides a number below 0, which `division: :toward_zero` rounds another way" if differs
+        end
+      end
+
+      # Whether `number - number % divisor`, which the compiled way divides by the divisor to round
+      # down, can pass an end of 32 bits. It can only where the quotient is below 0 and the number
+      # is within one divisor of an end. The divisor is not seen, so the quotient bounds it: at
+      # most `number / (-quotient - 1)`, and any size for a quotient of -1, where only a number
+      # above 0 can pass. `ceildiv` is compiled as the same division of the negated number.
+      def compiled_division_may_wrap?(name, number, quotient)
+        if name == :ceildiv
+          return true if number == IR::Int32::MIN
+
+          number = -number
+          quotient = -quotient
+        end
+        return false if quotient >= 0
+        return number.positive? if quotient == -1
+
+        room = number.negative? ? number - IR::Int32::MIN : IR::Int32::MAX - number
+        room * (-quotient - 1) <= number.abs
+      end
+
+      def machine_read?(point, receiver, name)
+        return false if REFLECTION.include?(name)
+        # A Time of now shows only this: Ruby makes it with no call to the class that can be seen.
+        return Time === receiver || Random === receiver if name == :initialize # rubocop:disable Style/CaseEquality -- as above
+        return true if SEEDED_METHODS.include?(name) || @read_by_any[receiver] || Random === receiver # rubocop:disable Style/CaseEquality -- as above
+
+        (Ractor.equal?(receiver) && RubyCompiler::MachineReads::RACTOR_STORE.include?(name)) ||
+          (name == :copies_hidden? && Original.equal?(receiver)) ||
+          (THREAD_READS.include?(name) && Thread.equal?(receiver)) ||
+          (KERNEL_READS.include?(name) && (Kernel.equal?(receiver) || Kernel == point.defined_class))
+      end
+
+      def give_up(reason)
+        @reason ||= reason
+        raise PlainUnpacking::GiveUp, @reason
+      end
+    end
+  end
+end

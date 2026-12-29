@@ -134,7 +134,8 @@ module VBlank
           declaration = Original::RoutineDeclaration.new(
             declared_by: declare, slots: copy_release_slots, routines: routines, platform: reading.platform,
             formats: reading.formats, release: copy_release, console: @build_options.console,
-            variant: @build_options.variant, screen_size: @program.screen_size
+            variant: @build_options.variant, screen_size: @program.screen_size,
+            division: Original::PlainUnpacking.division_of(self)
           )
           whole = Original::RoutineBuild.new(declaration: declaration, copy_bytes: bytes) do |names, uses, programs|
             unpacking_program(bytes, copy_release_slots, routines, reading, release: copy_release, built_names: names,
@@ -157,7 +158,7 @@ module VBlank
         end
         @data_pack_contents = if whole
                                 unpacked_pack(whole, cache, sha1: copy.sha1, build_version: version, make_parts: make_parts,
-                                              declared_in: declare&.source_location&.first)
+                                              copied: copied, declared_in: declare&.source_location&.first)
                               else
                                 Original::Pack.from_bytes(Original::Pack.holding(copied, sha1: copy.sha1, build_version: version).to_bytes)
                               end
@@ -960,24 +961,30 @@ module VBlank
       # A routine of one part whose pack is kept is not built at all (PackCache#pack_of_routine). A
       # routine in parts is built, whole and each part alone, before the cache is asked, since each
       # part's key is made from its program built alone.
-      def unpacked_pack(whole, cache, sha1:, build_version:, make_parts:, declared_in: nil)
+      #
+      # A routine that can run as plain Ruby (#plain_pack) is not built either.
+      def unpacked_pack(whole, cache, sha1:, build_version:, make_parts:, copied:, declared_in: nil)
         Messages::PhaseLog.timed("data pack: pack") do
           whole.pack_kept([cache, declared_in, sha1, build_version]) do
-            pack_written_by(whole, cache, sha1: sha1, build_version: build_version, make_parts: make_parts, declared_in: declared_in)
+            pack_written_by(whole, cache, sha1: sha1, build_version: build_version, make_parts: make_parts,
+                                          copied: copied, declared_in: declared_in)
           end
         end
       end
 
       # #unpacked_pack, played or read from the cache now.
-      def pack_written_by(whole, cache, sha1:, build_version:, make_parts:, declared_in:)
+      def pack_written_by(whole, cache, sha1:, build_version:, make_parts:, copied:, declared_in:)
+        cache = Original::PackCache.default_folder(from: declared_in) if cache.nil?
+        kept = Original::PackCache.new(cache) if cache
+        plain = plain_pack(whole, kept, copied, sha1: sha1, build_version: build_version)
+        return plain if plain
+
         play = lambda do |path, played = nil, _part_names = nil|
           Original::RoutineBuild.note_pack_played
           play_unpacking(played || whole.unpacking, path, sha1: sha1, build_version: build_version)
         end
-        cache = Original::PackCache.default_folder(from: declared_in) if cache.nil?
-        return Original::Pack.read_from_temporary_file(&play) unless cache
+        return Original::Pack.read_from_temporary_file(&play) unless kept
 
-        kept = Original::PackCache.new(cache)
         parts = make_parts.call
         return kept.pack(whole.unpacking, sha1: sha1, build_version: build_version, parts: parts, &play) if parts
 
@@ -1023,6 +1030,39 @@ module VBlank
         # A part that builds only after another (it calls a routine the other defines) is no
         # fault: the whole routine built already.
         nil
+      end
+
+      # The pack of the routine +whole+ run as plain Ruby (Original::PlainUnpacking), read from
+      # +kept+ (a PackCache, or nil for none) where it is kept there; nil where the build compiles
+      # the routine instead. That is a game not on the compiler, a process that cannot fork, and a
+      # run given up; a line of the log names each of the last two.
+      def plain_pack(whole, kept, copied, sha1:, build_version:)
+        return unless Original::PlainUnpacking.taken_by?(self)
+
+        unless Original::ForkedRun.possible?
+          VBlank.logger.info("data pack unpacking") { "compiled: no process can be forked here (Windows, or a Ractor)" }
+          return
+        end
+
+        run = -> { run_as_plain_ruby(whole, copied, sha1: sha1, build_version: build_version) }
+        found = kept ? kept.pack_of_plain_run(whole, sha1: sha1, build_version: build_version, &run) : run.call
+        whole.note_files(found.files)
+        found.pack
+      end
+
+      # One run of the routine as plain Ruby (an Original::PlainRun), with the files it was made
+      # from.
+      def run_as_plain_ruby(whole, copied, sha1:, build_version:)
+        result = Original::PlainUnpacking.new(whole.declaration, game: self, copy_bytes: whole.copy_bytes, copied: copied).run_in_child
+        if result.given_up
+          VBlank.logger.info("data pack unpacking") { "compiled, since as plain Ruby #{result.given_up}" }
+          return Original::PlainRun.new(pack: nil, given_up: result.given_up, files: result.files)
+        end
+
+        VBlank.logger.info("data pack unpacking") { "ran as plain Ruby; `rake shell:check` also compiles it" }
+        Original::RoutineBuild.note_pack_played
+        holding = Original::Pack.holding(result.slot_bytes, sha1: sha1, build_version: build_version)
+        Original::PlainRun.new(pack: Original::Pack.from_bytes(holding.to_bytes), given_up: nil, files: result.files)
       end
 
       # The pack file +unpacking+ writes, written to +path+, played the fastest way this machine has

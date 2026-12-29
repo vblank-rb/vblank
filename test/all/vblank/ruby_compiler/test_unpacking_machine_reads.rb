@@ -515,13 +515,15 @@ class TestMachineReadsInItsOwnProcess < Minitest::Test
 
   private
 
-  # What a Ruby of its own prints for SCRIPT_START and +script+, run from a file as a game is.
+  # What a Ruby of its own prints for SCRIPT_START and +script+, run from a file as a game is. These
+  # scripts ask about the watch a compiled routine is run under, so the routine is compiled: a
+  # routine run as plain Ruby runs in a process of its own.
   def ran(script)
     Dir.mktmpdir do |folder|
       path = File.join(folder, "script.rb")
       File.write(path, SCRIPT_START + script)
-      said, status = Open3.capture2e({ "VBLANK_CACHE_PACKS_PATH" => folder }, RbConfig.ruby, "-I",
-                                     VBlank.root.join("lib").to_s, path)
+      environment = { "VBLANK_CACHE_PACKS_PATH" => folder, "VBLANK_UNPACK" => "compiled" }
+      said, status = Open3.capture2e(environment, RbConfig.ruby, "-I", VBlank.root.join("lib").to_s, path)
 
       assert status.success?, said[0, 3000]
       said

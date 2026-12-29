@@ -34,7 +34,10 @@ class TestPackCacheDefaultFolder < Minitest::Test
 
   private def picture(program) = game_player.run(program, frames: 3).screen.to_a
 
-  private def with_pack_setting(value, &) = VBlank::Original::PackCache.with_default_folder(value, &)
+  # These count the routines built, so the routine is compiled, not run as plain Ruby.
+  private def with_pack_setting(value, &)
+    VBlank::Original::PlainUnpacking.turned_off { VBlank::Original::PackCache.with_default_folder(value, &) }
+  end
 
   def test_a_second_build_reads_the_pack_the_first_kept_in_the_folder_the_setting_names
     Dir.mktmpdir do |folder|

@@ -72,9 +72,14 @@ module VBlank
         return entry.pack if entry&.files&.unchanged?
 
         pack = yield
-        table[[key, asked]] = KeptPack.new(pack: pack, files: @built.files) if @built
+        files = @built&.files || @noted_files
+        table[[key, asked]] = KeptPack.new(pack: pack, files: files) if files
         pack
       end
+
+      # The files a run of the routine that built nothing was made from (PlainRun#files), so its
+      # pack is kept for the rounds after as a built routine's is.
+      def note_files(files) = @noted_files = files
 
       # The routine (an Unpacking).
       def unpacking = built.unpacking

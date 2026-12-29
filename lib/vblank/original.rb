@@ -43,6 +43,11 @@ require_relative "original/pack_cache"     # What the routine wrote, kept betwee
 require_relative "original/packing"        # The packed formats an unpacking routine reads, by console
 require_relative "original/step_tables"    # An unpacking routine's steps, kept as rows of tables
 require_relative "original/copy_reader"    # The copy and the pack as the unpacking routine sees them
+require_relative "original/forked_run"
+require_relative "original/number_watch"   # What a routine run as plain Ruby answers that a game would not
+require_relative "original/outside_state"  # What a routine run as plain Ruby changes that it did not make
+require_relative "original/plain_handles"  # The builder, copy and pack a plain run is handed
+require_relative "original/plain_unpacking"  # The routine run as plain Ruby, for a build that holds its data
 require_relative "original/frame_rewrite"  # Each frame a game names, written again as a record of VBlank's own
 require_relative "original/unpacking_progress"  # The bar a shell shows while it unpacks
 require_relative "original/shell_facts"    # What every runtime is told about a shell

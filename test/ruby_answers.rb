@@ -712,13 +712,17 @@ module RubyAnswers
   end
 
   private def built_game(front_end = :compiled, rooms: {}, shortcuts: nil, console: nil, &game)
-    evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(front_end, game, rooms: rooms, shortcuts: shortcuts),
-                                                     options: answer_options(console: console))
-    program = evaluated.program
-    errors = VBlank::IR::ProgramChecks.findings_for!(program, checks: evaluated.checks).errors
-    raise VBlank::BuildError, errors.map(&:message).join("\n") unless errors.empty?
+    # These cases are of the compiler, so a data pack's unpacking routine is compiled, not run as
+    # plain Ruby.
+    VBlank::Original::PlainUnpacking.turned_off do
+      evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(front_end, game, rooms: rooms, shortcuts: shortcuts),
+                                                       options: answer_options(console: console))
+      program = evaluated.program
+      errors = VBlank::IR::ProgramChecks.findings_for!(program, checks: evaluated.checks).errors
+      raise VBlank::BuildError, errors.map(&:message).join("\n") unless errors.empty?
 
-    evaluated
+      evaluated
+    end
   end
 
   # The game played for +passes+ passes: the interpreter starts its first pass in the first frame.

@@ -139,6 +139,27 @@ class TestKnownSeed < Minitest::Test
   # The routine of a data pack is kept with the files the process read, and every build writes the
   # kept reading again, so it must not be among them.
   def test_a_data_pack_is_read_unbuilt_again_after_an_edit_and_a_build_with_nothing_changed
+    with_unpacking("compiled") { assert_equal "hit", pack_lookup_of_an_unchanged_build_after_an_edit }
+  end
+
+  def test_the_pack_of_a_plain_run_is_read_again_after_an_edit_and_a_build_with_nothing_changed
+    assert_equal "hit: the pack kept for the plain run", pack_lookup_of_an_unchanged_build_after_an_edit
+  end
+
+  # Runs the block with VBLANK_UNPACK set to +way+. The class runs on the main Ractor, one test at
+  # a time, since it sets state of the whole process already.
+  private def with_unpacking(way)
+    before = ENV.fetch("VBLANK_UNPACK", nil)
+    ENV["VBLANK_UNPACK"] = way
+    yield
+  ensure
+    ENV["VBLANK_UNPACK"] = before
+  end
+
+  # What the pack cache logs on a build with nothing changed, after a build, an edit of a number in
+  # the game's loop and a build of that.
+  private def pack_lookup_of_an_unchanged_build_after_an_edit
+    lookup = nil
     with_folder_outside_the_temporary_one do |folder|
       file = File.join(folder, "game.rb")
       File.write(file, SEEDED_PACK_GAME)
@@ -160,8 +181,9 @@ class TestKnownSeed < Minitest::Test
       build.call
 
       assert_equal 1, Dir[File.join(folder, "known", "*.known")].size, "no reading was kept"
-      assert_equal "hit", build.call
+      lookup = build.call
     end
+    lookup
   end
 
   # A game's folder is not the machine's folder for temporary files, whose reads a pack's routine

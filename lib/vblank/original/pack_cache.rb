@@ -158,6 +158,39 @@ module VBlank
         made
       end
 
+      # The pack of a routine run as plain Ruby (PlainRun), kept or run by the block, which gives a
+      # PlainRun. Its index entry is keyed as #pack_of_routine's is, and holds the files the run was
+      # made from: unchanged, the pack kept for them is read, or a run given up before is not tried
+      # again. A pack is kept under those files' digests, so a change to one runs the routine again.
+      # Where a compiled build's pack of the routine is kept and its files are unchanged, nothing
+      # is run: the PlainRun is empty, and #pack_of_routine reads that pack with nothing built.
+      def pack_of_plain_run(routine, sha1:, build_version:)
+        index_path = File.join(@folder, "#{plain_index_key(routine, sha1, build_version)}#{INDEX_EXTENSION}")
+        indexed = read_index(index_path, PlainIndexEntry)
+        if indexed && !indexed.files.first_changed
+          if indexed.given_up
+            log_lookup("compiled: the plain run gave up before, since #{indexed.given_up}")
+            return PlainRun.new(pack: nil, given_up: indexed.given_up, files: indexed.files)
+          end
+          kept = read(plain_entry_path(routine, indexed.files, sha1, build_version))
+          if kept
+            log_lookup("hit: the pack kept for the plain run")
+            # As a compiled routine's pack read from the cache: the next round reads it here again.
+            return PlainRun.new(pack: kept, given_up: nil, files: nil)
+          end
+        end
+        return PlainRun.new(pack: nil, given_up: nil, files: nil) if keeps_routine_pack?(routine, sha1, build_version)
+
+        log_lookup("miss: no pack of a plain run is kept")
+        made = yield
+        # A child that gave no answer told nothing to keep, and may answer next time.
+        return made unless made.files
+
+        store(plain_entry_path(routine, made.files, sha1, build_version)) { |temporary| made.pack.write(temporary) } if made.pack
+        store_index(index_path, PlainIndexEntry.new(given_up: made.given_up, files: made.files))
+        made
+      end
+
       # What a pack that only keeps slots names in its header, where there is no copy's SHA-1 or
       # build to name (#slot_bytes).
       SLOTS_ONLY_SHA1 = ("0" * 40).freeze
@@ -283,6 +316,27 @@ module VBlank
         digest.hexdigest
       end
 
+      # Whether #pack_of_routine reads a pack of +routine+ with nothing built.
+      def keeps_routine_pack?(routine, sha1, build_version)
+        indexed = read_index(File.join(@folder, "#{index_key(routine, sha1, build_version)}#{INDEX_EXTENSION}"))
+        return false unless indexed && !indexed.files.first_changed
+
+        File.file?(entry_path(routine.copy_bytes, indexed.program_digest, sha1, build_version))
+      end
+
+      # The key of a plain run's index entry, and of the pack it made from +files+.
+      def plain_index_key(routine, sha1, build_version)
+        digest = key_digest(routine.copy_bytes, sha1, build_version)
+        digest << "plain routine\0" << routine.source
+        digest.hexdigest
+      end
+
+      def plain_entry_path(routine, files, sha1, build_version)
+        digest = key_digest(routine.copy_bytes, sha1, build_version)
+        digest << "plain pack\0" << routine.source << "\0" << JSON.generate(files.digests)
+        File.join(@folder, "#{digest.hexdigest}#{ENTRY_EXTENSION}")
+      end
+
       # The key's digest of everything but the program: the library, the Ruby, the copy (its bytes,
       # +copy_bytes+), and the SHA-1 and build version the pack's header names.
       # Worked out once for every part's key, since the library and the copy can be many megabytes.
@@ -307,13 +361,24 @@ module VBlank
         end
       end
 
-      # The index entry at +path+, its use marked so pruning keeps it; nil where there is none or it
-      # cannot be read.
-      def read_index(path)
+      # What a plain run's index entry holds (#pack_of_plain_run): why it was given up, or nil,
+      # and the files it was made from.
+      PlainIndexEntry = Data.define(:given_up, :files) do
+        def to_json_text = JSON.generate({ "given_up" => given_up, "files" => files.digests })
+
+        def self.from_json_text(text)
+          read = JSON.parse(text)
+          new(given_up: read.fetch("given_up"), files: RoutineFiles.new(read.fetch("files")))
+        end
+      end
+
+      # The index entry at +path+, a +kind+ of one, its use marked so pruning keeps it; nil where
+      # there is none or it cannot be read.
+      def read_index(path, kind = RoutineIndexEntry)
         unrecorded do
           next unless File.file?(path)
 
-          entry = RoutineIndexEntry.from_json_text(FilesRead.unrecorded { File.read(path) })
+          entry = kind.from_json_text(FilesRead.unrecorded { File.read(path) })
           File.utime(Time.now, Time.now, path)
           entry
         end

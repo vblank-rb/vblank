@@ -506,6 +506,23 @@ from that copy. The game's code says each piece's shape and size; it never depen
   `lib/vblank/original/packing/<platform>.rb`, listed by platform in `lib/vblank/original/packing.rb`.
   Worked examples: `test/copy_reader_tests.rb` for the routine, and
   `test/all/vblank/builder/test_data_packs.rb` for a game reading its pack.
+- **A build with its data in it runs the routine as plain Ruby, where it can**, which takes seconds
+  where compiling a big port's routine takes minutes. The pack is byte for byte the same: the plain run
+  gives up on anything it could answer differently (a number past 32 bits or with a fraction, a shift by
+  a count below nought, a division of a number within one divisor of either end of 32 bits, a read of
+  the machine, a change to something made outside the routine, under `division: :toward_zero` a `/` or
+  `%` of a number below nought, a packed format, `stop_when:`, `pieces:`, a verb only the compiled way
+  has, an error of the routine's own, or more than 90 seconds of work), and the build then compiles the
+  routine and says why in one line. Running out of time is not kept against the routine: where the
+  compiled way's pack is not kept, the next build tries again. It runs in a forked child process. On
+  Windows, and in a Ractor, the routine is compiled. `VBLANK_UNPACK=compiled` always compiles. A shell
+  build compiles the routine either way, so a routine the compiler refuses can build with its data in
+  it: `rake shell:check` (below) finds that.
+  **What the plain run does not see**, so only `rake shell:check` finds it: an Array the routine adds
+  to past the room the compiled way gives it, which Ruby lets grow; a global such as `$$` or a
+  constant such as `RUBY_VERSION`, which Ruby reads with no method call; a change to a local that
+  only a method made with `define_method` holds; and how far a file or a StringIO made outside the
+  routine has been read. Do not use one in a routine.
 - **The game holds handles, never bytes.** `pack[:palette]` is a `DSL::PackSlot`: its `shape`, `count`
   and `layout` (name, place and `byte_size`), nothing it holds. The verbs read the slot themselves:
   `image ..., colors: pack[:palette], places: pack[:walls].tile(3)` and `table :speeds, pack[:speeds]`.
