@@ -5,7 +5,7 @@ verb here; the entries after it tell each one in full.
 
 ## On this page
 
-- `place :cube do … end` (with `box`, `disc`, `ball` in it) or `points:, faces:` (data), `viewer` (`look_at`, `orbit`, `glide_to`, `gliding?`, `heading`, `upright_facing`), `draw_place` (`at:`, `facing:`), `screen_spot`, `change_picture` — 3D, lit by `shading` (`image shading:`).
+- `place :cube do … end` (with `box`, `disc`, `ball` in it) or `points:, faces:` (data), `viewer` (`look_at`, `orbit`, `glide_to`, `gliding?`, `heading`, `upright_facing`), `draw_place` (`at:`, `facing:`, `sorted:`), `screen_spot`, `change_picture` — 3D, lit by `shading` (`image shading:`).
 - Two patterns with no verb of their own: flat pictures that face the viewer, and a sky behind the place.
 
 ## In full
@@ -315,27 +315,43 @@ draw_place :piece, at: [x, 0.0, z], seen_by: eye
     variables of its own, worked out each time the line runs. A point the place does not have is a
     friendly error. It works on every console (only sums).
 
-  **Shapes drawn at a spot or turned** (given `at:` or `facing:`) **one after another are drawn
-  farthest first**, so a near piece covers a far one in whatever order the game draws them. The run
-  of them ends at the next line that paints anything else (a `clear_screen`, a rectangle, words, a
-  picture, a place drawn where it was declared) and at the end of the pass, but not at a loop, an
-  `if`, a method you call or the scene you call. **A run is one viewer's**: it ends too where the
-  next line names another viewer, and where the game moves or turns the viewer between two lines, so
-  a split screen or a mirror sorts each view from its own eye. A move by a timer's handler ends no
-  run, since it can come at any moment: the lines after it draw from where it left the viewer.
-  Each shape is drawn as it stood on its own line, with the pictures, lights and `faces:` it had
-  there. **Shapes apart are ordered whole**, and each draws its faces in the order of its shape, as a shape on its own does. **Shapes near enough to
-  reach into each other**, such as two robots whose arms cross, are sorted face by face, farthest
-  first by each face's middle distance, so one large face, such as a floor in one piece, can cover
-  what stands on it: cut it into smaller faces, or give it `sorted: false`. Many small shapes that
-  touch cost more to draw than one shape with the same faces, so declare a wall or a pile that
-  never moves as one place. **A face lying flat on an
-  earlier face of its shape**, such as an eye on a robot's head or a mark on a piece, goes where that
-  face goes, so it shows over it: it faces the same way, all of it lies inside that face, and it
-  stands no more than a 32nd of a whole in front. Faces and shapes at the same distance keep the
-  order written. `sorted: false` draws a shape where it is written, over what is there. The build
-  makes room for every face a run can hold, so a loop whose turns it cannot count (`repeat n` where
-  `n` changes) is a friendly error.
+  **Shapes drawn at a spot or turned are drawn farthest first**, so a near piece covers a far one
+  in whatever order the game draws them:
+
+  ```ruby
+  draw_place :board, seen_by: eye      # no `at:`, so it is drawn where written, under the pieces
+  pieces.each { |piece| draw_place :piece, at: [piece.x, 0.0, piece.z], seen_by: eye }
+  ```
+
+  - **What is sorted:** `draw_place` lines given `at:` or `facing:`, one after another. A place
+    drawn without them is drawn where it is written, over what came before, so draw a board or a
+    floor first.
+  - **Where a run of them ends:** at the next line that paints anything else (a `clear_screen`, a
+    rectangle, words, a picture, a place drawn without `at:` or with `sorted: false`) and at the
+    end of the pass. A loop, an `if`, a method you call or the scene you call does not end it.
+  - **A run is one viewer's:** it ends too where the next line names another viewer, and where the
+    game moves or turns the viewer between two lines, so a split screen or a mirror sorts each
+    view from its own eye. A move by a timer's handler ends no run, since it can come at any
+    moment: the lines after it draw from where it left the viewer.
+  - Each shape is drawn as it stood on its own line, with the pictures, lights and `faces:` it had
+    there.
+  - **Shapes apart are ordered whole**, and each draws its faces in the order of its shape, as a
+    shape on its own does.
+  - **Shapes near enough to reach into each other**, such as two robots whose arms cross, are
+    sorted face by face, farthest first by each face's middle distance. So one large face, such as
+    a floor in one piece, can cover what stands on it: cut it into smaller faces, or give it
+    `sorted: false`.
+  - **A face lying flat on an earlier face of its shape**, such as an eye on a robot's head or a
+    mark on a piece, goes where that face goes, so it shows over it: it faces the same way, all of
+    it lies inside that face, and it stands no more than a 32nd of a whole in front.
+  - Faces and shapes at the same distance keep the order written.
+  - **`sorted: false`** draws a shape where it is written, over what is there.
+  - **What it costs:** sorting takes processor time, the most on the Advance. Many small shapes
+    that touch cost more than one shape with the same faces, so declare a wall or a pile that
+    never moves as one place. Where the game knows the order itself, `sorted: false` saves the
+    sorting.
+  - The build makes room for every face a run can hold, so a loop whose turns it cannot count
+    (`repeat n` where `n` changes) is a friendly error.
 
   **A shape drawn where the game says**: a robot that flies and turns in a room, from one shape
   declared once and drawn as many times a pass as there are robots. Declare the shape round its own

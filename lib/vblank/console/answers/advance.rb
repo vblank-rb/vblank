@@ -52,7 +52,9 @@ module VBlank
           clear_screen: works, inside: works, grid: works, camera: works, redraw_on_change: works,
           place: works, viewer: works, screen_spot: works, change_picture: works,
           draw_place: works("on `screen :bitmap, tear_free: true` only. The processor turns each point and " \
-                            "fills each face a pixel at a time. Each `perspective:` setting is made."),
+                            "fills each face a pixel at a time. Each `perspective:` setting is made. Shapes drawn " \
+                            "with `at:` or `facing:`, one after another, are drawn farthest first, and that " \
+                            "takes processor time. If the game knows the order, give `sorted: false`."),
           shading: works("the processor finds each lit pixel's colour in a table the build makes from the " \
                          "shading, one load a pixel. Each pixel is the colour the shading gives, exactly."),
 

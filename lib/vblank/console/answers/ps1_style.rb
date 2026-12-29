@@ -65,8 +65,9 @@ module VBlank
 
           ### Rules of the drawing
 
-          - What is drawn later covers what was drawn before, however far away each is. Draw far things
-            first: keep the camera on one side of the board, or choose the order from where it is (`eye.spot`).
+          - Shapes drawn with `at:` or `facing:`, one after another, are drawn farthest first. Thus you can
+            write them in any order. A place drawn without `at:` and `facing:` is drawn where you write it,
+            and it covers what was drawn before. So write a board or a floor first.
           - A place with pictures or a shading is drawn in perspective unless the call says otherwise. That
             keeps its pictures and light in place, and costs many times more on a face that is large on screen.
             So cut a big floor or wall into faces of 64 pixels or less on screen, and write `perspective: :none`
@@ -117,7 +118,7 @@ module VBlank
 
               clear_screen :black
               draw_place :board, seen_by: eye
-              # The camera stays on the near side of the board, so the far rows are drawn first.
+              # The pieces are drawn farthest first, in any order the game writes them.
               4.times do |k|
                 left = (2 * k) - 3.5
                 draw_place :white, at: [left, 0, 3.5], seen_by: eye

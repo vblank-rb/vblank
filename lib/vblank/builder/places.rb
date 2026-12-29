@@ -275,6 +275,62 @@ module VBlank
       # goes. A shape apart from every other, and a place drawn where it was declared, are drawn in
       # the order of their faces.
       #
+      # A board of checkers, turning. The game draws the pieces row by row, and from every side the
+      # near ones still cover the far ones:
+      #
+      # ```ruby picture=loop frames=180
+      # VBlank.game "ROWS", consoles: %i[gba ps1] do
+      #   screen :bitmap, tear_free: true
+      #   place :board do
+      #     box size: [6.4, 0.3, 6.4],
+      #         at: [0.0, -0.15, 0.0],
+      #         color: rgb(26, 21, 13)
+      #     # the dark squares, flat on its top
+      #     64.times do |square|
+      #       across = square % 8
+      #       ahead = square / 8
+      #       next if (across + ahead).odd?
+      #
+      #       x = across * 0.8 - 3.2
+      #       z = ahead * 0.8 - 3.2
+      #       face point(x, 0.0, z + 0.8),
+      #            point(x + 0.8, 0.0, z + 0.8),
+      #            point(x + 0.8, 0.0, z),
+      #            point(x, 0.0, z),
+      #            color: rgb(9, 6, 5)
+      #     end
+      #   end
+      #   place :red do
+      #     disc radius: 0.32, height: 0.4,
+      #          sides: 8, color: :red
+      #   end
+      #   place :white do
+      #     disc radius: 0.32, height: 0.4,
+      #          sides: 8, color: :white
+      #   end
+      #   eye = viewer :eye, at: [0.0, 1.8, -6.4]
+      #   once_a_frame do
+      #     eye.orbit :left, around: [0, -1.5, 0],
+      #               by: 2
+      #   end
+      #   game_loop do
+      #     clear_screen rgb(3, 4, 7)
+      #     # no `at:`, so it is drawn where written
+      #     draw_place :board, seen_by: eye
+      #     12.times do |n|
+      #       row = n / 4
+      #       across = (n % 4) * 2 + row % 2
+      #       x = across * 0.8 - 2.8
+      #       z = row * 0.8 - 2.8
+      #       draw_place :red, seen_by: eye,
+      #                  at: [x, 0.0, z]
+      #       draw_place :white, seen_by: eye,
+      #                  at: [-x, 0.0, -z]
+      #     end
+      #   end
+      # end
+      # ```
+      #
       # * `name` - the place's name.
       # * `seen_by:` - the viewer.
       # * `perspective:` - how a picture is laid across a face that leans away. The default works
@@ -296,7 +352,8 @@ module VBlank
       # * `facing:` - which way the shape's own arrows point, as `viewer` takes them. `bot.facing`
       #   hands a viewer's over.
       # * `sorted:` - `false` to draw a shape given `at:` or `facing:` where the game writes it,
-      #   not sorted with the shapes drawn before and after it.
+      #   not sorted with the shapes drawn before and after it. It also saves the sorting, where the
+      #   game knows the order itself.
       def draw_place(name, seen_by:, perspective: PERSPECTIVE_NOT_GIVEN, near: NEAR, view_angle: VIEW_ANGLE, both_sides: false,
                      faces: nil, window: nil, lit: true, at: nil, facing: nil, sorted: nil)
         DSL::Condition.refuse_as_option!(:draw_place, :both_sides, both_sides)
