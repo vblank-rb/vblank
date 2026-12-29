@@ -37,6 +37,16 @@ class TestAnswerCases < Minitest::Test
     def self.part_needs(verb, key) = NEEDS.fetch([verb, key], [])
   end
 
+  # A second made-up console, one that refuses the verb the first one has.
+  module NoText
+    extend VBlank::Console::Answers
+
+    ANSWERS = Ractor.make_shareable({ draw_text: refused(NO_LIGHTS, because: :not_made), iris_in: MadeUp::ANSWERS[:iris_in] })
+  end
+
+  # The verbs of the made-up console that do nothing without another.
+  MADE_UP_NEEDS = Ractor.make_shareable({ draw_text: :iris_in, iris_in: :draw_text, pixel: :draw_text })
+
   # A phrase of what the made-up console's lifted build says.
   STOPS = "No lights are made."
 
@@ -336,6 +346,92 @@ class TestAnswerCases < Minitest::Test
     end
   end
 
+  # A case whose whole verb needs another is held to the console's refusal of that one, and the
+  # game without the verb is refused the same way, so the stop is the needed verb's.
+  def test_a_console_that_refuses_the_needed_verb_is_held_to_that_refusal
+    @table = MadeUp
+    stopped = stop_at_check("`iris_in` is here, and a made-up console cannot: #{NO_LIGHTS}")
+    @stops = [stopped, stopped]
+
+    assert_answer(:draw_text, needs: :iris_in, shows: DOT, without: bare, &square)
+  end
+
+  def test_a_need_the_build_makes_fails
+    @table = MadeUp
+    @stops = [nil]
+
+    error = assert_raises(Minitest::Assertion) { assert_answer(:draw_text, needs: :iris_in, shows: DOT, without: bare, &square) }
+
+    assert_includes error.message, "`iris_in` is answered refused"
+  end
+
+  def test_a_build_that_stops_on_something_else_than_the_need_fails
+    @table = MadeUp
+    @stops = [stop_at_check("The game has no room for its song.")]
+
+    assert_raises(Minitest::Assertion) { assert_answer(:draw_text, needs: :iris_in, shows: DOT, without: bare, &square) }
+  end
+
+  # The verb itself stopped the build: without it the game builds, so the need did not.
+  def test_a_stop_the_game_without_the_verb_does_not_meet_fails
+    @table = MadeUp
+    @stops = [stop_at_check("`iris_in` is here, and a made-up console cannot: #{NO_LIGHTS}"), nil]
+
+    assert_raises(Minitest::Assertion) { assert_answer(:draw_text, needs: :iris_in, shows: DOT, without: bare, &square) }
+  end
+
+  # Where the console has the needed verb, the case is played as any other: a build that stops
+  # fails it.
+  def test_a_console_that_has_the_needed_verb_plays_the_case
+    @table = MadeUp
+    @consoles = [MadeUp, NoText]
+    @player_stops = true
+
+    error = assert_raises(Minitest::Assertion) { assert_answer(:iris_in, needs: :draw_text, shows: DOT, without: bare, &square) }
+    assert_includes error.message, "answered refused"
+
+    error = assert_raises(Minitest::Assertion) { assert_answer(:pixel, needs: :draw_text, shows: DOT, without: bare, &square) }
+    assert_includes error.message, "answered works"
+  end
+
+  def test_a_need_no_console_refuses_fails
+    @table = MadeUp
+
+    error = assert_raises(Minitest::Assertion) { assert_answer(:pixel, needs: :draw_text, shows: DOT, without: bare, &square) }
+
+    assert_includes error.message, "no console refuses `draw_text`"
+  end
+
+  def test_a_need_that_is_no_verb_fails
+    @table = MadeUp
+
+    @verb_needs = { draw_text: :iris }
+
+    error = assert_raises(Minitest::Assertion) { assert_answer(:draw_text, needs: :iris, shows: DOT, without: bare, &square) }
+
+    assert_includes error.message, "names no verb"
+  end
+
+  # A case cannot choose what its verb needs: the pairs are written in one table.
+  def test_a_need_the_table_does_not_give_the_verb_fails
+    @table = MadeUp
+
+    error = assert_raises(Minitest::Assertion) { assert_answer(:pixel, needs: :iris_in, shows: DOT, without: bare, &square) }
+
+    assert_includes error.message, "VERB_NEEDS"
+  end
+
+  # A part names what it needs in the table, where the console's page reads it too.
+  def test_a_part_cannot_name_its_need_in_the_case
+    @table = MadeUp
+
+    error = assert_raises(Minitest::Assertion) do
+      assert_answer(:pixel, limit: :glides, needs: :iris_in, shows: DOT, without: bare, &square)
+    end
+
+    assert_includes error.message, "PART_NEEDS"
+  end
+
   private def red_screen
     proc do
       screen :bitmap
@@ -347,6 +443,10 @@ class TestAnswerCases < Minitest::Test
   private def stop_at_check(message) = VBlank::IR::Guardrails::ValidationError.new(message)
 
   private def console_answers = @table || super
+
+  private def every_console_answers = @consoles || (@table ? [@table] : super)
+
+  private def verb_needs = @verb_needs || (@table ? MADE_UP_NEEDS : super)
 
   # The build stood in for: what stops it each time it is asked, in turn.
   private def build_for_console(game)

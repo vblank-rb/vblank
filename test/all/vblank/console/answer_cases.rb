@@ -24,6 +24,14 @@ require "test_helper"
 # part must not show it. So an answer changed in the table fails its case, whichever way it was
 # changed.
 #
+# A case whose verb does nothing without another verb names that one with `needs:`, a pair written
+# in Console::Answers::VERB_NEEDS. Where this run's console refuses the needed verb and would take
+# the verb itself, the case is held to that refusal in place of the verb's answer: the interpreter
+# shows the case past it, and the build stops the case's game, and the same game without the verb,
+# in the needed verb's words. That the refusal is real is for the needed verb's own case to prove.
+# A console that has the needed verb plays the case as any other. `needs:` fails where the table
+# does not give the pair, where it names no verb, or a verb no console refuses.
+#
 # A computer's build (as C, JavaScript or Ruby) is not the console's: there a refused case is
 # held only to the console's refusal, and a wrong one only to building.
 #
@@ -54,17 +62,22 @@ module AnswerCases
   # same game without the verb (or without +limit+'s part), in the form the game is in: a proc for
   # a block, or for +program+ a lambda that returns a program. +limit+ names the part of the verb
   # the case is of (Console::Answers::PARTS). The game is the block, or +program+ for one made of a
-  # test's fixtures.
+  # test's fixtures. +needs+ is the verb the whole of +verb+ needs.
   #
   # +says+ is a phrase of the build's own refusal, for a part another of the build's checks
   # refuses; the answer's words must have the phrase too. +stops+ is a phrase of what the build
   # says where it stops with the refusal lifted, where that is not +says+. Each is one phrase, or
   # one for each console by name where their builds say different things. Where the part is
   # refused for a part it needs, they are phrases of that part's refusal.
-  private def assert_answer(verb, shows:, without:, limit: nil, frames: 6, says: nil, stops: nil, program: nil,
-                            &game)
+  private def assert_answer(verb, shows:, without:, limit: nil, needs: nil, frames: 6, says: nil, stops: nil,
+                            program: nil, &game)
     answers = console_answers
     answers.answer(verb) or flunk "the #{game_console} table has no answer for `#{verb}`. Add a row to it."
+    if (needed = refused_need(answers, verb, needs, limit))
+      made = case_game(program, game)
+      plain = program ? case_game(without, nil) : case_game(nil, without)
+      return assert_held_to_need(made, plain, shows, frames, verb: verb, needs: needs, words: needed, says: says)
+    end
     refused_verb, refused_part = refusing_part(answers, verb, limit)
     answer = answers.answer(refused_verb)
     shortfall = refused_part && answer.limit(refused_part)
@@ -90,6 +103,39 @@ module AnswerCases
                                                   stops: stops, because: ruling.because, what: what)
       assert_console_refuses_each_need(made, answers, needs - [[refused_verb, refused_part]], lifted: lifted, what: what)
     when :wrong then assert_console_comes_out_wrong(made, plain, frames, what: what)
+    end
+  end
+
+  # The words this run's console refuses +needs+ in, the verb the whole of +verb+ needs, where it
+  # does and would take +verb+ itself. Nil where the case is played as any other.
+  private def refused_need(answers, verb, needs, limit)
+    return unless needs
+
+    flunk "`needs:` is for a whole verb. A part names what it needs in PART_NEEDS." if limit
+    unless verb_needs[verb] == needs
+      flunk "VERB_NEEDS does not give `#{verb}` the need `#{needs}`. Add the pair there, or take `needs:` out."
+    end
+    needed = answers.answer(needs)
+    flunk "`needs: :#{needs}` names no verb of the #{game_console} table. Name the verb `#{verb}` needs." unless needed
+    if every_console_answers.none? { |table| table.answer(needs)&.refused? }
+      flunk "no console refuses `#{needs}`, so `needs:` on the case of `#{verb}` does nothing. Take it out."
+    end
+    answers.words_of(needs) if needed.refused? && answers.answer(verb).works?
+  end
+
+  # A console that refuses +needs+ stops +game+, which uses +verb+, and +plain+, which does not,
+  # in the words it refuses +needs+ in. The interpreter shows the case past that refusal.
+  private def assert_held_to_need(game, plain, shows, frames, verb:, needs:, words:, says:)
+    phrase = phrase_of(says, words: words) || words[0, 60]
+    VBlank::Console::Answers.lifting_refusals([[needs, nil]]) do
+      assert_interpreter_shows(game, shows, frames)
+      assert_interpreter_does_not_show(plain, shows, frames, what: part_name(verb, nil))
+    end
+    [game, plain].each do |built|
+      error = stop_of_build(built, *BUILD_STOPS)
+      flunk "`#{needs}` is answered refused, and the #{game_console} build makes it. Change the answer to works." unless error
+      assert_includes squish(error.message), squish(phrase)
+      assert_includes error.message, "`#{needs}"
     end
   end
 
@@ -128,6 +174,12 @@ module AnswerCases
 
   # The table this run's console answers from. A test of this helper gives a made-up one.
   private def console_answers = VBlank::Console.for(game_console).answers
+
+  # Every console's table.
+  private def every_console_answers = VBlank::Console.kits.map(&:answers)
+
+  # The pairs a case can name in `needs:`.
+  private def verb_needs = VBlank::Console::Answers::VERB_NEEDS
 
   # The phrase of +given+ for this run's console, or nil where none was given: long enough to say
   # which part is at fault and, where +words+ is what the answer says, one that says it too.
