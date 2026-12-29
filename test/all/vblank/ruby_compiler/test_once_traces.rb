@@ -112,6 +112,18 @@ class TraceGuard
   def count = @number ||= 5
 end
 
+# A scale whose methods name things as the games below name the number they change.
+class TraceScale
+  def weight(n) = n * 3
+
+  def loaded
+    n = 7
+    n + 1
+  end
+
+  def spread = [1, 2].sum { |n| n * 5 }
+end
+
 # A `once` is watched while it runs, for what it reads that the game changes. A trace of the whole
 # process marks every method there is, and Ruby never takes the marks off, so every reading of the
 # game after it is slower. The watch sets its trace on the methods that the `once` can call, and on
@@ -239,6 +251,108 @@ class TestOnceTraces < Minitest::Test
     end
 
     assert_equal ["reads `n`, which the game changes as it plays"], reasons
+  end
+
+  # A name is the game's number only where Ruby would read that number by it. A method's names are
+  # its own, so what it calls `n` is not the game's `n`.
+  def test_a_once_whose_method_has_a_parameter_named_as_a_changing_number_runs_while_building
+    answers_and_warns("a parameter named n", []) do
+      n = 0
+      game_loop do
+        n += once { TraceScale.new.weight(4) }
+      end
+    end
+  end
+
+  def test_a_once_whose_method_sets_a_local_named_as_a_changing_number_runs_while_building
+    answers_and_warns("a method's local named n", []) do
+      n = 0
+      game_loop do
+        n += once { TraceScale.new.loaded }
+      end
+    end
+  end
+
+  def test_a_once_whose_method_has_a_block_parameter_named_as_a_changing_number_runs_while_building
+    answers_and_warns("a parameter of a method's block named n", []) do
+      n = 0
+      game_loop do
+        n += once { TraceScale.new.spread }
+      end
+    end
+  end
+
+  # rubocop:disable Lint/ShadowingOuterLocalVariable -- the names the cases are about
+  def test_a_once_with_a_block_parameter_named_as_a_changing_number_runs_while_building
+    answers_and_warns("a parameter of the once's block named n", []) do
+      n = 0
+      game_loop do
+        n += once { [1, 2].sum { |n| n * 2 } }
+        n += once { [1, 2].sum { |each; n| n = each + 1 } }
+        n += (@worked_out ||= [3, 4].sum { |n| n * 2 })
+      end
+    end
+  end
+
+  # The name is a part's here, and the game changes a number in the part.
+  def test_a_once_with_a_block_parameter_named_as_a_part_the_game_changes_runs_while_building
+    answers_and_warns("a block's parameter named as a part", []) do
+      oil = TraceOil.new(1)
+      n = 0
+      game_loop do
+        oil.left += 1
+        cups = once do
+          tins = [TraceOil.new(3)]
+          tins.sum { |oil| oil.left }
+        end
+        n += cups + oil.left
+      end
+    end
+  end
+
+  # One `n` is the block's and the other is the game's.
+  def test_a_once_that_reads_a_changing_number_beside_a_block_parameter_of_its_name_is_made_as_the_game_plays
+    answers_and_warns("n in a block and beside it", ["reads `n`, which the game changes as it plays"]) do
+      n = 5
+      game_loop do
+        n += once { [1, 2].sum { |n| n * 2 } + n }
+      end
+    end
+  end
+  # rubocop:enable Lint/ShadowingOuterLocalVariable
+
+  def test_a_once_that_reads_a_changing_number_is_made_as_the_game_plays
+    answers_and_warns("once { n + 3 }", ["reads `n`, which the game changes as it plays"]) do
+      n = 1
+      game_loop do
+        n += 1
+        n += once { n + 3 }
+      end
+    end
+  end
+
+  def test_a_once_that_reads_a_changing_number_in_a_nested_block_is_made_as_the_game_plays
+    answers_and_warns("3.times { |k| sum += k + n }", ["reads `n`, which the game changes as it plays"]) do
+      n = 1
+      game_loop do
+        n += 1
+        n += once do
+          sum = 0
+          3.times { |k| sum += k + n }
+          sum
+        end
+      end
+    end
+  end
+
+  def test_a_once_that_hands_a_changing_number_to_a_method_is_made_as_the_game_plays
+    answers_and_warns("once { scale.weight(n) }", ["reads `n`, which the game changes as it plays"]) do
+      n = 1
+      game_loop do
+        n += 1
+        n += once { TraceScale.new.weight(n) }
+      end
+    end
   end
 
   # VBlank's own code asks the game's Array for its numbers, and no line of the game's shows that.
@@ -580,6 +694,13 @@ class TestOnceTraces < Minitest::Test
     yield
   ensure
     kind.alias_method(name, :"rubys_#{name}")
+  end
+
+  # The game's `n` is what plain Ruby gives as each pass ends, and the build warns of +reasons+
+  # alone.
+  def answers_and_warns(name, reasons, &game)
+    agrees(name, reads: %i[n], passes: 3, &game)
+    assert_equal reasons, played_reasons(&game), name
   end
 
   # Why each `once` of the game runs as the game plays, as the build warns, or as it is told where

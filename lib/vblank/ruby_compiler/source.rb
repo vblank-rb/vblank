@@ -67,6 +67,33 @@ module VBlank
       # The nodes whose body is a scope of locals that reaches none outside it.
       CLOSED_SCOPES = [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].freeze
 
+      # The nodes that give a block or a method a name of its own: its parameters, and the `x` of
+      # `|a; x|`.
+      PARAMETER_NODES = [Prism::RequiredParameterNode, Prism::OptionalParameterNode, Prism::RestParameterNode,
+                         Prism::RequiredKeywordParameterNode, Prism::OptionalKeywordParameterNode, Prism::KeywordRestParameterNode,
+                         Prism::BlockParameterNode, Prism::BlockLocalVariableNode].freeze
+
+      # The names that the parameters of +scope+, a node of SCOPES, take. A name that only its lines
+      # set is not among them.
+      def names_of_parameters(scope)
+        waiting = [scope.respond_to?(:parameters) ? scope.parameters : nil].compact
+        names = []
+        while (node = waiting.shift)
+          names << node.name if PARAMETER_NODES.include?(node.class)
+          waiting.concat(node.compact_child_nodes)
+        end
+        names
+      end
+
+      # Each local that a line under +node+ reads or writes, as [the node of the scope that declares
+      # it, its name]. +scopes+ are the scopes around +node+, innermost first (Opening#scopes).
+      def locals_named(node, scopes, found = [])
+        found << [scopes.fetch(node.depth), node.name] if LOCAL_NODES.include?(node.class)
+        scopes = [node, *scopes] if SCOPES.include?(node.class)
+        node.compact_child_nodes.each { |child| locals_named(child, scopes, found) }
+        found
+      end
+
       # Does the block +block+ read or write a local declared outside it, a parameter of the method
       # it is written in, say? Ruby cuts such a block loose from that method for a Ractor
       # (`Ractor.make_shareable`) and its Binding then no longer holds the local, which the compiler

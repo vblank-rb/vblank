@@ -30,8 +30,11 @@ module VBlank
       # Read in a tree: the locals and the instance variables it names, the names it looks up where
       # it is (+looked_up+: constants, globals, class variables, each as written), whether it names
       # `self` as a value, and whether it reaches places or objects by a name or a value given.
-      # +read_fields+ are the fields among +fields+ it reads, rather than sets alone.
-      Reads = Data.define(:locals, :fields, :read_fields, :looked_up, :self_named, :by_name)
+      # +read_fields+ are the fields among +fields+ it reads, rather than sets alone. +local_keys+
+      # (Places::Key) tell a method's or a block's locals from others of the same name.
+      Reads = Data.define(:locals, :fields, :read_fields, :looked_up, :self_named, :by_name, :local_keys) do
+        def initialize(local_keys: [], **) = super
+      end
 
       # Calls that reach a place, a constant or an object by a name or a value given, which no
       # tree shows.
@@ -83,12 +86,14 @@ module VBlank
       def older = @older.keys
 
       # What +node+ reads (Reads): every local, instance variable, constant, global and class
-      # variable its tree names.
-      def self.reads_of(node, found = { locals: [], fields: [], read_fields: [], looked_up: [], self_named: false, by_name: false })
+      # variable its tree names. A parameter of a block inside +node+ is the block's own, whatever
+      # local around it has its name: +inside+ holds the parameters of each such block that the
+      # reading is in, innermost first.
+      def self.reads_of(node, found = { locals: [], fields: [], read_fields: [], looked_up: [], self_named: false, by_name: false }, inside = nil)
         case node
         when Prism::LocalVariableReadNode, Prism::LocalVariableWriteNode, Prism::LocalVariableOperatorWriteNode,
              Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode, Prism::LocalVariableTargetNode
-          found[:locals] << node.name unless IMPLICIT.include?(node.name)
+          found[:locals] << node.name unless IMPLICIT.include?(node.name) || inside&.at(node.depth)&.include?(node.name)
         when Prism::InstanceVariableReadNode, Prism::InstanceVariableWriteNode, Prism::InstanceVariableOperatorWriteNode,
              Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode, Prism::InstanceVariableTargetNode
           found[:fields] << node.name
@@ -105,7 +110,9 @@ module VBlank
         when Prism::SelfNode then found[:self_named] = true
         when Prism::CallNode then found[:by_name] ||= BY_NAME.include?(node.name)
         end
-        node.compact_child_nodes.each { |child| reads_of(child, found) }
+        # The parameters of the block or method first asked about are locals it names.
+        inside = [inside ? Source.names_of_parameters(node) : [], *inside] if Source::SCOPES.include?(node.class)
+        node.compact_child_nodes.each { |child| reads_of(child, found, inside || []) }
         Reads.new(locals: found[:locals].uniq, fields: found[:fields].uniq, read_fields: found[:read_fields].uniq, looked_up: found[:looked_up].uniq,
                   self_named: found[:self_named], by_name: found[:by_name])
       end
@@ -222,7 +229,7 @@ module VBlank
         return if repeats && checked.key?(receiver)
 
         checked[receiver] = true if repeats
-        reached = reads.locals.find { |name| @places.played_local_named?(point.path, name) }
+        reached = reads.local_keys.find { |key| @places.played?(key) }&.name
         reached ||= reads.fields.find { |name| @places.played_field?(receiver, name) }
         raise Once::ReachesPlayed, "reads `#{reached}`, which the game changes as it plays" if reached
 
@@ -340,7 +347,8 @@ module VBlank
               openings = Source.openings_by_line(path).fetch(point.lineno, [])
               blocks, defs = openings.partition { |opening| !opening.node.is_a?(Prism::DefNode) }
               kind = point.event == :b_call ? blocks : defs
-              (kind.empty? ? openings : kind).map { |opening| SetupWatch.reads_of(opening.node) }.reduce { |one, other| merged(one, other) }
+              (kind.empty? ? openings : kind).map { |opening| SetupWatch.reads_of(opening.node).with(local_keys: Places.local_keys(path, opening)) }
+                                             .reduce { |one, other| merged(one, other) }
             end
         end
       end
@@ -348,7 +356,7 @@ module VBlank
       def merged(one, other)
         Reads.new(locals: one.locals | other.locals, fields: one.fields | other.fields, read_fields: one.read_fields | other.read_fields,
                   looked_up: one.looked_up | other.looked_up, self_named: one.self_named || other.self_named,
-                  by_name: one.by_name || other.by_name)
+                  by_name: one.by_name || other.by_name, local_keys: one.local_keys | other.local_keys)
       end
 
       # A value the game works out, that is no `var` line's handle (which answers its start).

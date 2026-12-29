@@ -1516,6 +1516,9 @@ module VBlank
       # The Key of the local +name+ that a block in +file+ reaches in +scope+.
       def self.key(file, scope, name) = Key.new(file: file, scope_start: scope.location.start_offset, name: name)
 
+      # The Key of each local that +opening+ (Source::Opening), a block or method of +file+, names.
+      def self.local_keys(file, opening) = Source.locals_named(opening.node, opening.scopes).map { |scope, name| key(file, scope, name) }.uniq
+
       # The game variable a read of the local +key+ reads, through +binding+ (a binding of the block
       # reading it), or nil where the local is not played, and reads as Ruby has it. A local that
       # played code only reads is played too where setup set it again after a statement that
@@ -2953,9 +2956,6 @@ module VBlank
           key.name.key if key.is_a?(FieldKey) && key.path == path && key.name.is_a?(HashPresent)
         end.uniq
       end
-
-      # Is a local of setup named +name+ played anywhere in +file+?
-      def played_local_named?(file, name) = [*@known, *@variables.keys].grep(Key).any? { |key| key.file == file && key.name == name }
 
       # The path of an object in +snapshot+ (#reach) that holds something else now, or nil where
       # each holds what it held: one item more, one field given another object.

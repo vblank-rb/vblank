@@ -84,7 +84,8 @@ makes it played at once.
 While the block runs, each method and block of a game file it enters is held to the same rule by
 its own tree (RubyCompiler::SetupWatch, a TracePoint that skips VBlank's own methods): a played
 local or a played field of its `self` it names, and what the locals, fields, constants, globals
-and class variables it names hold. The trace is on the methods that OnceAllowList found the block can
+and class variables it names hold. A local is told by the scope that declares it, not by its name
+alone: a method's parameter `n` is not the game's `n`. The trace is on the methods that OnceAllowList found the block can
 call, where no other can run, and on the whole process where one may (see
 [Watching setup](watching-setup.md)). A method of VBlank's that the block reaches through `super`
 or a verb is not looked at: VBlank's code reads no place of the game's, and where it calls back
