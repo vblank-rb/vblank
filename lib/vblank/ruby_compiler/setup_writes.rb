@@ -94,24 +94,45 @@ module VBlank
                          fix: "To fix this, use a `case` of the number, or read an Array at it, in the `game_loop`.")
       end
 
-      # The statements of each routine the setting up called, and of those they call, noted for the
-      # next build. Asked once every routine is built.
+      # What the next build learns of the routines the setting up calls: each one's statements
+      # (Places::SetupRoutineKey), and what the blocks a wait runs read (SetupWaitReads).
+      CalledRoutines = Data.define(:routines, :frame_uses)
+
+      # Asked by Builder#finalize_program before Builder#shape_program, which merges copies of
+      # routines and renames their variables in place. The next build compares these with the
+      # routines as its lines make them, so one read after shaping looks new to it every time.
+      def read_setup_call_routines
+        @ruby_compiler_called_routines = called_routines
+      end
+
+      # Notes what #read_setup_call_routines read for the next build. Asked once every routine is
+      # built; a build left unshaped because it found something new reads them here.
       def note_setup_call_writes
         refuse_stale_reads!
         return unless @ruby_compiler_setup_calls
 
+        read = @ruby_compiler_called_routines || called_routines
+        read.frame_uses.each { |uses| note_uses(uses) }
+        read.routines.each { |found| @ruby_compiler_places.note_setup_routine(found.routine, found.steps, found.slots) }
+      end
+
+      # The routines the setting up called, and those they call.
+      private def called_routines
+        return unless @ruby_compiler_setup_calls
+
         routines = @program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
-        note_frame_reads(routines)
         waiting = routines_setup_may_run.to_a
         reached = Set.new
+        found = []
         until waiting.empty?
           name = waiting.shift
           next unless reached.add?(name) && routines[name]
 
           steps = routines[name].children.map { |child| KnownWrites.step(child, written_values) }
           routines[name].walk { |statement| waiting.concat(statement.callees) }
-          @ruby_compiler_places.note_setup_routine(name, steps, slots_of(steps))
+          found << Places::SetupRoutineKey.new(routine: name, steps: steps, slots: slots_of(steps))
         end
+        CalledRoutines.new(routines: found, frame_uses: frame_uses_reached(routines))
       end
 
       # The routines the setting up called, or may run by a name (SetupSceneCalls).

@@ -950,6 +950,7 @@ module VBlank
       emit_boot_inits
       return if built_again? # what follows shapes the finished program, and this one is thrown away
 
+      read_setup_call_routines
       @shaping_put_off = @unshaped_program_allowed && thrown_away_expected?
       shape_program unless shaping_put_off?
     end
@@ -2280,6 +2281,10 @@ module VBlank
     # Copies of a method's routine that differ only in numbers, made one (IR::CopiedRoutines). The
     # plain Ruby compiler makes such copies, and does this.
     def merge_copied_routines = nil
+
+    # The plain Ruby compiler reads here, before #shape_program, what the next build of a game
+    # learns of the routines setup calls (SetupWrites).
+    def read_setup_call_routines = nil
 
     # Did #merge_copied_routines make any one?
     def copied_routines_merged? = false

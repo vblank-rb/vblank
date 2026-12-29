@@ -109,19 +109,21 @@ module VBlank
       # reads it? One the console writes holds its variable, and is not asked about.
       def changed_after_wait?(name) = !console_written_local?(name) && !!first_change(Read.new(kind: :local, name: name))
 
-      # Notes what each `once_a_frame` block and each routine it calls use, for the next build.
-      private def note_frame_reads(routines)
-        return unless @ruby_compiler_waited_with_blocks && @ruby_compiler_routine_uses
+      # What each `once_a_frame` block and routine it calls uses, for the next build (#note_uses).
+      private def frame_uses_reached(routines)
+        return [] unless @ruby_compiler_waited_with_blocks && @ruby_compiler_routine_uses
 
         waiting = @per_frame_routines.to_a.dup
         reached = Set.new
+        found = []
         until waiting.empty?
           name = waiting.shift
           next unless reached.add?(name) && routines[name]
 
           routines[name].walk { |statement| waiting.concat(statement.callees) }
-          uses = @ruby_compiler_routine_uses[name] and note_uses(uses)
+          uses = @ruby_compiler_routine_uses[name] and found << uses
         end
+        found
       end
 
       private def note_uses(uses)

@@ -24,6 +24,29 @@ class TestReadingCounts < Minitest::Test
     end
   end
 
+  # Eight copies of one method, alike but for a number, which the build makes one routine.
+  class Tally
+    def initialize = (@sums = [0, 0, 0, 0, 0, 0, 0, 0])
+
+    def add(place, pass)
+      v = pass + place
+      @sums[v & 7] += v
+      @sums[(v + 1) & 7] += v
+      @sums[(v + 2) & 7] += v
+      @sums[(v + 3) & 7] += v
+      @sums[(v + 4) & 7] += v
+      @sums[(v + 5) & 7] += v
+      @sums[(v + 6) & 7] += v
+      @sums[(v + 7) & 7] += v
+    end
+
+    def add_all(pass)
+      8.times { |i| add(i + 9, pass) }
+    end
+
+    def first = @sums[0]
+  end
+
   runs_on_the_main_ractor! # a trace on methods of the compiler
 
   # The readings and bodies of a build of +game+ from nothing.
@@ -108,6 +131,24 @@ class TestReadingCounts < Minitest::Test
     end
   end
 
+  # A routine that setup calls, holding copies of a method that the build makes one.
+  private def game_whose_setup_calls_copies
+    VBlank.game("COPIES", consoles: %i[gba]) do
+      screen :tiled
+      at = 0
+      tally = Tally.new
+      func :add_up do
+        tally.add_all(at)
+      end
+      call :add_up
+      game_loop do
+        at += 1
+        call :add_up
+        draw_number tally.first, 10, 10, :white
+      end
+    end
+  end
+
   def test_the_names_a_game_has_beside_a_tables_do_not_add_to_what_is_read
     assert_equal([2, 100], counts(board(3)))
     assert_equal([2, 100], counts(board(30)))
@@ -126,5 +167,29 @@ class TestReadingCounts < Minitest::Test
 
   def test_a_read_written_into_a_drawn_field_is_not_tried_as_nil
     assert_equal([2, 29], counts(game_putting_reads_into_drawn_fields))
+  end
+
+  # What a routine setup calls writes is learnt from it as the game's lines make it, so making its
+  # copies one does not make it new to the next reading.
+  def test_copies_made_one_in_a_routine_setup_calls_cost_no_reading
+    assert_equal([2, 152], counts(game_whose_setup_calls_copies))
+  end
+
+  # Nor does what else the build does to the finished program: here it draws a random number, which
+  # a routine keeps, straight into the copy setup made of it.
+  def test_a_number_a_routine_setup_calls_draws_costs_no_reading_more
+    readings, = counts(VBlank.game("DRAWN", consoles: %i[gba]) do
+      screen :tiled, backdrop: :blue
+      at = out = 0
+      func(:f) { at = rand(1..6) }
+      call :f
+      k = at
+      game_loop do
+        call :f
+        out = k + at
+      end
+    end)
+
+    assert_equal 3, readings
   end
 end
