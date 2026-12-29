@@ -3,6 +3,8 @@
 require "minitest/ractor"
 require_relative "ractor_run"
 require_relative "../ruby_before_4_1"  # RUBY_BEFORE_4_1, read by share_constant
+# Windows only: Ruby starts a program by redirecting its own descriptors, which Ractors share.
+require_relative "ractor_spawn_workaround" if Gem.win_platform? && VBlank::Testing::RACTOR_RUN
 
 module VBlank
   module Testing
