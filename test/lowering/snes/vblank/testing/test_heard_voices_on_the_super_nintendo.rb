@@ -20,7 +20,8 @@ class TestHeardVoicesOnTheSuperNintendo < Minitest::Test
   # The loudest sample a frame may have and still be silent, for the reader's own loudness by frame.
   HEARD_ABOVE = 400
 
-  private def game(beep_volume: 12)
+  # +with_tune+ false never starts the tune, and +with_beep+ false never sounds the beep.
+  private def game(beep_volume: 12, with_tune: true, with_beep: true)
     VBlank.build("VOICES", console: :snes, out: nil, err: nil) do
       song(:tune) do
         voice(:lead) do
@@ -32,8 +33,8 @@ class TestHeardVoicesOnTheSuperNintendo < Minitest::Test
       pass = 0
       game_loop do
         pass += 1
-        play_song :tune if pass == TUNE_STARTS
-        beep :ping if pass == BEEP_STARTS
+        play_song :tune if with_tune && pass == TUNE_STARTS
+        beep :ping if with_beep && pass == BEEP_STARTS
       end
     end
   end
@@ -68,6 +69,16 @@ class TestHeardVoicesOnTheSuperNintendo < Minitest::Test
       # A song's first note reaches the chip a frame after a beep named in the same pass would.
       assert_in_delta BEEP_STARTS - TUNE_STARTS, beep - tune, 1, "and the beep alone on the second, not the tune before it"
       assert_nil first_heard_alone(path, :voice5), "a voice nothing plays is silent"
+    end
+  end
+
+  # The first voice alone is the tune as a game with no beep sounds it, and the second alone the
+  # beep as a game with no tune does: each note's start, loudness and pitch
+  # (Diagnostics::SoundMatch). A voice silent on both sides fails, as nothing to compare.
+  def test_the_tune_is_heard_alone_on_the_first_voice_and_the_beep_on_the_second
+    as_files(game, game(with_beep: false), game(with_tune: false)) do |both, tune_only, beep_only|
+      assert_heard_alike both, tune_only, listen, hearing: [[:voice0], [:voice0]]
+      assert_heard_alike both, beep_only, listen, hearing: [[:voice1], [:voice1]]
     end
   end
 
