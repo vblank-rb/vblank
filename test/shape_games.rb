@@ -4,7 +4,8 @@ require "place_games"
 
 # Small games of the shapes a place's block names (`box`, `disc`, `ball`), and the tests of what
 # they draw, kept once for each console that draws a place (test/console/gba/vblank/dsl/
-# test_shapes_on_the_advance.rb, test/console/ps1/vblank/dsl/test_shapes_on_the_playstation.rb).
+# test_shapes_on_the_advance.rb, test/console/ps1/vblank/dsl/test_shapes_on_the_playstation.rb), and
+# those of the light on them (test/console/<console>/vblank/builder/test_sunlight_on_<console>.rb).
 # Where a comment says where something lands, it is on a screen of 240 by 160, a viewer facing
 # ahead seeing 90 degrees across, so a point one whole to the side and four ahead lands 30 pixels
 # from the middle, (120, 80).
@@ -738,5 +739,140 @@ module ShapeGames
         end
       end
     end
+  end
+
+  # What `sunlight` changes of what a shape draws, on every console that draws a place. A box is
+  # seen from straight ahead, so the middle of the screen is its near side.
+  module SunlightTests
+    include VBlank::Testing::Pictures
+
+    BEHIND = [0, 0, -1].freeze # the light comes from the viewer's side
+    BEYOND = [0, 0, 1].freeze  # from past the box, so its near side is turned right away
+    DUSK = 0x3084              # red and green 4, blue 12: rgb(4, 4, 12)
+    SHADES = [0x7FFF, 0x4210, 0x2108, 0x0000].freeze
+
+    def test_a_side_facing_the_light_is_its_color
+      screen = box_under(from: BEHIND)
+
+      assert_equal shown(:white), near_side(screen)
+    end
+
+    def test_a_side_facing_the_light_takes_the_color_of_the_light
+      screen = box_under(from: BEHIND, color: :yellow)
+
+      assert_equal shown(:yellow), near_side(screen)
+    end
+
+    def test_a_side_turned_right_away_takes_the_color_given_for_everywhere
+      screen = box_under(from: BEYOND, color: :yellow, everywhere: DUSK)
+
+      assert_equal shown(DUSK), near_side(screen)
+    end
+
+    def test_the_color_of_a_shape_and_of_the_light_are_taken_together
+      screen = box_under(from: BEHIND, color: :yellow, of: :red)
+
+      assert_equal shown(:red), near_side(screen)
+    end
+
+    def test_a_shape_turned_to_face_as_it_was_declared_is_lit_as_it_is_unturned
+      look = { from: [3, 4, -2], color: :yellow, everywhere: DUSK, seen: [3.0, 3.0, -4.0] }
+      unturned = box_under(**look)
+      turned = box_under(**look, facing: ShapeGames::AS_DECLARED)
+
+      assert_equal all_pixels(unturned), all_pixels(turned)
+    end
+
+    # Turned half way round, the side seen is the one declared as the far side. It is lit by the
+    # way it faces now, not by the way it was declared.
+    def test_a_turned_shape_is_lit_from_where_the_light_is
+      half_round = ShapeGames::QUARTER_TURNS[2]
+      facing_it = box_under(from: BEHIND, color: :yellow, everywhere: DUSK, facing: half_round)
+      facing_away = box_under(from: BEYOND, color: :yellow, everywhere: DUSK, facing: half_round)
+
+      assert_equal shown(:yellow), near_side(facing_it)
+      assert_equal shown(DUSK), near_side(facing_away)
+    end
+
+    # A light that gives no `from:`, `color:` or `everywhere:` of its own is the light a place has
+    # without `sunlight`.
+    def test_a_white_light_from_no_new_place_leaves_the_picture_as_it_was
+      seen = [3.0, 3.0, -4.0]
+
+      assert_equal all_pixels(box_under(seen: seen, sunlight: false)), all_pixels(box_under(seen: seen, color: :white))
+    end
+
+    # A shading decides the colors of a place it lights, so the light only says how bright a side
+    # is: facing it as bright as `color:`, turned right away as bright as `everywhere:`.
+    def test_in_a_place_with_a_shading_the_light_sets_how_bright_a_side_is
+      gray = SHADES[1]
+      facing = near_side(shaded_box_under(from: BEHIND, color: gray, everywhere: gray))
+      away = near_side(shaded_box_under(from: BEYOND, color: gray, everywhere: gray))
+
+      assert_equal shown(:white), near_side(shaded_box_under(from: BEHIND))
+      assert_equal facing, away
+      refute_equal shown(:white), facing
+      refute_equal near_side(shaded_box_under(from: BEYOND)), away
+    end
+
+    # A face written by hand takes no light from `sunlight`, so its shading does not stop one.
+    def test_a_colored_light_leaves_a_shaded_place_of_faces_alone
+      drawn = lit_picture do
+        screen :bitmap, tear_free: true
+        sunlight color: :yellow
+        shading :fade, colors: SHADES, levels: [[0, 1, 2, 3]] * 4
+        place(:wall, shading: :fade) do
+          face point(-2.0, 2.0, 0.0), point(2.0, 2.0, 0.0), point(2.0, -2.0, 0.0), point(-2.0, -2.0, 0.0), color: :white
+        end
+        eye = viewer :eye, at: [0.0, 0.0, -5.0]
+        game_loop { draw_place :wall, seen_by: eye }
+      end
+
+      assert_equal shown(:white), near_side(drawn)
+    end
+
+    # A box of +of+ drawn under `sunlight`, seen from +seen+ looking at its middle.
+    private def box_under(from: nil, color: nil, everywhere: nil, of: :white, seen: [0.0, 0.0, -5.0], facing: nil,
+                          sunlight: true)
+      light = { from: from, color: color, everywhere: everywhere }.compact
+      lit_picture do
+        screen :bitmap, tear_free: true
+        sunlight(**light) if sunlight
+        place(:thing) { box size: 2.0, color: of }
+        eye = viewer :eye, at: seen
+        eye.look_at [0.0, 0.0, 0.0]
+        game_loop do
+          clear_screen :black
+          draw_place :thing, seen_by: eye, facing: facing
+        end
+      end
+    end
+
+    # A white box under a shading of white and three darker grays.
+    private def shaded_box_under(**light)
+      lit_picture do
+        screen :bitmap, tear_free: true
+        sunlight(**light)
+        shading :fade, colors: SHADES, levels: [[3, 3, 3, 3], [2, 2, 2, 3], [1, 1, 2, 3], [0, 1, 2, 3]]
+        place(:thing, shading: :fade) { box size: 2.0, color: :white }
+        eye = viewer :eye, at: [0.0, 0.0, -5.0]
+        game_loop do
+          clear_screen :black
+          draw_place :thing, seen_by: eye
+        end
+      end
+    end
+
+    private def lit_picture(&game)
+      builder = VBlank::Builder.new
+      builder.instance_eval(&game)
+      builder.finalize_program
+      game_player.run(builder.program, frames: 2).screen
+    end
+
+    # The middle of the view, which a game that names no console lays out 240 by 160 on every run.
+    private def near_side(screen) = screen.pixel(120, 80)
+
+    private def all_pixels(screen) = (0...160).map { |y| (0...240).map { |x| screen.pixel(x, y) } }
   end
 end

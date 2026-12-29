@@ -238,7 +238,7 @@ module VBlank
                               :start_number_statement_bytes, :start_table_copy_bytes, :kept_digits_in_bytes,
                               :beep_has_own_voice, :light_steps) do
       # +light_steps+ is how many steps of brightness a shape's color is darkened in, where no
-      # shading lights its place (DSL::Shapes.lit_color). Few on a console whose screen holds only
+      # shading lights its place (IR::ShapeLight). Few on a console whose screen holds only
       # so many colors, each step being a color more; one for each level of a color where nothing
       # limits them.
       #

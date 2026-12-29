@@ -57,6 +57,9 @@ module VBlank
                             "takes processor time. If the game knows the order, give `sorted: false`."),
           shading: works("the processor finds each lit pixel's colour in a table the build makes from the " \
                          "shading, one load a pixel. Each pixel is the colour the shading gives, exactly."),
+          sunlight: works("the build works out the colours of each lit side. A colour is darkened in eight steps. " \
+                          "A colour of the light tints the sides. Where the game also draws a shape's own " \
+                          "colour elsewhere, a tinted side takes one more of the screen's colours."),
 
           # --- fades, tints and screen effects ---
           fade: works("`fade ..., by:` and `back_by:` move each of red, green and blue by the same " \

@@ -19,7 +19,8 @@ module VBlank
       # the picture of one pixel for a color, as Place's does.
       def initialize(place, light_steps:, &one_color_picture)
         name_end = place.shading ? Messages::MadeNames::SPLIT_PLACE_END : Messages::MadeNames::LIT_PLACE_END
-        super(:"#{place.name}#{name_end}", nil, light_steps: light_steps, shaded: !place.shading.nil?, &one_color_picture)
+        super(:"#{place.name}#{name_end}", nil, light_steps: light_steps, shape_light: place.shape_light,
+                                             shaded: !place.shading.nil?, &one_color_picture)
         @written_name = place.name
         @shading = place.shading
         @listed_pictures = place.listed_pictures
@@ -81,12 +82,12 @@ module VBlank
       # For each of +colors+, the pictures of its steps added, darkest first, and returns where
       # they start, less the darkest step.
       def add_color_ramps(colors)
-        darkest = IR::ShapeLight.darkest_step(@light_steps)
+        darkest = shape_light.darkest_step(@light_steps)
         first = first_lit_slot + @slot_pictures.length
         colors.to_h do |color|
           start = first + @ramp_pictures.length
           (darkest..@light_steps).each do |step|
-            @ramp_pictures << @one_color_picture.call(IR::ShapeLight.shade(color, step, @light_steps), true)
+            @ramp_pictures << @one_color_picture.call(shape_light.shade(color, step, @light_steps), true)
           end
           [color, start - darkest]
         end

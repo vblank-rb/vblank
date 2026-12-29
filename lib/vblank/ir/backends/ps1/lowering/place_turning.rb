@@ -52,8 +52,15 @@ module VBlank
             end
 
             # The steps of light the sides routine's statements set, or nil where they set none.
-            def light_steps_of(place)
-              name = PlaceDrawing.name_of(place, :light_steps)
+            def light_steps_of(place) = sides_routine_number(place, :light_steps)
+
+            # The light of a side level with the way to the light: what the sides routine's
+            # statements set, or the one of a game that gives no `sunlight`.
+            def light_level_of(place) = sides_routine_number(place, :light_level) || ShapeLight::PLAIN_LIGHT.level
+
+            # The number the sides routine of +place+ sets its variable +part+ to, or nil.
+            def sides_routine_number(place, part)
+              name = PlaceDrawing.name_of(place, part)
               routine = @funcs[PlaceDrawing.light_sides_routine_of(place)]
               routine&.children&.find { _1.kind == :set && _1.var == name }&.value&.value
             end
@@ -138,12 +145,13 @@ module VBlank
               @asm.or(:t0, :t0, :t1)
               @asm.ctc2(:t0, :l11_12)
               @asm.ctc2(:t2, :l13_21)
-              @asm.li(:t0, ShapeLight::LEVEL)
+              @asm.li(:t0, light_level_of(place))
               @asm.ctc2(:t0, :rbk)
               @asm.li(:t3, ShapeLight::FULL)
-              @asm.li(:t4, ShapeLight::DARKEST)
+              @asm.li(:t4, ShapeLight::PLAIN_LIGHT.darkest)
               @asm.li(:t5, light_steps_of(place))
               emit_store(PlaceDrawing.name_of(place, :light_steps), :t5)
+              emit_store(PlaceDrawing.name_of(place, :light_level), :t0) if sides_routine_number(place, :light_level)
               @asm.li(:t6, ShapeLight::FULL / 2)
             end
 

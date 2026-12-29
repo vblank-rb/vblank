@@ -138,7 +138,8 @@ module VBlank
         end
         refuse_unknown_shading!(name, shading)
 
-        shape = DSL::Place.new(name, @images, shaded: !shading.nil?, light_steps: @console.light_steps) do |color, made_by_light|
+        shape = DSL::Place.new(name, @images, shaded: !shading.nil?, light_steps: @console.light_steps,
+                                              shape_light: shape_light(shaded: !shading.nil?)) do |color, made_by_light|
           one_color_picture(color, made_by_light)
         end
         shape.pictures(*pictures)
@@ -147,6 +148,7 @@ module VBlank
         else
           block ? shape.instance_exec(&block) : shape.declare_from_data(points, faces)
           refuse_empty_place!(shape)
+          refuse_colored_sunlight!(shape) if shading
           declare_place_data(shape)
         end
         if shading
@@ -192,6 +194,59 @@ module VBlank
         values = colors.map { |color| Graphics::Color.resolve(color) }
         refuse_bad_levels!(name, values, levels)
         @shadings[name] = record(Build.shading(name, values, levels))
+      end
+
+      # Says where the light on a place's shapes comes from and what color it is.
+      #
+      # The shapes of a place (`box`, `disc` and `ball`) are lit by one light: a side that faces it
+      # is bright and a side that faces away is dark. Without `sunlight` the light is white, from
+      # above, a little to the near side and the left. Give the line once, before the first `place`.
+      #
+      # A white crate turning under a warm, low light, with blue where the light does not reach:
+      #
+      # ```ruby picture=loop frames=180
+      # VBlank.game "SUN", consoles: %i[gba ps1] do
+      #   screen :bitmap, tear_free: true
+      #   sunlight from: [3, 1, -2],
+      #            color: rgb(31, 26, 14),
+      #            everywhere: rgb(6, 7, 18)
+      #   place :crate do
+      #     box size: 1.4, color: :white
+      #   end
+      #   eye = viewer :eye, at: [0.0, 1.6, -2.4]
+      #   eye.look_at [0.0, 0.0, 0.0]
+      #   spin = viewer :spin, at: [0.0, 0.0, 0.0]
+      #   once_a_frame do
+      #     spin.turn :left, by: 2
+      #   end
+      #   game_loop do
+      #     clear_screen rgb(3, 4, 7)
+      #     draw_place :crate, seen_by: eye,
+      #                facing: spin.facing
+      #   end
+      # end
+      # ```
+      #
+      # * `from:` - which way the light is from a shape, as three numbers: right, up and ahead. A
+      #   negative ahead is the side you look from. Only the direction counts, so `[0, 2, 0]` and
+      #   `[0, 1, 0]` are the same.
+      # * `color:` - the color of a side that faces the light: white if you give none. The side
+      #   shows the shape's color and the light's together, so a red box under a yellow light is
+      #   red, and a white box is yellow.
+      # * `everywhere:` - the color of a side that the light does not reach: a dark gray if you give
+      #   none.
+      #
+      # In a place lit by a `shading`, the shading decides the colors, so `color:` and
+      # `everywhere:` can only be grays there. They say how bright the brightest and the darkest
+      # sides are.
+      #--
+      # See IR::ShapeLight.
+      #++
+      def sunlight(from: nil, color: nil, everywhere: nil)
+        refuse_second_sunlight!
+        refuse_late_sunlight!
+        @sunlight = { from: (sunlight_way(from) unless from.nil?), color: sunlight_color(:color, color),
+                      everywhere: sunlight_color(:everywhere, everywhere) }
       end
 
       # Declares the spot a place is seen from, and which way it faces, and returns it.
@@ -625,6 +680,68 @@ module VBlank
 
         raise ArgumentError, "place :#{name} is lit by shading: #{shading.inspect}, and there is no such shading. To " \
                              "fix this, declare it with `shading :#{shading}, colors: [...], levels: [...]` first."
+      end
+
+      # The light on a place's shapes: the `sunlight` line's, or the one of a game with none. A
+      # place a shading lights takes only how bright it is.
+      def shape_light(shaded:) = IR::ShapeLight.light(**(@sunlight || {}), shaded: shaded)
+
+      def refuse_second_sunlight!
+        return unless @sunlight
+
+        raise ArgumentError, "There is already a `sunlight`. A game has one light. To fix this, give `sunlight` one " \
+                             "time, with all its settings."
+      end
+
+      def refuse_late_sunlight!
+        first = (@places || {}).keys.first or return
+
+        raise ArgumentError, "`sunlight` comes after place :#{first}. A place is lit when it is declared. To fix " \
+                             "this, move the `sunlight` line before the first `place`."
+      end
+
+      def sunlight_way(from)
+        if from.is_a?(Array) && from.any?(DSL::Value)
+          raise ArgumentError, "sunlight from: has a number that the game works out. The light stays where it is put. " \
+                               "To fix this, give numbers, as in `from: [3, 4, -2]`."
+        end
+        unless from.is_a?(Array) && from.length == 3 && from.all? { |part| part.is_a?(Numeric) && part.real? && part.to_f.finite? }
+          raise ArgumentError, "sunlight from: #{from.inspect} must be three numbers: right, up and ahead. To fix " \
+                               "this, write it as in `from: [3, 4, -2]`."
+        end
+        if from.all?(&:zero?)
+          raise ArgumentError, "sunlight from: #{from.inspect} points nowhere. To fix this, give which way the light " \
+                               "is: right, up and ahead, as in `from: [3, 4, -2]`."
+        end
+        from.map(&:to_f)
+      end
+
+      # The 15-bit number of the color given for +setting+ of `sunlight`, or nil for none.
+      def sunlight_color(setting, color)
+        return if color.nil?
+
+        if color.is_a?(DSL::Value)
+          raise ArgumentError, "sunlight #{setting}: has a color that the game works out. The light does not change " \
+                               "as the game plays. To fix this, give a color name or a number that rgb gives."
+        end
+        color = color.to_sym if color.is_a?(String) && Graphics::Color::PRESETS.key?(color.to_sym)
+        begin
+          Graphics::Color.resolve(color)
+        rescue ArgumentError
+          raise ArgumentError, "sunlight #{setting}: #{color.inspect} is not a color. To fix this, give a color name " \
+                               "such as :yellow, a hex string such as \"#FFCC88\" or a number that rgb gives."
+        end
+      end
+
+      # A shading decides the colors of its place, so a light with a color of its own cannot reach
+      # the shapes there.
+      def refuse_colored_sunlight!(shape)
+        return if shape.shape_faces.empty? || (@sunlight || {}).values_at(:color, :everywhere).all? { IR::ShapeLight.gray?(_1) }
+
+        raise ArgumentError, "place :#{shape.name} has a shading, and `sunlight` has a color that is not a gray. A " \
+                             "shading decides the colors of its place, so there the light can only be brighter or " \
+                             "darker. To fix this, give `sunlight` a gray such as rgb(20, 20, 20), or give the " \
+                             "shapes of this place `lit: false`."
       end
 
       def refuse_bad_levels!(name, colors, levels)

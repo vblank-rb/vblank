@@ -175,7 +175,7 @@ module VBlank
         end
         toward = toward_variables(lit)
         [*toward, *arrows.flatten].each { |variable| ensure_var(variable) }
-        IR::ShapeLight.toward_statements(arrows, into: toward)
+        IR::ShapeLight.toward_statements(lit.shape_light.toward, arrows, into: toward)
       end
 
       def side_light_statements(shape, lit)
@@ -184,7 +184,7 @@ module VBlank
         loop_vars = { at: part.call(:light_at), index: part.call(:light_index) }
         loop_vars.each_value { |variable| ensure_var(variable) }
         if lit.shading
-          return IR::ShapeLight.point_statements(ways: light_ways_name(lit), count: lit.way_rows.length,
+          return IR::ShapeLight.point_statements(light: lit.shape_light, ways: light_ways_name(lit), count: lit.way_rows.length,
                                                  levels: light_levels_name(lit), table: light_table_name(lit),
                                                  lights: lit.point_lights.name, added: shape.point_lights.name,
                                                  points: lit.point_rows.length, toward: toward, **loop_vars)
@@ -195,9 +195,23 @@ module VBlank
         # own way of working the sides reads the number these statements work with.
         steps = part.call(:light_steps)
         ensure_var(steps)
-        [Build.set(steps, Build.int(@console.light_steps)),
-         *IR::ShapeLight.slot_statements(table: light_table_name(lit), slots: part.call(:slots), sides: lit.slot_rows.length,
-                                         first: lit.first_lit_slot, steps: Build.var_ref(steps), toward: toward, **loop_vars)]
+        set_level, level = side_level(lit)
+        [Build.set(steps, Build.int(@console.light_steps)), *set_level,
+         *IR::ShapeLight.slot_statements(light: lit.shape_light, level: level, table: light_table_name(lit),
+                                         slots: part.call(:slots), sides: lit.slot_rows.length, first: lit.first_lit_slot,
+                                         steps: Build.var_ref(steps), toward: toward, **loop_vars)]
+      end
+
+      # The light of a side level with the way to it, as [the statements that set it, its value]:
+      # a number, or, where `sunlight` changes it, a variable of the routine's own, read the way
+      # the number of steps is.
+      def side_level(lit)
+        level = lit.shape_light.level
+        return [[], Build.int(level)] if level == IR::ShapeLight::PLAIN_LIGHT.level
+
+        variable = IR::PlaceDrawing.name_of(lit.name, :light_level)
+        ensure_var(variable)
+        [[Build.set(variable, Build.int(level))], Build.var_ref(variable)]
       end
 
       # What the game points the place's slots at copied to the copy's, for each slot it can

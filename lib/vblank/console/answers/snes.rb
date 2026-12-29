@@ -71,6 +71,7 @@ module VBlank
           viewer: works("a viewer is variables. To draw a place from it is refused: see `draw_place`."),
           change_picture: works("a slot is a number in a list. To draw the place is refused: see `draw_place`."),
           shading: works("a shading is data in the cartridge. To draw a place with it is refused: see `draw_place`."),
+          sunlight: works("the light of a place is data in the cartridge. To draw the place is refused: see `draw_place`."),
           screen_spot: works("the console's own processor turns and projects the point."),
           draw_place: refused("Super Nintendo games drew places like this with a Super FX chip on the cartridge. " \
                               "This build does not draw a place on that chip or on the console's own processor yet.", because: :not_made),

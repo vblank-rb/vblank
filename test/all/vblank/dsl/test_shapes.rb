@@ -123,10 +123,36 @@ class TestShapes < Minitest::Test
   def test_more_colors_than_the_screen_has_because_of_light_names_the_light_and_the_ways_out
     error = assert_raises(VBlank::BuildError) { turned_boxes_of_forty_colors(lit: true) }
 
-    assert_match(/The light of shapes turned with `facing:` makes 2\d\d of them/, error.message)
-    assert_match(/give their `draw_place` lines `lit: false`, or use fewer colors/, error.message)
+    assert_match(/The light on shapes, which `sunlight` sets, makes 2\d\d of them/, error.message)
+    assert_match(/give shapes `lit: false`, or use fewer colors/, error.message)
+    assert_match(/`lit: false` on a `draw_place` line with `facing:` takes away only those/, error.message)
     refute_match(/switch to the single-buffered screen/, error.message)
     assert turned_boxes_of_forty_colors(lit: false)
+  end
+
+  # Shapes that are never turned take their colors as the place is declared, so only the shape's own
+  # `lit:` takes them away.
+  def test_too_many_colors_from_shapes_that_are_not_turned_offers_no_draw_place_setting
+    error = assert_raises(VBlank::BuildError) { still_boxes_of_sixty_four_colors(lit: true) }
+
+    assert_match(/The light on shapes, which `sunlight` sets, makes \d+ of them/, error.message)
+    assert_match(/give shapes `lit: false`, or use fewer colors/, error.message)
+    refute_match(/draw_place|facing/, error.message)
+    assert still_boxes_of_sixty_four_colors(lit: false)
+  end
+
+  private def still_boxes_of_sixty_four_colors(lit:)
+    VBlank.build("STILL", console: :gba, out: StringIO.new, err: StringIO.new) do
+      screen :bitmap, tear_free: true
+      place(:room) do
+        64.times do |k|
+          color = rgb(31 - ((k % 8) * 3), 31 - ((k / 8) * 3), (k * 7) % 32)
+          box size: 0.3, at: [(k % 8) - 3.5, (k / 8) - 3.5, 0.0], color: color, lit: lit
+        end
+      end
+      eye = viewer :eye, at: [0.0, 0.0, -8.0]
+      game_loop { draw_place :room, seen_by: eye }
+    end
   end
 
   private def turned_boxes_of_forty_colors(lit:)

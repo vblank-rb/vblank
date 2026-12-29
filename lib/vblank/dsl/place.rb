@@ -69,14 +69,16 @@ module VBlank
       ONE_AS_FRACTION = (1 << Fraction::DEFAULT_BITS).to_f # :nodoc:
 
       # +name+ is the place's name, +images+ each declared picture's [width, height] by name,
-      # +shaded+ whether a shading lights the place, and +light_steps+ how many steps a shape's
-      # color is darkened in where none does. The block gives the name of the picture of one pixel
-      # a face in one color shows, for a color.
-      def initialize(name, images, light_steps:, shaded: false, &one_color_picture)
+      # +shaded+ whether a shading lights the place, +light_steps+ how many steps a shape's
+      # color is darkened in where none does, and +shape_light+ the light on its shapes
+      # (IR::ShapeLight::Light). The block gives the name of the picture of one pixel a face in one
+      # color shows, for a color.
+      def initialize(name, images, light_steps:, shape_light: IR::ShapeLight::PLAIN_LIGHT, shaded: false, &one_color_picture)
         @name = name
         @images = images
         @shaded = shaded
         @light_steps = light_steps
+        @shape_light = shape_light
         @one_color_picture = one_color_picture
         @points = []
         @faces = []
@@ -89,6 +91,9 @@ module VBlank
 
       # The place's name, as given to `place`.
       attr_reader :name
+
+      # The light on the place's shapes.
+      attr_reader :shape_light # :nodoc:
 
       # Each point, [x, y, z] as fractions with sixteen bits.
       attr_reader :points # :nodoc:
@@ -671,7 +676,7 @@ module VBlank
         shape.sides.map do |side|
           corners = side.corners.map { |k| numbers[k] }
           ways = lit && @shaded ? side.normals.map { |normal| IR::ShapeLight.direction(normal) } : nil
-          light = ways ? ways.map { |way| IR::ShapeLight.corner_light(way) / ONE_AS_FRACTION } : 1.0
+          light = ways ? ways.map { |way| @shape_light.corner_light(way) / ONE_AS_FRACTION } : 1.0
           ways += [ways.last] if ways && ways.length == 3
           if picture && (color.nil? || side.part == :cap)
             spots = side.spots.map { |across, down| [across * width, down * height] }
@@ -690,7 +695,7 @@ module VBlank
 
       # +color+ as a flat side looking +way+ shows it with no shading.
       def lit_color(color, way)
-        IR::ShapeLight.shade(color, IR::ShapeLight.step(IR::ShapeLight.level(way), @light_steps), @light_steps)
+        @shape_light.shade(color, IR::ShapeLight.step(@shape_light.level_of_way(way), @light_steps), @light_steps)
       end
 
       # The [width, height] of a shape's +picture+, named as a face names one.

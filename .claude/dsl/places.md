@@ -5,7 +5,7 @@ verb here; the entries after it tell each one in full.
 
 ## On this page
 
-- `place :cube do … end` (with `box`, `disc`, `ball` in it) or `points:, faces:` (data), `viewer` (`look_at`, `orbit`, `glide_to`, `gliding?`, `heading`, `upright_facing`), `draw_place` (`at:`, `facing:`, `sorted:`), `screen_spot`, `change_picture` — 3D, lit by `shading` (`image shading:`).
+- `place :cube do … end` (with `box`, `disc`, `ball` in it) or `points:, faces:` (data), `viewer` (`look_at`, `orbit`, `glide_to`, `gliding?`, `heading`, `upright_facing`), `draw_place` (`at:`, `facing:`, `sorted:`), `screen_spot`, `change_picture` — 3D, its shapes lit by `sunlight`, its faces by `shading` (`image shading:`).
 - Two patterns with no verb of their own: flat pictures that face the viewer, and a sky behind the place.
 
 ## In full
@@ -140,10 +140,10 @@ draw_place :piece, at: [x, 0.0, z], seen_by: eye
   when the game is built. To move a shape as the game runs, make a place of it alone and draw it
   with `draw_place ..., at:, facing:` (below). The shape's own `at:` is then counted from the
   spot that the drawing gives.
-- **A shape is lit** from above, a little to the left of the near side and in
-  front. Its top is its color as given, so it matches a face written by hand in that color. The
-  near side is darker, then the left, the right, the far side and the bottom, and none is black.
-  `lit: false` shows every side in its color as given.
+- **A shape is lit.** Without `sunlight` (below), the light comes from above, a little to the left
+  of the near side and in front. A top is its color as given, so it matches a face written by hand in
+  that color. The near side is darker, then the left, the right, the far side and the bottom, and
+  none is black. `lit: false` shows every side in its color as given.
   - In a place **with no shading**, each face's color is darkened, in steps
     of brightness. The Game Boy Advance has eight, so a ball takes at most seven shades of its color,
     the color as given among them, from the screen's 256. The PlayStation has 32, one for each level
@@ -172,6 +172,37 @@ draw_place :piece, at: [x, 0.0, z], seen_by: eye
   or three, `sides:` outside 3 to 64, `at:` that is not three numbers, `lit:` that is not true or
   false, a shape that reaches past what a place holds, neither `color:` nor `picture:`, both on a box, a picture on a ball, and a
   picture that is not declared or whose sides are not a power of two.
+
+## The light on shapes: `sunlight`
+
+```ruby
+sunlight from: [3, 4, -2], color: :yellow, everywhere: rgb(4, 4, 12)
+place(:crate) { box size: 2.0, color: :orange }
+```
+
+Three things light a picture, and only the first is for shapes. **`sunlight` lights the shapes of a
+place** from one direction; **`spotlight`** (`drawing.md`) is a circle of light on the flat screen;
+a face's **`light:`** (below) is how bright you make one face of a place lit by a `shading`.
+
+- Give `sunlight` once, before the first `place`. A game has one light, and it does not move.
+- `from:` — which way the light is from a shape, `[right, up, ahead]`; a negative ahead is the side
+  you look from. Only the direction counts. With `from:`, only a side that looks straight at the
+  light is fully bright. Without it, the light comes from where the line above says, and a top is
+  fully bright.
+- `color:` — the color of a side that faces the light, white if you give none. A side shows its own
+  color and the light's together: a white box under a yellow light is yellow, and a red one is red.
+- `everywhere:` — the color of a side the light does not reach, a dark gray if you give none. Give a
+  dark blue for a night, or `:black` to leave those sides black.
+- A color of the light costs nothing as the game runs, because the build works each side's colors
+  out. A side still takes one of the same number of steps (eight on the Game Boy Advance).
+- In a place lit by a `shading`, the shading decides the colors. `color:` and `everywhere:` can only
+  be grays there: they say how bright the brightest and the darkest side are.
+- Faces written by hand and shapes with `lit: false` do not change. Pictures on shapes keep their
+  colors only in a place with no `shading`: where a shading lights the place, `from:` and a gray
+  change how bright they are.
+- Friendly errors: a second `sunlight`, one after a `place`, a `from:` that is not three numbers or
+  is `[0, 0, 0]`, a `color:` or `everywhere:` that is not a color, and a color that is not a gray
+  with a shaded place that has a lit shape.
 
 ## The viewer
 

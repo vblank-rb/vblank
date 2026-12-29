@@ -93,6 +93,8 @@ module VBlank
           change_picture: works("every picture the place lists is in video memory from the start, so a change " \
                                 "copies nothing."),
           shading: works("a shading is data in the program."),
+          sunlight: works("the build works out the colours of each lit side, so a colour of the light costs " \
+                          "nothing as the game runs."),
           screen_spot: works("the processor turns and projects the point, as the drawing of a place does."),
           draw_place: works("it draws as on the other consoles. The PlayStation's maths chip turns and projects " \
                             "the corners for a line that it can take, and the processor does this for the other " \

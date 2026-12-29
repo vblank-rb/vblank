@@ -465,10 +465,21 @@ module VBlank
 
       # A place needs the screen that does not tear, so the other screen is no way out here.
       def light_overflow_message(count, from_light)
-        "This program uses #{count} distinct colors. A screen that does not tear shows at most " \
-          "#{CAPACITY - 1} of them, and a black background. The light of shapes turned with `facing:` " \
-          "makes #{from_light} of them. It draws each color of such a shape in darker steps. To fix this, " \
-          "give their `draw_place` lines `lit: false`, or use fewer colors."
+        words = "This program uses #{count} distinct colors. A screen that does not tear shows at most " \
+                "#{CAPACITY - 1} of them, and a black background. The light on shapes, which `sunlight` sets, " \
+                "makes #{from_light} of them. It gives each side a color by the way the side faces. To fix " \
+                "this, give shapes `lit: false`, or use fewer colors."
+        return words unless draws_turned_lit_shapes?
+
+        "#{words} A shape turned with `facing:` needs a color for each darker step. `lit: false` on a " \
+          "`draw_place` line with `facing:` takes away only those."
+      end
+
+      # Does a line draw a lit copy of a place whose shapes turn (DSL::RelitPlace)?
+      def draws_turned_lit_shapes?
+        @program.walk.any? do |node|
+          node.kind == :draw_place && node.place.to_s != Messages::MadeNames.written_place(node.place)
+        end
       end
     end
   end

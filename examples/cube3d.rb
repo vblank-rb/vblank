@@ -14,7 +14,7 @@
 # and roll with L and R. Hold START to give the lid the sides' boards. Build it:
 #   ruby examples/cube3d.rb
 #
-# Three things worth noticing:
+# Four things worth noticing:
 #
 # - A face is seen from its front only: the side from which its corners go round clockwise. Fly
 #   inside the crate and it vanishes, because you see every face from behind. (`both_sides: true`
@@ -23,6 +23,9 @@
 #   times by asking for corners twice as far across the picture.
 # - Every turn keeps the viewer's arrows square and of length one, so you can fly for as long as
 #   you like and the crate never comes out stretched.
+# - The PlayStation has time for more: there a moon hangs far behind the crate. It is a ball, a
+#   shape the framework makes, and `sunlight` lights it, bright toward the sun and dark blue away
+#   from it. A face you write yourself, as the crate's are, looks as its picture does.
 
 require_relative "../lib/vblank"
 
@@ -59,6 +62,15 @@ module Cube3D
     end
     image :lid, "#" => rgb(10, 10, 10), "." => rgb(26, 26, 24), "o" => rgb(18, 18, 18) do
       CRATE
+    end
+
+    # A warm sun off to the left, and a little blue light everywhere it does not reach.
+    sunlight from: [-3, 1, -1], color: rgb(31, 28, 18), everywhere: rgb(4, 4, 12)
+    moon = built_for?(:ps1)
+    if moon
+      place :moon do
+        ball radius: 1.8, sides: 8, at: [9.0, 6.0, 20.0], color: :white
+      end
     end
 
     place :crate do
@@ -99,6 +111,7 @@ module Cube3D
       change_picture :crate, slot: :lid, to: held(:start) ? :crate : :lid
 
       clear_screen rgb(2, 2, 10) # space round the crate
+      draw_place :moon, seen_by: eye if moon # far off, so first: the crate goes over it
       draw_place :crate, seen_by: eye
     end
   end
