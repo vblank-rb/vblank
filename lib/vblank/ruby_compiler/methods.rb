@@ -1175,7 +1175,7 @@ module VBlank
         @places.note_field_use(object, name, place(node), routine: @routine)
         @builder.note_routine_use(:ivar, name, place(node), of: object, node: node)
         variable = @places.read_field(object, name, place(node))
-        keep_which_handle(variable, node) if variable.is_a?(Kinds::NilVariable) && variable.fixed_field&.nameable_with?
+        keep_which_handle(variable, node)
         if variable
           known = known_field_answer(object, name, variable, node)
           return known ? known.first : variable.read
@@ -1192,6 +1192,8 @@ module VBlank
       # it holds from the next build on. (No line is named for a refusal: where a handle given later
       # has no name to keep, the field is read as the last one the walk met.)
       def keep_which_handle(variable, node)
+        return unless variable.is_a?(Kinds::NilVariable) && variable.fixed_field&.nameable_with?
+
         Kinds.note_unwritten_read(variable, self, nil)
         return unless Kinds.unset_handle_for?(variable, self)
 
@@ -1205,6 +1207,13 @@ module VBlank
         return unless variable.is_a?(Kinds::NilVariable) && Kinds.read_only_handle?(given) && @builder.unmade_handles.nameable?(given)
 
         variable.note_handle_written_in_branch(given, place(node))
+      end
+
+      # Writes +given+ to +variable+, that of a field or of a Hash's item, and what the assignment
+      # gives.
+      def give_handle_or_value(variable, given, node)
+        note_handle_given_on_side(variable, given, node) if on_played_side?
+        assigned(write_handle_or_nil(variable, given, node), given)
       end
 
       # Writes +given+ to +variable+ (#write_nil_until_made).
@@ -1244,8 +1253,7 @@ module VBlank
         @builder.note_routine_use(:ivar, name, place(node), of: object, node: node)
         note_handle_made_by_body(node, name, given, named_anyway: true, owner: object)
         written = @places.write_field(object, name, place(node), first_answer_method: first_answer_method(name))
-        note_handle_given_on_side(written, given, node) if on_played_side?
-        answer = assigned(write_handle_or_nil(written, given, node), given)
+        answer = give_handle_or_value(written, given, node)
         note_known_field(object, name, given, node)
         answer
       end

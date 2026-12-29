@@ -481,4 +481,32 @@ class TestSpriteKeptInANilName < Minitest::Test
       end
     end
   end
+
+  # An item of a Hash setup made holds a sprite as a field does: one that a `func` makes for it, and
+  # one of several that several bodies give it.
+  def test_an_item_of_a_hash_that_several_bodies_give_a_sprite
+    agrees("held[:me] = near, call :make, held[:me].x", reads: %i[seen turned], passes: 6, on: COMPILER) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      near = sprite :dot, at: [40, 20]
+      far = sprite :dot, at: [90, 60]
+      pass = seen = turned = 0
+      held = { me: nil, foe: nil }
+      func(:make) { held[:me] = sprite :dot, at: [70, 90] }
+      func(:turn) { held[:foe] = far }
+      func(:turn_back) { held[:foe] = near }
+      func :look do
+        held[:me] = near
+        call :make if pass == 3
+        seen += held[:me].x
+        turned += held[:foe] ? held[:foe].x : 1000
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :turn if pass == 2
+        call :turn_back if pass == 4
+      end
+    end
+  end
 end

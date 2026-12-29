@@ -519,7 +519,10 @@ module VBlank
       def hash_item(node, hash, key)
         return hash[key] unless @places.played_field?(hash, key)
 
-        @places.read_field(hash, key, place(node)).read
+        @builder.note_walking_body(self)
+        variable = @places.read_field(hash, key, place(node))
+        keep_which_handle(variable, node)
+        variable.read
       end
 
       # --- a key the game adds or deletes ---
@@ -757,9 +760,11 @@ module VBlank
         refuse_not_built!(node, "A Hash item at a key that is not a Symbol or a whole number, written") unless key.instance_of?(Symbol) || key.instance_of?(Integer)
         refuse_not_built!(node, "A Hash that no local of setup holds, written") if @places.path_of(hash).nil?
         stop_on_frozen!(node, hash)
+        @builder.note_walking_body(self)
         @places.note_found(Places::HashReadded.new(path: @places.path_of(hash), key: key)) if @places.deleted?(hash, key)
         mark_key_present(node, hash, key) if !hash.key?(key) || @places.played_field?(hash, Places::HashPresent.new(key))
-        assigned(@places.write_field(hash, key, place(node)).write(given, place(node)), given)
+        note_handle_made_by_body(node, key, given, named_anyway: true, owner: hash)
+        give_handle_or_value(@places.write_field(hash, key, place(node)), given, node)
       end
 
       # +key+ of +hash+ is held from here on: its flag is set, so a key the game adds is a slot and a flag, as
