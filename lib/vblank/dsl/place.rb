@@ -531,13 +531,13 @@ module VBlank
       FLAT_BEHIND = 1 << 6
 
       # A face's corners, its normal pointing out of its front, and the box round its corners.
-      FacePlane = Data.define(:corners, :normal, :low, :high)
+      FacePlane = Data.define(:corners, :normal, :low, :high) # :nodoc:
 
       # The faces seen so far, found by where one lying on them can be: a face lies on another only
       # where its box is inside the other's, so each face is noted in the cells of a grid its box
       # covers, and a face is looked for under only among those noted where its own box starts.
       # Comparing each face with every earlier one costs the square of the faces.
-      class FacesBelow
+      class FacesBelow # :nodoc:
         # A face covering more cells than this is compared with every face instead.
         MOST_CELLS = 64
 
