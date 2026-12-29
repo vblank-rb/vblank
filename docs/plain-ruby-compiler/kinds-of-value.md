@@ -122,7 +122,8 @@ walk (Loops#slices_walk). `tally` is refused in plain words: the Hash it makes h
   is refused, that place alone is left out. A place that several bodies give a sprite
   each, that one body gives and another sets back to nil, or that is given one on a side of a test,
   keeps the number of the one it holds, or nil's (FixedField#unset_handle_for?,
-  NilVariable#write, Walk#note_handle_given_on_side). So does a place that
+  NilVariable#write, Walk#note_handle_given_on_side). The answer of a test or a method is such a place
+  where one side or way out gives nil and another a sprite (Branches#write_handle_answer). So does a place that
   can hold nil after its sprite is made, where a line tests it for nil: one given a sprite of setup's
   or of another body's, or set to nil by a body too (UnmadeHandles::HeldPlace). `==`, `!=`, `equal?`
   and a `when` between two sprites ask both places for nil: two are equal while both hold nil, and a

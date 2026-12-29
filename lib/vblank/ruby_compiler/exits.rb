@@ -116,10 +116,14 @@ module VBlank
         return if answer.equal?(Loops::ENDS_BY_LEAVING)
 
         refuse_object_given_back!(node, answer)
-        return @exit.answer.write(answer, place(node)) if @exit.answer
+        return write_handle_answer(@exit.answer, answer, node) if @exit.answer
         return keep_handle_answer(node, answer) if answer_handle?(answer) && !kept_handle_picked?(answer, place(node))
 
+        beside_handle = @exit.handle_answer && (answer.nil? || picked_handle?(answer))
+        return note_answer_picked(node, answer) if beside_handle && handles_nameable?(@exit.handles)
+
         @exit.answer = Kinds::Variable.made(@builder, :answer, answer, place(node))
+        write_nil_until_made(@exit.answer, answer, node)
       end
 
       # Is +answer+ a handle setup made and the game never makes again (the game's light), which no
@@ -132,16 +136,27 @@ module VBlank
       def keep_handle_answer(node, answer)
         kept = @exit.handle_answer
         unless kept.nil? || kept.equal?(answer)
-          refuse_not_built!(node, "A method that gives a different handle on a different pass,") unless handles_nameable?(@exit.handles, answer)
+          refuse_not_built!(node, "A method that gives a different handle on a different pass,") unless handles_nameable?([*@exit.handles, answer])
 
-          site = @builder.variable_site(:answer, @exit.handle_place)
-          [*@exit.handles, answer].each { |each| @builder.choices.note_given(site, each, place(node)) }
-          @builder.choices.note_undecided(site)
-          @builder.choices.note_choice_found(site)
+          note_answer_picked(node, answer)
         end
         @exit.handle_place ||= place(node)
         @exit.handles << answer unless @exit.handles.any? { |each| each.equal?(answer) }
         @exit.handle_answer = answer
+      end
+
+      # Is +answer+ one of several handles, or that or nil?
+      def picked_handle?(answer) = choice?(answer) || (or_nil?(answer) && !answer.choice.nil?)
+
+      # The method gives +answer+, a handle, nil or one of several, where another way out gave one
+      # of the handles kept so far: from the next build on its answer is a variable that holds
+      # either. This build goes on with the handle.
+      def note_answer_picked(node, answer)
+        site = @builder.variable_site(:answer, @exit.handle_place)
+        [*@exit.handles, answer].each { |each| @builder.choices.note_given(site, each, place(node)) }
+        @builder.choices.note_undecided(site)
+        @builder.choices.note_choice_found(site)
+        @builder.note_or_nil(site) if answer.nil? || or_nil?(answer)
       end
 
       # Is +answer+ a handle of a method whose answers a build before found to be several?
@@ -149,8 +164,8 @@ module VBlank
         Kinds.read_only_handle?(answer) && @builder.choices.choice?(@builder.variable_site(:answer, place))
       end
 
-      def handles_nameable?(kept, answer)
-        [*kept, answer].all? { |each| Kinds.read_only_handle?(each) && @builder.compiled_places.part_key(each) }
+      def handles_nameable?(handles)
+        handles.all? { |each| Kinds.read_only_handle?(each) && @builder.compiled_places.part_key(each) }
       end
 
       # The lines of +node+ walked in turn, the last for its value where +wanted+. A line after one

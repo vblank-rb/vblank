@@ -407,9 +407,16 @@ module VBlank
 
         refuse_mixed_spot!(node, given)
         refuse_object_beside_self_call!(node, @answers_self_call_of && object_answer?(given))
-        return answer.write(given, place(node)) if answer
+        return write_handle_answer(answer, given, node) if answer
 
-        Kinds::Variable.made(@builder, name, given, place(node))
+        Kinds::Variable.made(@builder, name, given, place(node)).tap { |made| write_nil_until_made(made, given, node) }
+      end
+
+      # Writes +given+ to +answer+, the variable of a test's or a method's answer, which another
+      # side or way out wrote before.
+      def write_handle_answer(answer, given, node)
+        note_handle_given_on_side(answer, given, node)
+        write_handle_or_nil(answer, given, node)
       end
 
       # Every local of the pass that +nodes+ write and that holds a known value now becomes a

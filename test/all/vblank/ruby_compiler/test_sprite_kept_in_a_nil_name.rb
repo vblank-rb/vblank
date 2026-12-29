@@ -314,4 +314,61 @@ class TestSpriteKeptInANilName < Minitest::Test
       end
     end
   end
+
+  # The first side walked gives nil, and the second a sprite.
+  def test_a_test_that_gives_nil_first_and_then_a_sprite
+    agrees("pass > 3 ? nil : @me, (me unless pass > 3)", reads: %i[picked moved], passes: 7, on: COMPILER) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = picked = moved = 0
+      me = sprite :dot, at: [40, 20]
+      @me = nil
+      func(:give) { @me = sprite :dot, at: [90, 60] }
+      func :look do
+        near = pass > 4 ? nil : @me
+        picked += near ? near.x : 1000
+        far = (me unless pass > 3)
+        far.x += 3 if far
+        moved += me.x
+      end
+      game_loop do
+        pass += 1
+        call :give if pass == 2
+        call :look
+      end
+    end
+  end
+
+  # A method with a way out that gives nil, above the one that gives a sprite and below it.
+  def test_a_method_that_leaves_with_nil_or_gives_a_sprite
+    agrees("return nil unless pass > 3, return @me if pass < 4", reads: %i[late early touching], passes: 7, on: COMPILER) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = late = early = touching = 0
+      @me = sprite :dot, at: [40, 20]
+      foe = sprite :dot, at: [44, 24]
+      def shown_late(pass)
+        return nil unless pass > 3
+
+        @me
+      end
+
+      def shown_early(pass)
+        return @me if pass < 4
+
+        nil
+      end
+      func :look do
+        w = shown_late(pass)
+        late += w ? w.x : 1000
+        w = shown_early(pass)
+        early += w.nil? ? 1000 : w.x
+        touching += 1 if pass < 4 && foe.overlaps?(shown_early(pass))
+      end
+      game_loop do
+        pass += 1
+        call :look
+      end
+    end
+  end
 end

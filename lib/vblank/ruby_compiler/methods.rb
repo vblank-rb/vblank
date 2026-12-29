@@ -1199,22 +1199,28 @@ module VBlank
       end
 
       # +given+, where it is a handle, given to +variable+ on one side of a test, or in a round, that
-      # the game works out: where that does not run, the place holds nil still.
+      # the game works out: where that does not run, the place holds nil still. The answer of a
+      # test or a method is such a place, where the side or the way out before this one gave nil.
       def note_handle_given_on_side(variable, given, node)
         return unless variable.is_a?(Kinds::NilVariable) && Kinds.read_only_handle?(given) && @builder.unmade_handles.nameable?(given)
 
         variable.note_handle_written_in_branch(given, place(node))
       end
 
-      # Writes +given+ to +variable+. A handle whose line has not run yet (UnmadeHandles) is nil
-      # there, and a place that keeps the number of the one it holds keeps nil's.
+      # Writes +given+ to +variable+ (#write_nil_until_made).
       def write_handle_or_nil(variable, given, node)
         written = variable.write(given, place(node))
+        write_nil_until_made(variable, given, node)
+        written
+      end
+
+      # +variable+ was just given +given+. A handle whose line has not run yet (UnmadeHandles) is nil
+      # there, and a place that keeps the number of the one it holds keeps nil's.
+      def write_nil_until_made(variable, given, node)
         held = variable.is_a?(Kinds::NilVariable) ? variable.held : variable
-        return written unless held.is_a?(Kinds::ChoiceVariable) && (nil_until_made = unmade_place(given))
+        return unless held.is_a?(Kinds::ChoiceVariable) && (nil_until_made = unmade_place(given))
 
         nil_test(nil_until_made).record_branch { variable.write(nil, place(node)) }
-        written
       end
 
       # Refuses an Array given to a place in a timer's `on_tick` block: the tick runs between any two lines, and the
