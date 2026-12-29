@@ -191,8 +191,13 @@ module VBlank
         end
         return [] if lit.slot_rows.empty?
 
-        IR::ShapeLight.slot_statements(table: light_table_name(lit), slots: part.call(:slots), sides: lit.slot_rows.length,
-                                       first: lit.first_lit_slot, steps: @console.light_steps, toward: toward, **loop_vars)
+        # The number of steps is in a variable of the routine's own, so that a lowering with its
+        # own way of working the sides reads the number these statements work with.
+        steps = part.call(:light_steps)
+        ensure_var(steps)
+        [Build.set(steps, Build.int(@console.light_steps)),
+         *IR::ShapeLight.slot_statements(table: light_table_name(lit), slots: part.call(:slots), sides: lit.slot_rows.length,
+                                         first: lit.first_lit_slot, steps: Build.var_ref(steps), toward: toward, **loop_vars)]
       end
 
       # What the game points the place's slots at copied to the copy's, for each slot it can

@@ -145,6 +145,12 @@ module VBlank
                      "RAM, and take nearly twice the cycles. The maths chip takes fewer still, but it takes " \
                      "16-bit numbers and rounds a sum of products, and the view test, the sort and " \
                      "screen_spot read these numbers, which match the interpreter's to the bit."
+          },
+          light_sides: {
+            "PS1" => "Written for the processor (PS1::Lowering::PlaceTurning), each side's sum worked by the " \
+                     "maths chip and the numbers held in registers. The shared statements load every number " \
+                     "of every side from main RAM and check each index, and lighting a shape then takes " \
+                     "several times the cycles."
           }
         }
       )
