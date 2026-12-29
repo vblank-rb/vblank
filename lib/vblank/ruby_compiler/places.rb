@@ -474,6 +474,7 @@ module VBlank
         @block_self_objects_cache = nil
         @block_selves = []
         @made = []
+        @body_made_counts = Hash.new(0)
         @paths = {}.compare_by_identity
         @walking = 0
         @setup_finished = false
@@ -1117,13 +1118,17 @@ module VBlank
         @made.find { |made, path| path.first == :body && Places.same?(made, object) }&.last
       end
 
-      # Has a line of game code made an object known by +path+ (#note_made)?
-      def made_at?(path) = @made.any? { |_made, made_path| made_path == path }
+      # The +line+ of +file+, in the scene or `func` +routine+, made +handle+ for +name+. The first
+      # it makes is known by the name alone, and one after it by the name and how many came before.
+      def note_made_by_body(handle, routine, name, file, line)
+        made_before = @body_made_counts[[routine, name, file, line]]
+        @body_made_counts[[routine, name, file, line]] += 1
+        note_made(handle, [:body, routine, made_before.zero? ? name : [name, made_before].freeze, file, line])
+      end
 
       # A place that holds one of several parts was asked for the part a scene or `func` body
-      # makes at +key+ ([:body, routine, name, file, line]) where the walk has not made it: in
-      # the same body before the line, or in a body
-      # that the part's own body reads in turn.
+      # makes at +key+ (#note_made_by_body) where the walk has not made it: in the same body before
+      # the line, or in a body that the part's own body reads in turn.
       def note_unmade_body_part(key)
         file, line = key.last(2)
         @unplaceable << "#{file}:#{line}: This line makes a part in a scene or `func` body, and a place that holds one of several " \

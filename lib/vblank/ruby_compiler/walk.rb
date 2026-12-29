@@ -867,9 +867,9 @@ module VBlank
       # are walked in, and the line does not.
       #
       # So is one that a field of +owner+ is set to, with the path to the object: a line of a method
-      # runs for each object the method is called on, and makes each a handle of its own. A second
-      # handle the line makes for one field (a round of a loop, a helper called twice) has no name,
-      # and a place that would have to name it is refused.
+      # runs for each object the method is called on, and makes each a handle of its own. A handle
+      # that the line makes after its first for one name (a round of a loop, a helper called twice)
+      # is known by which of them it is: a build walks the rounds in the same order as the last.
       def note_handle_made_by_body(node, name, given, named_anyway: false, owner: nil)
         return unless @routine && given.class.name.to_s.start_with?("VBlank::DSL::") && !given.is_a?(DSL::Value)
         return if owner && !(owned_by = @places.path_of(owner))
@@ -878,8 +878,7 @@ module VBlank
         return if @places.body_made_path(given)
 
         line = node.location.start_line
-        path = [:body, @routine, owned_by ? [owned_by, name].freeze : name, File.basename(@found.file), line]
-        @places.note_made(given, path) unless owned_by && @places.made_at?(path)
+        @places.note_made_by_body(given, @routine, owned_by ? [owned_by, name].freeze : name, File.basename(@found.file), line)
       end
 
       # Is the local at +depth+, set now for the first time (+slot+ is nil), one made in the side of

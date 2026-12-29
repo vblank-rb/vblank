@@ -143,15 +143,11 @@ module VBlank
         end
 
         # Can every handle the field has held, and +given+, be named from one build of the game to
-        # the next? A second handle that one line of a body makes for a field (a round of a loop)
-        # cannot, so the place cannot keep which of them it holds.
+        # the next? One that a method makes for a field of an object no path reaches cannot, so the
+        # place cannot keep which of them it holds.
         def nameable_with?(given = nil)
           [*@seen, given].compact.all? { |each| @builder.unmade_handles.nameable?(each) }
         end
-
-        # Has each handle the field has held a name of its own from one build of the game to the
-        # next? The sprites one line makes in the rounds of a loop share the name of the line.
-        def nameable_apart? = nameable_with? && @builder.unmade_handles.named_apart?(@seen)
 
         # Is this field set by several bodies to different handles, read now by +body+, a walk that
         # has not set it? Ruby gives the handle the body that ran last set; the walk can only give

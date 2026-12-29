@@ -95,9 +95,6 @@ module VBlank
       # bodies are walked in.
       def nameable?(handle) = @lines.key?(handle) ? !@places.body_made_path(handle).nil? : !@places.part_key(handle).nil?
 
-      # Has each of +handles+ a name that no other of them has?
-      def named_apart?(handles) = handles.map { |handle| @places.part_key(handle) }.uniq.size == handles.size
-
       # A place that started nil holds +handle+ and no other.
       def note_beside_nil(handle) = @beside_nil[handle] = true
 

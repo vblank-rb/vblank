@@ -240,7 +240,7 @@ module VBlank
 
             learn(value, place)
           end
-          if @held.is_a?(FixedField) && (@held.needs_pick?(value) || (value.nil? && @held.nameable_apart?) || (one_of_several?(value) && @held.nameable_with?))
+          if @held.is_a?(FixedField) && (@held.needs_pick?(value) || ((value.nil? || one_of_several?(value)) && @held.nameable_with?))
             become_choice!([*@held.seen, value].compact, place)
             return self
           end
@@ -265,9 +265,7 @@ module VBlank
           return unless @held.is_a?(FixedField) && @held.nameable_with?
 
           given = @givers.given_by_calls
-          return if given.empty? || (given.include?(nil) && !@held.nameable_apart?)
-
-          become_choice!(@held.seen, @givers.place)
+          become_choice!(@held.seen, @givers.place) unless given.empty?
         end
 
         # A handle (a sprite, a table) is about to be written inside a branch or loop played.

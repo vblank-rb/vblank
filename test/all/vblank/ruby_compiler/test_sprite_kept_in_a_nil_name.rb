@@ -629,6 +629,65 @@ class TestSpriteKeptInANilName < Minitest::Test
     end
   end
 
+  # A line in a loop makes a sprite in each round, and each has a name of its own: a field or a
+  # local that the rounds give them in turn holds the last, and before the loop ran, nil or the
+  # sprite setup gave it.
+  def test_a_name_given_a_sprite_that_a_line_makes_in_each_round
+    agrees("func(:make) { 3.times { |at| @me = sprite :dot, at: [at * 20, 90] } }", reads: %i[seen], passes: 6, on: COMPILER) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = 0
+      @me = nil
+      func(:make) { 3.times { |at| @me = sprite :dot, at: [at * 20, 90] } }
+      func(:look) { seen += @me ? @me.x : 1000 }
+      game_loop do
+        pass += 1
+        call :make if pass == 3
+        call :look
+      end
+    end
+    agrees("me = @me = hero, func(:make) { 3.times { |at| me = @me = sprite ... } }", reads: %i[seen], passes: 6, on: COMPILER) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      hero = sprite :dot, at: [40, 20]
+      pass = seen = 0
+      me = hero
+      @me = hero
+      func :make do
+        3.times { |at| me = sprite :dot, at: [100 + at * 20, 90] }
+        3.times { |at| @me = sprite :dot, at: [at * 20, 90] }
+      end
+      func :look do
+        me.x += 1
+        seen += me.x + @me.x * 1000
+      end
+      game_loop do
+        pass += 1
+        call :make if pass == 3
+        call :look
+      end
+    end
+  end
+
+  # A round the game leaves out leaves the place the sprite of the round before.
+  def test_a_name_given_a_sprite_made_in_rounds_the_game_plays_or_not
+    agrees("3.times { |at| me = sprite :dot, at: [20 + at * 20, 90] if at <= wide }", reads: %i[seen], passes: 5, on: COMPILER) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = seen = 0
+      me = nil
+      wide = 0
+      func(:make) { 3.times { |at| me = sprite :dot, at: [20 + at * 20, 90] if at <= wide } }
+      func(:look) { seen += me ? me.x : 1000 }
+      game_loop do
+        pass += 1
+        wide = 1 if pass == 2
+        call :make if pass == 3
+        call :look
+      end
+    end
+  end
+
   # How a refusal names +line+ of this file.
   private def given_at(line) = "#{File.basename(__FILE__)}:#{line}"
 

@@ -12782,10 +12782,10 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  # The sprites one line makes in the rounds of a loop share its name, so the build cannot say which
-  # of them the field holds.
-  def test_a_field_given_a_sprite_in_each_round_and_set_back_to_nil_is_refused
-    refused("rounds make, a func sets nil", /A field that holds a sprite, changed,/) do
+  # One line makes a sprite in each round of a loop, and the field holds the last one made until a
+  # `func` sets it back to nil.
+  def test_a_field_given_a_sprite_in_each_round_and_set_back_to_nil
+    agrees("rounds make, a func sets nil", reads: %i[seen], passes: 8) do
       screen :tiled
       image(:dot, "#" => :white) { "########\n" * 8 }
       pass = seen = 0
@@ -12802,16 +12802,16 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  # The refusal of a sprite the build cannot name before its line runs says where that line is.
-  def test_a_field_given_a_sprite_and_then_one_in_each_round_is_refused_by_the_line
-    refused("one sprite, then rounds", /test_plain_ruby_answers\.rb:\d+: This line makes a sprite, and a place that holds one of several/) do
+  # ...also where another `func` gave the field a sprite of its own first.
+  def test_a_field_given_a_sprite_and_then_one_in_each_round
+    agrees("one sprite, then rounds", reads: %i[seen], passes: 8) do
       screen :tiled
       image(:dot, "#" => :white) { "########\n" * 8 }
       pass = seen = 0
       @me = nil
       func(:make) { @me = sprite :dot, at: [60, 50] }
       func(:look) { seen += @me ? @me.x : 100 }
-      func(:make_more) { [10, 60].each { |x| @me = sprite :dot, at: [x, 50] } }
+      func(:make_more) { [10, 30].each { |x| @me = sprite :dot, at: [x, 50] } }
       game_loop do
         pass += 1
         call :make if pass == 3

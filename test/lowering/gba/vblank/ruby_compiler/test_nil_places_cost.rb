@@ -48,6 +48,15 @@ class TestNilPlacesCost < Minitest::Test
                     "seen += me.x after me = near and an unrelated call emits more than seen += near.x"
   end
 
+  # A line in a loop makes a sprite in each round, and no line asks which of them a name holds: the
+  # loop is the cartridge of its rounds written out, and a field that nobody reads adds nothing.
+  def test_a_loop_that_makes_sprites_costs_what_its_rounds_written_out_cost
+    written_out = sprites_made(:written_out)
+
+    assert_equal written_out, sprites_made(:in_rounds), "3.times { sprite ... } emits other than the three lines"
+    assert_equal written_out, sprites_made(:in_rounds_for_a_field), "3.times { @last = sprite ... }, with @last never read, emits other than the three lines"
+  end
+
   # --- writes ---
 
   # A number has no number to spare for nil, so a variable beside it says whether it is there: a
@@ -217,6 +226,28 @@ class TestNilPlacesCost < Minitest::Test
         pass += 1
         call :look
         call :peek if pass.even?
+      end
+    end
+  end
+
+  def sprites_made(how)
+    emitted_size(screen: :tiled) do
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      pass = 0
+      @last = nil
+      func :make do
+        case how
+        when :in_rounds then 3.times { |at| sprite :dot, at: [at * 20, 90] }
+        when :in_rounds_for_a_field then 3.times { |at| @last = sprite :dot, at: [at * 20, 90] }
+        else
+          sprite :dot, at: [0, 90]
+          sprite :dot, at: [20, 90]
+          sprite :dot, at: [40, 90]
+        end
+      end
+      game_loop do
+        pass += 1
+        call :make if pass == 3
       end
     end
   end

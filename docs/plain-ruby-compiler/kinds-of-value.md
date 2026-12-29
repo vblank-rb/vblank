@@ -138,7 +138,9 @@ walk (Loops#slices_walk). `tally` is refused in plain words: the Hash it makes h
   true or false or a Symbol, and one of those or nil (KnownHashes#held_as_variable?). A game with such
   an item, or with a walk of a sprite beside a value it works out, that also has a nil test of a sprite
   answered by the build is refused by that line (UnmadeHandles#refuse_without_tests!): it would play on that answer unsaid.
-  Where one line gives a field several sprites (a round of a loop), the field is read as the last.
+  A line that makes several sprites (in the rounds of a loop) gives each a name of its own, the line's and
+  which of them it is, so a place given them in turn keeps which it holds as any other does
+  (Places#note_made_by_body).
   Whatever holds it, a sprite is not on the screen before its line has run: where the first pass can
   end before that (IR::FirstPass), it starts hidden and its line shows it
   (Builder#hide_sprites_made_late). Any other starts shown, and a console writes it once.
