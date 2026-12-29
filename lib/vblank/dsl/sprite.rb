@@ -154,6 +154,7 @@ module VBlank
         @show_nodes = [] # every `show` written so far, so #wait_to_paint can reach them
         @hide_nodes = [] # ...and every `hide`
         @leave_nodes = [] # ...and every rub-out as another scene takes over (#leave_with_scene_node)
+        @shows_only_off_picture = false # whether a `show` leaves a sprite on the picture to the repaint
         @drawn_pose = nil # the variable of the pose last drawn, for a sprite that keeps it (#keep_drawn_pose)
         @layer = layer             # the layer it was declared in, or nil if the game names none
         @image = image             # a plain sprite draws this one image
@@ -301,10 +302,16 @@ module VBlank
       # each is given its statements again.
       def wait_to_paint(name, value) # :nodoc:
         @painted_while = [*@painted_while, [name, value]]
-        @show_nodes.each do |shown|
-          shown.children.clear
-          show_nodes.each { |node| shown.add_child(node) }
-        end
+        write_shows_again
+      end
+
+      # Make each `show` paint only where the sprite is off the picture, and leave the rest to the
+      # repaint. For a tear-free screen: a sprite hidden on one of its two pictures is still on the
+      # other as they trade places, until the repaint that follows rubs it out, and a timer's tick
+      # or `once_a_frame` can show it again in between. Painted then, it would cover itself.
+      def show_only_off_picture # :nodoc:
+        @shows_only_off_picture = true
+        write_shows_again
       end
 
       # The per-frame repaint runs in two passes across every sprite (see
@@ -435,6 +442,15 @@ module VBlank
       # The statements #draw_initial recorded, or nil for a sprite not painted where it is declared.
       attr_reader :first_paint # :nodoc:
 
+      # The variables of what this sprite notes as it is painted: whether it is on the picture,
+      # where, and the pose where it keeps one. With its patch, they are what it is rubbed out by.
+      # On a tear-free screen there is a set for each of its two pictures
+      # (Builder::SpritesOnTwoPages).
+      def painting_notes = [@painted, @old_x, @old_y, @drawn_pose].compact # :nodoc:
+
+      # The line the sprite was declared on.
+      attr_reader :source # :nodoc:
+
       # Take this sprite off the picture while one behind it is painted, and put it back in front
       # (see Builder::Sprites#finalize_first_paints). The two go together: the first leaves the
       # sprite marked as on the picture, so the second draws only a sprite the first took off,
@@ -554,8 +570,17 @@ module VBlank
 
       # What `show` does to a hidden sprite: mark it shown, and paint it now if it may be.
       def show_nodes
-        painting = @painted_while.empty? ? paint_nodes : [Build.if_(all_hold(@painted_while), *paint_nodes)]
+        waits_for = @shows_only_off_picture ? [*@painted_while, [@painted, 0]] : @painted_while
+        painting = waits_for.empty? ? paint_nodes : [Build.if_(all_hold(waits_for), *paint_nodes)]
         [Build.set(@active, Build.int(1)), *painting]
+      end
+
+      # Give each `show` written so far its statements again.
+      def write_shows_again
+        @show_nodes.each do |shown|
+          shown.children.clear
+          show_nodes.each { |node| shown.add_child(node) }
+        end
       end
 
       # Draw the sprite where it is now and mark it as on the picture.
