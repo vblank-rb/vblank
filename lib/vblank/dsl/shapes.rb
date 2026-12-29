@@ -29,10 +29,6 @@ module VBlank
       # How lit a side that faces away from the light still is, so that no side is black.
       DARKEST_LIGHT = 0.3
 
-      # How many steps of brightness a color is darkened in, where the light is in the color. Few
-      # steps keep a ball from using many of the screen's colors.
-      COLOR_STEPS = 8
-
       # One flat side of a shape: the numbers of its points among the shape's own, where each of
       # them falls on a picture ([across, down], a picture's width and height each counted as
       # one), which way the shape looks at each of them (a unit [x, y, z]), and the part of the
@@ -168,12 +164,12 @@ module VBlank
       end
 
       # +color+ as a flat side looking the way +normals+ average shows it: each of red, green and
-      # blue darkened to the nearest of COLOR_STEPS steps of its light.
-      def lit_color(color, normals)
+      # blue darkened to the nearest of +steps+ steps of its light (Console::Description#light_steps).
+      def lit_color(color, normals, steps)
         sum = normals.transpose.map(&:sum)
         length = Math.sqrt(sum.sum { |way| way * way })
-        step = (light_level(sum.map { |way| way / length }) * COLOR_STEPS).round
-        [0, 5, 10].sum { |at| (((((color >> at) & 31) * step) + (COLOR_STEPS / 2)) / COLOR_STEPS) << at }
+        step = (light_level(sum.map { |way| way / length }) * steps).round
+        [0, 5, 10].sum { |at| (((((color >> at) & 31) * step) + (steps / 2)) / steps) << at }
       end
     end
   end

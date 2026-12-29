@@ -144,10 +144,11 @@ draw_place :piece, at: [x, 0.0, z], seen_by: eye
   front. Its top is its color as given, so it matches a face written by hand in that color. The
   near side is darker, then the left, the right, the far side and the bottom, and none is black.
   `lit: false` shows every side in its color as given.
-  - In a place **with no shading**, each face's color is darkened when the place is made, in eight
-    steps, so a ball takes at most seven shades of its color, the color as given among them, from the
-    screen's 256. A picture is shown as it is. A disc with `picture:` and `color:` has a darkened side and
-    its picture on top as drawn.
+  - In a place **with no shading**, each face's color is darkened when the place is made, in steps
+    of brightness. The Game Boy Advance has eight, so a ball takes at most seven shades of its color,
+    the color as given among them, from the screen's 256. The PlayStation has 32, one for each level
+    of a color. A picture is shown as it is. A disc with `picture:` and `color:` has a darkened side
+    and its picture on top as drawn.
   - In a place **with a shading** (below), the light is each corner's `light:`, smooth over a ball
     and round a disc's side, and sharp at a box's edges. Pictures are lit the same way. The shading
     says what each color becomes, so a color that is not in the shading's `colors:` is not darkened.

@@ -138,7 +138,7 @@ module VBlank
         end
         refuse_unknown_shading!(name, shading)
 
-        shape = DSL::Place.new(name, @images, shaded: !shading.nil?) do |color, made_by_light|
+        shape = DSL::Place.new(name, @images, shaded: !shading.nil?, light_steps: @console.light_steps) do |color, made_by_light|
           one_color_picture(color, made_by_light)
         end
         shape.pictures(*pictures)

@@ -236,7 +236,12 @@ module VBlank
                               :loop_draws_for_own_screen_only, :loses_painting_on_tiles,
                               :drops_backgrounds_across_turning_screen,
                               :start_number_statement_bytes, :start_table_copy_bytes, :kept_digits_in_bytes,
-                              :beep_has_own_voice) do
+                              :beep_has_own_voice, :light_steps) do
+      # +light_steps+ is how many steps of brightness a shape's color is darkened in, where no
+      # shading lights its place (DSL::Shapes.lit_color). Few on a console whose screen holds only
+      # so many colors, each step being a color more; one for each level of a color where nothing
+      # limits them.
+      #
       # +start_number_statement_bytes+ is the bytes a statement that pushes one number takes in the
       # console's build, and +start_table_copy_bytes+ the bytes a copy from a table takes beside
       # the table. The numbers a list starts with go in a table where that is fewer bytes
@@ -497,7 +502,7 @@ module VBlank
                      loses_painting_on_tiles: false, drops_backgrounds_across_turning_screen: false,
                      start_number_statement_bytes: 20, start_table_copy_bytes: 114,
                      sound_phase_read: nil, unused_voice_db: nil, kept_digits_in_bytes: false,
-                     beep_has_own_voice: false,
+                     beep_has_own_voice: false, light_steps: 8,
                      **rest) = super
 
       # What one wake of this console's sound program adds to its count of the frames of a note's
@@ -1180,7 +1185,10 @@ module VBlank
                                   code_cache_bytes: 4096,
                                   # Its graphics chip fills a face from corners on whole pixels, not by
                                   # rows' middles (Backends::PS1::PolygonFill).
-                                  face_fill_by_row_middles: false)
+                                  face_fill_by_row_middles: false,
+                                  # Nothing limits how many colors the screen holds, so the light on
+                                  # a side moves a level of a color at a time.
+                                  light_steps: 32)
 
     # DOS: a PC with a VGA card, an AdLib and a Sound Blaster, running a 32-bit program for a 486
     # (an MZ EXE). The plain console is VGA mode 13h: 320 × 200 pixels of 256 colours, each colour

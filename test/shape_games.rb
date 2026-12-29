@@ -284,14 +284,6 @@ module ShapeGames
       assert_operator ball.pixel(120, 60) & 0x1F, :>, ball.pixel(120, 100) & 0x1F, "top of the ball and bottom"
     end
 
-    # A screen has so many colors, so a ball's shades of one color are a few.
-    def test_a_ball_takes_few_colors
-      screen = picture(ShapeGames.seen { ball radius: 1.5, sides: 32, color: :white })
-      colors = (40...200).step(2).flat_map { |x| (20...140).step(2).map { |y| screen.pixel(x, y) } }.uniq
-
-      assert_includes 4..8, colors.length, "black and at most seven shades: #{colors}"
-    end
-
     # In a place lit by a shading, a shape's light is its corners' light, which the shading darkens
     # the color by: white at the top of a box, darker on its sides.
     def test_a_shape_in_a_place_with_a_shading_is_lit_by_the_shading

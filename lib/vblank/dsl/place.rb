@@ -65,13 +65,15 @@ module VBlank
       # The most of a value's inspect a refusal shows.
       INSPECT_LENGTH = 60 # :nodoc:
 
-      # +name+ is the place's name, +images+ each declared picture's [width, height] by name, and
-      # +shaded+ whether a shading lights the place. The block gives the name of the picture of one
-      # pixel a face in one color shows, for a color.
-      def initialize(name, images, shaded: false, &one_color_picture)
+      # +name+ is the place's name, +images+ each declared picture's [width, height] by name,
+      # +shaded+ whether a shading lights the place, and +light_steps+ how many steps a shape's
+      # color is darkened in where none does. The block gives the name of the picture of one pixel
+      # a face in one color shows, for a color.
+      def initialize(name, images, light_steps:, shaded: false, &one_color_picture)
         @name = name
         @images = images
         @shaded = shaded
+        @light_steps = light_steps
         @one_color_picture = one_color_picture
         @points = []
         @faces = []
@@ -639,7 +641,7 @@ module VBlank
             spots = side.spots.map { |across, down| [across * width, down * height] }
             face(*corners, picture: picture, on_picture: spots, light: light)
           else
-            shown = lit && !@shaded ? Shapes.lit_color(color, side.normals) : color
+            shown = lit && !@shaded ? Shapes.lit_color(color, side.normals, @light_steps) : color
             add_color_face(corners, shown, light, made_by_light: shown != color)
           end
         end
