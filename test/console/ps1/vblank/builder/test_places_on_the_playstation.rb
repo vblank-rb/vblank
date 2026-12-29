@@ -87,8 +87,10 @@ class TestPlacesOnThePlayStation < Minitest::Test
   # The answer key: shapes drawn at spots just inside and just past each edge of the view, and at the
   # near limit, are the same picture as the shapes declared where they stand (PlaceGames.shapes_at_edges):
   # the test that passes over a shape out of view passes over none that shows.
+  # Each shape is drawn from both sides, so which face a pixel shows depends on the order: both
+  # draw their faces in the order the places declare them.
   def test_shapes_at_the_edges_of_the_view_are_drawn_as_the_same_shapes_declared_there
-    moved = pixels_of(PlaceGames.shapes_at_edges(moved: true))
+    moved = pixels_of(PlaceGames.shapes_at_edges(moved: true, sorted: false))
     declared = pixels_of(PlaceGames.shapes_at_edges(moved: false))
 
     assert_operator declared.count { |color| color != BLACK }, :>, 20, "the slivers of the declared shapes in view are drawn"

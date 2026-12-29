@@ -1105,7 +1105,8 @@ module PlaceGames
   # one shape is declared round its own middle and drawn at each spot; without, each is a place of
   # its own declared where it stands, drawn as it was declared, which no test passes over. The
   # numbers are sums of fractions held exactly, so both ways turn every point to the same bits, and
-  # the pictures must be the same.
+  # the pictures must be the same. +sorted+ is what the moved shapes' lines ask of `sorted:`: false
+  # draws their faces in the order the places declare them.
   SHAPE_REACH = 0.25
   EDGE_AHEAD = 3.0
 
@@ -1132,7 +1133,7 @@ module PlaceGames
                                              [0.0, -SHAPE_REACH, 0.0], [0.0, 0.0, SHAPE_REACH], [0.0, 0.0, -SHAPE_REACH]])
   EDGE_SHAPE_FACES = Ractor.make_shareable([0, 1].product([2, 3], [4, 5]))
 
-  def self.shapes_at_edges(moved:)
+  def self.shapes_at_edges(moved:, sorted: true)
     builder = VBlank::Builder.new
     builder.instance_eval do
       screen :bitmap, tear_free: true
@@ -1154,7 +1155,9 @@ module PlaceGames
       game_loop do
         clear_screen :black
         EDGE_SPOTS.each_with_index do |spot, k|
-          moved ? draw_place(:shape, seen_by: eye, at: spot, both_sides: true) : draw_place(:"shape#{k}", seen_by: eye, both_sides: true)
+          next draw_place(:"shape#{k}", seen_by: eye, both_sides: true) unless moved
+
+          draw_place(:shape, seen_by: eye, at: spot, both_sides: true, sorted: sorted)
         end
       end
     end
