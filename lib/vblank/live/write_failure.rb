@@ -13,10 +13,19 @@ module VBlank
         when Errno::EROFS then "The folder #{folder} can only be read."
         when Errno::ENOSPC, Errno::EDQUOT then "There is no room left on the disk of the folder #{folder}."
         when Errno::ENOTDIR, Errno::EEXIST then "A file is in the way of the folder #{folder}."
-        when Errno::ENOENT then "The folder #{folder} is not there."
+        when Errno::ENOENT
+          # Windows says this too where a file is in the way, and other systems say ENOTDIR there.
+          file_in_way?(folder) ? "A file is in the way of the folder #{folder}." : "The folder #{folder} is not there."
         else "The computer cannot write in the folder #{folder}."
         end
       end
+
+      # Is +folder+, or else the nearest thing above it that exists, a file?
+      def self.file_in_way?(folder)
+        folder = File.dirname(folder) until File.exist?(folder) || folder == File.dirname(folder)
+        File.file?(folder)
+      end
+      private_class_method :file_in_way?
     end
   end
 end

@@ -563,6 +563,21 @@ class TestInputRecording < Minitest::Test
     end
   end
 
+  # Windows says a path through a file is not there, where other systems say it is no folder.
+  def test_a_folder_said_to_be_missing_because_a_file_is_in_the_way_is_said_so
+    Dir.mktmpdir do |folder|
+      taken = File.join(folder, "taken")
+      File.write(taken, "")
+
+      [taken, File.join(taken, "recordings"), File.join(taken, "a", "b")].each do |inside|
+        assert_equal "A file is in the way of the folder #{inside}.",
+                     VBlank::Live::WriteFailure.sentence(Errno::ENOENT.new, inside)
+      end
+      missing = File.join(folder, "missing", "recordings")
+      assert_equal "The folder #{missing} is not there.", VBlank::Live::WriteFailure.sentence(Errno::ENOENT.new, missing)
+    end
+  end
+
   # The child records the way a window does, says so, and waits to be killed.
   CHILD = <<~'RUBY'
     require "vblank/live"
