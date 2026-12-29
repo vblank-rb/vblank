@@ -5,10 +5,11 @@ require "prism"
 module VBlank
   module RubyCompiler
     # Where a block's tree is found: its file, parsed by Prism once per file and per Ractor (a tree
-    # is not shared between them), and the node at the line and column Ruby gives for the block.
+    # is not shared between them), and the node on the line Ruby gives for the block, told from
+    # another on that line by where it starts and ends.
     #
     # How the file was loaded decides nothing. Ruby holds where every block and method was written
-    # (`source_location`), and that is all this reads.
+    # (`source_location`, `source_range`), and that is all this reads.
     module Source
       # A block's tree, the file it is in, the classes and modules it is written inside, innermost
       # first, as Ruby's `Module.nesting` would answer there (where a constant it names is looked
@@ -34,7 +35,7 @@ module VBlank
         refuse_block_without_lines!(block) unless file
         refuse_refinements!(file)
         openings = openings_by_line(file).fetch(line, []).reject { |opening| opening.node.is_a?(Prism::DefNode) }
-        found = openings.one? ? openings.first : at_column(openings, block)
+        found = openings.one? ? openings.first : at_range(openings, block)
         raise Refused.not_built_yet("#{File.basename(file)}:#{line}", "A block made this way") unless found
 
         Found.new(node: found.node, file: file, nesting: found.nesting.filter_map { |path| module_named(path) },
@@ -114,7 +115,7 @@ module VBlank
         refuse_refinements!(file)
         openings = openings_by_line(file).fetch(line, [])
         found = openings.select { |opening| opening.node.is_a?(Prism::DefNode) && opening.node.name == method.original_name }
-        found = found.size > 1 ? at_column(found, method) : found.first
+        found = found.size > 1 ? at_range(found, method) : found.first
         unless found
           if openings.any? { |opening| opening.node.is_a?(Prism::BlockNode) }
             return block_method_tree(method, file, openings) if blocks
@@ -148,7 +149,11 @@ module VBlank
       # console keeps no such local.
       def block_method_tree(method, file, openings)
         blocks = openings.select { |opening| opening.node.is_a?(Prism::BlockNode) }
-        found = blocks.size > 1 ? at_column(blocks, method) : blocks.first
+        found = blocks.size > 1 ? at_range(blocks, method) : blocks.first
+        unless found
+          raise Refused.not_built_yet("#{File.basename(file)}:#{method.source_location.last}",
+                                      "`#{method.name}`, a method made from a block,")
+        end
         place = "#{File.basename(file)}:#{found.node.location.start_line}"
         if reaches_outside?(found.node, 0)
           raise Refused.not_built_yet(place, "`#{method.name}`, a method made from a block that reads a local of the code around it,")
@@ -205,61 +210,34 @@ module VBlank
         named.fetch(name) { named[name] = yield }
       end
 
-      # Of several blocks, or methods of one name, on one line, the last one that starts by the column of +block+, since Ruby
-      # counts a `->` from its body, not its arrow.
-      def at_column(openings, block)
-        column = block_start_column(block)
-        openings.select { |opening| opening.node.location.start_column <= column }
-                .max_by { |opening| opening.node.location.start_column }
-      end
-
-      # Which column +block+, a Proc or a method, starts at. Asking Ruby from several Ractors at once crashes or hangs
-      # it, since they share the block's code, and a held file lock is the one lock Ractors share. A
-      # build asks once a block's code (#checking_files_once): its column never changes. Each Proc
-      # made by one block written once has the same code, which Ruby hands back as the same object.
-      # Asking for that object needs no lock (Procs#walk_proc asks it too); dumping it does.
-      def block_start_column(block)
-        build = Ractor.current[BUILD_MEMO] or return column_asked_of_ruby(block)
-
-        code = code_key(block)
-        build.columns.fetch(code) { build.columns[code] = column_asked_of_ruby(block) }
-      end
-
-      # What one block's compiled code is known by: the code itself where Ruby hands back the same
-      # object each time it is asked, as before Ruby 4.1; from 4.1 a new object each time, so the
-      # file and the code's node number.
-      def code_key(block)
-        code = RubyVM::InstructionSequence.of(block)
-        code.respond_to?(:node_id) ? [code.path, code.node_id] : code
-      end
-
-      # Which column +block+ starts at, asked of Ruby under the lock.
-      def column_asked_of_ruby(block)
-        File.open(__FILE__) do |lock|
-          lock.flock(File::LOCK_EX)
-          RubyVM::InstructionSequence.of(block).to_a[4][:code_location][1]
+      # Of several blocks, or methods of one name, on one line, the one that starts and ends where
+      # +block+, a Proc or a method, does. Ruby counts columns in bytes, as Prism does. Nil where
+      # none does: the code Ruby holds is then not the code the file holds.
+      def at_range(openings, block)
+        range = block.source_range or return nil
+        openings.find do |opening|
+          at = opening.node.location
+          at.start_column == range.start_column && at.end_line == range.end_line && at.end_column == range.end_column
         end
       end
 
       # What one build has asked of the file system and of Ruby, kept for the rest of it: when each
-      # file was last changed (#changed_at), by path, and the column each block or method starts at
-      # (#block_start_column), by the block's compiled code.
+      # file was last changed (#changed_at), by path.
       #
       # +places+ holds each node's Place by file and offset (#place), and +answers+ what #remembered
       # keeps, by question.
-      BuildMemo = Data.define(:changed, :columns, :places, :answers)
+      BuildMemo = Data.define(:changed, :places, :answers)
 
       # Where the Ractor keeps the BuildMemo of the build it runs, or nil.
       BUILD_MEMO = :vblank_ruby_compiler_build_memo
 
       # Runs the block as one build of a game: in it, whether a game's file changed is asked of the
-      # file system once (#changed_at), and where a block starts once a block, however many trees the
-      # build looks up. A build nested in it is the same build. The answers go with the build, so the
-      # next build asks again.
+      # file system once (#changed_at), however many trees the build looks up. A build nested in it
+      # is the same build. The answers go with the build, so the next build asks again.
       def checking_files_once
         return yield if Ractor.current[BUILD_MEMO]
 
-        Ractor.current[BUILD_MEMO] = BuildMemo.new(changed: {}, columns: {}, places: {}, answers: {})
+        Ractor.current[BUILD_MEMO] = BuildMemo.new(changed: {}, places: {}, answers: {})
         begin
           yield
         ensure

@@ -461,7 +461,7 @@ module RubyAnswers
     # part's method calls `game.once`), nil kept too.
     def once(&block)
       made = (@once ||= {})
-      site = [*block.source_location, VBlank::RubyCompiler::Source.block_start_column(block), block.binding.receiver.__id__]
+      site = [*block.source_location, block.source_range.start_column, block.binding.receiver.__id__]
       made.fetch(site) { made[site] = yield }
     end
   end

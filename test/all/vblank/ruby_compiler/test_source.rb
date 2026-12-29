@@ -82,6 +82,66 @@ class TestSource < Minitest::Test
     end
   end
 
+  # On Windows a locked file cannot be read by anyone else, so a lock on a source file stops another
+  # Ractor or process that reads it with "Permission denied". Two lambdas on one line are a game
+  # that must be told apart by where each starts.
+  def test_no_source_file_is_locked_while_a_game_is_compiled
+    locked = []
+    game = VBlank.game("NO LOCK", consoles: %i[gba gbc snes genesis ps1 dos]) do
+      screen :bitmap
+      k = 0
+      up, down = -> { k += 2 }, -> { k -= 1 }
+      game_loop do
+        up.call
+        down.call
+        fill_rect k, 0, 1, 1, :red
+      end
+    end
+    trace = TracePoint.new(:c_call) { |point| locked << point.self.path if point.method_id == :flock }
+    trace.enable(target_thread: Thread.current) { game.program(console: game_console) }
+
+    assert_empty locked.grep(/\.rb\z/), "a source file was locked while the game was compiled"
+  end
+
+  # Each of several blocks and lambdas written on one line is found, and so is a lambda whose arrow
+  # is on the line above its body. Each adds its own amount, shown as the place of a dot on a row of
+  # its own.
+  def test_each_of_several_blocks_on_a_line_is_found
+    game = VBlank.game("ONE LINE", consoles: %i[gba gbc snes genesis ps1 dos]) do
+      screen :bitmap
+      a = 0
+      b = 0
+      c = 0
+      d = 0
+      e = 0
+      func(:first) { a += 10 }; func(:second) { b += 20 } # rubocop:disable Style/Semicolon -- two blocks on one line
+      third, fourth = -> { c += 30 }, -> { d += 40 }
+      fifth = ->(left,
+                 right) { e += left + right }
+      game_loop do
+        a = 0
+        b = 0
+        c = 0
+        d = 0
+        e = 0
+        call :first
+        call :second
+        third.call
+        fourth.call
+        fifth.call(25, 25)
+        fill_rect a, 0, 1, 1, :red
+        fill_rect b, 8, 1, 1, :red
+        fill_rect c, 16, 1, 1, :red
+        fill_rect d, 24, 1, 1, :red
+        fill_rect e, 32, 1, 1, :red
+      end
+    end
+    screen = game_player.run(game.program(console: game_console), frames: 3).screen
+    lit = [0, 8, 16, 24, 32].map { |row| (0..60).find { |x| screen.pixel(x, row) == shown(:red) } }
+
+    assert_equal [10, 20, 30, 40, 50], lit
+  end
+
   private
 
   # The top left pixel of the game written to +path+, painting +color+ every pass, its file marked

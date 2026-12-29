@@ -315,7 +315,7 @@ module CompilerFaults
     # Procs and known values.
     fault("next in a lambda leaves the code around it", "procs", "@next_answers = true\n        walk_body_for_answer(node, wanted, returns: block.lambda?)", "@next_answers = false\n        walk_body_for_answer(node, wanted, returns: block.lambda?)", "procs"),
     fault("a member by another name is the member of that name", "methods", "def member_named(method) = method.original_name", "def member_named(method) = method.name", "methods"),
-    fault("the first of two methods of one name on a line is the other", "source", "found.size > 1 ? at_column(found, method) : found.first", "found.first", "methods"),
+    fault("the first of two methods of one name on a line is the other", "source", "found.size > 1 ? at_range(found, method) : found.first", "found.first", "methods"),
     fault("a Proc shared between Ractors is a raw error", "procs", "      rescue ArgumentError\n        nil\n", "      rescue TypeError\n        nil\n", "procs"),
     fault("a Proc's self is its caller's", "procs", "self_object || binding.receiver, arguments", "self_object || @self, arguments", "procs"),
     fault("a proc's parameter is its caller's place", "procs", "[name, parameter(name, arguments[at], node, block: true)]", "[name, arguments[at]]", "procs"),
