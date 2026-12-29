@@ -356,6 +356,190 @@ class TestSoundMatch < Minitest::Test
     assert_empty matched
   end
 
+  # --- Notes whose waves are too long for half a window ---
+  #
+  # Half of the 46 ms window holds two waves of a note only from about 87 Hz up, so below that a
+  # note's pitch is read over the whole window and cannot be followed through it. C2 is 65 Hz, the
+  # lowest note a square voice of the Advance is often given.
+
+  C2 = 65.406
+  C_SHARP_2 = 69.296
+  F2 = 87.307
+  F_SHARP_2 = 92.499
+  C3 = 130.813
+
+  def held(hertz, start: 0.10, length: 0.6, **shape) = [Note.new(start: start, length: length, hertz: hertz, **shape)]
+
+  { "a_semitone" => [C2, C_SHARP_2], "a_semitone_at_the_edge" => [F2, F_SHARP_2],
+    "an_octave_up" => [C2, C3], "an_octave_down" => [C3, C2] }.each do |name, (wanted, got)|
+    define_method(:"test_a_low_note_#{name}_off_does_not_match") do
+      assert_difference :pitch, heard(held(wanted)), heard(held(got))
+      assert_difference :pitch, heard(held(got)), heard(held(wanted))
+    end
+  end
+
+  # The limit is the one a whole window's reading has at any pitch: 4.9 cents at C2. Nine is past it
+  # by more than two readings' errors.
+  def test_a_low_note_over_the_pitch_limit_does_not_match
+    assert_difference :pitch, heard(held(C2)), heard(held(C2 * (2**(9 / 1200.0))))
+  end
+
+  # A fade steps the loudness in every window, where the pitch is otherwise followed and not read
+  # whole.
+  def test_a_low_fading_note_a_semitone_off_does_not_match
+    fading = ->(hertz) { held(hertz, volume: 15, fade_every: 2.5 * FRAME, floor: 2) }
+
+    assert_difference :pitch, heard(fading.call(C2)), heard(fading.call(C_SHARP_2))
+    assert_match_of(heard(fading.call(C2)), heard(fading.call(C2), shift: FRAME / 10))
+  end
+
+  # A pitch on one side only: a low note against a slide, whose pitch is followed through the window
+  # on its own side and has nothing to be followed against on the other.
+  def test_a_low_note_against_a_slide_does_not_match
+    slide = [Note.new(start: 0.10, length: 0.6, hertz: 200.0, to_hertz: 260.0)]
+
+    assert_difference :pitch, heard(held(C2)), heard(slide)
+    assert_difference :pitch, heard(slide), heard(held(C2))
+  end
+
+  # The other side of a pitch on one side only: a noise where the note is, which has none.
+  def test_a_low_note_against_a_noise_does_not_match
+    silence = Array.new(4_410, 0)
+    noise = Heard.new(silence + hiss_samples(8_000, 44_100) + silence, 44_100)
+
+    assert_difference :pitch, heard(held(C2, length: 0.5)), noise
+  end
+
+  def test_the_same_low_notes_match_wherever_their_waves_fall
+    [C2, C_SHARP_2, 82.407, F2].each do |hertz|
+      [0.0, 0.001, 0.0053, 0.0117, 0.023].each do |shift|
+        assert_match_of(heard(held(hertz)), heard(held(hertz), shift: shift))
+      end
+      assert_match_of(heard(held(hertz), rate: 44_100), heard(held(hertz), rate: 48_000), harmonics_to_hz: 3500.0)
+    end
+  end
+
+  # Two low notes joined, the change at the same moment in both: a window the change falls in has no
+  # one pitch, and reads alike in both.
+  def test_the_same_low_legato_change_matches
+    joined = [Note.new(start: 0.10, length: 0.2, hertz: C2), Note.new(start: 0.30, length: 0.4, hertz: F2)]
+
+    assert_match_of(heard(joined), heard(joined, shift: FRAME / 10))
+  end
+
+  # A window a note changes in can be read to a pitch under both notes. Half of it still reads the
+  # first, so it is no low note, and is not held to that reading.
+  def test_a_window_a_note_changes_in_is_no_low_note
+    [[1_400.0, 0.27, 0.003], [522.0, 0.266, 0.0015], [522.0, 0.266, 0.003]].each do |second_hertz, change, late|
+      assert_match_of(changing(196.0, second_hertz, change), changing(196.0, second_hertz, change + late))
+    end
+  end
+
+  # A square wave from 0.1 s to 0.6 s that changes pitch at +change+, its phase unbroken.
+  def changing(first_hertz, second_hertz, change)
+    samples = Array.new(35_280, 0)
+    turns = 0.0
+    4_410.upto(26_459) do |at|
+      turns += (at < change * 44_100 ? first_hertz : second_hertz) / 44_100.0
+      samples[at] = (turns % 1.0) < 0.5 ? 6_000 : -6_000
+    end
+    Heard.new(samples, 44_100)
+  end
+
+  # A noise window can be read to a low pitch by chance, which is no note's.
+  def test_a_noise_read_low_by_chance_is_no_low_note
+    silence = Array.new(4_410, 0)
+    [700, 1_000].each do |step_hz|
+      noise = hiss_samples(step_hz, 44_100)
+      first, second = [noise, noise.rotate(137)].map { |cut| Heard.new(silence + cut + silence, 44_100) }
+
+      assert_match_of(first, second, hiss: true)
+    end
+  end
+
+  # The same noise where no caller says it is one: a mix with a drum in it. A slow noise matches
+  # itself loosely by chance, at a pitch no note has, in one recording and not the other.
+  def test_a_noise_not_said_to_be_one_is_not_held_to_a_pitch_read_by_chance
+    silence = Array.new(4_410, 0)
+    [[700, 22_050], [1_000, 22_050]].each do |step_hz, length|
+      noise = hiss_samples(step_hz, 44_100)
+      first, second = [noise, noise.rotate(137)].map { |cut| Heard.new(silence + cut.first(length) + silence, 44_100) }
+      result = SoundMatch.compare(first, second)
+
+      refute_includes result.differences.map(&:kind), :pitch, "#{step_hz} steps a second, #{length} samples: #{result.report}"
+    end
+  end
+
+  # Notes sounding together have no one pitch. A window of them can read the pitch they would all
+  # be harmonics of, far under each, in one recording and one of the notes in the other.
+  def test_a_chord_whose_voices_start_a_little_apart_matches
+    [[130.813, 164.814], [261.626, 329.628], [329.628, 391.995, 164.814]].each do |keys|
+      [0.0002, 0.0005, 0.001, 0.002].product([0.6, 0.1]).each do |late, length|
+        result = SoundMatch.compare(chord(keys, length: length), chord(keys, late: late, length: length))
+
+        # A square wave's end is read by its last edge, which a voice moved in time puts elsewhere.
+        assert_empty result.differences.map(&:kind) - [:offset], "#{keys} #{late}: #{result.report}"
+      end
+    end
+  end
+
+  def chord(keys, late: 0.0, length: 0.6)
+    heard(keys.each_with_index.map { |hertz, at| Note.new(start: 0.10 + (at.zero? ? 0.0 : late / at), length: length, hertz: hertz) })
+  end
+
+  # A fifth can be read at the pitch an octave under its low note, where nothing sounds. There is no
+  # note there to read a tone of.
+  def test_a_chord_read_where_neither_note_sounds_has_no_tone_read_there
+    fifth = ->(late) { heard([130.813, 196.0].each_with_index.map { |hertz, at| Note.new(start: 0.10 + (at * late), length: 0.6, hertz: hertz, eighths: 2) }) }
+
+    [0.0002, 0.0005, 0.001, 0.002].each do |late|
+      assert_empty SoundMatch.compare(fifth.call(0.0), fifth.call(late)).differences.map(&:kind) - [:offset], "#{late} s"
+    end
+  end
+
+  # A held low note under a quiet high one repeats nearly as well as alone, so it is still read.
+  def test_a_low_note_under_a_quiet_one_an_octave_or_a_semitone_off_does_not_match
+    under = ->(hertz) { heard(held(hertz, volume: 15) + held(391.995, volume: 1)) }
+
+    assert_difference :pitch, under.call(C2), under.call(C_SHARP_2)
+    assert_difference :pitch, under.call(C2), under.call(C3)
+    assert_difference :pitch, under.call(C3), under.call(C2)
+  end
+
+  # --- A low note that moves ---
+  #
+  # A window it changes, wobbles or slides in has no one pitch to be read whole.
+
+  def test_a_low_walking_bass_matches
+    keys = [65.406, 82.407, 97.999, 110.0, 130.813, 110.0, 97.999, 82.407]
+    line = lambda do |length, late|
+      keys.each_with_index.map { |hertz, at| Note.new(start: 0.10 + (at * length) + (at.zero? ? 0.0 : late), length: length, hertz: hertz) }
+    end
+
+    [0.25, 0.1].product([0.0005, 0.001, 0.002]).each { |length, late| assert_match_of(heard(line.call(length, 0.0)), heard(line.call(length, late))) }
+  end
+
+  def test_a_low_wobble_matches
+    wobble = lambda do |hertz, semitones, frames, late|
+      heard(Array.new(36 / frames) do |step|
+        Note.new(start: 0.10 + (step * frames * FRAME) + (step.zero? ? 0.0 : late), length: frames * FRAME, eighths: 2,
+                 hertz: hertz * (2**((step.odd? ? 0.0 : semitones) / 12.0)))
+      end)
+    end
+
+    [[49.0, 0.5, 3], [73.4, 0.5, 4], [43.65, 1.0, 3], [65.4, 1.0, 2]].each do |hertz, semitones, frames|
+      [0.001, 0.002].each { |late| assert_match_of(wobble.call(hertz, semitones, frames, 0.0), wobble.call(hertz, semitones, frames, late)) }
+    end
+  end
+
+  def test_a_low_slide_matches
+    [[82.4, 58.27], [43.65, 29.0], [87.3, 43.65], [61.7, 30.9]].each do |from, to|
+      slide = ->(late) { heard([Note.new(start: 0.10 + late, length: 0.5, hertz: from, to_hertz: to, eighths: 1)]) }
+
+      [0.001, 0.002].each { |late| assert_match_of(slide.call(0.0), slide.call(late)) }
+    end
+  end
+
   # --- A voice that plays recordings (+recorded:+) ---
 
   def test_a_recording_played_a_quarter_tone_low_fails_naming_the_cents

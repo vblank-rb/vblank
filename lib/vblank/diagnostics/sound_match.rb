@@ -60,6 +60,9 @@ module VBlank
     #   third of an octave (each window's Hann-weighted transform, Harris, "On the use of windows for
     #   harmonic analysis with the discrete Fourier transform", 1978) for a window with a pitch, and
     #   its centroid for one without, the hiss of the noise voice.
+    #   A note below about 87 Hz has no two waves in half a window, so its pitch cannot be followed
+    #   through one. It is read over the whole window where it is held there (#held_low_note?), and
+    #   is not compared by pitch where it moves or sounds with other notes of about its loudness.
     class SoundMatch
       # How far a note's start may be from the other's, after the lag: a quarter of one of the
       # Advance's frames (1/240 s), half of the nearest wrong case, a note half a frame late. Each
@@ -74,12 +77,27 @@ module VBlank
       # (rg_sound.c).
       OFFSET_APART_SECONDS = ONSET_APART_SECONDS
 
+      # The highest YIN figure (FramePitch.figure_at) a window may have at the pitch it reads and be
+      # taken for one note held, where a pitch read whole is compared. A note alone repeats with a
+      # figure far under this. Notes sounding together, read at a pitch whose harmonics they only
+      # nearly are, stay over it.
+      HELD_NOTE_FIGURE_LIMIT = 0.02
+
+      # The furthest under a note's strongest harmonic its first one can be, in decibels, for the
+      # note's tone to be read against it. A chip's thinnest wave has harmonics about as strong as
+      # the first.
+      FUNDAMENTAL_UNDER_DB = 20.0
+
       # The window the sound is compared in: 46 ms, 2048 samples at 44,100 a second, which holds two
       # waves of a note down to 43 Hz. Its transform has a bin every 21.5 Hz, and a semitone at 440
       # Hz is 26 Hz, so two notes a semitone apart are about a bin apart, and are told apart by
       # reading the pitch between bins (FramePitch, which does not use the transform) and the tone
       # by the bands.
       WINDOW_SECONDS = 0.046
+
+      # The longest note, in seconds, that has no room for the windows beside one inside it, so a
+      # held low note in it is judged by that window alone.
+      HELD_SPAN_SECONDS = WINDOW_SECONDS * 3
 
       # The stretch the pitch is read over where it moves: half a window, 23 ms, which holds two
       # waves of a note down to 87 Hz.
@@ -617,7 +635,8 @@ module VBlank
         allowed = LOUDNESS_DB + (slope * ONSET_APART_SECONDS)
         found = []
         found << Difference.new(at: at, kind: :loudness, expected: first.level_db, got: second.level_db) if (second.level_db - first.level_db - @gain_db).abs > allowed
-        found.concat(compare_pitch_track(at, first, second))
+        low = held_low_note?(first, second)
+        found.concat(low ? compare_whole_pitches(at, first, second) : compare_pitch_track(at, first, second))
         found
       end
 
@@ -655,6 +674,7 @@ module VBlank
       # has no pitch to compare.
       def compare_character(at, first, second)
         kinds = [first.character, second.character]
+        return compare_low_window(at, first, second) if held_low_note?(first, second)
         return compare_pitch_track(at, first, second) if kinds.include?(:moving)
         return compare_pitch_track(at, first, second) if kinds == %i[note note] && !(first.pitch_holds_beside? && second.pitch_holds_beside?)
         return (@hiss ? compare_hiss_bands(at, first, second) : []) if kinds == %i[hiss hiss]
@@ -665,6 +685,35 @@ module VBlank
         allowed = SoundMatch.pitch_limit_cents(first.hertz) + ([first, second].map(&:swing_cents).max * ONSET_APART_SECONDS / WINDOW_SECONDS)
         found << Difference.new(at: at, kind: :pitch, expected: first.hertz, got: second.hertz) if cents.abs > allowed
         found.concat(compare_tone(at, first, second))
+      end
+
+      # Whether the two windows are compared by the pitch of the whole window, which is how a note
+      # too low to be followed through it is read. One of them must hold such a note, held. The
+      # other must hold one pitch too, or not repeat at that note's pitch at all. Every other window
+      # with a low reading is one that moves, or notes together, and its pitch is followed.
+      def held_low_note?(first, second)
+        return false if @hiss
+
+        [[first, second], [second, first]].any? do |low, other|
+          low.below_half_window? && low.holds_one_pitch? && (other.holds_one_pitch? || !other.repeats_at?(low.hertz))
+        end
+      end
+
+      # The pitch of two windows where one holds such a note: each is read over its whole window,
+      # and held to the limit of a whole window's reading. A pitch on one side only is a difference.
+      def compare_whole_pitches(at, first, second)
+        pitches = [first.hertz, second.hertz]
+        alike = pitches.none?(&:nil?) && (1200 * Math.log2(pitches[1] / pitches[0])).abs <= SoundMatch.pitch_limit_cents(pitches[0])
+        alike ? [] : [Difference.new(at: at, kind: :pitch, expected: pitches[0] || 0.0, got: pitches[1] || 0.0)]
+      end
+
+      # A window of such a note: its pitch read whole, and its tone where both sides have a note at
+      # that pitch to read the harmonics of (Window#fundamental_heard?).
+      def compare_low_window(at, first, second)
+        found = compare_whole_pitches(at, first, second)
+        return found unless [first, second].all? { |window| window.fundamental_heard?(@harmonics_to_hz) }
+
+        found + compare_tone(at, first, second)
       end
 
       # The pitch over a window where it moves, point by point on a grid of ENVELOPE_SECONDS: each
@@ -799,6 +848,10 @@ module VBlank
 
         # Where the note +span+ starts ends: where it falls silent, or the next note starts, or the
         # recording ends.
+        # The note last started by +at+, or nil before the first. A start within
+        # ONSET_APART_SECONDS after +at+ counts, as the two recordings can differ by that.
+        def note_span_at(at) = note_spans.reverse_each.find { |note| note.start <= at + ONSET_APART_SECONDS }
+
         def note_end(span) = span.stop || note_spans.find { |other| other.start > span.start }&.start || seconds
 
         # Whether the recording begins with a sound that dies away at once, no louder than the click
@@ -1052,9 +1105,37 @@ module VBlank
         def hertz
           return @hertz if defined?(@hertz)
 
-          before = centred(@side.samples_between(@at - (WINDOW_SECONDS / 2), @at))
-          @hertz = pitch_of(samples, before)
+          @hertz = pitch_of(samples, room_before)
         end
+
+        # Whether the window's pitch is too low to be read in half of it. A pitch is found where the
+        # sound matches itself a wave later, which takes two waves (de Cheveigné and Kawahara, 2002,
+        # the YIN paper). Half the window is matched over its own first half, so the longest wave it
+        # finds is two samples short of a quarter of the window: about 87 Hz. Below that the whole
+        # window is read, which holds two waves of a note down to 43 Hz (WINDOW_SECONDS).
+        def below_half_window? = !hertz.nil? && hertz < @side.rate.to_f / ((samples.size / 4) - 2)
+
+        # Whether one note is held in and around the window: it repeats nearly exactly at the pitch
+        # it reads (HELD_NOTE_FIGURE_LIMIT), and the windows half a window earlier and later read
+        # that pitch too. A window a note changes, wobbles or slides in fails one or the other, and
+        # so do notes together read at a pitch far under them, or a noise read by chance. A window
+        # in a short note (HELD_SPAN_SECONDS) has no windows beside it to be read, and repeats or
+        # does not.
+        def holds_one_pitch?
+          return @holds_one_pitch if defined?(@holds_one_pitch)
+
+          @holds_one_pitch = !hertz.nil? && repeats_at?(hertz, HELD_NOTE_FIGURE_LIMIT) && (in_short_note? || read_alike_beside?)
+        end
+
+        # Whether the window matches itself a wave of +pitch+ later, to +limit+.
+        def repeats_at?(pitch, limit = FramePitch::PITCHED_FIGURE_LIMIT)
+          figure = FramePitch.figure_at(samples, pitch, rate: @side.rate.to_f, before: room_before)
+          !figure.nil? && figure <= limit
+        end
+
+        # Whether there is sound at the pitch read itself. Two notes together can repeat at a pitch
+        # neither is at, whose harmonics then measure nothing against its empty first one.
+        def fundamental_heard?(top_hz) = !hertz.nil? && harmonics_db(hertz, top_hz).max <= FUNDAMENTAL_UNDER_DB
 
         # :note where the window has one pitch, :hiss where it has none, :moving where it has one
         # that does not hold through it.
@@ -1199,9 +1280,28 @@ module VBlank
         # The pitch of +part+ (FramePitch), read from every sample: reading from every other one
         # (each
         # the average of two) halves the work and doubles the error in cents at a high note.
-        def pitch_of(part, before)
-          FramePitch.hertz_of(part, rate: @side.rate.to_f, before: before)
+        def pitch_of(part, before, limit: FramePitch::PITCHED_FIGURE_LIMIT)
+          FramePitch.hertz_of(part, rate: @side.rate.to_f, before: before, limit: limit)
         end
+
+        def read_alike_beside?
+          [-WINDOW_SECONDS / 2, WINDOW_SECONDS / 2].all? do |apart|
+            at = @at + apart
+            next false if at.negative? || at + WINDOW_SECONDS > @side.seconds
+
+            beside = @side.window(at).hertz
+            !beside.nil? && (1200 * Math.log2(beside / hertz)).abs <= SoundMatch.pitch_limit_cents(hertz)
+          end
+        end
+
+        # Whether the window lies in a note that ends within HELD_SPAN_SECONDS of its start.
+        def in_short_note?
+          span = @side.note_span_at(@at)
+          !span&.stop.nil? && span.stop - span.start < HELD_SPAN_SECONDS
+        end
+
+        # The samples before the window, which a long wave is matched back into.
+        def room_before = centred(@side.samples_between(@at - (WINDOW_SECONDS / 2), @at))
 
         def centred(values)
           return values if values.empty?

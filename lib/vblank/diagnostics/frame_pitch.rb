@@ -44,7 +44,30 @@ module VBlank
       # The most waves of a high note a lag found is taken to hold (#whole_wave).
       MOST_WAVES_IN_LAG = 8
 
-      def self.hertz_of(samples, rate:, before: [])
+      # +limit:+ is the highest figure a lag may have and be taken for a wave; a caller that must not
+      # take a noise's chance likeness for a note gives YIN_THRESHOLD.
+      def self.hertz_of(samples, rate:, before: [], limit: PITCHED_FIGURE_LIMIT)
+        matched = match(samples, before)
+        return unless matched
+
+        lag = wave_lag(*matched, limit)
+        lag && rate / lag
+      end
+
+      # How nearly +samples+ match themselves a wave of +hertz+ later: the YIN figure at that lag,
+      # near nought for a sound that repeats so and near one for one that does not. Nil where there
+      # is silence, or too few samples to hold that wave.
+      def self.figure_at(samples, hertz, rate:, before: [])
+        centred, half, differences = match(samples, before)
+        lag = rate / hertz
+        return unless differences && lag >= 1 && lag < differences.size - 1
+
+        figure_between_samples(centred, half, differences, lag)
+      end
+
+      # The samples newest first and about their mean, how many of them are matched, and how far
+      # they are from the samples each lag earlier; nil where there is nothing to match.
+      def self.match(samples, before)
         half = samples.size / 2
         newest_first = (before + samples).reverse
         lags = newest_first.size - half
@@ -53,10 +76,7 @@ module VBlank
         mean = samples.sum.fdiv(samples.size)
         centred = newest_first.map { |sample| sample - mean }
         differences = squared_differences(centred, half, lags)
-        return if differences.nil?
-
-        lag = wave_lag(centred, half, differences)
-        lag && rate / lag
+        differences && [centred, half, differences]
       end
 
       # How far the first +half+ of +samples+ is from the samples each lag later, for each of +lags+
@@ -112,14 +132,14 @@ module VBlank
       end
 
       # The length of one wave, in samples and between them, or nil where nothing repeats.
-      def self.wave_lag(samples, half, differences)
+      def self.wave_lag(samples, half, differences, limit)
         figures = normalized(differences)
         lag = (SHORTEST_LAG...(figures.size - 1)).find { |at| figures[at] < YIN_THRESHOLD }
         if lag
           lag = lowest_near(figures, lag)
         else
           lag = (SHORTEST_LAG...(figures.size - 1)).min_by { |at| figures[at] }
-          return if lag.nil? || figures[lag] >= PITCHED_FIGURE_LIMIT
+          return if lag.nil? || figures[lag] >= limit
         end
         whole_wave(samples, half, differences, between(figures, lag))
       end
@@ -176,7 +196,7 @@ module VBlank
 
         lag + ((before - after) / (2 * bend)).clamp(-0.5, 0.5)
       end
-      private_class_method :squared_differences, :correlation_with_first_half, :normalized, :wave_lag, :whole_wave,
+      private_class_method :match, :squared_differences, :correlation_with_first_half, :normalized, :wave_lag, :whole_wave,
                            :figure_between_samples, :lowest_near, :between
     end
   end
