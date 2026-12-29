@@ -14,6 +14,10 @@ class TestTestTask < Minitest::Test
 
   TestTask = VBlank::Testing::TestTask
 
+  # The YJIT switch a caller has asked for. A Ruby built without YJIT warns at `--yjit`, so there
+  # the caller asks for none.
+  ASKING_FOR_YJIT = ("--yjit" if defined?(RubyVM::YJIT))
+
   private def made_alone(&)
     task = nil
     Rake.with_application(Rake::Application.new) { task = TestTask.new(:walking, &) }
@@ -44,20 +48,26 @@ class TestTestTask < Minitest::Test
   # YJIT slows a run in Ractors down rather than speeding it up, so such a run is played without
   # it even when the Ruby options ask for it.
   def test_a_run_in_ractors_is_played_without_yjit_even_when_asked_for
-    assert_equal "false", yjit_enabled_in_run(:gba, test_options: "--ractor", ruby_options: "--yjit")
+    assert_equal "false", yjit_enabled_in_run(:gba, test_options: "--ractor", ruby_options: ASKING_FOR_YJIT)
   end
 
   def test_a_gba_run_without_ractors_is_played_with_yjit
+    skip_without_yjit
+
     assert_equal "true", yjit_enabled_in_run(:gba, test_options: nil)
   end
 
   def test_a_run_yjit_speeds_up_is_played_with_it
+    skip_without_yjit
+
     assert_equal "true", yjit_enabled_in_run(:js, test_options: nil)
   end
 
   # A test process builds many small games, so YJIT compiles only what runs very often there, as in
   # a build (Cartridge::BuildYJIT): a method called a few hundred times is left alone.
   def test_a_run_with_yjit_compiles_only_what_runs_very_often
+    skip_without_yjit
+
     [false, true].each do |spread|
       compiled = record_from_run(:js, test_options: nil, spread_over_processes: spread) do |record|
         <<~RUBY
@@ -72,7 +82,7 @@ class TestTestTask < Minitest::Test
   end
 
   def test_a_run_yjit_slows_down_is_played_without_it
-    assert_equal "false", yjit_enabled_in_run(:gbc, test_options: nil, ruby_options: "--yjit")
+    assert_equal "false", yjit_enabled_in_run(:gbc, test_options: nil, ruby_options: ASKING_FOR_YJIT)
   end
 
   # A run whose record plays it in Ractors, started without --ractor (a suite that never applies
@@ -255,9 +265,12 @@ class TestTestTask < Minitest::Test
     end
   end
 
+  private def skip_without_yjit = (skip_for_machine("this Ruby is built without YJIT") unless defined?(RubyVM::YJIT))
+
+  # "true" or "false": a Ruby built without YJIT plays every run with none.
   private def yjit_enabled_in_run(lowering, test_options:, ruby_options: nil)
     record_from_run(lowering, test_options: test_options, ruby_options: ruby_options) do |record|
-      "File.write(#{record.inspect}, RubyVM::YJIT.enabled?.to_s)\n"
+      "File.write(#{record.inspect}, (defined?(RubyVM::YJIT) ? RubyVM::YJIT.enabled? : false).to_s)\n"
     end
   end
 

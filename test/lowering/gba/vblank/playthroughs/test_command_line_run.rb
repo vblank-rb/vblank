@@ -106,7 +106,8 @@ class TestCommandLineRun < Minitest::Test
       walked = png_pixels(File.binread(File.join(dir, "pictures", "walked.png")))
 
       assert status.success?, out
-      assert_match(/\ANo window\b.*Ruby #{Regexp.escape(RUBY_VERSION)}, with YJIT.*--window/o, out.lines.first)
+      jit = defined?(RubyVM::YJIT) ? "YJIT" : "no JIT"
+      assert_match(/\ANo window\b.*Ruby #{Regexp.escape(RUBY_VERSION)}, with #{jit}.*--window/, out.lines.first)
       assert_operator out.index("Building WALKER"), :<, out.index("Played"), "it says it builds before it plays"
       assert_match(/^  playing from power-on +[\d.]+s +frame 10$/, out)
       assert_match(/^  Playing on from standing +[\d.]+s +frame 30$/, out)
@@ -122,6 +123,7 @@ class TestCommandLineRun < Minitest::Test
   end
 
   # YJIT is on in the process that plays, with a script as with a person, unless --no-yjit says not.
+  # A Ruby built without it has none either way, and says so.
   def test_a_script_is_played_with_yjit_on_unless_told_not
     with_game_and_scripts do |dir|
       File.write(File.join(dir, "jit.rb"), ASK_THE_JIT)
@@ -129,10 +131,16 @@ class TestCommandLineRun < Minitest::Test
       with_jit, on = cli("run", "walker.rb", "--script", "jit.rb", dir: dir)
       without, off = cli("run", "walker.rb", "--script", "jit.rb", "--no-yjit", dir: dir)
 
-      assert on.success?, with_jit
+      no_jit = /\ANo window\b.*Ruby #{Regexp.escape(RUBY_VERSION)}, with no JIT/
+      if defined?(RubyVM::YJIT)
+        assert on.success?, with_jit
+      else
+        refute on.success?, with_jit
+        assert_match(no_jit, with_jit.lines.first)
+      end
       refute off.success?, without
       assert_match(/waited until YJIT is on/, without)
-      assert_match(/\ANo window\b.*Ruby #{Regexp.escape(RUBY_VERSION)}, with no JIT/o, without.lines.first)
+      assert_match(no_jit, without.lines.first)
     end
   end
 
