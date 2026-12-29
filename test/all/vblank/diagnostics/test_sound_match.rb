@@ -461,7 +461,7 @@ class TestSoundMatch < Minitest::Test
   # itself loosely by chance, at a pitch no note has, in one recording and not the other.
   def test_a_noise_not_said_to_be_one_is_not_held_to_a_pitch_read_by_chance
     silence = Array.new(4_410, 0)
-    [[700, 22_050], [1_000, 22_050]].each do |step_hz, length|
+    [[700, 22_050], [1_000, 22_050], [1_000, 1_764], [2_000, 1_764], [700, 3_528]].each do |step_hz, length|
       noise = hiss_samples(step_hz, 44_100)
       first, second = [noise, noise.rotate(137)].map { |cut| Heard.new(silence + cut.first(length) + silence, 44_100) }
       result = SoundMatch.compare(first, second)
@@ -537,6 +537,165 @@ class TestSoundMatch < Minitest::Test
       slide = ->(late) { heard([Note.new(start: 0.10 + late, length: 0.5, hertz: from, to_hertz: to, eighths: 1)]) }
 
       [0.001, 0.002].each { |late| assert_match_of(slide.call(0.0), slide.call(late)) }
+    end
+  end
+
+  # --- A note standing alone, too short for a window ---
+  #
+  # The windows are counted from the start of the recording, and one is compared only where the
+  # note sounds all through it. A note under about 90 ms can fall so that none does, so each is
+  # tried at eight places against them.
+
+  SHORT_NOTE_SECONDS = [0.02, 0.04, 0.06, 0.08].freeze
+
+  def placements = (0...8).map { |eighth| 0.10 + (eighth * SoundMatch::WINDOW_SECONDS / 8) }
+
+  def short_note(start, length, hertz: 440.0, **shape) = heard([Note.new(start: start, length: length, hertz: hertz, **shape)])
+
+  # The places +length+ long at which a note given +shape+ is not found a difference of +kind+.
+  def missed_placements(kind, length, **shape)
+    placements.reject do |start|
+      result = SoundMatch.compare(short_note(start, length), short_note(start, length, **shape))
+      result.differences.any? { |difference| difference.kind == kind }
+    end
+  end
+
+  SHORT_NOTE_SECONDS.each do |length|
+    milliseconds = (length * 1000).round
+
+    define_method(:"test_a_note_of_#{milliseconds}_ms_a_semitone_off_does_not_match") do
+      assert_empty missed_placements(:pitch, length, hertz: 440.0 * (2**(1 / 12.0)))
+    end
+
+    define_method(:"test_a_note_of_#{milliseconds}_ms_3_decibels_off_does_not_match") do
+      assert_empty missed_placements(:loudness, length, volume: 12 * (10**(3 / 20.0)))
+    end
+
+    define_method(:"test_the_same_note_of_#{milliseconds}_ms_matches_wherever_it_falls") do
+      placements.each do |start|
+        assert_match_of(short_note(start, length), short_note(start, length))
+        assert_match_of(short_note(start, length), heard([Note.new(start: start, length: length)], shift: FRAME / 10))
+        assert_match_of(short_note(start, length), heard([Note.new(start: start, length: length)], rate: 48_000),
+                        harmonics_to_hz: 3500.0)
+      end
+    end
+  end
+
+  # A short note's pitch is read less exactly, so it may be further off: at 440 Hz, 15 cents in a
+  # stretch of 20 ms and 11 in one of 40 ms (NoteStretch#reading_error_cents, once for each side).
+  # A little past that is still a difference.
+  { 20 => 22, 40 => 17 }.each do |milliseconds, cents|
+    define_method(:"test_a_note_of_#{milliseconds}_ms_over_its_pitch_limit_does_not_match") do
+      assert_empty missed_placements(:pitch, milliseconds / 1000.0, hertz: 440.0 * (2**(cents / 1200.0)))
+    end
+  end
+
+  # A quarter of each wave high where half is asked is 1.25 dB quieter, under the limit: only the
+  # tone tells.
+  def test_a_short_note_of_another_tone_does_not_match
+    assert_empty missed_placements(:tone, 0.02, eighths: 2)
+  end
+
+  # What a short note is too short for is listed, and not passed over: its pitch, where the stretch
+  # holds under two waves, and its tone, where it holds under four.
+  def test_what_a_short_note_is_too_short_to_read_is_listed_as_not_compared
+    { 65.4 => :no_pitch, 131.0 => :short_tone }.each do |hertz, why|
+      note = short_note(0.10, 0.02, hertz: hertz)
+      result = SoundMatch.compare(note, note)
+
+      assert_equal [why], result.not_compared.map(&:why), "#{hertz} Hz"
+      assert_match(/Not compared: /, result.report)
+    end
+  end
+
+  # --- A low note too short to be read beside ---
+  #
+  # A window lies wholly inside it, and no room is left to read the windows either side.
+
+  [4, 5, 6].each do |frames|
+    define_method(:"test_a_low_note_of_#{frames}_frames_an_octave_or_a_semitone_off_does_not_match") do
+      length = frames * FRAME
+      missed = placements.flat_map do |start|
+        right = tailed(start, length, hertz: C2)
+        [C_SHARP_2, C3].filter_map do |wrong|
+          result = SoundMatch.compare(right, tailed(start, length, hertz: wrong))
+          [start.round(4), wrong] unless result.differences.any? { |difference| difference.kind == :pitch }
+        end
+      end
+
+      assert_empty missed
+    end
+
+    define_method(:"test_a_low_note_of_#{frames}_frames_matches_itself_a_little_late") do
+      placements.each { |start| assert_match_of(tailed(start, frames * FRAME, hertz: C2), tailed(start + 0.001, frames * FRAME, hertz: C2)) }
+    end
+  end
+
+  # --- A short note with a tail ---
+  #
+  # An emulator's sound goes through a filter that takes off a level that does not change, so a
+  # note of a chip, which swings from nothing up, leaves a tail that dies over some 40 ms. A window
+  # holding the end of a short note and its tail is sounding all through, and is not a reading of
+  # the note.
+
+  def tailed(start, length, hertz: 440.0, volume: 12, rate: 44_100)
+    keep = Math.exp(-1.0 / (rate * TAIL_SECONDS))
+    held = last = turns = 0.0
+    Heard.new(Array.new((rate * 0.5).to_i) do |at|
+      seconds = at.fdiv(rate)
+      value = 0.0
+      if seconds >= start && seconds < start + length
+        turns += hertz / rate
+        value = (turns % 1.0) < 0.5 ? volume * 800.0 : 0.0
+      end
+      held = keep * (held + value - last)
+      last = value
+      held.round
+    end, rate)
+  end
+
+  [2, 3, 4].each do |frames|
+    define_method(:"test_a_note_of_#{frames}_frames_with_a_tail_an_octave_or_3_decibels_off_does_not_match") do
+      length = frames * FRAME
+      missed = placements.flat_map do |start|
+        right = tailed(start, length)
+        { pitch: tailed(start, length, hertz: 880.0), loudness: tailed(start, length, volume: 12 * (10**(-3 / 20.0))) }.filter_map do |kind, wrong|
+          [start.round(4), kind] unless SoundMatch.compare(right, wrong).differences.any? { |difference| difference.kind == kind }
+        end
+      end
+
+      assert_empty missed
+    end
+  end
+
+  # --- A short note that dies away ---
+  #
+  # A fading wave is read further off than a steady one, by where its wave falls in the stretch.
+
+  def dying(hertz, seconds, phase, shape: ->(turn) { Math.sin(2 * Math::PI * turn) })
+    silence = Array.new(4_800, 0)
+    length = (seconds * 48_000).round
+    wave = Array.new(length) { |at| (9_000 * (1 - (0.8 * at / length)) * shape.call((phase + (at * hertz / 48_000.0)) % 1.0)).round }
+    Heard.new(silence + wave + silence + silence, 48_000)
+  end
+
+  def test_a_short_fading_note_matches_wherever_its_wave_starts
+    triangle = ->(turn) { turn < 0.5 ? (4 * turn) - 1 : 3 - (4 * turn) }
+    sine = ->(turn) { Math.sin(2 * Math::PI * turn) }
+    wrong = [[110.0, 0.02], [110.0, 0.034], [262.0, 0.01], [262.0, 0.02], [440.0, 0.034]].product([triangle, sine]).flat_map do |(hertz, seconds), shape|
+      (0...16).filter_map do |step|
+        result = SoundMatch.compare(dying(hertz, seconds, 0.0, shape: shape), dying(hertz, seconds, step / 16.0, shape: shape))
+        [hertz, seconds, step] if result.differences.any? { |difference| difference.kind == :pitch }
+      end
+    end
+
+    assert_empty wrong
+  end
+
+  # Where the wave is not long against the stretch, the fade moves a reading by little.
+  def test_a_short_fading_note_a_semitone_off_does_not_match
+    [[440.0, 0.02], [262.0, 0.034]].each do |hertz, seconds|
+      assert_difference :pitch, dying(hertz, seconds, 0.0), dying(hertz * (2**(1 / 12.0)), seconds, 0.0)
     end
   end
 

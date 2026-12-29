@@ -63,6 +63,8 @@ module VBlank
     #   A note below about 87 Hz has no two waves in half a window, so its pitch cannot be followed
     #   through one. It is read over the whole window where it is held there (#held_low_note?), and
     #   is not compared by pitch where it moves or sounds with other notes of about its loudness.
+    # - A short note can fall across the windows so that none holds it. It is then read as one
+    #   stretch from its own start in each recording (NoteStretch).
     class SoundMatch
       # How far a note's start may be from the other's, after the lag: a quarter of one of the
       # Advance's frames (1/240 s), half of the nearest wrong case, a note half a frame late. Each
@@ -76,6 +78,11 @@ module VBlank
       # are all within it, the volume steps that end a note falling on the sequencer's 64 Hz ticks
       # (rg_sound.c).
       OFFSET_APART_SECONDS = ONSET_APART_SECONDS
+
+      # How many waves a note's stretch must hold for its tone to be read: a Hann window's main lobe
+      # is two of its bins either side of a harmonic (Harris, 1978), so neighbouring harmonics are
+      # apart where there are four waves to the stretch.
+      TONE_WAVES = 4
 
       # The highest YIN figure (FramePitch.figure_at) a window may have at the pitch it reads and be
       # taken for one note held, where a pitch read whole is compared. A note alone repeats with a
@@ -264,7 +271,7 @@ module VBlank
 
       Difference = Data.define(:at, :kind, :expected, :got)
 
-      # A stretch of a recording's note that no pitch was read from: where it starts, how long it is
+      # A stretch of a recording's note that was not read: where it starts, how long it is
       # in seconds, and +why+ (:too_short, :noise_generator for a note a chip's noise generator
       # plays, or, for the whole of what was heard, :console where no voice of the console has a
       # recording's pitch read, :mixed_voices where the choice of voices mixes recordings with
@@ -291,6 +298,12 @@ module VBlank
           when :sound_effects
             return "Not compared: the pitch of the recordings. `hearing:` asks for :sound_effects, whose voices change " \
                    "as the game plays. To compare it, name the voices that play recordings."
+          when :no_pitch
+            return "Not compared: the pitch at #{format('%.3f', at)} s, for #{format('%.0f', seconds * 1000)} ms. The sound there is a " \
+                   "noise, or a note too short to read. To check it, listen to both sounds (`--wav`, or `wav:` in a test)."
+          when :short_tone
+            return "Not compared: the tone at #{format('%.3f', at)} s. The sound there is too short (#{format('%.0f', seconds * 1000)} ms). " \
+                   "To check it, listen to both sounds (`--wav`, or `wav:` in a test)."
           end
 
           "Not compared: the sound at #{format('%.3f', at)} s is #{reason_words} (#{format('%.0f', seconds * 1000)} ms)."
@@ -406,6 +419,7 @@ module VBlank
         @judged = 0
         @not_compared = []
         @note_pairs = []
+        @windows_at = [] # where each window compared starts, on the first's clock
         @generated = allowances.generated
         return (@result = silent_result) if allowances.silent_below_db && @sides.all? { |side| side.quiet_after_settling?(allowances.silent_below_db) }
         # The loudness over time lines the two up roughly (within a few blocks of the most they
@@ -431,6 +445,7 @@ module VBlank
         end
         differences.concat(compare_onsets)
         differences.concat(compare_windows)
+        differences.concat(compare_notes_without_window)
         differences.concat(compare_recorded_pitch) if allowances.recorded
         @result = Result.new(lag_seconds: @lag, differences: differences.sort_by(&:at), notes: @sides[0].onsets.size,
                              windows: @windows, judged: @judged, not_compared: @not_compared)
@@ -614,6 +629,7 @@ module VBlank
           next unless windows.all?(&:sounding?) && windows.none?(&:note_starts?)
 
           @windows += 1
+          @windows_at << from
           if windows.all?(&:steady?)
             differences.concat(compare_window(from, *windows))
             hisses << [from, *windows] if windows.all? { |window| window.character == :hiss }
@@ -623,6 +639,80 @@ module VBlank
         end
         differences.concat(compare_hisses_together(hisses))
         differences
+      end
+
+      # A window is compared only where its whole length is sounding, which the tail a note leaves
+      # in an emulator's filter does too. So a short note can be read by no window, or only by ones
+      # holding some of it and some of its tail. Each note of the first with no compared window
+      # lying wholly inside it is read as one stretch from its own start in each recording: as long
+      # as the shorter of the two notes, and no longer than a window.
+      def compare_notes_without_window
+        @note_pairs.flat_map do |spans|
+          from = spans.first.start
+          upto = @sides[0].note_end(spans.first)
+          next [] if @windows_at.any? { |at| at >= from - ONSET_APART_SECONDS && at + WINDOW_SECONDS <= upto }
+
+          compare_note_stretches(spans)
+        end
+      end
+
+      def compare_note_stretches(spans)
+        length = @sides.zip(spans).map { |side, span| side.stretch_seconds(span) }.min
+        at = spans.first.start
+        return list_not_compared(at, length, :too_short) if length < ENVELOPE_SECONDS
+
+        @windows += 1
+        stretches = @sides.zip(spans).map { |side, span| NoteStretch.new(side, span.start, length) }
+        compare_stretch_loudness(at, *stretches) + compare_stretch_pitch(at, length, *stretches)
+      end
+
+      # The loudness of two stretches, to the same limit as two windows: where the level moves in
+      # the stretch, the fall per second times ONSET_APART_SECONDS is added, as in compare_decay.
+      def compare_stretch_loudness(at, first, second)
+        levels = @hiss ? hiss_levels(first, second) : [first.level_db, second.level_db, @gain_db]
+        allowed = LOUDNESS_DB + ([first, second].map(&:fall_db_per_second).max * ONSET_APART_SECONDS)
+        return [] if (levels[1] - levels[0] - levels[2]).abs <= allowed
+
+        [Difference.new(at: at, kind: :loudness, expected: levels[0], got: levels[1])]
+      end
+
+      # The pitch of two stretches, to what each can be read wrongly by at its length
+      # (NoteStretch#reading_error_cents), then their tone. A sure pitch (Window#sure?) on one side
+      # and none on the other is a difference; with neither sure there is nothing to compare,
+      # and that is listed.
+      def compare_stretch_pitch(at, length, first, second)
+        # Two readings neither of which is sure are no pitch: a short hit of noise reads so.
+        pitches = [first, second].any?(&:sure?) ? [first.hertz, second.hertz] : [nil, nil]
+        return compare_stretch_hisses(at, length, first, second) if @hiss && pitches.none?
+        return list_not_compared(at, length, :no_pitch) if pitches.none?
+        return [Difference.new(at: at, kind: :pitch, expected: pitches[0] || 0.0, got: pitches[1] || 0.0)] if pitches.any?(&:nil?)
+
+        limit = [first, second].sum { |stretch| stretch.reading_error_cents(pitches[0]) }
+        off = (1200 * Math.log2(pitches[1] / pitches[0])).abs > limit
+        found = off ? [Difference.new(at: at, kind: :pitch, expected: pitches[0], got: pitches[1])] : []
+        found + compare_stretch_tone(at, length, first, second)
+      end
+
+      # The harmonics are apart in a stretch of TONE_WAVES waves or more. A shorter one's tone is
+      # not read, and that is listed.
+      def compare_stretch_tone(at, length, first, second)
+        return list_not_compared(at, length, :short_tone) if [first, second].any? { |stretch| stretch.waves < TONE_WAVES }
+
+        compare_harmonics(at, first, second)
+      end
+
+      # A hiss's bands are read over a window's length: fewer of its steps are a different draw of
+      # the noise each.
+      def compare_stretch_hisses(at, length, first, second)
+        return list_not_compared(at, length, :short_tone) if length < WINDOW_SECONDS
+
+        compare_hiss_bands(at, first, second)
+      end
+
+      # +seconds+ of sound at +at+ listed as not compared, and no difference.
+      def list_not_compared(at, seconds, why)
+        @not_compared << NotCompared.new(at: at, seconds: seconds, why: why)
+        []
       end
 
       # The loudness of two windows where it moves. Each build puts a step of a fade where it
@@ -853,6 +943,14 @@ module VBlank
         def note_span_at(at) = note_spans.reverse_each.find { |note| note.start <= at + ONSET_APART_SECONDS }
 
         def note_end(span) = span.stop || note_spans.find { |other| other.start > span.start }&.start || seconds
+
+        # How much of the note +span+ starts is read as one stretch, in seconds: all of it up to a
+        # window, stopping short of a next note by what that one may be early in the other
+        # recording.
+        def stretch_seconds(span)
+          length = note_end(span) - span.start - (span.stop ? 0.0 : ONSET_APART_SECONDS)
+          length.clamp(0.0, WINDOW_SECONDS)
+        end
 
         # Whether the recording begins with a sound that dies away at once, no louder than the click
         # of a console's sound switching on.
@@ -1358,6 +1456,75 @@ module VBlank
         end
       end
       private_constant :Window
+
+      # The start of one note of one recording, read where no window lies in it. It reads less
+      # exactly the shorter it is.
+      class NoteStretch < Window
+        # The pitch read over the stretch alone: what is before a note is no part of it.
+        def hertz
+          return @hertz if defined?(@hertz)
+
+          @hertz = pitch_of(samples, [])
+        end
+
+        def sure?
+          return @sure if defined?(@sure)
+
+          @sure = !pitch_of(samples, [], limit: FramePitch::YIN_THRESHOLD).nil?
+        end
+
+        # How many whole waves of its pitch the stretch holds.
+        def waves = hertz ? (samples.size * hertz / @side.rate).floor : 0
+
+        # The loudness over the whole waves the stretch holds: part of a wave more reads louder or
+        # quieter by where the stretch is cut.
+        def level_db = @level_db ||= power_db(whole_waves(samples))
+
+        # How fast the loudness moves from the first half of the stretch to the second, in decibels
+        # a second.
+        def fall_db_per_second
+          half = samples.size / 2
+          levels = [samples[0, half], samples[half, half]].map { |part| power_db(whole_waves(part)) }
+          (levels[1] - levels[0]).abs * @side.rate / half
+        end
+
+        # How far, in cents, a pitch of +hertz+ read from this stretch may be out: the error of a
+        # whole window's reading, and what the stretch's length and its fade add. A wave's edges
+        # fall on whole samples, and the pitch is found by matching the stretch against itself over
+        # half of it (de Cheveigné and Kawahara, 2002, the YIN paper), so an edge one sample out in
+        # that half is a period out by 2 parts in the stretch's count of samples.
+        def reading_error_cents(hertz)
+          PITCH_READING_FLOOR_CENTS + (PITCH_READING_CENTS_A_HERTZ * hertz) + (1200 * Math.log2(1 + (2.0 / samples.size))) +
+            (1200 * Math.log2(1 + fade_error_waves(hertz)))
+        end
+
+        # How far out a fade can put the wave found, as a part of the wave. The match of the stretch
+        # against itself is best where the difference stops falling, and where the loudness falls by
+        # a part +g+ a sample that point moves. For a sine wave of +t+ samples, matched over half of
+        # the +n+ samples, it moves at most g * t * t / (2 * pi * pi * (n - t / pi)) of a wave, by
+        # where in the wave the stretch is cut: from the sum of the wave times its slope over the
+        # half, which is half the change of its square, against the sum of its slope squared. A
+        # triangle wave moves no further. Square and saw waves are placed by their edges, which a
+        # fade does not move.
+        def fade_error_waves(hertz)
+          fall = fall_db_per_second * Math.log(10) / 20 / @side.rate
+          wave = @side.rate / hertz
+          fall * wave * wave / (2 * Math::PI * Math::PI * (samples.size - (wave / Math::PI)))
+        end
+
+        private
+
+        def whole_waves(part)
+          count = hertz ? (part.size * hertz / @side.rate).floor : 0
+          count.positive? ? centred(part.first((count * @side.rate / hertz).round)) : centred(part)
+        end
+
+        def power_db(part)
+          power = part.sum { |value| value * value } / part.size
+          power.positive? ? 10 * Math.log10(power) : -200.0
+        end
+      end
+      private_constant :NoteStretch
     end
   end
 end
