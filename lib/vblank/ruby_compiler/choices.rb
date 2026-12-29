@@ -74,6 +74,7 @@ module VBlank
         @first_asked = {}
         @found_before = nil
         @loop_rounds = LoopRounds.new
+        @given_lines = GivenLines.new(places)
         @line_hashes = {}
         @parts = {}.compare_by_identity
         @slots = {}.compare_by_identity
@@ -158,6 +159,9 @@ module VBlank
         @first_asked[site] ||= members if left_out.empty?
         members
       end
+
+      # The lines that give a place what it holds, for a refusal to name.
+      attr_reader :given_lines
 
       # The loops the game plays that the walk is inside.
       attr_reader :loop_rounds
@@ -471,6 +475,7 @@ module VBlank
 
       def note_choice(site, held)
         @places.note_choice(site)
+        @given_lines.carry_over(site)
         @found[site] = held
         held.each do |known|
           if known.is_a?(ByValue)
@@ -529,7 +534,10 @@ module VBlank
           by = -> { [made.handle.name] }
           number = room ? builder.choices.number_of(Made.in_room(room, room.counted_start_slot(start, place, by: by))) : builder.choices.number_of(start)
           made = new(builder, name, site, counted: true, start: number)
-          made.tap { made.become_or_nil!(place) if start.nil? }
+          return made unless start.nil?
+
+          builder.choices.given_lines.note_nil_start(site)
+          made.tap { made.become_or_nil!(place) }
         end
 
         def initialize(builder, name, site, counted:, start: OrNil::NIL_SLOT)
@@ -561,6 +569,7 @@ module VBlank
           become_or_nil!(place) if value.nil? || value.is_a?(OrNil)
           return want_room(value, place) if by_value?(value)
 
+          @builder.choices.given_lines.note(@site, value, place)
           value = ChoiceVariable.accepted(@builder, @site, value, place)
           @builder.choices.note_given(@site, value, place)
           @builder.choices.loop_rounds.note_given(self, @builder.recording_container) unless @counted || @builder.recording_earlier?

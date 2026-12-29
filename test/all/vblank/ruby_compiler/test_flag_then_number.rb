@@ -1424,13 +1424,76 @@ class TestFlagThenNumber < Minitest::Test
 
   # A String that may be nil is one `compact` may drop, which the build cannot count yet.
   def test_compact_of_a_string_that_may_be_nil_is_refused
-    refused("[name, 1].compact", /`compact` of an Array.*\(`name`\).*test `name` for nil first/m) do
+    refused("[name, 1].compact", /`compact` of an Array.*\(`name`\).*`name` can hold nil or a String here\..*test `name` for nil first/m) do
       passes = kept = 0
       game_loop do
         passes += 1
         name = nil
         name = "hi" if passes > 3
         kept += [name, 1].compact.size
+      end
+    end
+  end
+
+  # The way that refusal names: the item tested for nil, and an Array made in each case.
+  def test_a_string_that_may_be_nil_is_tested_first_in_place_of_compact
+    agrees("[name, 1] or [1], by name", reads: %i[kept], passes: 6) do
+      passes = kept = 0
+      game_loop do
+        passes += 1
+        name = nil
+        name = "hi" if passes > 3
+        kept += name.nil? ? [1].size : [name, 1].size
+      end
+    end
+  end
+
+  # The refusal names every kind of value the item can hold, never only the nil.
+  def test_compact_names_what_an_item_that_may_be_nil_can_hold
+    says = ->(held) { /`thing` can hold #{held} here\..*test `thing` for nil first/m }
+    refused("[number or nil].compact", says["nil or a whole number"]) do
+      passes = kept = 0
+      game_loop do
+        passes += 1
+        thing = nil
+        thing = passes if passes > 3
+        kept += [thing, 1].compact.size
+      end
+    end
+    refused("[fraction or nil].compact", says["nil or a fraction"]) do
+      passes = kept = 0
+      game_loop do
+        passes += 1
+        thing = nil
+        thing = passes / 2.0 if passes > 3
+        kept += [thing, 1].compact.size
+      end
+    end
+    refused("[flag or nil].compact", says["nil, true or false"]) do
+      passes = kept = 0
+      game_loop do
+        passes += 1
+        thing = nil
+        thing = passes > 4 if passes > 3
+        kept += [thing, 1].compact.size
+      end
+    end
+    refused("[Symbol or nil].compact", says["nil or a Symbol"]) do
+      passes = kept = 0
+      game_loop do
+        passes += 1
+        thing = nil
+        thing = :up if passes > 3
+        kept += [thing, 1].compact.size
+      end
+    end
+    refused("[number, String or nil].compact", says["nil or values of more than one kind"]) do
+      passes = kept = 0
+      game_loop do
+        passes += 1
+        thing = nil
+        thing = passes > 5 ? 7 : "hi" if passes > 3
+        kept += [thing, 1].compact.size
       end
     end
   end

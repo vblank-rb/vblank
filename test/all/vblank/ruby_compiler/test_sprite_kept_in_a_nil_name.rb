@@ -509,4 +509,228 @@ class TestSpriteKeptInANilName < Minitest::Test
       end
     end
   end
+
+  # An Array written out with a name that may hold nil has no `compact` yet: its answer would have
+  # another size from pass to pass. Refused also where the nil never comes, since the build cannot
+  # tell. The refusal names the line the nil comes from, and the way it names plays.
+  def test_compact_of_an_array_with_a_name_that_may_hold_nil_is_refused
+    giving_line = __LINE__ + 10
+    refused("w = pass > 100 ? nil : near, [w, foe].compact",
+            /`w` can hold nil or a sprite here\. The nil comes from #{given_at(giving_line)}\..*use `if` to test each item/m) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      near = sprite :dot, at: [40, 20]
+      foe = sprite :dot, at: [90, 60]
+      pass = seen = 0
+      game_loop do
+        pass += 1
+        w = pass > 100 ? nil : near
+        [w, foe].compact.each { |each| seen += each.x }
+      end
+    end
+    agrees("w = pass > 3 ? nil : near, [w, foe].each with an if", reads: %i[seen], passes: 6, on: COMPILER) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      near = sprite :dot, at: [40, 20]
+      foe = sprite :dot, at: [90, 60]
+      pass = seen = 0
+      game_loop do
+        pass += 1
+        w = pass > 3 ? nil : near
+        [w, foe].each { |each| seen += each.x if each }
+      end
+    end
+  end
+
+  # ...nor an item the game picks, where a call can leave another sprite in the name.
+  def test_an_item_the_game_picks_of_an_array_with_a_name_of_several_sprites_is_refused
+    first_line = __LINE__ + 8
+    refused("me = near, call :turn if pass > 100, [me, foe][pass % 2]",
+            /`me` can hold nil or one of 2 sprites here\. These values come from #{given_at(first_line)}, #{given_at(first_line + 1)} and #{given_at(first_line + 3)}\..*test the number with `if`/m) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      near = sprite :dot, at: [40, 20]
+      foe = sprite :dot, at: [90, 60]
+      pass = seen = 0
+      me = nil
+      func(:turn) { me = foe }
+      func :look do
+        me = near
+        call :turn if pass > 100
+        seen += [me, foe][pass % 2].x
+      end
+      game_loop do
+        pass += 1
+        call :look
+      end
+    end
+    agrees("me = near, call :turn if pass > 3, an if for each item", reads: %i[seen], passes: 6, on: COMPILER) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      near = sprite :dot, at: [40, 20]
+      foe = sprite :dot, at: [90, 60]
+      pass = seen = 0
+      me = nil
+      func(:turn) { me = foe }
+      func :look do
+        me = near
+        call :turn if pass > 3
+        seen += pass.even? ? me.x : foe.x
+      end
+      game_loop do
+        pass += 1
+        call :look
+      end
+    end
+  end
+
+  # ...nor `+`, also where the name reads an item of a Hash that a call can change. The refusal
+  # names a line that comes after the refused one.
+  def test_an_array_added_to_one_with_a_name_of_several_sprites_is_refused
+    first_line = __LINE__ + 10
+    refused("held[:me] = near, call :turn if pass > 100, [w] + [foe]",
+            /`w` can hold nil or one of 2 sprites here\. These values come from #{given_at(first_line)} and #{given_at(first_line + 5)}\..*write all the items in one Array/m) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      near = sprite :dot, at: [40, 20]
+      foe = sprite :dot, at: [90, 60]
+      pass = seen = 0
+      held = { me: nil }
+      func :look do
+        held[:me] = near
+        call :turn if pass > 100
+        w = held[:me]
+        ([w] + [foe]).each { |each| seen += each.x }
+      end
+      func(:turn) { held[:me] = foe }
+      game_loop do
+        pass += 1
+        call :look
+      end
+    end
+    agrees("held[:me] = near, call :turn if pass > 3, [w, foe]", reads: %i[seen], passes: 6, on: COMPILER) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      near = sprite :dot, at: [40, 20]
+      foe = sprite :dot, at: [90, 60]
+      pass = seen = 0
+      held = { me: nil }
+      func(:turn) { held[:me] = foe }
+      func :look do
+        held[:me] = near
+        call :turn if pass > 3
+        w = held[:me]
+        [w, foe].each { |each| seen += each.x }
+      end
+      game_loop do
+        pass += 1
+        call :look
+      end
+    end
+  end
+
+  # How a refusal names +line+ of this file.
+  private def given_at(line) = "#{File.basename(__FILE__)}:#{line}"
+
+  # A line that assigns as it calls (`+=`, `||=`) is refused in the same words.
+  def test_an_array_with_a_name_of_several_sprites_in_a_line_that_assigns_is_refused
+    refused("w = pass > 3 ? nil : near, list += [w]",
+            /`\+` on an Array with .*`w` can hold nil or a sprite here\..*write all the items in one Array/m) do
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      near = sprite :dot, at: [40, 20]
+      foe = sprite :dot, at: [90, 60]
+      pass = seen = 0
+      game_loop do
+        pass += 1
+        list = [foe]
+        w = pass > 3 ? nil : near
+        list += [w]
+        seen += list.size
+      end
+    end
+    refused("w = pass > 3 ? foe : near, list = [w], list += [foe]",
+            /`\+` on an Array with .*`w` can hold one of 2 sprites here\..*write all the items in one Array/m) do
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      near = sprite :dot, at: [40, 20]
+      foe = sprite :dot, at: [90, 60]
+      pass = seen = 0
+      game_loop do
+        pass += 1
+        w = pass > 3 ? foe : near
+        list = [w]
+        list += [foe]
+        seen += list.size
+      end
+    end
+  end
+
+  # ...and a verb a sprite has not got, in a line that assigns as it calls, is named with its line.
+  def test_a_line_that_assigns_what_a_sprite_has_not_got_is_refused_in_words
+    refused("hero.speed += 1", /test_sprite_kept_in_a_nil_name\.rb:\d+: `speed` on a sprite/) do
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      hero = sprite :dot, at: [40, 20]
+      game_loop { hero.speed += 1 }
+    end
+    refused("hero.frame ||= 5", /test_sprite_kept_in_a_nil_name\.rb:\d+: `frame` on a sprite/) do
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      hero = sprite :dot, at: [40, 20]
+      game_loop { hero.frame ||= 5 }
+    end
+    refused("hero.frame, n = 8, 1", /test_sprite_kept_in_a_nil_name\.rb:\d+: `frame=` on a sprite/) do
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      hero = sprite :dot, at: [40, 20]
+      n = 0
+      game_loop { hero.frame, n = 8, 1 }
+    end
+    refused("list = [near], list -= [foe]", /test_sprite_kept_in_a_nil_name\.rb:\d+: `-` on Array/) do
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      near = sprite :dot, at: [40, 20]
+      foe = sprite :dot, at: [90, 60]
+      seen = 0
+      game_loop do
+        list = [near]
+        list -= [foe]
+        seen += list.size
+      end
+    end
+  end
+
+  # What the item can hold is named as the game writes it, and in the plural where there are
+  # several.
+  def test_several_things_in_an_array_are_named_in_the_plural
+    refused("w = pass > 3 ? one : other, [w] + [one] of Hashes", /`w` can hold one of 2 Hashes here\./) do
+      pass = seen = 0
+      game_loop do
+        pass += 1
+        one = { at: pass }
+        other = { at: 4 }
+        w = pass > 3 ? one : other
+        seen += ([w] + [one]).size
+      end
+    end
+    nameless = Class.new { def initialize(at) = @at = at }
+    refused("w = pass > 3 ? one : other, [w] + [one] of a class with no name", /`w` can hold one of 2 objects of a class with no name here\./) do
+      one = nameless.new(1)
+      other = nameless.new(2)
+      pass = seen = 0
+      game_loop do
+        pass += 1
+        w = pass > 3 ? one : other
+        seen += ([w] + [one]).size
+      end
+    end
+    refused("w = pass > 3 ? near : sky, [w] + [near]", /`w` can hold a sprite or a background here\./) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      tiles :ground, "#" => :dot
+      sky = background :sky, tiles: :ground, map: ["#"]
+      near = sprite :dot, at: [40, 20]
+      pass = seen = 0
+      game_loop do
+        pass += 1
+        w = pass > 3 ? near : sky
+        seen += ([w] + [near]).size
+      end
+    end
+  end
 end

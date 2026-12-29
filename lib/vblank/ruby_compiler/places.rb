@@ -1391,9 +1391,15 @@ module VBlank
       # line wherever in the game it is walked.
       WriteLineKey = Data.define(:path, :name, :place, :first_answer_method)
 
-      # Is each of +found+, what a build learned, in +known+ already? A WriteLineKey is only words
-      # for a refusal, so a new one is no reason to build again.
-      def self.nothing_new?(found, known) = found.all? { |key| key.is_a?(WriteLineKey) || known.include?(key) }
+      # A line that gives the place at +site+, which holds one of several objects, an object or nil
+      # (GivenLines::Line).
+      GivenLineKey = Data.define(:site, :given)
+
+      # Words for a refusal, so a new one is no reason to build again.
+      REFUSAL_WORDS = [WriteLineKey, GivenLineKey].freeze
+
+      # Is each of +found+, what a build learned, in +known+ already?
+      def self.nothing_new?(found, known) = found.all? { |key| REFUSAL_WORDS.include?(key.class) || known.include?(key) }
 
       # Has this build learned anything that the builds before it had not?
       def found_new? = !Places.nothing_new?(@written, @known)

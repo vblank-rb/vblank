@@ -28,7 +28,7 @@ module VBlank
       }.freeze
 
       # Facts that only go with another, or only say that a try was made: no reason of their own.
-      BOOKKEEPING = [Places::NilsTried, Places::SharedNilsTried, Places::WriteLineKey].freeze
+      BOOKKEEPING = [Places::NilsTried, Places::SharedNilsTried, *Places::REFUSAL_WORDS].freeze
 
       # Why a build reads +following+ (a GameBlock) after +read+, or that it found nothing new,
       # where +following+ is nil.

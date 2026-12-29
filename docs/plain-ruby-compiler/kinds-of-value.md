@@ -132,7 +132,8 @@ walk (Loops#slices_walk). `tally` is refused in plain words: the Hash it makes h
   answered yes: a test of an item picked in play from several sprites.
   A written-out Array or Hash takes what such a place holds as its line runs, and a walk of the Array
   is written out item by item (ArrayCalls#walk_of_choices); an Array worked out from it (`dup`, `+`,
-  `compact`), or read at a place the game works out, is refused.
+  `compact`), or read at a place the game works out, is refused, naming the lines that give the item
+  nil or another sprite (ArrayChoiceRefusals, GivenLines).
   A Hash a line makes keeps an item the game works out in a variable of its own: a number, a fraction,
   true or false or a Symbol, and one of those or nil (KnownHashes#held_as_variable?). A game with such
   an item, or with a walk of a sprite beside a value it works out, that also has a nil test of a sprite

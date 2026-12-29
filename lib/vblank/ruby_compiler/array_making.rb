@@ -141,16 +141,7 @@ module VBlank
       # `items.compact`, where the build can tell which of the items are nil.
       def compact_items(node, items)
         at = items.index { |item| may_be_nil?(item.is_a?(Order::Taken) ? item.value : item) }
-        at ? refuse_unsure_compact!(node, items.size, at) : make_array(node, items.compact)
-      end
-
-      # Refuses `[name, 1].compact`, of +count+ items, where the one at +at+ is nil on some passes.
-      def refuse_unsure_compact!(node, count, at)
-        written = node.receiver.elements if node.receiver.is_a?(Prism::ArrayNode) && node.receiver.elements.size == count
-        maybe = "`#{written[at].slice}`" if written && !written[at].is_a?(Prism::SplatNode)
-        refuse_not_built_with_fix!(node, "`compact` of an Array with an item that is nil on some passes#{" (#{maybe})" if maybe}",
-                                   why: "The answer then has a different size from pass to pass.",
-                                   fix: "To fix this, test #{maybe || 'that item'} for nil first, and make the Array without `compact` in each case.")
+        at ? refuse_unsure_compact!(node, items, at) : make_array(node, items.compact)
       end
 
       # `items.reduce(operator)` or, given a +start+, `items.reduce(start, operator)`: the items

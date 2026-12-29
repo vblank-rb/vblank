@@ -2936,12 +2936,19 @@ module VBlank
         write && "#{found.file}:#{write.location.start_line}"
       end
 
-      # Each write of +name+, a local, of nil in the tree +node+.
+      # Each write of +name+, a local or an instance variable, of nil in the tree +node+.
       def nil_writes_of(node, name)
-        own = node.is_a?(Prism::LocalVariableWriteNode) && node.name == name && node.value.is_a?(Prism::NilNode)
+        write = node.is_a?(Prism::LocalVariableWriteNode) || node.is_a?(Prism::InstanceVariableWriteNode)
+        own = write && node.name == name && nil_written?(node.value)
         [*(node if own), *node.compact_child_nodes.flat_map { |child| nil_writes_of(child, name) }]
       end
-      private :nil_writes_of
+
+      # Is +value+ nil as a line writes it, also through other names (`one = other = nil`)?
+      def nil_written?(value)
+        value = value.value while value.is_a?(Prism::LocalVariableWriteNode) || value.is_a?(Prism::InstanceVariableWriteNode)
+        value.is_a?(Prism::NilNode)
+      end
+      private :nil_writes_of, :nil_written?
 
       def declaring_state_variable? = @ruby_compiler_declaring_state == true
 

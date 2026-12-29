@@ -53,6 +53,7 @@ module VBlank
       include NilCalls
       include NilOperators
       include ChoiceCalls
+      include ArrayChoiceRefusals
       include SecondNames
       include MixedCalls
       include WordsCalls
@@ -2096,6 +2097,8 @@ module VBlank
         if receiver.is_a?(PlayedArray)
           answer = played_array_call(node, receiver, name, arguments)
           return answer unless answer.equal?(NOT_ANSWERED)
+          # A line that assigns as it calls (`list += [foe]`) walks nothing.
+          refuse_choices!(node, receiver.items, written: nil, name: name) if holds_choice?(receiver) && !node.is_a?(Prism::CallNode)
           return walk_of_choices(node, receiver, arguments, keywords) if holds_choice?(receiver)
 
           refuse_not_built!(node, "`#{name}` on an Array of values the game works out") unless made_array?(receiver)
@@ -2178,6 +2181,7 @@ module VBlank
         return no_method_stop(node, name) if receiver.nil? && !nil.respond_to?(name)
 
         return enumerator_next(node, receiver) if enumerator_asked_next?(receiver, name, arguments)
+        refuse_arrays_with_choices!(node, name, receiver, arguments)
         refuse_array_verb!(node, name) if receiver.is_a?(Array) || receiver.is_a?(ArrayRoom)
         refuse_time_of_setup!(node, name) if StandIns::NOW.keys.any? { |kind| receiver.is_a?(kind) }
         refuse_old_variable_method!(node, name) if OLD_VARIABLE_METHODS.include?(name) && (receiver.is_a?(Numeric) || receiver.is_a?(DSL::Value))

@@ -193,7 +193,10 @@ module VBlank
         end
 
         # A place setup left holding nil.
-        def self.started(builder, name, site, place) = new(builder, name, site, place, counted: true)
+        def self.started(builder, name, site, place)
+          builder.choices.given_lines.note_nil_start(site)
+          new(builder, name, site, place, counted: true)
+        end
 
         def initialize(builder, name, site, place, counted:)
           super(builder, nil, nil, site: site)
@@ -230,6 +233,7 @@ module VBlank
 
         def write(value, place)
           @givers&.note_given(value, place)
+          @builder.choices.given_lines.note(@site, value, place) if value.nil? || one_of_several?(value) || Kinds.read_only_handle?(value)
           if @held.nil?
             @nil_after_made = @counted if value.nil?
             return self if value.nil?

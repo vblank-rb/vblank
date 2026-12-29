@@ -774,7 +774,7 @@ module VBlank
           # An item of a written-out Array may be Taken (#walk_of_choices).
           return settled(array.fetch(at), node).tap { |item| note_item_used(item, array) }
         end
-        refuse_choices!(node) if array.any?(Order::Taken)
+        refuse_choices!(node, array) if array.any?(Order::Taken)
         return nil if array.all?(nil)
         return walked_record(node, array, at) if record_array?(array) && !changing_array_room(array, node)
         return objects_kept(node, array).read(at) if objects?(array)
@@ -2054,20 +2054,18 @@ module VBlank
       # is.
       def walk_of_choices(node, array, arguments, keywords)
         items = array.items
-        refuse_choices!(node) if items.size > Loops::MOST_ROUNDS_WRITTEN_OUT || (node.block && !node.block.is_a?(Prism::BlockNode))
+        refuse_choices!(node, items) if items.size > Loops::MOST_ROUNDS_WRITTEN_OUT || (node.block && !node.block.is_a?(Prism::BlockNode))
         return walk_written_out(node, items, arguments) if written_out_walk?(items, node.name, arguments, keywords, block: !node.block.nil?)
-        refuse_choices!(node) if node.block.nil?
+        refuse_choices!(node, items) if node.block.nil?
         return map_walk(node, items, node.block) if map_walk?(node, items, arguments, keywords)
 
         rounds = arguments.empty? && keywords.empty? && counted_walk(node, node.name, items, [])
-        refuse_choices!(node) unless rounds
+        refuse_choices!(node, items) unless rounds
         # A `next` under a test ends its round, which a round written out as lines cannot.
         ends_rounds = node.block.body && jump_in?(node.block.body, Prism::NextNode) && !jump_in?(node.block.body, Prism::BreakNode)
         answer = ends_rounds ? rounds_of_one(node, node.block, rounds, items) : known_or_counted(node, node.block, rounds, items)
         answer.equal?(items) ? array : answer
       end
-
-      def refuse_choices!(node) = refuse_not_built!(node, "`#{node.name}` on an Array with one of several objects in it")
 
       # Is +receiver+, given no +arguments+ and +keywords+, an Array of objects the game changes,
       # which `min`, `max` and `minmax` compare by their own `<=>`?

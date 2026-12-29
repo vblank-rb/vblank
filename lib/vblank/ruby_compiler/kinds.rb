@@ -1238,6 +1238,7 @@ module VBlank
           return "a list" if kind <= DSL::List
           # A game writes `sprite`, and never chooses which of two classes it is handed.
           return "a sprite" if kind <= DSL::SpriteHandle
+          return "a background" if kind <= DSL::Background
           # The compiler's own classes mean nothing to a game's author.
           return "a value the game works out" if kind.name.start_with?("VBlank::RubyCompiler::")
 
