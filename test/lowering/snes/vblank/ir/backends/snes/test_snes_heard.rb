@@ -7,13 +7,21 @@ require "test_helper"
 # log at the end of every pass, which cannot see what happens between two passes: the order of
 # writes inside one, a fade's shape, a note's first moment. These listen. The Advance's mix and the
 # S-DSP's are not the same machine, so they compare a sound's shape — when it starts, how long it
-# lasts, which part is louder — never its samples.
+# lasts, which part is louder — never its samples. Where two recordings of the Super Nintendo's own
+# are held alike, they are held the one standard way (Diagnostics::SoundMatch).
 class TestSNESHeard < Minitest::Test
   SNES = VBlank::IR::Backends::SNES
   Build = VBlank::IR::Build
 
   # The frames a held note is measured over once it has started: past its first.
   STEADY = 1..8
+
+  # The frames of a held note recorded to hold its loudness to another's: long enough for several of
+  # the comparison's windows.
+  LEVEL_FRAMES = 30
+
+  # A note at music_volume 50 is half the swing of the note at full, in decibels.
+  HALF_VOLUME_DB = 20 * Math.log10(0.5)
 
   # A program that turns the sound on, does +body+, and waits.
   private def sounding(*body)
@@ -59,20 +67,48 @@ class TestSNESHeard < Minitest::Test
   # comes round (fullsnes, "SRCN"), so a note keyed on before its recording was written would play
   # once round at :full first, and its first frame would be twice as loud as the rest. Heard, the
   # first frame is about as loud as the frames after it — a little over, as the voice's first
-  # samples are read with nothing before them to smooth them against — and those are about half
-  # as loud as the note at full volume.
+  # samples are read with nothing before them to smooth them against. The comparison reads no
+  # window that holds a note's start, so the first frame is held by its loudest sample.
   def test_a_wave_note_under_a_music_volume_starts_quiet
-    full, half = [100, 50].map do |level|
-      game = VBlank.game("WAVEHEARD", consoles: %i[gba snes]) do
-        song(:tune) { voice(:hum, plays: :triangle) { volume 15; note :A3, :whole } }
-        music_volume level
-        game_loop { play_song :tune }
-      end
-      loudest_from_onset(game.program(console: :snes), frames: 12)
-    end
-    steady = half[STEADY].max
+    half = loudest_from_onset(wave_note(music_volume: 50), frames: 12)
 
-    assert_operator half.first, :<=, steady * 1.1, "the note's first frame against the frames after it"
-    assert_in_delta 0.5, steady.fdiv(full[STEADY].max), 0.1, "half the note's loudness at full"
+    assert_operator half.first, :<=, half[STEADY].max * 1.1, "the note's first frame against the frames after it"
+  end
+
+  def test_a_wave_note_under_a_music_volume_is_half_as_loud_as_at_full
+    assert_heard_at_half wave_recording(music_volume: 100), wave_recording(music_volume: 50)
+  end
+
+  # The nearest wrong: a music volume of 71, which plays at about three quarters of the full swing
+  # where half is asked for.
+  def test_a_wave_note_at_three_quarters_where_half_is_asked_is_a_difference
+    failure = assert_raises(Minitest::Assertion) do
+      assert_heard_at_half wave_recording(music_volume: 100), wave_recording(music_volume: 71)
+    end
+
+    assert_match "the loudness is", failure.message
+  end
+
+  private def wave_note(music_volume:)
+    level = music_volume
+    game = VBlank.game("WAVEHEARD", consoles: %i[gba snes]) do
+      song(:tune) { voice(:hum, plays: :triangle) { volume 15; note :A3, :whole } }
+      music_volume level
+      game_loop { play_song :tune }
+    end
+    game.program(console: :snes)
+  end
+
+  private def wave_recording(music_volume:)
+    VBlank::Diagnostics::SoundRecording.of(wave_note(music_volume: music_volume), on: :cartridge, frames: LEVEL_FRAMES)
+  end
+
+  # +half+ is +full+ at half its swing: the same note at the same moment, the loudness alone apart.
+  private def assert_heard_at_half(full, half)
+    match = VBlank::Diagnostics::SoundMatch.compare(full, half, gain_db: HALF_VOLUME_DB,
+                                                    max_lag_seconds: VBlank::Diagnostics::SoundMatch::ONSET_APART_SECONDS)
+
+    assert_operator match.notes, :>, 0, "the note is never heard"
+    assert_predicate match, :match?, match.report
   end
 end
