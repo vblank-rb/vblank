@@ -578,6 +578,29 @@ class TestSortedPlaces < Minitest::Test
     assert_equal [false, true, true, false], [39, 40, 119, 120].map { painted.call(110, _1) }, "top and bottom"
   end
 
+  # The same at each of the other edges: a window that comes into a sorted shape from the left,
+  # the top or the bottom cuts it there, and the shape behind shows past the edge.
+  def test_a_window_cuts_a_sorted_shape_at_its_left_top_and_bottom_edges
+    { left: [-15, 0], top: [0, -20], bottom: [0, 15] }.each do |side, (past_x, past_y)|
+      program = two_cards do |eye|
+        step = screen_width / 24
+        left = side == :left ? (screen_width / 2) - step : 0
+        top = side == :top ? (screen_height / 2) - step : 0
+        bottom = side == :bottom ? (screen_height / 2) + step : screen_height
+        game_loop do
+          clear_screen :black
+          draw_place :red, seen_by: eye, at: [0.0, 0.0, 0.0], window: [left, top, screen_width, bottom]
+          draw_place :blue, seen_by: eye, at: [0.3, 0.2, 0.3]
+        end
+      end
+      screen = screen_of(program)
+      seen = ->(x, y) { screen.pixel((screen.width / 2) + (x * screen.width / 240), (screen.height / 2) + (y * screen.width / 240)) }
+
+      assert_equal RED, seen.call(0, 0), "inside the window, #{side}"
+      assert_equal BLUE, seen.call(past_x, past_y), "past the #{side} edge the shape behind shows"
+    end
+  end
+
   # A run can grow without end where the game's own numbers say how many turns a loop takes.
   def test_a_run_whose_length_the_build_cannot_know_is_refused
     error = assert_raises(ArgumentError) do

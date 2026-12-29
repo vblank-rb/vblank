@@ -350,6 +350,8 @@ draw_place :piece, at: [x, 0.0, z], seen_by: eye
     that touch cost more than one shape with the same faces, so declare a wall or a pile that
     never moves as one place. Where the game knows the order itself, `sorted: false` saves the
     sorting.
+  - **One rectangle for a whole scene**, as over a status panel: draw its shapes in `inside` with
+    that rectangle, which draws them quicker than the same `window:` on each.
   - The build makes room for every face a run can hold, so a loop whose turns it cannot count
     (`repeat n` where `n` changes) is a friendly error.
 
