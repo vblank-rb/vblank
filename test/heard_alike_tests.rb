@@ -345,6 +345,14 @@ module HeardAlikeTests
     end
   end
 
+  # A tune on one speaker leaves the other silent on both cartridges, which is alike: two silences
+  # are a difference only where nothing at all was heard.
+  def test_a_tune_on_one_speaker_is_alike_with_the_other_silent
+    as_a_file(tune_game(speaker: :left, plays: :wave)) do |path|
+      assert_heard_alike tune_game(speaker: :left, plays: :wave), path, listen, **alike_settings
+    end
+  end
+
   # A quieter tune fails, and played a voice at a time the failure names the voice the tune is on
   # and says the others are alike; where no voice plays alone, it says so.
   def test_a_failure_names_the_voice_that_differs
