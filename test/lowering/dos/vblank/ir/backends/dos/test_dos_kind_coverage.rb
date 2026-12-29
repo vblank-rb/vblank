@@ -54,13 +54,6 @@ class TestDOSKindCoverage < Minitest::Test
       end
     end
     {
-      draw_place: proc do
-        screen :bitmap, tear_free: true
-        image :tile, width: 8, height: 8, data: Array.new(64, 1)
-        place(:wall) { face point(-1.0, 1.0, 2.0), point(1.0, 1.0, 2.0), point(1.0, -1.0, 2.0), point(-1.0, -1.0, 2.0), picture: :tile, on_picture: [[0, 0], [8, 0], [8, 8], [0, 8]] }
-        eye = viewer :eye, at: [0.0, 0.0, 0.0]
-        game_loop { draw_place :wall, seen_by: eye }
-      end,
       spotlight: tiled.call { game_loop { spotlight at: [120, 80], radius: 40, dark: 75 } },
       iris_in: tiled.call { game_loop { iris_in } },
       iris_out: tiled.call { game_loop { iris_out } },
@@ -84,6 +77,23 @@ class TestDOSKindCoverage < Minitest::Test
 
       assert_equal verbs.find { |_, listed| listed.include?(verb) }&.first, error.part, "the part `#{verb}` waits on"
     end
+  end
+
+  # A game that draws a place is stopped by its checks, at the line, before anything is built.
+  def test_a_game_that_draws_a_place_is_refused_naming_the_verb
+    said = StringIO.new
+    assert_raises(VBlank::StoppedByChecks) do
+      VBlank.build("DOSGAME", console: :dos, consoles: %i[dos], out: StringIO.new, err: said) do
+        screen :bitmap, tear_free: true
+        place(:wall) { box size: 2.0, color: :white }
+        eye = viewer :eye, at: [0.0, 0.0, -3.5]
+        game_loop { draw_place :wall, seen_by: eye }
+      end
+    end
+
+    words = said.string.split.join(" ")
+    assert_includes words, "(`draw_place`)"
+    assert_includes words, "does not make 3D places yet"
   end
 
   def test_no_kind_is_listed_twice

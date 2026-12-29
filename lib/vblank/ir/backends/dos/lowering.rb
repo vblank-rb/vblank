@@ -50,6 +50,10 @@ module VBlank
           VALUE_KINDS = (%i[int var_ref binop neg clamped absolute bit_not shift_right mul_fix div_fix chance data_byte table_get
                             held pressed save_read save_sum local_player players_connected pixels_overlap] + TimerSteps::VALUE_KINDS + Clock::VALUE_KINDS + Lists::VALUE_KINDS).freeze
 
+          # Kinds the answers refuse for DOS (Console::Answers::DOS): the build stops on them by
+          # name, and they wait on no part of it.
+          REFUSED_KINDS = %i[draw_place fill_face].freeze
+
           # The statements that paint in a colour the game names, which the palette must hold.
           PAINTING_KINDS = %i[clear_screen pixel fill_rect draw_rect_at draw_text draw_digit].freeze
 
@@ -60,7 +64,8 @@ module VBlank
           NOT_LOWERED_YET = begin
             unmade = (Nodes.of_role(:statement) + Nodes.of_role(:value) + Nodes.of_role(:declaration))
                      .reject { |kind| Portability.hardware_only?(kind) }
-                     .reject { |kind| STATEMENT_KINDS.include?(kind) || VALUE_KINDS.include?(kind) }.sort
+                     .reject { |kind| (STATEMENT_KINDS + VALUE_KINDS + REFUSED_KINDS).include?(kind) }
+                     .sort
             named = Console::Answers::DOS::KINDS_OF_PARTS.transform_values { |kinds| kinds & unmade }.reject { |_, kinds| kinds.empty? }
             unnamed = unmade - named.values.flatten
             Ractor.make_shareable(unnamed.empty? ? named : named.merge(Console::Answers::DOS::PART_UNNAMED => unnamed))

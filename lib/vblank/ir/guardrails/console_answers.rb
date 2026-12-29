@@ -52,9 +52,19 @@ module VBlank
             console = program.described_build
             nodes = program.walk.to_a
             refusals = Console.for(console.name).answers.refusals(nodes, console, leaves_unmade: @leaves_unmade)
-            refusals.map do |refusal|
+            without_fills_of_drawn_places(refusals).map do |refusal|
               Finding.new(check: NAME, severity: :error, node: refusal.node, message: refusal.words)
             end
+          end
+
+          private
+
+          # A `draw_place` line is refused once: the fills of its faces would report it again, at
+          # no line of the game's.
+          def without_fills_of_drawn_places(refusals)
+            return refusals unless refusals.any? { |refusal| refusal.node.kind == :draw_place }
+
+            refusals.reject { |refusal| refusal.node.kind == :fill_face }
           end
         end
       end

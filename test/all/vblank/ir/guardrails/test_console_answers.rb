@@ -143,7 +143,7 @@ class TestConsoleAnswers < Minitest::Test
   end
 
   # A place made of one face, drawn as a viewer sees it.
-  PLACE = VBlank.game("PLACE", consoles: %i[gba gbc snes genesis]) do
+  PLACE = VBlank.game("PLACE", consoles: %i[gba gbc snes genesis dos]) do
     screen :bitmap, tear_free: true
     image(:wall, "#" => :white) { "##\n##\n" }
     place :room do
@@ -159,10 +159,11 @@ class TestConsoleAnswers < Minitest::Test
   private def findings(game, console) = CHECK.detect(game.program(console: console))
 
   def test_a_place_is_refused_naming_what_each_console_lacks
-    { gbc: /does not draw a place on a Game Boy Color yet/, snes: /Super FX chip/, genesis: /does not draw a place on a Genesis yet/ }.each do |console, words|
+    { gbc: /does not draw a place on a Game Boy Color yet/, snes: /Super FX chip/, genesis: /does not draw a place on a Genesis yet/,
+      dos: /does not make 3D places yet/ }.each do |console, words|
       found = findings(PLACE, console)
 
-      assert_equal [:error], found.map(&:severity).uniq, console
+      assert_equal [:error], found.map(&:severity), "one line that draws a place is one problem on #{console}"
       assert_match(/draw_place/, found.first.message)
       assert_match(words, found.first.message)
     end

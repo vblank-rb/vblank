@@ -70,9 +70,9 @@ module VBlank
           viewer: works("a viewer is variables."),
           change_picture: works("every picture the place lists is in memory from the start, so a change copies nothing."),
           shading: works("a shading is data in the program."),
-          screen_spot: works("the processor turns and projects the point, as the drawing of a place does."),
-          draw_place: works("the processor turns and projects every corner and fills each face itself, as the " \
-                            "interpreter does, with the same rule for which pixels a face covers."),
+          screen_spot: works("the processor turns and projects the point. To draw the place is refused: see `draw_place`."),
+          draw_place: refused("this build does not make 3D places yet. To fix this, take out `draw_place`, or " \
+                              "leave `:dos` out of `consoles:`.", because: :not_made),
           clear_screen: works,
           inside: works,
           grid: works,
@@ -319,7 +319,6 @@ module VBlank
         # step of the part; the lowering's coverage test holds the parts to the lowering's. Each
         # part is named by what a game would see missing, and by the steps it is made of: a skip in
         # a test run, and a refusal, name the part, so it reads as the thing to make.
-        PART_PLACES = "3D places"
         PART_LIGHTS = "lights"
         PART_SEE_THROUGH = "a layer seen through another"
         PART_PULL = "how far a trigger is pulled"
@@ -330,7 +329,6 @@ module VBlank
         # The steps of each part (Backends::DOS::Lowering::NOT_LOWERED_YET lists the ones still not
         # lowered).
         KINDS_OF_PARTS = Ractor.make_shareable({
-          PART_PLACES => %i[draw_place fill_face],
           PART_LIGHTS => %i[shade_outside show_light_now],
           PART_SEE_THROUGH => %i[see_through],
           PART_PULL => %i[pulled],
@@ -347,7 +345,6 @@ module VBlank
         # and the same verb in another use may build; the DOS kind coverage test plays a game of
         # each and holds this list to the build.
         VERBS_NOT_MADE_YET = Ractor.make_shareable({
-          PART_PLACES => %i[draw_place],
           PART_LIGHTS => %i[spotlight iris_in iris_out iris_shut?],
           PART_SEE_THROUGH => %i[],
           PART_PULL => %i[pulled],
