@@ -66,6 +66,47 @@ class TestSceneHandover < Minitest::Test
     b.program
   end
 
+  # Two scenes that each declare a background called +field+, and a routine only the first
+  # calls, which sets a cell of it.
+  private def program_with_one_name_in_two_scenes
+    tile = SOLID_TILE
+    b = Builder.new
+    b.instance_eval do
+      screen :tiled
+      image(:art, "#" => :red) { tile }
+      tiles :set, "#" => :art
+      map = Array.new(20) { "#" * 30 }
+      field = nil
+      state = 0
+      scene(:one) do
+        field = background :field, tiles: :set, map: map
+        call :stamp
+      end
+      scene(:two) { background :field, tiles: :set, map: map }
+      func(:stamp) { field.set_tile 1, 1, "#" }
+      game_loop do
+        call({ 0 => :one, 1 => :two }, number: state)
+        state += 1 if pressed(:start)
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  # The answer is kept once worked out, so each of the two must keep its own, whichever is asked
+  # first. No picture can show it: a change to a name of several scenes is tested for each.
+  def test_two_backgrounds_of_one_name_each_answer_for_their_own_scene
+    program = program_with_one_name_in_two_scenes
+    fields = Stacking.picture(program).scenery.select { |node| node.name == :field }
+
+    [fields, fields.reverse].each do |asked|
+      plan = Handover.new(program)
+      answers = asked.to_h { |field| [field.scene, plan.change_can_run_while_down?(field)] }
+
+      assert_equal({ _scene_one: false, _scene_two: true }, answers)
+    end
+  end
+
   def test_a_scene_arrives_with_its_scenery_and_what_it_paints_from_lists
     talk = Handover.of(painting_program).arrival(:_scene_talk)
     assert_equal %i[box], talk.scenery.map(&:name)

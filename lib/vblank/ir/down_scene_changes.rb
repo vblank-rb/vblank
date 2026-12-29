@@ -20,17 +20,20 @@ module VBlank
       # Those of them that change cells, which a console can keep for the blank.
       CELL_CHANGES = %i[set_tile set_tile_block].freeze
 
+      # What the lines of one routine call, and the scenes they pick.
+      RoutineLines = Data.define(:calls, :picks)
+
       # Can a change to +background+ run while its scene is not the one up? Never for a background
       # no scene declares, or one a scene paints on a bitmap screen.
+      #--
+      # A lowering asks this of every change it writes, and the answer is the background's, not the
+      # change's, so it is worked out once: the program is whole by the first ask and no line of it
+      # moves after. Kept by the declaration itself, since two scenes can declare one name.
+      #++
       def change_can_run_while_down?(background, kinds = CHANGES)
-        return false unless background.scene && on_arrival?(background)
-
-        changes_of(background.name, kinds).any? do |change|
-          routines_asking(change).any? do |routine|
-            routine.nil? || (routines_beside(background.scene).include?(routine) &&
-                             !own_declaration_in?(routine, background))
-          end
-        end
+        @answers_while_down ||= {}.compare_by_identity
+        answers = (@answers_while_down[background] ||= {})
+        answers.fetch(kinds) { answers[kinds] = any_change_runs_while_down?(background, kinds) }
       end
 
       # Must a change to +background+ be made only while its scene is up? A game with one scene and
@@ -54,6 +57,17 @@ module VBlank
       end
 
       private
+
+      def any_change_runs_while_down?(background, kinds)
+        return false unless background.scene && on_arrival?(background)
+
+        changes_of(background.name, kinds).any? do |change|
+          routines_asking(change).any? do |routine|
+            routine.nil? || (routines_beside(background.scene).include?(routine) &&
+                             !own_declaration_in?(routine, background))
+          end
+        end
+      end
 
       def video_memory_shared? = dispatched_scenes.length > 1 || crosses_screens?
 
@@ -145,10 +159,27 @@ module VBlank
       def scenes_picked_from(name)
         @scenes_picked_from ||= {}
         @scenes_picked_from[name] ||= begin
-          func = @funcs.fetch(name)
-          reached = [func, *Reach.routines_called_from(@program, [func]).map { |called| @funcs.fetch(called) }]
-          Reach.statements_from(*reached).select { |node| node.kind == :case }
-               .flat_map { |choice| choice.clauses.map(&:last) }.uniq
+          reached = Set.new
+          waiting = [name]
+          picked = Set.new
+          until waiting.empty?
+            routine = waiting.shift
+            next unless @funcs.key?(routine) && reached.add?(routine)
+
+            lines = lines_of_routine(routine)
+            picked.merge(lines.picks)
+            waiting.concat(lines.calls)
+          end
+          picked.to_a
+        end
+      end
+
+      def lines_of_routine(name)
+        @lines_of_routines ||= {}
+        @lines_of_routines[name] ||= begin
+          lines = Reach.statements_under(@funcs.fetch(name))
+          picks = lines.select { |node| node.kind == :case }.flat_map { |choice| choice.clauses.map(&:last) }
+          RoutineLines.new(calls: Reach.routines_named(lines).uniq, picks: picks.uniq)
         end
       end
     end
