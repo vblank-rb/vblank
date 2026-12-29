@@ -153,6 +153,7 @@ module VBlank
         @scene = scene
         @show_nodes = [] # every `show` written so far, so #wait_to_paint can reach them
         @hide_nodes = [] # ...and every `hide`
+        @leave_nodes = [] # ...and every rub-out as another scene takes over (#leave_with_scene_node)
         @drawn_pose = nil # the variable of the pose last drawn, for a sprite that keeps it (#keep_drawn_pose)
         @layer = layer             # the layer it was declared in, or nil if the game names none
         @image = image             # a plain sprite draws this one image
@@ -334,6 +335,12 @@ module VBlank
         take_off_picture.default_source!(@source)
       end
 
+      # The same rub-out, written where another scene takes over from this sprite's: the others
+      # stand as it goes, so it takes its turn among those in front (Builder::SpritesInTurn).
+      def leave_with_scene_node # :nodoc:
+        erase_node.tap { |node| @leave_nodes << node }
+      end
+
       # Pass two: draw this sprite where it is now, remembering what's freshly under it
       # so the next frame's erase can put it back. A no-op while hidden.
       def draw_node # :nodoc:
@@ -357,11 +364,10 @@ module VBlank
 
       # The statement of every `hide` and `show` written so far that puts back or saves what is
       # under the sprite; the rest of the work stands beside it (Builder::SpritesInTurn).
-      def change_regions # :nodoc:
-        (@hide_nodes + @show_nodes).filter_map do |change|
-          change.walk.find { |node| %i[save_region restore_region].include?(node.kind) }
-        end
-      end
+      def change_regions = regions_in(@hide_nodes + @show_nodes) # :nodoc:
+
+      # The same statement of every rub-out as another scene takes over.
+      def leave_regions = regions_in(@leave_nodes) # :nodoc:
 
       # The backing store holding the pixels under the sprite.
       attr_reader :buffer # :nodoc:
@@ -445,6 +451,10 @@ module VBlank
 
       def faceted?
         !@poses.nil?
+      end
+
+      def regions_in(changes)
+        changes.filter_map { |change| change.walk.find { |node| %i[save_region restore_region].include?(node.kind) } }
       end
 
       def turn_refused_message

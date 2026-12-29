@@ -2,6 +2,54 @@
 
 require "test_helper"
 
+# The game of a scene's own sprite behind others as the scene changes, for the tests below and the
+# Advance's cartridge (test/lowering/gba/vblank/builder/test_sprite_cartridge.rb).
+module SceneSpriteInTurnGames
+  PLACES = { green: [54, 53], white: [47, 55], red: [50, 50] }.freeze
+  ENDS = { green: [100, 50], white: [100, 80], red: [100, 20] }.freeze
+  WHOLE = 8 * 8
+
+  # The pass a game changes scene on, in the games below, and the pass its sprites have parted by.
+  CHANGE = 4
+  PARTED = 13
+
+  # A green sprite of scene :one's own behind a red one every scene shows. The scene changes on
+  # pass CHANGE, said in the game loop or in the scene itself (+change_in+), and back on +back_on+.
+  # The red one leaves on pass 9. +others+ adds a white one: { white: :all } for one every scene
+  # shows, { white: :two } for scene :two's own. +stack+ is the layers, back to front.
+  private def handover_program(change_in, stack: %i[green red], others: {}, back_on: nil)
+    VBlank.game("HANDOVER", consoles: [game_console]) do
+      screen :bitmap
+      layers(*stack)
+      %i[green white red].each { |color| image(:"blob_#{color}", "#" => color) { (["#" * 8] * 8).join("\n") } }
+      clear_screen :black
+      red = layer(:red) { sprite :blob_red, at: PLACES[:red] }
+      white = layer(:white) { sprite :blob_white, at: PLACES[:white] } if others[:white] == :all
+      pass = 0
+      mode = 0
+      scene(:one) do
+        layer(:green) { sprite :blob_green, at: PLACES[:green] }
+        mode = 1 if pass == CHANGE && change_in == :scene
+      end
+      scene(:two) do
+        layer(:white) { sprite :blob_white, at: PLACES[:green] } if others[:white] == :two
+        pass += 0
+      end
+      game_loop do
+        pass += 1
+        mode = 1 if pass == CHANGE && change_in == :loop
+        mode = 0 if pass == back_on
+        red.move_to(*ENDS[:red]) if pass == 9
+        white.move_to(*ENDS[:white]) if white && pass == 10
+        case mode
+        when 0 then call :one
+        when 1 then call :two
+        end
+      end
+    end.program(console: game_console, variant: VBlank::Testing.variant)
+  end
+end
+
 # Sprites hidden and shown behind others that overlap them, on a painted screen. Each remembers the
 # pixels of those behind it, so one hidden or shown by itself would leave a piece of one sprite in
 # what another remembers, and on the picture for good once they part.
@@ -10,10 +58,8 @@ require "test_helper"
 # declared in, and with layers in the opposite order. The green sprite is the back one each time.
 class TestSpritesInTurn < Minitest::Test
   include SharedConstants
+  include SceneSpriteInTurnGames
 
-  PLACES = { green: [54, 53], white: [47, 55], red: [50, 50] }.freeze
-  ENDS = { green: [100, 50], white: [100, 80], red: [100, 20] }.freeze
-  WHOLE = 8 * 8
   # Where green and red overlap and white is not, and where green alone is.
   OVERLAP = [56, 54].freeze
   GREEN_ALONE = [60, 60].freeze
@@ -241,5 +287,122 @@ class TestSpritesInTurn < Minitest::Test
     [3, 5, 9].each do |pass|
       assert_shown game_player.run(program, frames: pass).screen, { green: 0, red: WHOLE }, "pass #{pass}"
     end
+  end
+
+  # A change said in the loop is on the picture of that pass, and one said in the scene, which has
+  # run by then, on the next.
+  private def assert_leaves_on_its_pass(change_in, program)
+    gone_on = change_in == :loop ? CHANGE : CHANGE + 1
+    before = game_player.run(program, frames: gone_on - 1).screen
+    assert_color :green, before, GREEN_ALONE, "still up the pass before, changed in the #{change_in}"
+    assert_shown before, { red: WHOLE }, "the pass before, changed in the #{change_in}"
+    assert_shown game_player.run(program, frames: gone_on).screen, { green: 0, red: WHOLE }, "gone, changed in the #{change_in}"
+  end
+
+  def test_a_scenes_sprite_behind_another_goes_whole_as_the_scene_changes
+    %i[loop scene].each do |change_in|
+      program = handover_program(change_in)
+      assert_leaves_on_its_pass(change_in, program)
+      assert_shown game_player.run(program, frames: PARTED).screen, { green: 0, red: WHOLE }, "parted, changed in the #{change_in}"
+    end
+  end
+
+  # With no layers a scene's sprite is behind one of a `func` declared after the scene.
+  def test_a_scenes_sprite_behind_a_funcs_goes_whole_with_no_layers
+    %i[loop scene].each do |change_in|
+      program = VBlank.game("FUNCFRONT", consoles: [game_console]) do
+        screen :bitmap
+        %i[green red].each { |color| image(:"blob_#{color}", "#" => color) { (["#" * 8] * 8).join("\n") } }
+        clear_screen :black
+        pass = 0
+        mode = 0
+        scene(:one) do
+          sprite :blob_green, at: PLACES[:green]
+          mode = 1 if pass == CHANGE && change_in == :scene
+        end
+        scene(:two) { pass += 0 }
+        func(:hero) do
+          red = sprite :blob_red, at: PLACES[:red]
+          red.move_to(*ENDS[:red]) if pass == 9
+        end
+        game_loop do
+          pass += 1
+          mode = 1 if pass == CHANGE && change_in == :loop
+          call :hero
+          case mode
+          when 0 then call :one
+          when 1 then call :two
+          end
+        end
+      end.program(console: game_console, variant: VBlank::Testing.variant)
+
+      assert_leaves_on_its_pass(change_in, program)
+      assert_shown game_player.run(program, frames: PARTED).screen, { green: 0, red: WHOLE }, "parted, changed in the #{change_in}"
+    end
+  end
+
+  def test_a_new_scenes_sprite_in_the_same_spot_takes_over_behind
+    %i[loop scene].each do |change_in|
+      program = handover_program(change_in, stack: %i[green white red], others: { white: :two })
+      assert_leaves_on_its_pass(change_in, program)
+      up = game_player.run(program, frames: CHANGE + 2).screen
+      assert_shown up, { green: 0, red: WHOLE }, "the new one up, changed in the #{change_in}"
+      assert_color :white, up, GREEN_ALONE, "the new one is up, changed in the #{change_in}"
+      assert_shown game_player.run(program, frames: PARTED).screen, { green: 0, white: WHOLE, red: WHOLE },
+                   "parted, changed in the #{change_in}"
+    end
+  end
+
+  def test_a_scene_left_and_come_back_to_leaves_nothing_of_either_ones_sprite
+    %i[loop scene].each do |change_in|
+      program = handover_program(change_in, stack: %i[green white red], others: { white: :two }, back_on: 7)
+      assert_shown game_player.run(program, frames: 7).screen, { white: 0, red: WHOLE }, "back, changed in the #{change_in}"
+      assert_shown game_player.run(program, frames: PARTED).screen, { green: WHOLE, white: 0, red: WHOLE },
+                   "parted, changed in the #{change_in}"
+    end
+  end
+
+  def test_a_scenes_sprite_between_two_others_goes_whole_as_the_scene_changes
+    %i[loop scene].each do |change_in|
+      program = handover_program(change_in, stack: %i[white green red], others: { white: :all })
+      assert_leaves_on_its_pass(change_in, program)
+      # Red covers 15 pixels of the white one, and green 3 more.
+      gone_on = change_in == :loop ? CHANGE : CHANGE + 1
+      { gone_on - 1 => WHOLE - 18, gone_on => WHOLE - 15 }.each do |pass, pixels|
+        assert_shown game_player.run(program, frames: pass).screen, { white: pixels }, "pass #{pass}, changed in the #{change_in}"
+      end
+      assert_shown game_player.run(program, frames: PARTED).screen, { green: 0, white: WHOLE, red: WHOLE },
+                   "parted, changed in the #{change_in}"
+    end
+  end
+
+  # A move and a turn made on the pass of the change show on the next pass, as they always do.
+  def test_a_front_sprite_moved_and_turned_as_the_scene_changes_is_whole
+    program = VBlank.game("TURNSCENE", consoles: [game_console]) do
+      screen :bitmap
+      layers :back, :front
+      %i[green white red].each { |color| image(:"blob_#{color}", "#" => color) { (["#" * 8] * 8).join("\n") } }
+      clear_screen :black
+      front = layer(:front) { sprite :blob_red, at: PLACES[:red], facing: { left: :blob_red, right: :blob_white } }
+      pass = 0
+      mode = 0
+      scene(:one) { layer(:back) { sprite :blob_green, at: PLACES[:green] } }
+      scene(:two) { pass += 0 }
+      game_loop do
+        pass += 1
+        mode = 1 if pass == CHANGE
+        front.face :right if pass == CHANGE
+        front.x += 40 if pass == CHANGE
+        case mode
+        when 0 then call :one
+        when 1 then call :two
+        end
+      end
+    end.program(console: game_console, variant: VBlank::Testing.variant)
+
+    on_the_pass = game_player.run(program, frames: CHANGE).screen
+    assert_shown on_the_pass, { green: 0, red: WHOLE, white: 0 }, "on the pass"
+    assert_color :red, on_the_pass, PLACES[:red], "the front one is where it was"
+    assert_shown game_player.run(program, frames: CHANGE + 1).screen, { green: 0, red: 0, white: WHOLE }, "a pass later"
   end
 end

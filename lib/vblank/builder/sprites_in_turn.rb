@@ -6,6 +6,7 @@ module VBlank
     #--
     # A concern of Builder. `hide` and `show` change the picture on the line that says them, not at
     # the next frame boundary, so each is a rub-out or a paint of one sprite while the rest stand.
+    # So is a scene's sprite going as another scene takes over (Sprites#sprites_taken_down_by).
     # A sprite remembers the pixels of those behind it, so one behind others cannot be rubbed out
     # or painted by itself: its patch would go over the sprites in front, and theirs would still
     # hold what it was, or was not, when they were painted.
@@ -19,10 +20,11 @@ module VBlank
     # restore, a save and a blit. And whatever the game painted over a sprite on this pass goes
     # with it, which a sprite somewhere else on the screen must not lose.
     #
-    # The work is two routines, shared by every line that hides or shows a sprite, since the code
-    # to take off and put back a sprite is large. A sprite in front that is itself hidden or shown
-    # has that code in two routines of its own, which its own lines call too. A game builds any of
-    # this only where a sprite that is hidden or shown has another in front of it.
+    # The work is two routines, shared by every line that hides or shows a sprite and every scene
+    # that takes one off, since the code to take off and put back a sprite is large. A sprite in
+    # front that is itself hidden or shown has that code in two routines of its own, which its own
+    # lines call too. A game builds any of this only where a sprite that is hidden or shown, or goes
+    # with its scene, has another in front of it.
     #++
     module SpritesInTurn
       # A sprite the two routines take off and put back: +place+ is its place in the order the
@@ -30,14 +32,16 @@ module VBlank
       # for.
       SpriteInFront = Data.define(:sprite, :place, :width, :height, :always)  # :nodoc:
 
-      # One `hide` or `show` in the program: its +sprite+, and the +region+ statement that puts back
-      # or saves what is under it, beside which the rest of its work stands.
-      ChangeInTurn = Data.define(:sprite, :region)  # :nodoc:
+      # One `hide` or `show` in the program, or one rub-out as a scene takes over: its +sprite+, the
+      # +region+ statement that puts back or saves what is under it, beside which the rest of its
+      # work stands, and the sprites that can be on the picture +in_front+ of it then.
+      ChangeInTurn = Data.define(:sprite, :region, :in_front)  # :nodoc:
 
       private
 
-      # Make every `hide` and `show` take its turn among the sprites in front. Runs once each
-      # sprite knows what it waits for (#finalize_scene_sprite_handover), and before anything else
+      # Make every `hide` and `show`, and every rub-out as another scene takes over, take its turn
+      # among the sprites in front. Runs once each sprite knows what it waits for
+      # (#finalize_scene_sprite_handover), which writes those rub-outs, and before anything else
       # that paints a sprite is written, since those have to remember the picture painted.
       def finalize_sprite_changes
         order = sprites_back_to_front
@@ -53,17 +57,27 @@ module VBlank
         declare_turn_routines(in_front)
       end
 
-      # The lines that hide or show a sprite with another in front. A line that can never do
-      # anything is left out: `start_over` writes one for each sprite, and a sprite no line hides
-      # is never shown again, nor one that never shows hidden.
+      # The changes to a sprite with another in front. A line that can never do anything is left
+      # out: `start_over` writes one for each sprite, and a sprite no line hides is never shown
+      # again, nor one that never shows hidden.
+      #
+      # As another scene takes over, only the sprites of no scene can be in front: the rest of the
+      # scene that goes are taken off front first, and the new scene's are not painted yet.
       def sprite_changes_in_turn(order)
         states = shown_states
         order.each_with_index.flat_map do |sprite, place|
-          next [] unless states[sprite.shown_variable] == [0, 1]
-          next [] if order.drop(place + 1).none? { |other| up_together?(sprite, other) && states[other.shown_variable].include?(1) }
-
-          sprite.change_regions.select { |region| in_program?(region) }.map { |region| ChangeInTurn.new(sprite:, region:) }
+          in_front = order.drop(place + 1).select { |other| states[other.shown_variable].include?(1) }
+          hidden_and_shown = states[sprite.shown_variable] == [0, 1] ? sprite.change_regions : []
+          leaving = states[sprite.shown_variable].include?(1) ? sprite.leave_regions : []
+          changes_among(sprite, hidden_and_shown, in_front.select { |other| up_together?(sprite, other) }) +
+            changes_among(sprite, leaving, in_front.reject(&:scene))
         end
+      end
+
+      def changes_among(sprite, regions, in_front)
+        return [] if in_front.empty?
+
+        regions.select { |region| in_program?(region) }.map { |region| ChangeInTurn.new(sprite:, region:, in_front:) }
       end
 
       # Whether each sprite is ever hidden (0) or shown (1), by the variable that says so: what the
@@ -81,12 +95,10 @@ module VBlank
       def up_together?(one, other) = one.scene.nil? || other.scene.nil? || one.scene == other.scene
 
       def sprites_taken_off(order, changes, sizes)
-        states = shown_states
-        changed = changes.map(&:sprite).uniq
-        last = changed.map { |sprite| order.index(sprite) }.max
+        in_front = changes.flat_map(&:in_front).uniq
+        last = changes.map { |change| order.index(change.sprite) }.max
         order.each_with_index.filter_map do |sprite, place|
-          next unless states[sprite.shown_variable].include?(1)
-          next unless changed.any? { |other| order.index(other) < place && up_together?(sprite, other) }
+          next unless in_front.include?(sprite)
 
           width, height = sizes.fetch(sprite.buffer)
           SpriteInFront.new(sprite:, place:, width:, height:, always: place > last)
@@ -186,7 +198,7 @@ module VBlank
 
       def past(at, size) = Build.binop(:+, at.copy, Build.int(size))
 
-      # Put the calls round the work of one `hide` or `show`: told the part of the picture it
+      # Put the calls round the work of one change: told the part of the picture it
       # changes, the sprites in front are taken off before it and put back after.
       def write_change_in_turn(change, size, place)
         region = change.region

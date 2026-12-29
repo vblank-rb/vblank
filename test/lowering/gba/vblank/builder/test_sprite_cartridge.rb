@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "all/vblank/builder/test_sprite"
+require "all/vblank/builder/test_sprites_in_turn"
 
 # A sprite on the Advance's cartridge, read back in the emulator: it restores the scenery it
 # passes and moves when the test holds a button. What every run is held to is in
@@ -9,6 +10,7 @@ require "all/vblank/builder/test_sprite"
 class TestSpriteCartridge < Minitest::Test
   include VBlank::Console::Hardware
   include SpriteGames
+  include SceneSpriteInTurnGames
 
   def test_it_restores_patterned_scenery_on_the_console
     rom = ROM.assemble(GBA.new.lower(scenery_program(frames: 25)), title: "SPRSCEN", code: "BSPS", maker: "01")
@@ -50,5 +52,20 @@ class TestSpriteCartridge < Minitest::Test
       shown = 240.times.sum { |x| 160.times.count { |y| v.pixel_is?(x, y, color) } }
       assert_equal WHOLE_BLOB, shown, "pixels of #{color} on hardware"
     end
+  end
+
+  # The scene's own is the green one, between two that every scene shows. The red one in front is
+  # whole on every frame round the change, whichever of them the change reaches the screen on.
+  def test_a_scenes_sprite_between_two_others_goes_whole_as_the_scene_changes_on_the_console
+    program = handover_program(:loop, stack: %i[white green red], others: { white: :all })
+    rom = ROM.assemble(GBA.new.lower(program), title: "SPRSCENE", code: "BSPV", maker: "01")
+    shown = ->(frames) do
+      v = assert_emulator_loads_rom(rom, frames: frames)
+      %i[green red white].to_h { |color| [color, 240.times.sum { |x| 160.times.count { |y| v.pixel_is?(x, y, color) } }] }
+    end
+    up = { green: WHOLE - 20, red: WHOLE, white: WHOLE - 18 }
+    gone = { green: 0, red: WHOLE, white: WHOLE - 15 }
+    assert_equal [up, gone], (CHANGE..CHANGE + 4).map(&shown).drop_while { |counts| counts != up }.uniq, "round the change"
+    assert_equal({ green: 0, red: WHOLE, white: WHOLE }, shown.call(PARTED + 7), "parted")
   end
 end

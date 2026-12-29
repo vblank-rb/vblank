@@ -1192,12 +1192,13 @@ module VBlank
 
       # The statements +scene+ starts with to take off the picture what is not its to show:
       # on a painted screen the other scenes' sprites, front first, each putting back what it
-      # covered; on a screen drawn from tiles every software sprite, forgotten where it stood.
+      # covered, behind the sprites every scene shows (SpritesInTurn#finalize_sprite_changes); on a
+      # screen drawn from tiles every software sprite, forgotten where it stood.
       def sprites_taken_down_by(scene, owned, shared)
         others = owned.reject { |sprite| sprite.scene == scene }
         return (others + shared).map(&:forget_painting_node) unless painted_screen?(scene)
 
-        (sprites_back_to_front & others).reverse.map(&:erase_node)
+        (sprites_back_to_front & others).reverse.map(&:leave_with_scene_node)
       end
 
       # Declare a hidden variable that starts the game holding +value+.
