@@ -37,6 +37,7 @@ require_relative "ps1/lowering/picture"
 require_relative "ps1/lowering/collision"
 require_relative "ps1/lowering/faces"
 require_relative "ps1/lowering/place_loop"  # Lines the maths chip's loop draws
+require_relative "ps1/lowering/place_turning" # A turned shape's sums in the processor's own loops
 require_relative "ps1/lowering/sound"
 require_relative "ps1/lowering/shown_sort"
 require_relative "ps1/lowering"

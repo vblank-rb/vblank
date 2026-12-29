@@ -213,6 +213,7 @@ module VBlank
           include Collision
           include Faces
           include PlaceLoop
+          include PlaceTurning
           include Sound
           include ShownSort
 

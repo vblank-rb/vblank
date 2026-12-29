@@ -42,14 +42,16 @@ module VBlank
 
             private
 
-            # The section of the game's routine +name+: its statements, or, for a run's ordering,
-            # the processor's own (Runtime::PlaceOrder, IR::PlaceRun::OWN_WAYS).
+            # The section of the game's routine +name+: its statements, or, for a run's ordering
+            # or a turned shape's sums, the processor's own (Runtime::PlaceOrder,
+            # IR::PlaceRun::OWN_WAYS, PlaceTurning).
             def game_routine_section(name)
               label = self.class.routine_label(name)
               said = @plan.routine_said(name)
-              return routine_section(label, @funcs.fetch(name).children, routine: said) unless name == PlaceRun.order_routine
+              own = name == PlaceRun.order_routine ? -> { emit_place_order(label) } : turned_sums_of(name)
+              return routine_section(label, @funcs.fetch(name).children, routine: said) unless own
 
-              routine_section(label, [], routine: said) { emit_place_order(label) }
+              routine_section(label, [], routine: said) { own.call }
             end
 
             def emit_place_order(label)

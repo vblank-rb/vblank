@@ -128,6 +128,27 @@ module VBlank
       # one face's four marks are tested at once on the rule that none is past that count.
       PARTS_SHARED_WITH_LIT_COPY = %i[points corners].freeze
 
+      # The routines a turned shape's sums are worked in: the one that moves the viewer into the
+      # shape's arrows (#stance_statements), and the one that sets the light of its sides
+      # (IR::ShapeLight#slot_statements). A lowering can work either its own way (OWN_WAYS),
+      # leaving the same numbers.
+      def self.stance_routine_of(place) = name_of(place, :stance)
+      def self.light_sides_routine_of(place) = name_of(place, :light_sides)
+
+      # The lowerings that work those sums their own way, each routine => the lowering's name =>
+      # why. A test holds them to this list.
+      OWN_WAYS = Ractor.make_shareable(
+        {
+          stance: {
+            "PS1" => "Written for the processor (PS1::Lowering::PlaceTurning), the numbers of the shape's arrows " \
+                     "held in registers. The shared statements load both numbers of every product from main " \
+                     "RAM, and take nearly twice the cycles. The maths chip takes fewer still, but it takes " \
+                     "16-bit numbers and rounds a sum of products, and the view test, the sort and " \
+                     "screen_spot read these numbers, which match the interpreter's to the bit."
+          }
+        }
+      )
+
       # +place+ is the place's name, +faces+ and +points+ how many it has, and +pictures+ the
       # pictures it can show, in order: a face's slot holds how far its picture is along these
       # from the slot's own.

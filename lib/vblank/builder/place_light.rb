@@ -80,7 +80,7 @@ module VBlank
       def light_levels_name(lit) = IR::PlaceDrawing.name_of(lit.name, :light_levels)
       def light_routine_name(lit) = IR::PlaceDrawing.name_of(lit.name, :light)
       def toward_routine_name(lit) = IR::PlaceDrawing.name_of(lit.name, :light_toward)
-      def sides_routine_name(lit) = IR::PlaceDrawing.name_of(lit.name, :light_sides)
+      def sides_routine_name(lit) = IR::PlaceDrawing.light_sides_routine_of(lit.name)
 
       # The variables the way to the light is kept in, along +lit+'s right, up and ahead.
       def toward_variables(lit)
