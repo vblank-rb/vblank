@@ -37,7 +37,13 @@ module PS1SceneBudgets
 
   # The program whose scene is +size+ of the row +scene+: that many faces in one place, or that many
   # draw_place calls of a small box.
-  def self.build(scene, size) = scene == :draw_place_calls ? boxes(size) : faces(size, *FACE_ROWS.fetch(scene))
+  def self.build(scene, size)
+    case scene
+    when :draw_place_calls then boxes(size, sorted: true)
+    when :draw_place_calls_as_written then boxes(size, sorted: false)
+    else faces(size, *FACE_ROWS.fetch(scene))
+    end
+  end
 
   # The frames every pass of the scene took, and the frames of work in one.
   Measurement = Data.define(:passes_by_frames, :frames_of_work)
@@ -75,7 +81,7 @@ module PS1SceneBudgets
   end
 
   # +count+ boxes in a square, each drawn by a draw_place of its own.
-  def self.boxes(count)
+  def self.boxes(count, sorted:)
     VBlank.build("BOXES", console: :ps1, out: StringIO.new, err: StringIO.new, profile: false) do
       screen :bitmap, tear_free: true
       place(:box) { box size: 0.6, color: :red }
@@ -87,7 +93,7 @@ module PS1SceneBudgets
       game_loop do
         eye.orbit :left, around: [0.0, 0.0, 0.0], by: 0.5
         clear_screen :black
-        xs.each_with_index { |x, k| draw_place :box, at: [x, 0.0, zs[k]], seen_by: eye }
+        xs.each_with_index { |x, k| draw_place :box, at: [x, 0.0, zs[k]], seen_by: eye, sorted: sorted }
       end
     end
   end

@@ -199,6 +199,11 @@ class TestPS1PlacePartsPace < Minitest::Test
   # screen_spot, so their difference would hide a dearer point routine, and it moves more than a
   # tenth with where each build's code falls in the cache.
   #
+  # The ring is drawn as written here (`sorted: false`), so its budgets hold the drawing loop alone.
+  # Sorted, the code that orders the balls runs between one ball's faces and the next's, and pushes
+  # the turning routines out of the processor's instruction cache, so each ball fetches them again:
+  # that ring has a turning budget of its own.
+  #
   # ### A floor in perspective
   #
   # Its filling is dearer than cells made it, and its whole drawing a face too (MOST_FLOOR_DRAWING),
@@ -214,6 +219,7 @@ class TestPS1PlacePartsPace < Minitest::Test
     floor_in_perspective: { turning: 80, dividing: 165, choosing: 445, filling: 1160 },
     ring_straight: { turning: 90, dividing: 5, choosing: 365, filling: 155 },
     ring_in_perspective: { turning: 85, dividing: 5, choosing: 405, filling: 145 },
+    ring_sorted_in_perspective: { turning: 97, dividing: 5, choosing: 405, filling: 145 },
     rooms_straight: { points: 2250, choosing: 900, filling: 1650 },
     rooms_in_perspective: { points: 2350, choosing: 1400, filling: 7580 }
   }.freeze
@@ -283,6 +289,10 @@ class TestPS1PlacePartsPace < Minitest::Test
 
   def test_ring_of_shapes_drawn_straight = assert_within_budget(:ring_straight, ring(:none))
   def test_ring_of_shapes_drawn_in_perspective = assert_within_budget(:ring_in_perspective, ring(:every_16_pixels))
+
+  def test_ring_of_sorted_shapes_drawn_in_perspective
+    assert_within_budget(:ring_sorted_in_perspective, ring(:every_16_pixels, sorted: true))
+  end
   def test_corridor_of_rooms_drawn_straight = assert_rooms_within_budget(:rooms_straight, :none)
 
   def test_corridor_of_rooms_drawn_in_perspective
@@ -303,8 +313,9 @@ class TestPS1PlacePartsPace < Minitest::Test
     assert_operator measured.drawing / measured.faces, :<=, MOST_ROOMS_DRAWING.fetch(scene)
   end
 
-  private def ring(perspective)
-    PS1PlaceParts.measure(TestPS1ShapeRingPace::RING, passes: 24, settings: { spots: :ahead, perspective: perspective })
+  private def ring(perspective, sorted: false)
+    settings = { spots: :ahead, perspective: perspective, sorted: sorted }
+    PS1PlaceParts.measure(TestPS1ShapeRingPace::RING, passes: 24, settings: settings)
   end
 
   # The corridor's drawings, over a full sway of its viewer: the game drawing its rooms, less the

@@ -59,15 +59,19 @@ class TestPS1ShapeRingPace < Minitest::Test
             else []
             end
     perspective = setting(:perspective, :every_16_pixels)
+    sorted = setting(:sorted, true)
     eye = viewer :eye, at: [0.0, 0.0, 0.0]
     game_loop do
       clear_screen :black
-      spots.each { |spot| draw_place :ball, seen_by: eye, at: spot, perspective: perspective }
+      spots.each { |spot| draw_place :ball, seen_by: eye, at: spot, perspective: perspective, sorted: sorted }
     end
   end
 
   # What was measured for each ball, with about a tenth to spare.
   MOST_CYCLES_FOR_A_SPOT = 4400
+  # ...and for each ball sorted by its distance, which also takes its ball's middle and radius and
+  # is put in order with the rest before any is drawn.
+  MOST_CYCLES_FOR_A_SORTED_SPOT = 5750
   # The same eight balls in view, two ways, seen by a viewer that moves a little every pass as a
   # player's does: with the setting balls: :at_spots, one ball drawn at each of AHEAD; with
   # :declared, eight declared in one place where those stand, drawn once; with :none, nothing.
@@ -83,13 +87,14 @@ class TestPS1ShapeRingPace < Minitest::Test
     place(:ball) { TestPS1ShapeRingPace.declare_ball(self, [0.0, 0.0, 0.0], { picture: :tile }) }
     place(:balls) { AHEAD.each { |middle| TestPS1ShapeRingPace.declare_ball(self, middle, { picture: :tile }) } }
     balls = setting(:balls, :none)
+    sorted = setting(:sorted, true)
     eye = viewer :eye, at: [0.0, 0.0, 0.0]
     step = 0.01
     game_loop do
       clear_screen :black
       eye.move :left, by: step
       every(30) { step = step * -1 }
-      AHEAD.each { |spot| draw_place :ball, seen_by: eye, at: spot } if balls == :at_spots
+      AHEAD.each { |spot| draw_place :ball, seen_by: eye, at: spot, sorted: sorted } if balls == :at_spots
       draw_place :balls, seen_by: eye if balls == :declared
     end
   end
@@ -111,12 +116,24 @@ class TestPS1ShapeRingPace < Minitest::Test
   # up; a place drawn where it was declared does that once for all eight balls. That is all the
   # difference there is, held to a number of cycles for each ball.
   def test_shapes_in_view_cost_what_the_same_faces_cost_declared_where_they_stand
-    at_spots = busy_frames(profile(IN_VIEW, balls: :at_spots))
-    declared = busy_frames(profile(IN_VIEW, balls: :declared))
-    cycles = (at_spots - declared) * VBlank::Console::PLAYSTATION.cycles_a_frame / AHEAD.length
+    cycles = cycles_over_declared(sorted: false)
 
     assert_operator cycles, :<=, MOST_CYCLES_FOR_A_SPOT,
                     "each ball at a spot cost #{cycles.round} cycles more than declared there"
+  end
+
+  def test_shapes_sorted_by_distance_cost_little_more_than_shapes_drawn_as_written
+    cycles = cycles_over_declared(sorted: true)
+
+    assert_operator cycles, :<=, MOST_CYCLES_FOR_A_SORTED_SPOT,
+                    "each sorted ball cost #{cycles.round} cycles more than declared there"
+  end
+
+  # The cycles a pass each ball drawn at its spot takes more than declared there.
+  private def cycles_over_declared(sorted:)
+    at_spots = busy_frames(profile(IN_VIEW, balls: :at_spots, sorted: sorted))
+    declared = busy_frames(profile(IN_VIEW, balls: :declared))
+    (at_spots - declared) * VBlank::Console::PLAYSTATION.cycles_a_frame / AHEAD.length
   end
 
   # How much of a frame the processor was at work for, a pass.

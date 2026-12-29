@@ -17,7 +17,8 @@ module VBlank
           SceneBudget.new(:large_faces, "straight faces, about 45 pixels across", 180, 400),
           SceneBudget.new(:small_faces_in_perspective, "faces in perspective, about 15 pixels across", 450, 900),
           SceneBudget.new(:large_faces_in_perspective, "faces in perspective, about 45 pixels across", 40, 100),
-          SceneBudget.new(:draw_place_calls, "`draw_place` calls, each of a small `box`", 80, 180)
+          SceneBudget.new(:draw_place_calls, "`draw_place` calls with `at:`, each of a small `box`", 40, 80),
+          SceneBudget.new(:draw_place_calls_as_written, "the same calls with `sorted: false`", 80, 180)
         ])
 
         def self.scene_budget_rows

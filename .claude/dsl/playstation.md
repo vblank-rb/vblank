@@ -117,7 +117,8 @@ half of its faces):
 | straight faces, about 45 pixels across | 180 | 400 |
 | faces in perspective, about 15 pixels across | 450 | 900 |
 | faces in perspective, about 45 pixels across | 40 | 100 |
-| `draw_place` calls, each of a small `box` | 80 | 180 |
+| `draw_place` calls with `at:`, each of a small `box` | 40 | 80 |
+| the same calls with `sorted: false` | 80 | 180 |
 
 A straight face is a plain color in a place with no shading, or any face drawn with
 `perspective: :none`. A face in perspective has a picture or a shading and is drawn without that.

@@ -83,11 +83,12 @@ class TestPS1LitPace < Minitest::Test
     end
     eye = viewer :eye, at: [0.0, 0.0, 0.0]
     spin = viewer :spin, at: [0.0, 0.0, 0.0]
+    sorted = setting :sorted, true
     game_loop do
       spin.turn :right, by: 7
       spin.turn :down, by: 3
       clear_screen :black
-      repeat(5) { |k| draw_place :ball, seen_by: eye, at: [(k * 0.3) - 0.5, 0.0, 4.0], facing: spin.facing }
+      repeat(5) { |k| draw_place :ball, seen_by: eye, at: [(k * 0.3) - 0.5, 0.0, 4.0], facing: spin.facing, sorted: sorted }
     end
   end
 
@@ -96,6 +97,11 @@ class TestPS1LitPace < Minitest::Test
 
   # The most cycles a pass of the lit balls may take: under half a frame.
   MOST_BALLS_CYCLES = 225_000
+
+  # ...and sorted by distance, where the balls overlap and are one group, their faces sorted
+  # together: half a frame. No face is sent before the farthest is known, so the pass's end waits
+  # longer for the graphics chip, and each face's depth is worked out and linked in.
+  MOST_SORTED_BALLS_CYCLES = 282_000
 
   # Lit, a pass takes the frames it takes unlit, and the processor's time stays within its budget.
   def test_lighting_a_wall_across_28_levels_costs_no_frame_and_within_budget
@@ -108,11 +114,19 @@ class TestPS1LitPace < Minitest::Test
 
   # A ball's faces are small and of one colour, so they need next to no cutting for their light.
   def test_lit_balls_fit_a_frame_within_budget
-    rom = BALLS.build_rom(console: :ps1, out: StringIO.new, err: StringIO.new, profile: false)
+    assert_balls_within(MOST_BALLS_CYCLES, sorted: false)
+  end
+
+  def test_lit_balls_sorted_by_distance_fit_a_frame_within_budget
+    assert_balls_within(MOST_SORTED_BALLS_CYCLES, sorted: true)
+  end
+
+  private def assert_balls_within(cycles, sorted:)
+    rom = BALLS.build_rom(console: :ps1, settings: { sorted: sorted }, out: StringIO.new, err: StringIO.new, profile: false)
     result = rom.profile(out: StringIO.new, frames: 60, settle: 5)
 
     assert_equal [1], result.passes_by_frames.keys
-    assert_operator busy_cycles(result), :<, MOST_BALLS_CYCLES
+    assert_operator busy_cycles(result), :<, cycles
   end
 
   # The cycles the processor was at work for, a pass.

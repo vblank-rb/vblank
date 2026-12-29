@@ -327,7 +327,9 @@ draw_place :piece, at: [x, 0.0, z], seen_by: eye
   there. **Shapes apart are ordered whole**, and each draws its faces in the order of its shape, as a shape on its own does. **Shapes near enough to
   reach into each other**, such as two robots whose arms cross, are sorted face by face, farthest
   first by each face's middle distance, so one large face, such as a floor in one piece, can cover
-  what stands on it: cut it into smaller faces, or give it `sorted: false`. **A face lying flat on an
+  what stands on it: cut it into smaller faces, or give it `sorted: false`. Many small shapes that
+  touch cost more to draw than one shape with the same faces, so declare a wall or a pile that
+  never moves as one place. **A face lying flat on an
   earlier face of its shape**, such as an eye on a robot's head or a mark on a piece, goes where that
   face goes, so it shows over it: it faces the same way, all of it lies inside that face, and it
   stands no more than a 32nd of a whole in front. Faces and shapes at the same distance keep the
