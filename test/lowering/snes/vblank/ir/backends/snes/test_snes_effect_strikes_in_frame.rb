@@ -4,12 +4,12 @@ require "test_helper"
 require "effect_strikes_heard"
 require "slow_pass_games"
 
-# A sound effect on the sound driver's timer, struck inside the frame on the Super Nintendo (Runtime::Strikes). Its
-# notes are as far apart in time as their ticks, not rounded to the frames they fall in: a tick of
-# 50 a second is a frame and a fifth, so notes three ticks apart are 60 milliseconds apart, where
-# frames would put them three or four frames apart, 50 or 67. A console's own sound driver runs its
-# effects on the sound unit's timer 0 and keys each note on as its tick comes (fullsnes, "SNES APU
-# SPC700 I/O Ports").
+# A sound effect on the sound driver's timer, struck inside the frame on the Super Nintendo
+# (Runtime::SoundProgram). Its notes are as far apart in time as their ticks, not rounded to the
+# frames they fall in: a tick of 50 a second is a frame and a fifth, so notes three ticks apart are
+# 60 milliseconds apart, where frames would put them three or four frames apart, 50 or 67. A
+# console's own sound driver runs its effects on the sound unit's timer 0 and keys each note on as
+# its tick comes (fullsnes, "SNES APU SPC700 I/O Ports").
 #
 # Measured in the emulator's sound: where each note is first heard, rising out of the silence the
 # one before it left, counted in sample pairs from power-on, and the pairs a second the emulator
@@ -117,20 +117,17 @@ class TestSNESEffectStrikesInFrame < Minitest::Test
     end
   end
 
-  Heard = Data.define(:onsets, :pairs_a_second, :left, :passes)
+  Heard = Data.define(:onsets, :pairs_a_second, :recording, :passes)
 
-  # The sample pair, counted from power-on, each note is first heard at, the pairs a second, and the
-  # left side's samples, and how many passes the game played.
+  # The sample pair, counted from power-on, each note is first heard at, the pairs a second, the
+  # left speaker's recording, and how many passes the game played.
   private def heard(cartridge)
     reader = VBlank::Diagnostics::Verifier.new(cartridge, frames: 0)
     reader.hearing(only: [:"voice#{DSP::CHANNEL_VOICES.fetch(1)}"])
     pairs = []
-    left = []
     FRAMES.times do
       reader.step(1)
-      samples = reader.last_frame_samples
-      pairs.concat(samples.each_slice(2).map { |pair| pair.map(&:abs).max })
-      left.concat(samples.each_slice(2).map(&:first))
+      pairs.concat(reader.last_frame_samples.each_slice(2).map { |pair| pair.map(&:abs).max })
     end
     quiet_for = SILENCE
     onsets = pairs.each_with_index.filter_map do |loudness, at|
@@ -139,7 +136,8 @@ class TestSNESEffectStrikesInFrame < Minitest::Test
       at if rises
     end
     Heard.new(onsets: onsets, pairs_a_second: Rational(pairs.size, FRAMES) / VBlank::Console::SUPER_NINTENDO.frame_seconds,
-              left: left, passes: reader.var(:pass))
+              recording: VBlank::Diagnostics::SoundRecording.heard_in(reader, frames: FRAMES, speaker: :left),
+              passes: reader.var(:pass))
   ensure
     reader&.close
   end
@@ -257,58 +255,126 @@ class TestSNESEffectStrikesInFrame < Minitest::Test
     expected.zip(got).each { |want, have| assert_in_delta want, have, NEAR, "notes after the slow pass: #{got.inspect}, steady: #{expected.inspect}" }
   end
 
-  # The length of the effect's voice's wave a little after each of +onsets+, in pairs: the middle
-  # distance between its rises through nought over PITCH_WINDOW pairs. A5's wave is 55 pairs at the
-  # emulator's 48,000 a second, E5's 73.
+  # The two recordings of the effect's voice sound alike, the one standard way
+  # (Diagnostics::SoundMatch): lined up, then each note's start and end, and the loudness, pitch and
+  # tone in each window of a fixed length that the voice sounds all through and no note starts in.
+  # A short note has few such windows or none. Something must be heard: two silent recordings would
+  # have nothing to differ in.
+  private def assert_recordings_alike(expected, got)
+    match = VBlank::Diagnostics::SoundMatch.compare(expected, got)
+
+    assert_operator match.notes, :>, 0, "nothing is heard to compare"
+    assert_predicate match, :match?, match.report
+    match
+  end
+
+  # The notes the effect plays where pitches are compared beside a tune: eight for the comparison,
+  # after one more. It reads no pitch in a window that holds a note's start, and the first note is
+  # in no other window. So each note's wave is read too, the first one's with the rest.
+  PITCHED_NOTES = 9
+
+  private def pitched(rate:, apart:, lasting:, keys: %i[A5 E5], **)
+    heard(game(rate: rate, apart: apart, lasting: lasting, notes: PITCHED_NOTES, keys: keys, **))
+  end
+
+  # The length of the effect's voice's wave a little after each of +sound+'s note starts, in pairs:
+  # the middle distance between its rises through nought over PITCH_WINDOW pairs. A5's wave is 55
+  # pairs at the emulator's 48,000 a second and E5's 73. Two right builds differ by a pair at most,
+  # and a semitone moves the length by three or more.
   PITCH_WINDOW = 400
-  WAVE_NEAR = 4
-  private def wave_lengths_after(sound, onsets)
-    onsets.map do |at|
-      rises = sound.left[(at + 60)...(at + 60 + PITCH_WINDOW)].each_cons(2).each_with_index
+  WAVE_NEAR = 2
+  private def wave_lengths(sound)
+    sound.onsets.map do |at|
+      rises = sound.recording.samples[(at + 60)...(at + 60 + PITCH_WINDOW)].each_cons(2).each_with_index
                    .filter_map { |(was, now), i| i if was.negative? && !now.negative? }
       apart = rises.each_cons(2).map { |a, b| b - a }.sort
       apart.empty? ? 0 : apart[apart.size / 2]
     end
   end
 
-  # Each run's notes are read at their own onsets: a build with a tune sends a longer sound program and asks
-  # for the effect a little later than one without.
-  private def assert_same_pitches(alone, beside)
-    assert_equal 8, alone.onsets.size
-    assert_equal 8, beside.onsets.size
-    expected = wave_lengths_after(alone, alone.onsets).first(7) # the eighth's wave is past the run's end in the later run
-    got = wave_lengths_after(beside, beside.onsets).first(7)
+  private def assert_same_wave_lengths(alone, beside)
+    assert_equal PITCHED_NOTES, alone.onsets.size
+    assert_equal PITCHED_NOTES, beside.onsets.size
+    expected = wave_lengths(alone)
+    got = wave_lengths(beside)
     expected.zip(got).each do |want, have|
       assert_in_delta want, have, WAVE_NEAR, "each note's wave beside the tune: #{got.inspect}, alone: #{expected.inspect}"
     end
   end
 
-  # A tune beside the effect keeps the line busy, so a note's pitch and the note itself can come in
-  # different turns of the sound unit's wait, with one of the list's notes struck between them. Each
-  # note is still heard at its own pitch, as without the tune.
+  # The sound unit's program plays a tune beside the effect, writing both at its wakes. Each of the
+  # effect's notes is still heard at its own pitch, as without the tune: its wave is as long, and
+  # the two recordings sound alike. They are lined up first, since a build with a tune sends a
+  # longer sound program and asks for the effect a little later.
   def test_each_note_keeps_its_own_pitch_beside_a_tune
-    assert_same_pitches(heard(game(rate: 50, apart: 3, lasting: 2, notes: 8, keys: %i[A5 E5])),
-                        heard(game(rate: 50, apart: 3, lasting: 2, notes: 8, keys: %i[A5 E5], song: true)))
+    alone = pitched(rate: 50, apart: 3, lasting: 2)
+    beside = pitched(rate: 50, apart: 3, lasting: 2, song: true)
+
+    assert_same_wave_lengths alone, beside
+    assert_recordings_alike alone.recording, beside.recording
   end
 
   # Nearly two ticks a frame, on 133 wakes a second: the most the program fits beside a tune of two parts is 8000/60
   # (dividers of 56 and below were refused when this was written), and an effect must tick less often than the driver wakes.
+  LATER_TICK_WAKES = Rational(8000, 60)
+  private def on_later_ticks(apart:, lasting:, **) = pitched(rate: 100, apart: apart, lasting: lasting, interrupts: LATER_TICK_WAKES, **)
+
+  # Notes five ticks apart are six and two thirds wakes apart, so each falls at another place
+  # between two wakes than the one before. A note of 20 ms is too short for the comparison's
+  # windows, so only its wave is read.
   def test_each_note_on_later_ticks_keeps_its_own_pitch_beside_a_tune
-    wakes = Rational(8000, 60)
-    assert_same_pitches(heard(game(rate: 100, apart: 5, lasting: 2, notes: 8, keys: %i[A5 E5], interrupts: wakes)),
-                        heard(game(rate: 100, apart: 5, lasting: 2, notes: 8, keys: %i[A5 E5], song: true, interrupts: wakes)))
+    assert_same_wave_lengths on_later_ticks(apart: 5, lasting: 2), on_later_ticks(apart: 5, lasting: 2, song: true)
   end
 
-  # A burst of ticks, each striking a note of its own, then G5 held: however long the burst, the held note sounds at
-  # its own pitch, since the sound unit's program writes a note's pitch and its key-on in one wake. Measured over frames
-  # HELD_FRAMES, while G5 is held: its wave is 61 pairs, C6's before it 46.
+  # The same ticks and wakes with notes long enough for the comparison to read: seven ticks apart,
+  # lasting five.
+  def test_longer_notes_on_later_ticks_sound_alike_beside_a_tune
+    alone = on_later_ticks(apart: 7, lasting: 5)
+    beside = on_later_ticks(apart: 7, lasting: 5, song: true)
+
+    assert_equal PITCHED_NOTES, beside.onsets.size
+    assert_recordings_alike alone.recording, beside.recording
+  end
+
+  # The keys the effect plays with one note a semitone up: its sixth, or its first.
+  SIXTH_NOTE_SHARP = %i[A5 E5 A5 E5 A5 F5 A5 E5 A5].freeze
+  FIRST_NOTE_SHARP = %i[As5 E5 A5 E5 A5 E5 A5 E5 A5].freeze
+
+  # The nearest wrong: one note a semitone off. A note in the middle is found both ways, and the
+  # first by its wave.
+  def test_one_note_a_semitone_off_beside_a_tune_is_a_difference
+    alone = pitched(rate: 50, apart: 3, lasting: 2)
+    beside = pitched(rate: 50, apart: 3, lasting: 2, keys: SIXTH_NOTE_SHARP, song: true)
+    first = pitched(rate: 50, apart: 3, lasting: 2, keys: FIRST_NOTE_SHARP, song: true)
+
+    assert_raises(Minitest::Assertion) { assert_same_wave_lengths alone, beside }
+    failure = assert_raises(Minitest::Assertion) { assert_recordings_alike alone.recording, beside.recording }
+    assert_match "the pitch is", failure.message
+    assert_raises(Minitest::Assertion) { assert_same_wave_lengths alone, first }
+  end
+
+  # The nearest wrong on later ticks, in the short notes and in the longer ones.
+  def test_one_note_a_semitone_off_on_later_ticks_is_a_difference
+    short = on_later_ticks(apart: 5, lasting: 2)
+    short_wrong = on_later_ticks(apart: 5, lasting: 2, keys: SIXTH_NOTE_SHARP, song: true)
+    long = on_later_ticks(apart: 7, lasting: 5)
+    long_wrong = on_later_ticks(apart: 7, lasting: 5, keys: SIXTH_NOTE_SHARP, song: true)
+
+    assert_raises(Minitest::Assertion) { assert_same_wave_lengths short, short_wrong }
+    failure = assert_raises(Minitest::Assertion) { assert_recordings_alike long.recording, long_wrong.recording }
+    assert_match "the pitch is", failure.message
+  end
+
+  # A burst of ticks, each striking a note of its own, then +held+ held: however long the burst, the
+  # held note sounds at its own pitch, since the sound unit's program writes a note's pitch and its
+  # key-on in one wake. Recorded over frames HELD_FRAMES, while the note is held.
   #
   # The effect ticks 250 times a second, and the driver wakes 8000/30 times a second, the most the program fits
   # (MOST_WAKES_A_SECOND): the effect must tick less often than the driver wakes.
-  HELD_FRAMES = (20...28)
-  private def held_wave_length(burst)
+  HELD_FRAMES = (20...36)
+  private def held_note(burst, held: :G5)
     notes = (0...burst).map { |n| Note.new(at: n, key: n.even? ? :C4 : :C6, length: 1) }
-    notes << Note.new(at: burst, key: :G5, length: 120)
+    notes << Note.new(at: burst, key: held, length: 120)
     effect = Score.new(tempo: 250, ticks_per_beat: 60, length: burst + 120, plays_once: true, parts: [Part.new(notes: notes)])
     cartridge = VBlank.build("STRIKES", console: :snes, out: nil, err: nil) do
       sound_driver interrupts_per_second: MOST_WAKES_A_SECOND
@@ -319,16 +385,30 @@ class TestSNESEffectStrikesInFrame < Minitest::Test
         sfx.play :chime if pass == PLAYED_ON
       end
     end
-    sound = heard(cartridge)
-    pairs_a_frame = sound.left.size / FRAMES
-    window = sound.left[(HELD_FRAMES.begin * pairs_a_frame)...(HELD_FRAMES.end * pairs_a_frame)]
-    rises = window.each_cons(2).each_with_index.filter_map { |(was, now), i| i if was.negative? && !now.negative? }
-    apart = rises.each_cons(2).map { |a, b| b - a }.sort
-    apart[apart.size / 2]
+    whole = heard(cartridge).recording
+    pairs_a_frame = whole.samples.size / FRAMES
+    VBlank::Diagnostics::SoundRecording.new(samples: whole.samples[(HELD_FRAMES.begin * pairs_a_frame)...(HELD_FRAMES.end * pairs_a_frame)],
+                                            rate: whole.rate, frame_seconds: whole.frame_seconds)
   end
 
+  # The fewest windows of the held note the comparison reads in HELD_FRAMES: all but the one the
+  # recording starts in.
+  HELD_WINDOWS = 4
+
+  # Held to the same note with no burst before it.
   def test_a_note_after_more_ticks_than_the_line_holds_sounds_at_its_own_pitch
-    assert_in_delta held_wave_length(8), held_wave_length(16), WAVE_NEAR
+    alone = held_note(0)
+
+    [8, 16].each do |burst|
+      assert_operator assert_recordings_alike(alone, held_note(burst)).windows, :>=, HELD_WINDOWS, "a burst of #{burst}"
+    end
+  end
+
+  # The nearest wrong: the held note a semitone off.
+  def test_a_held_note_a_semitone_off_is_a_difference
+    failure = assert_raises(Minitest::Assertion) { assert_recordings_alike(held_note(0), held_note(16, held: :Gs5)) }
+
+    assert_match "the pitch is", failure.message
   end
 
   # The checked run holds the sound unit's registers to the interpreter's log at every pass, those
