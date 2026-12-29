@@ -283,11 +283,15 @@ module VBlank
         mixed.differences.any? { |difference| %i[missing_note extra_note].include?(difference.kind) }
       end
 
+      # Why a stretch is listed that is no stretch of a recording left unjudged.
+      NOT_OF_RECORDINGS = %i[power_on_click no_pitch short_tone].freeze
+      private_constant :NOT_OF_RECORDINGS
+
       # Whether +mixed+, of a voice with no stretch judged, has sound that ought to have been: a
       # stretch too short to read, or sound heard with no stretch listed at all. A voice whose every
       # sound is a chip's noise generator's has nothing to judge.
       def self.unjudged_sound?(mixed)
-        listed = mixed.not_compared.reject { |stretch| stretch.why == :power_on_click }
+        listed = mixed.not_compared.reject { |stretch| NOT_OF_RECORDINGS.include?(stretch.why) }
         return listed.any?(&:too_short?) if listed.any?
 
         heard?(mixed)

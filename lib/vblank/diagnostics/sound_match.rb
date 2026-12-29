@@ -84,6 +84,12 @@ module VBlank
       # apart where there are four waves to the stretch.
       TONE_WAVES = 4
 
+      # The fewest samples a wave may have for its pitch to be read well enough to compare. A pitch
+      # is a lag found to a fraction of a sample on a parabola (de Cheveigné and Kawahara, 2002),
+      # which errs by more the fewer samples a wave has: reading sine waves, two a semitone apart
+      # stop being told apart between 3.3 and 4.3 samples a wave, about 11 kHz at 48,000 a second.
+      SHORTEST_COMPARED_WAVE = 4.5
+
       # The highest YIN figure (FramePitch.figure_at) a window may have at the pitch it reads and be
       # taken for one note held, where a pitch read whole is compared. A note alone repeats with a
       # figure far under this. Notes sounding together, read at a pitch whose harmonics they only
@@ -273,7 +279,8 @@ module VBlank
 
       # A stretch of a recording's note that was not read: where it starts, how long it is
       # in seconds, and +why+ (:too_short, :noise_generator for a note a chip's noise generator
-      # plays, or, for the whole of what was heard, :console where no voice of the console has a
+      # plays, :no_pitch or :short_tone for a sound whose pitch or tone cannot be read, or, for the
+      # whole of what was heard, :console where no voice of the console has a
       # recording's pitch read, :mixed_voices where the choice of voices mixes recordings with
       # others, :several_voices where it names more than one recording voice, and :sound_effects
       # where it follows the sound effects). It is neither alike nor different.
@@ -300,7 +307,7 @@ module VBlank
                    "as the game plays. To compare it, name the voices that play recordings."
           when :no_pitch
             return "Not compared: the pitch at #{format('%.3f', at)} s, for #{format('%.0f', seconds * 1000)} ms. The sound there is a " \
-                   "noise, or a note too short to read. To check it, listen to both sounds (`--wav`, or `wav:` in a test)."
+                   "noise, or a note too high or too short to read. To check it, listen to both sounds (`--wav`, or `wav:` in a test)."
           when :short_tone
             return "Not compared: the tone at #{format('%.3f', at)} s. The sound there is too short (#{format('%.0f', seconds * 1000)} ms). " \
                    "To check it, listen to both sounds (`--wav`, or `wav:` in a test)."
@@ -637,6 +644,7 @@ module VBlank
 
           @windows += 1
           @windows_at << from
+          list_unread_pitch(from, WINDOW_SECONDS, *windows) unless note_ends_in_window?(from)
           if windows.all?(&:steady?)
             differences.concat(compare_window(from, *windows))
             hisses << [from, *windows] if windows.all? { |window| window.character == :hiss }
@@ -663,6 +671,14 @@ module VBlank
         end
       end
 
+      # Whether the note sounding at +at+ on the first's clock has ended before a window from there
+      # does: what is left of the window is silence or the note's tail, which has no pitch of its
+      # own to be listed.
+      def note_ends_in_window?(at)
+        span = @sides[0].note_span_at(at)
+        !span&.stop.nil? && span.stop < at + WINDOW_SECONDS
+      end
+
       def compare_note_stretches(spans)
         length = @sides.zip(spans).map { |side, span| side.stretch_seconds(span) }.min
         at = spans.first.start
@@ -670,6 +686,7 @@ module VBlank
 
         @windows += 1
         stretches = @sides.zip(spans).map { |side, span| NoteStretch.new(side, span.start, length) }
+        list_unread_pitch(at, length, *stretches)
         compare_stretch_loudness(at, *stretches) + compare_stretch_pitch(at, length, *stretches)
       end
 
@@ -685,13 +702,13 @@ module VBlank
 
       # The pitch of two stretches, to what each can be read wrongly by at its length
       # (NoteStretch#reading_error_cents), then their tone. A sure pitch (Window#sure?) on one side
-      # and none on the other is a difference; with neither sure there is nothing to compare,
-      # and that is listed.
+      # and none on the other is a difference; with neither sure there is nothing to compare
+      # (list_unread_pitch).
       def compare_stretch_pitch(at, length, first, second)
         # Two readings neither of which is sure are no pitch: a short hit of noise reads so.
         pitches = [first, second].any?(&:sure?) ? [first.hertz, second.hertz] : [nil, nil]
         return compare_stretch_hisses(at, length, first, second) if @hiss && pitches.none?
-        return list_not_compared(at, length, :no_pitch) if pitches.none?
+        return [] if pitches.none?
         return [Difference.new(at: at, kind: :pitch, expected: pitches[0] || 0.0, got: pitches[1] || 0.0)] if pitches.any?(&:nil?)
 
         limit = [first, second].sum { |stretch| stretch.reading_error_cents(pitches[0]) }
@@ -714,6 +731,20 @@ module VBlank
         return list_not_compared(at, length, :short_tone) if length < WINDOW_SECONDS
 
         compare_hiss_bands(at, first, second)
+      end
+
+      # A window or stretch whose pitch is not compared, or not well, is listed: where neither side
+      # has one to read (a noise, when +hiss:+ does not say it is one), or where a wave is under
+      # SHORTEST_COMPARED_WAVE samples. One line for each run of them.
+      def list_unread_pitch(at, seconds, first, second)
+        return if @hiss
+        return unless [first, second].all?(&:unpitched?) || [first, second].any?(&:wave_too_short?)
+
+        last = @not_compared.last
+        joined = last && last.why == :no_pitch && at.between?(last.at, last.at + last.seconds + ENVELOPE_SECONDS)
+        @not_compared.pop if joined
+        from = joined ? last.at : at
+        @not_compared << NotCompared.new(at: from, seconds: at + seconds - from, why: :no_pitch)
       end
 
       # +seconds+ of sound at +at+ listed as not compared, and no difference.
@@ -1244,6 +1275,12 @@ module VBlank
         # neither is at, whose harmonics then measure nothing against its empty first one.
         def fundamental_heard?(top_hz) = !hertz.nil? && harmonics_db(hertz, top_hz).max <= FUNDAMENTAL_UNDER_DB
 
+        # Whether no pitch is read from the window at all.
+        def unpitched? = hertz.nil? && !halves_pitched?
+
+        # Whether the pitch read has too short a wave to be read well.
+        def wave_too_short? = !hertz.nil? && hertz * SHORTEST_COMPARED_WAVE > @side.rate
+
         # :note where the window has one pitch, :hiss where it has none, :moving where it has one
         # that does not hold through it.
         def character
@@ -1481,6 +1518,9 @@ module VBlank
 
           @sure = !pitch_of(samples, [], limit: FramePitch::YIN_THRESHOLD).nil?
         end
+
+        # A stretch is read whole, so it has a pitch of its own or none.
+        def unpitched? = !sure?
 
         # How many whole waves of its pitch the stretch holds.
         def waves = hertz ? (samples.size * hertz / @side.rate).floor : 0

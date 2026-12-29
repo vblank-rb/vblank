@@ -668,6 +668,17 @@ class TestSoundMatch < Minitest::Test
     end
   end
 
+  # Its tail has no pitch, which is nothing of the note's that was not read.
+  def test_a_short_note_with_a_tail_lists_nothing
+    [0.051, 0.06, 0.07, 0.1].each do |length|
+      placements.each do |start|
+        result = SoundMatch.compare(tailed(start, length), tailed(start, length))
+
+        assert_empty result.not_compared.map(&:why), "#{length} s from #{start.round(4)}: #{result.report}"
+      end
+    end
+  end
+
   # --- A short note that dies away ---
   #
   # A fading wave is read further off than a steady one, by where its wave falls in the stretch.
@@ -726,6 +737,42 @@ class TestSoundMatch < Minitest::Test
 
     assert_includes result.differences.map(&:kind), :missing_note
     assert_equal 0, result.windows
+  end
+
+  # --- What no pitch can be read from ---
+  #
+  # A wave of under four and a half samples is read too roughly to tell a semitone, and a noise has
+  # no pitch at all. Neither is passed over without a word.
+
+  def sine(hertz, seconds)
+    silence = Array.new(4_800, 0)
+    wave = Array.new((seconds * 48_000).round) { |at| (6_000 * Math.sin(2 * Math::PI * at * hertz / 48_000.0)).round }
+    Heard.new(silence + wave + silence + silence, 48_000)
+  end
+
+  def test_a_note_too_high_to_read_is_listed_as_not_compared
+    [0.3, 0.04].each do |seconds|
+      result = SoundMatch.compare(sine(12_000, seconds), sine(12_000 * (2**(1 / 12.0)), seconds))
+
+      assert_equal [:no_pitch], result.not_compared.map(&:why), "#{seconds} s"
+      assert_match(/Not compared: the pitch at .*a note too high .*listen to both sounds/, result.report)
+    end
+  end
+
+  # One line for the whole of it, not one for each window.
+  def test_a_noise_not_said_to_be_one_is_listed_once_as_not_compared
+    silence = Array.new(4_410, 0)
+    noise = Heard.new(silence + hiss_samples(8_000, 44_100) + silence, 44_100)
+    result = SoundMatch.compare(noise, noise)
+
+    assert_equal [:no_pitch], result.not_compared.map(&:why)
+    assert_operator result.not_compared.first.seconds, :>, SoundMatch::WINDOW_SECONDS * 2
+  end
+
+  def test_a_note_whose_pitch_is_read_lists_nothing
+    note = heard(held(440.0))
+
+    assert_empty SoundMatch.compare(note, note).not_compared
   end
 
   # --- A voice that plays recordings (+recorded:+) ---
