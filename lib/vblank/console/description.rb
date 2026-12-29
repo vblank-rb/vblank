@@ -235,7 +235,8 @@ module VBlank
                               :sound_player_steps_slides, :background_lines_hidden_while_painted,
                               :loop_draws_for_own_screen_only, :loses_painting_on_tiles,
                               :drops_backgrounds_across_turning_screen,
-                              :start_number_statement_bytes, :start_table_copy_bytes, :kept_digits_in_bytes) do
+                              :start_number_statement_bytes, :start_table_copy_bytes, :kept_digits_in_bytes,
+                              :beep_has_own_voice) do
       # +start_number_statement_bytes+ is the bytes a statement that pushes one number takes in the
       # console's build, and +start_table_copy_bytes+ the bytes a copy from a table takes beside
       # the table. The numbers a list starts with go in a table where that is fewer bytes
@@ -470,6 +471,11 @@ module VBlank
       # +drops_backgrounds_across_turning_screen+ marks a console that loses a background where the
       # setting up changes between the tiled screen and the turning one
       # (Guardrails::Checks::BackgroundAcrossTurningScreen).
+      #
+      # +beep_has_own_voice+ marks a console whose build plays `beep` on a voice that no part of a
+      # song uses, so a beep and a song never interrupt each other. Where it is false a beep plays
+      # on the voice of a song's second square part, and the build warns of a game that has both
+      # (Guardrails::Checks::ChannelConflict).
       def initialize(code_cache_bytes: nil, quick_code_bytes: nil, variable_read_nodes: 1, slot_at_variable_nodes: 1, face_fill_skips_outside_window: false, face_fill_by_row_middles: true,
                      pixel_size: 1, shows_bigger_pixels: false, bigger_pixels_fade_areas: false, bigger_pixels_pixelate: false, bigger_pixels_camera: false, pose_lists: :one, sprites_in_blocks: true,
                      voices_read_sound_memory: false, big_background_tiles: false, shown_rows: nil,
@@ -491,6 +497,7 @@ module VBlank
                      loses_painting_on_tiles: false, drops_backgrounds_across_turning_screen: false,
                      start_number_statement_bytes: 20, start_table_copy_bytes: 114,
                      sound_phase_read: nil, unused_voice_db: nil, kept_digits_in_bytes: false,
+                     beep_has_own_voice: false,
                      **rest) = super
 
       # What one wake of this console's sound program adds to its count of the frames of a note's
@@ -1196,6 +1203,8 @@ module VBlank
                           # The AdLib's chip has no main volume register, so the build lowers every voice's carrier level
                           # by it (OPL2.level_for, `main_volume:`), the beep's channel included.
                           sets_main_volume: true,
+                          # The beep has channel 0 of that chip to itself (Backends::DOS::ChipWrites::BEEP_CHANNEL).
+                          beep_has_own_voice: true,
                           area_clips_called_routines: true,
                           # Each picture is kept as places of the card's one palette,
                           # so each pose of a sprite is drawn in its own list's colours.

@@ -51,6 +51,32 @@ class TestChannelConflictGuardrail < Minitest::Test
     assert_empty Check.new.detect(prog)
   end
 
+  # --- a console whose beep has a voice of its own ---
+
+  # A game with a two-part song and a beep, as it is built for +console+.
+  private def duet_and_beep_on(console)
+    game = VBlank.game("DUET", consoles: [console]) do
+      screen :tiled
+      song :duet do
+        tempo 120
+        voice { note :C4, :quarter }
+        voice { note :C3, :quarter }
+      end
+      play_song :duet
+      game_loop { beep :high if pressed(:a) }
+    end
+    game.program(console: console)
+  end
+
+  # On DOS no song part plays on the beep's voice, so the two never interrupt each other.
+  def test_a_two_part_song_with_a_beep_is_quiet_on_dos
+    assert_empty Check.new.detect(duet_and_beep_on(:dos))
+  end
+
+  def test_the_same_game_warns_on_the_advance
+    assert_equal [:channel_conflict], Check.new.detect(duet_and_beep_on(:gba)).map(&:check)
+  end
+
   # --- the other two voices the console plays itself ---
   #
   # There is one wave voice and one noise voice, so a single part on either already shares it

@@ -23,7 +23,8 @@ module VBlank
         # The console has a few voices, and each plays one sound at a time. When a sound effect
         # and a song part share one, each cuts the other off: the effect breaks into the tune,
         # and the tune's next note stops the effect. The build goes on, since a game can accept
-        # that. A song part that plays a recorded instrument does not share these voices.
+        # that. A song part that plays a recorded instrument does not share these voices. On DOS
+        # a beep has a voice of its own, so a game built for it gets no warning about beeps.
         #
         #--
         # A sound effect and a song part that share one of the console's voices.
@@ -37,7 +38,8 @@ module VBlank
         # Three pairs, one per voice the console plays itself:
         #
         #   * `beep` and a song's second square part. A one-part song leaves the beep's voice
-        #     free; a second part is the only voice left.
+        #     free; a second part is the only voice left. A console that keeps a voice for beeps
+        #     alone has no such pair (Console::Description#beep_has_own_voice).
         #   * `wave` and a song part on the wave voice. There is one, so any such part collides.
         #   * `noise` and a song part on the noise voice. Likewise.
         #
@@ -56,6 +58,7 @@ module VBlank
           def detect(program)
             played = Tunes.played_songs(program)
             plays = EFFECTS.keys.select { |verb| program.walk.any? { |node| node.kind == verb } }
+            plays.delete(:beep) if program.described_console.beep_has_own_voice
 
             plays.flat_map do |verb|
               played.select { |song| collides?(song, verb) }.map do |song|
@@ -66,8 +69,9 @@ module VBlank
 
           private
 
-          # A beep shares the second square voice, so one square part is fine. A wave tone or a
-          # noise hit shares the only voice of its kind, so one part is already a collision.
+          # A beep that has no voice of its own shares the second square voice, so one square part
+          # is fine. A wave tone or a noise hit shares the only voice of its kind, so one part is
+          # already a collision.
           def collides?(song, verb)
             return Tunes.parts_on(song, :square) >= Audio::Music::MAX_SQUARE_PARTS if verb == :beep
 
