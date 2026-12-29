@@ -644,7 +644,8 @@ module VBlank
         end
 
         # A copy of +program+ in which each read of the frames since power-on reads the copy the
-        # wait takes (Frames#emit_hold_count), so the number stands still through a pass.
+        # wait takes (Frames#emit_hold_count), so the number stands still through a pass. The copy
+        # is marked written as +program+ is, or nothing asked of it would be cached (Node#cached).
         private def program_reading_held_count(program)
           held = program.copy
           reads = held.walk.select { |node| node.kind == :var_ref && node.name == IR::Frames::COUNT }
@@ -653,7 +654,7 @@ module VBlank
 
             raise LoweringError, "a read of the frames since power-on is where the build cannot change it"
           end
-          held
+          program.written? ? held.mark_written! : held
         end
 
         # Which lists the program SHIFTS. Those are rings — a head that moves and a mask that
