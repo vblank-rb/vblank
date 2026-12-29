@@ -56,6 +56,20 @@ module VBlank
       # real color is 0x0000..0x7FFF, so this can never collide with one.
       TRANSPARENT_PIXEL = 0x8000  # :nodoc:
 
+      # The kinds of picture `image` checks for options it does not know: what an error calls each
+      # one, and the options the code that makes it reads. Each kind has a list of its own, since an
+      # option of one kind can be a mistake in another. The kinds made from a set of tiles or from
+      # the data pack check their own options (SpriteTiles, PackPoses, DataPacks).
+      PICTURE_KINDS = Ractor.make_shareable({  # :nodoc:
+                                              painted: ["a picture the game paints", %i[from width height colors console_format]],
+                                              art: ["a picture drawn in text", %i[colors]],
+                                              pieces: ["a picture given pieces:", %i[pieces colors size]],
+                                              shading: ["a picture given shading:", %i[shading places width height]],
+                                              places: ["a picture given places:", %i[places colors width height first_color_solid]],
+                                              file: ["a picture from an image file", %i[from width height transparent colors]],
+                                              data: ["a picture given data:", %i[data width height transparent colors]]
+                                            })
+
       # Defines a picture, and gives it a name for `blit`, `sprite` and the other verbs to draw
       # it by.
       #
@@ -173,30 +187,73 @@ module VBlank
         places_from_pack = opts[:places].is_a?(DSL::PackSlot)
         opts = opts_with_pack_slots_read(name, opts)
         one_source_of_pixels!(name, opts, block)
+        kind = picture_kind(opts, block)
+        # colors: beside shading: has an error of its own (#define_shaded_image).
+        refuse_unknown_picture_options!(name, kind, kind == :shading ? opts.except(:colors) : opts)
         # A list given by name keeps its name with the picture (IR::Assets::Image#colors_name).
         colors_name = opts[:colors] if opts[:colors].is_a?(Symbol)
         opts = opts.merge(colors: declared_colors_for_image!(name, colors_name, first_solid: solid)) if colors_name
-        if block
+        case kind
+        when :art
           define_ascii_image(name, opts, colors_name: colors_name, &block)
-        elsif opts[:pieces]
+        when :pieces
           define_pieced_image(name, pieces: opts[:pieces], colors: opts[:colors], colors_name: colors_name, size: opts[:size])
-        elsif opts.key?(:shading)
+        when :shading
           define_shaded_image(name, places: opts[:places], width: opts[:width], height: opts[:height],
                                     shading: opts[:shading], colors: opts[:colors])
-        elsif opts[:places]
+        when :places
           define_placed_image(name, places: opts[:places], width: opts[:width], height: opts[:height],
                                     colors: opts[:colors], colors_name: colors_name, places_from_pack: places_from_pack,
                                     first_color_solid: solid, declared_first_color_solid: solid)
-        elsif opts[:from]
+        when :file
           bmp = Graphics::Image.load(resolve_asset_path(opts[:from]), width: opts[:width], height: opts[:height],
                                                             transparent: opts.fetch(:transparent, false))
           define_pixel_image(name, width: bmp.width, height: bmp.height, data: bmp.data,
                                    transparent: bmp.transparent, colors: opts[:colors], colors_name: colors_name)
-        else
+        when :data
           width, height, data = pixels_from_rows(name, width: opts[:width], height: opts[:height], data: opts[:data])
           define_pixel_image(name, width: width, height: height, data: data,
                                    transparent: opts[:transparent], colors: opts[:colors], colors_name: colors_name)
         end
+      end
+
+      # Which of PICTURE_KINDS a picture is, from what gives its pixels. The one the game paints is
+      # told apart before this (#image). A picture that nothing gives pixels is taken for one of
+      # `data:`.
+      private def picture_kind(opts, block)
+        return :art if block
+        return :pieces if opts[:pieces]
+        return :shading if opts.key?(:shading)
+        return :places if opts[:places]
+
+        opts[:from] ? :file : :data
+      end
+
+      # Refuses an option that a picture of +kind+ (PICTURE_KINDS) does not take, which would else
+      # be ignored and the picture drawn wrong. Only a Symbol key is an option: a String is a
+      # character of the map of art drawn in text. An option given as nil is left out.
+      private def refuse_unknown_picture_options!(name, kind, opts)
+        kind_words, known = PICTURE_KINDS.fetch(kind)
+        unknown = opts.compact.keys.grep(Symbol) - known
+        return if unknown.empty?
+
+        # A border is a picture with no name of the game's (#border).
+        verb = @reading_picture_aside ? "border" : "image :#{name}"
+        # The mistyped option can be the one that gives the pixels.
+        if kind == :data && opts[:data].nil?
+          no_pixels = "Nothing gives the picture its pixels. To give them, use data:, from:, places: or pieces:, or " \
+                      "draw the picture in text. "
+        end
+        *others, last = known.map { |option| "#{option}:" }
+        takes = others.empty? ? last : "#{others.join(', ')} and #{last}"
+        takes += ", and a color for each character, like \"#\" => :cyan" if kind == :art
+        which, fix = if unknown.one?
+                       ["that option", "correct the name of the option, or remove it"]
+                     else
+                       ["those options", "correct the names of the options, or remove them"]
+                     end
+        raise ArgumentError, "#{verb} was given #{unknown.map { |option| "#{option}:" }.join(', ')}. #{no_pixels}" \
+                             "#{kind_words.capitalize} does not take #{which}. It takes #{takes}. To fix this, #{fix}."
       end
 
       # `data:` given as rows of pixels, an Array of Arrays, as code that draws a picture makes

@@ -127,7 +127,7 @@ class TestPicturePlacesOnTheAdvance < Minitest::Test
     builder = Builder.new
     builder.instance_eval do
       screen :tiled
-      image :link, width: 8, height: 8, colors: CART_LIST, places: CART_PLACES, transparent: true
+      image :link, width: 8, height: 8, colors: CART_LIST, places: CART_PLACES
       colors :hurt, CART_SWAP
       hero = sprite :link, at: [40, 40]
       game_loop { hero.draw_with :hurt }

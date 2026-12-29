@@ -10,7 +10,7 @@ module ScreenBackdropGames
 
   # One 8×8 tile, red but for its left half, which is see-through, in the tileset :corner_set.
   def declare_corner_tile(game)
-    game.image :corner, width: 8, height: 8, "#" => :red, "." => :transparent do
+    game.image :corner, "#" => :red, "." => :transparent do
       8.times.map { "....####" }.join("\n")
     end
     game.tiles :corner_set, "c" => :corner

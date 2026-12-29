@@ -53,6 +53,8 @@ module PackParityTests
     game = PackGames.named(name)
     kit = game.kit.new
     Dir.mktmpdir do |folder|
+      next assert_refused_by_both_builds(game, kit, folder) if game.refused_all_in_one
+
       whole = kit.build(game, folder, PackGames::ALL_IN_ONE)
       left_out = nil
       refusal = refusal_of(game) { left_out = kit.build(game, folder, PackGames::LEFT_OUT) }
@@ -72,6 +74,19 @@ module PackParityTests
       assert_alike_or_registered_difference(game, VBlank::Testing::PackParity.found_differences(wanted, handed))
       assert_written_without_the_packs_numbers(game, left_out.program, whole.pack_file)
     end
+  end
+
+  # A game registered `refused_all_in_one:` is refused by each build in that build's own words, so
+  # there is nothing to play.
+  private def assert_refused_by_both_builds(game, kit, folder)
+    refused = assert_raises(ArgumentError, "#{game.name} is registered as refused all-in-one") do
+      kit.build(game, folder, PackGames::ALL_IN_ONE)
+    end
+    assert_includes refused.message, game.refused_all_in_one
+
+    refusal = refusal_of(game) { kit.build(game, folder, PackGames::LEFT_OUT) }
+    assert refusal, "#{game.name} is refused all-in-one, and it builds with its pack left out"
+    assert_registered_refusal(game, refusal)
   end
 
   # The pack file the build with its pack left out is handed. Where the game names frames of its

@@ -59,6 +59,10 @@ require_relative "plain_ruby_flagged_bytes_part"
 # its refusal and which runs refuse it. Once the verb is made the game builds, the test fails
 # saying so, and taking the mark off makes the test hold the two builds alike.
 #
+# A game every build refuses, the all-in-one one in words of its own, is marked
+# `refused_all_in_one:` with a phrase of those words, beside its `refused:`. Each build is then
+# held to its own refusal.
+#
 # A game the two builds show differently today, a fault not yet mended, is marked `differs:` with
 # what differs (a Difference), and the consoles it differs on where not all. The test then requires
 # that they differ there, so it fails when the fault is mended and the mark comes off. It is not a
@@ -109,7 +113,7 @@ module PackGames
   end
 
   # One registered game. +kit+ is the class its block runs on an instance of.
-  Game = Data.define(:name, :kit, :passes, :presses, :refused, :differs, :makes)
+  Game = Data.define(:name, :kit, :passes, :presses, :refused, :refused_all_in_one, :differs, :makes)
 
   # One build of a game: its program, the pack file the build made (nil with the pack left out),
   # and its data pack (DSL::DataPack), whose unpacking the parity check plays, where the game's
@@ -122,8 +126,9 @@ module PackGames
   class Kit
     include VBlank::Testing
 
-    def self.game(name, passes:, presses: {}, refused: nil, differs: nil, &makes)
-      Game.new(name: name, kit: self, passes: passes, presses: presses, refused: refused, differs: differs, makes: makes)
+    def self.game(name, passes:, presses: {}, refused: nil, refused_all_in_one: nil, differs: nil, &makes)
+      Game.new(name: name, kit: self, passes: passes, presses: presses, refused: refused,
+               refused_all_in_one: refused_all_in_one, differs: differs, makes: makes)
     end
 
     def self.refused_by_builder(phrase, names_fix: true) = Refusal.new(phrase: phrase, by: :builder, names_fix: names_fix)
@@ -282,8 +287,10 @@ module PackGames
         b.finalize_program
         built(b.program, b.made_data_pack_file)
       end,
-      # With the pack left out a picture of the pack takes its colours, places and size alone.
-      game(:pack_picture_given_another_option, passes: 2, refused: refused_by_builder("and nothing else")) do |folder, options|
+      # With the pack left out a picture of the pack takes its colours, places and size alone. Built
+      # all-in-one it is a picture given places:, which refuses an option it does not know.
+      game(:pack_picture_given_another_option, passes: 2, refused: refused_by_builder("and nothing else"),
+                                               refused_all_in_one: "image :hero was given transparent:") do |folder, options|
         pictures(folder, options) do |pack|
           image :hero, width: 8, height: 8, colors: pack[:palette], places: pack[:sprites].tile(0), transparent: :black
           game_loop do

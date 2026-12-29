@@ -101,7 +101,8 @@ class TestUnpackingAsC < Minitest::Test
   # shell is built on a machine without one (PackSoundTests#original_nowhere), so the left-out
   # unpacking is handed the copy the all-in-one build read: the same release, in the same folder.
   def test_every_registered_pack_games_unpacking_writes_the_interpreters_pack_as_c_and_as_ruby
-    compared = PackGames::ALL.sum do |game|
+    # A game refused all-in-one has no build whose routine was played.
+    compared = PackGames::ALL.reject(&:refused_all_in_one).sum do |game|
       Dir.mktmpdir do |folder|
         left_out = nil
         read = nil

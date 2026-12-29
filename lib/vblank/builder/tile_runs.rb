@@ -235,6 +235,7 @@ module VBlank
       # tiles are the list's 32-byte runs left to right and then top to bottom, which is the
       # order a sprite's tiles are kept in.
       def define_picture_run(name, opts)
+        refuse_unknown_picture_options!(name, :painted, opts)
         list = opts[:from]
         width = opts[:width]
         height = opts[:height]
