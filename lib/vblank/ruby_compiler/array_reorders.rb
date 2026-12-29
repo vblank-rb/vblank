@@ -410,7 +410,7 @@ module VBlank
       # What +block+ gives when handed +values+, walked here: its last line's value.
       def block_answer(node, block, values)
         answer = nil
-        in_scope(block_locals(block, values)) { answer = block.body ? value(block.body) : nil }
+        in_written_out_round(block_locals(block, values)) { answer = block.body ? value(block.body) : nil }
         settled(answer, node)
       end
 

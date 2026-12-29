@@ -70,12 +70,12 @@ module VBlank
       # scene it does nothing, because two waits in a pass would run the game at half speed; the
       # build tells you once that it was left out.
       #
-      # Anywhere else it is a pause, and takes the frame it asks for: in a `repeat`, a `while`, an
-      # `if`, `every`, `after` or a `func`. So three waits in a row are written as
-      # `repeat(3) { wait_vblank }`, and the pass takes three frames more. A wait of the game's own
-      # moves each `each_pass` job on a step, so a game can wait for a job to finish; a pass that
-      # only runs late still takes one step. It cannot be in `once_a_frame` or an `each_pass`
-      # step, which run after each wait. In Timer#on_tick above the loop it runs in the
+      # Anywhere else it is a pause, and takes the frame it asks for: in a loop (`repeat`, `while`,
+      # `times`, `each`), an `if`, `every`, `after` or a `func`. So three waits in a row are
+      # written as `repeat(3) { wait_vblank }`, and the pass takes three frames more. A wait of the
+      # game's own moves each `each_pass` job on a step, so a game can wait for a job to finish; a
+      # pass that only runs late still takes one step. It cannot be in `once_a_frame` or an
+      # `each_pass` step, which run after each wait. In Timer#on_tick above the loop it runs in the
       # handler; in a `func` a handler calls it is left out, for every caller of the `func`.
       #
       # A game built with `frame_sync: :manual` has no wait of its own, so it writes the wait out:
@@ -91,7 +91,8 @@ module VBlank
       #--
       # The loop's own wait, at the top of the pass, covers only a wait that would run once a pass
       # alongside it: one standing straight in the loop's body or a scene's
-      # (#recording_pass_body?). That one records nothing: it is counted instead, and
+      # (#recording_pass_body?), and not in a round of a loop written out there
+      # (#writing_out_round). Such a wait records nothing: it is counted instead, and
       # Checks::DroppedFrameSync reports the count once. Every other wait is the game's own pause
       # and is emitted as written, as is any wait where no game loop paces the program. A wait in
       # a routine that runs after each wait would never end, and is refused once every routine is

@@ -1806,7 +1806,7 @@ module VBlank
         lines = @word_lines.to_a.drop(mark.lines)
         return unless lines.any? && @ruby_compiler_stops_at_waits.zero?
         return unless @building_scene || @container_stack.any? { |block| keeps_words?(block) }
-        return unless @waits_asked > mark.waits || calls_waiting_routine?(mark.statements)
+        return unless waited_since?(mark)
 
         line = covered_word_line(lines, recorded_after(mark.statements).to_a) or return
         raise ArgumentError, "#{Messages::AuthorSource.file_and_line(line.source)}: A loop that waits for a " \
@@ -1819,6 +1819,10 @@ module VBlank
       private def stop_walk_that_waits
         raise RubyCompiler::Loops::PlayedWait if @ruby_compiler_stops_at_waits.positive?
       end
+
+      # Has a wait for a frame been asked for since +mark+ (#walk_mark), by a line or by a routine
+      # one calls?
+      def waited_since?(mark) = @waits_asked > mark.waits || calls_waiting_routine?(mark.statements)
 
       # Does a statement recorded since +mark+ call a routine that waits for a frame? A routine
       # made before the walk had its waits walked then.
@@ -3039,7 +3043,9 @@ module VBlank
         (@ruby_compiler_starts_taken_back ||= []).concat(@boot_inits.drop(mark.starts))
         give_back_locals_lent_since(mark)
         taken_back = take_round_since(mark.statements)
-        forget_later_readers(taken_back.flat_map { |statement| statement.walk.to_a })
+        nodes = taken_back.flat_map { |statement| statement.walk.to_a }
+        forget_later_readers(nodes)
+        forget_waits_in(nodes)
         forget_sprite_objects_in(taken_back)
         @declared_sprites&.slice!(mark.sprites..)
         forget_routines_hoisted_since(mark.hoisted)
@@ -3047,6 +3053,17 @@ module VBlank
         @pending_conditions.replace(mark.conditions)
         forget_present_since(mark)
         @ruby_compiler_rehearsal&.rewind(mark.rehearsed)
+      end
+
+      # Forgets each wait among +nodes+, which were taken back: what the end of the build puts at
+      # each wait has no place there.
+      private def forget_waits_in(nodes)
+        made = nodes.select { |node| %i[wait_vblank present_objects].include?(node.kind) }
+        return if made.empty?
+
+        gone = identity_set(made)
+        forget_frame_boundaries(gone)
+        @handler_droppable_waits.reject! { |boundary| gone[boundary.wait_node] }
       end
 
       # Gives back the variables that calls in a walk taken back were lent for their locals

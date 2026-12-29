@@ -315,7 +315,7 @@ module VBlank
 
         refuse_past_capacity!(node, count, settings)
         items = Array.new(count) do |at|
-          item = in_scope(block_locals(block, [at])) { block.body && value(block.body) }
+          item = in_written_out_round(block_locals(block, [at])) { block.body && value(block.body) }
           refuse_array_item!(node, item, distinct: true)
           taken(item)
         end

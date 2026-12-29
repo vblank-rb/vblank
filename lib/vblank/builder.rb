@@ -230,6 +230,7 @@ module VBlank
       @debug_halted = false
       @repeat_seq = 0          # counts repeat loops, to name each one's hidden index var
       @game_whiles = 0         # how many game `while` loops are open now
+      @written_out_rounds = [] # where each round now being written out records (#writing_out_round)
       @hidden_variables = 0    # counts the variables a picked value keeps its answer in
       @unique_names = Set.new  # variable names this build made unique (#unique_names)
       @hidden_variable_notes = []
@@ -1893,15 +1894,30 @@ module VBlank
     end
 
     # Is what is recorded now a statement straight in a game_loop's body or a scene's, which runs
-    # once a pass? Asked by #wait_vblank. A scene is also a func a `case` in the loop picks.
+    # once a pass? Asked by #wait_vblank. A scene is also a func a `case` in the loop picks. A round
+    # of a loop written out there is one of several, so it is no such statement.
     def recording_pass_body?
       container = @container_stack.last
+      return false if @written_out_rounds.any? { |round| round.equal?(container) }
       return true if container.kind == :loop
 
       container.kind == :func && container.name == @building_routine &&
         (!@building_scene.nil? || !!@scene_routines&.key?(@building_routine))
     end
     private :recording_pass_body?
+
+    # Runs the block, one round of a loop that the plain Ruby compiler goes round while building.
+    # Its rounds stand one after another where the loop is written, with no loop around them. A
+    # wait in one is kept as in a loop the game runs. +game_while+ is true for a round of a
+    # `while`, `until` or `loop`, whose waits a timer's handler keeps too.
+    def writing_out_round(game_while: false) # :nodoc:
+      @written_out_rounds.push(@container_stack.last)
+      @game_whiles += 1 if game_while
+      yield
+    ensure
+      @game_whiles -= 1 if game_while
+      @written_out_rounds.pop
+    end
 
     # Is what is recorded now inside a timer's `on_tick` block? Asked by #wait_vblank.
     def recording_tick_handler? = @container_stack.any? { |node| node.kind == :on_timer }
@@ -3912,12 +3928,19 @@ module VBlank
     def drop_frame_boundary(boundary)
       nodes = identity_set([boundary.wait_node, boundary.present_node])
       boundary.wait_node.parent.children.reject! { |node| nodes[node] }
-      @sprite_repaints.reject! { |wait_node, _| nodes[wait_node] }
-      @frame_boundaries.reject! { |wait_node| nodes[wait_node] }
-      @present_nodes.reject! { |node| nodes[node] }
+      forget_frame_boundaries(nodes)
       @dropped_handler_syncs += 1
     end
     private :drop_frame_boundary
+
+    # Takes the frame boundaries made of +nodes+, a set by identity, out of each list the finalize
+    # passes read them from.
+    def forget_frame_boundaries(nodes)
+      @sprite_repaints.reject! { |wait_node, _| nodes[wait_node] }
+      @frame_boundaries.reject! { |wait_node| nodes[wait_node] }
+      @present_nodes.reject! { |node| nodes[node] }
+    end
+    private :forget_frame_boundaries
 
     # Raises where a `wait_vblank` is in a `once_a_frame` or `each_pass` block, or in a routine one
     # calls. Both run after each wait for the screen, so a wait there runs the block again from

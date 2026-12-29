@@ -165,7 +165,7 @@ module VBlank
         refuse_not_built!(jump, "`#{jump.slice.split.first}` out of the block of `each_pair`") if jump
         made_kind(object).members.each do |member|
           given = [member, field(node, object, member)]
-          in_scope(block_locals(block, given)) { block.body && value(block.body) }
+          in_written_out_round(block_locals(block, given)) { block.body && value(block.body) }
         end
         object
       end

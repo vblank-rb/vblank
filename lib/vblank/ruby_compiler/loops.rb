@@ -449,8 +449,9 @@ module VBlank
       # Walks a known loop, its rounds made by the block, which is handed a block to call for each
       # round and stops when that answers :break. Gives what +finished+ makes of the loop's Answer:
       # the value a `break` gave, or nil. Where a jump under a played test is met, the rounds are
-      # taken back and +played+ is called instead, and its answer given.
-      def known_loop(played, finished: ->(answer) { answer.given }, forever: false)
+      # taken back and +played+ is called instead, and its answer given. +game_while+ is true for a
+      # `while`, `until` or `loop` (Builder#writing_out_round).
+      def known_loop(played, finished: ->(answer) { answer.given }, forever: false, game_while: forever)
         frame = Frame.new(played: false, depth: @played_depth)
         frame.answer.forever = forever
         mark = @builder.undo_mark
@@ -463,7 +464,11 @@ module VBlank
           # The rounds written out make the Hash of a line again each time, as a loop of the game
           # does, so a second name kept over them is watched too.
           _, _, seconds = @builder.choices.loop_rounds.walk do
-            yield(->(&body) { @builder.making_variables_for(rounds += 1) { round_of(frame, &body) } })
+            yield(lambda do |&body|
+              @builder.writing_out_round(game_while: game_while) do
+                @builder.making_variables_for(rounds += 1) { round_of(frame, &body) }
+              end
+            end)
           end
           @builder.refuse_words_in_waiting_walk!(words)
           seconds.each { |second| refuse_stale_second_name!(*second) }
@@ -524,7 +529,7 @@ module VBlank
 
           # The body runs once before the test is asked, then as the rounds of a `while`: written
           # out twice.
-          node.statements && statement(node.statements)
+          @builder.writing_out_round(game_while: true) { statement(node.statements) } if node.statements
         end
 
         counted = -> { played_while(node, stops_when) }
@@ -544,7 +549,7 @@ module VBlank
       # called where its test is one the game plays, or it goes round more than +most+ times
       # (nil for no most).
       def known_while(node, stops_when, most:, otherwise:)
-        known_loop(otherwise) do |round|
+        known_loop(otherwise, game_while: true) do |round|
           rounds = 0
           loop do
             undo = @builder.undo_mark
@@ -916,11 +921,13 @@ module VBlank
         jump = block.body && leaving_jump(block.body)
         refuse_not_built!(jump, "`#{jump.slice.split.first}` out of the block of `uniq`") if jump
         mark = @builder.statement_mark
+        waits = @builder.walk_mark
         firsts = {}
         receiver.size.times do |at|
           given = walked_item(node, receiver, at)
-          key = in_scope(block_locals(block, [given])) { block.body && value(block.body) }
+          key = in_written_out_round(block_locals(block, [given])) { block.body && value(block.body) }
           unless CoreEffects.words?(key) && !@builder.recorded_since?(mark)
+            refuse_wait_in_answered_block!(node, waits)
             refuse_not_built!(node, "`uniq` given a block that gives a value the game works out, or an object,")
           end
           firsts[key] = taken(given) unless firsts.key?(key)
@@ -954,15 +961,28 @@ module VBlank
       # It may use nothing the game works out and record nothing, since Ruby cannot ask the console.
       def answered_while_building(node, receiver, block, arguments)
         mark = @builder.statement_mark
+        waits = @builder.walk_mark
         asking = WalkedBlock.new do |*given|
-          answer = in_scope(block_locals(block, given)) { block.body ? value(block.body) : nil }
+          answer = in_written_out_round(block_locals(block, given)) { block.body ? value(block.body) : nil }
           if played?(answer) || @builder.recorded_since?(mark)
+            refuse_wait_in_answered_block!(node, waits)
             refuse_not_built!(node, "`#{node.name}` given a block that uses something the game works out,")
           end
           answer
         end
         made = Calls.apply(receiver, node.name, arguments, {}, &asking)
         made.instance_of?(Array) ? make_array(node, made) : made
+      end
+
+      # Refuses a wait for a frame since +mark+ (PerFrameVerbs#walk_mark) in the block of the call
+      # at +node+, whose answer is worked out while the game is built.
+      def refuse_wait_in_answered_block!(node, mark)
+        return unless @builder.waited_since?(mark)
+
+        raise Refused.at(place(node), "A wait for the next frame in the block of `#{node.name}`",
+                         why: "VBlank works out the answer of this `#{node.name}` when it builds the game, so its block cannot wait.",
+                         fix: "To fix this, take the wait out of the block. To wait once for each item, write an `each` " \
+                              "with the wait in it, before or after this line.")
       end
 
       # `(0...n).map { |i| ... }` of a Range that ends at a number the game works out: the Array of
@@ -1020,7 +1040,7 @@ module VBlank
         mark = @builder.statement_mark
         items = Array.new(count) do |at|
           given = receiver.instance_of?(Range) ? receiver.begin + at : walked_item(node, receiver, at)
-          item = in_scope(block_locals(block, [given])) { block.body && value(block.body) }
+          item = in_written_out_round(block_locals(block, [given])) { block.body && value(block.body) }
           refuse_array_item!(node, item, distinct: true, making: "`#{node.name}`") if node.name == :map
           taken(item)
         end
@@ -1056,13 +1076,15 @@ module VBlank
         count = receiver.size
         refuse_not_built!(node, "`#{node.name}` of more than #{MOST_ROUNDS_WRITTEN_OUT} items") if count > MOST_ROUNDS_WRITTEN_OUT
         mark = @builder.statement_mark
+        waits = @builder.walk_mark
         items = Array.new(count) do |at|
           given = receiver.instance_of?(Range) ? receiver.begin + at : walked_item(node, receiver, at)
-          item = run_block(node, own_block_at(block, node.name), [given])
+          item = @builder.writing_out_round { run_block(node, own_block_at(block, node.name), [given]) }
           refuse_array_item!(node, item, distinct: true, making: "`#{node.name}`") if node.name == :map
           taken(item)
         end
         if @builder.recorded_since?(mark)
+          refuse_wait_in_answered_block!(node, waits)
           refuse_not_built!(node, "`#{node.name}` given a block that uses something the game works out,")
         end
         case node.name
@@ -1081,7 +1103,7 @@ module VBlank
         recorded = @builder.statement_mark
         items = Array.new(receiver.size) do |at|
           given = receiver.instance_of?(Range) ? receiver.begin + at : walked_item(node, receiver, at)
-          item = in_scope(block_locals(block, [given])) { block.body && value(block.body) }
+          item = in_written_out_round(block_locals(block, [given])) { block.body && value(block.body) }
           refuse_array_item!(node, item, distinct: true, making: "`map`")
           taken(item)
         end
@@ -1110,12 +1132,15 @@ module VBlank
       # there is no cost to the game in however many items it walks.
       def group_walk(node, receiver, block)
         mark = @builder.statement_mark
+        waits = @builder.walk_mark
         groups = {}
         receiver.size.times do |at|
           given = receiver.instance_of?(Range) ? receiver.begin + at : walked_item(node, receiver, at)
-          key = in_scope(block_locals(block, [given])) { block.body && value(block.body) }
-          worked_out = played?(key) || @builder.recorded_since?(mark)
-          refuse_not_built!(node, "`group_by` given a block that gives a value the game works out") if worked_out
+          key = in_written_out_round(block_locals(block, [given])) { block.body && value(block.body) }
+          if played?(key) || @builder.recorded_since?(mark)
+            refuse_wait_in_answered_block!(node, waits)
+            refuse_not_built!(node, "`group_by` given a block that gives a value the game works out")
+          end
           (groups[key] ||= []) << taken(given)
         end
         groups.transform_values! { |items| make_array(node, items) }.tap { |made| @builder.note_hash_made_in_walk(made) }
@@ -1436,7 +1461,7 @@ module VBlank
         outer = @known_block
         @known_block = running
         catch(running.next_tag) do
-          in_scope(block_locals(block, given)) do
+          in_written_out_round(block_locals(block, given)) do
             next unless block.body
 
             # A round whose answer Ruby drops is walked as a statement: a test that ends it has no

@@ -560,6 +560,10 @@ module VBlank
         @scope_depths.pop
       end
 
+      # #in_scope for one round of a walk whose rounds are written out one after another
+      # (Builder#writing_out_round).
+      def in_written_out_round(locals, &) = @builder.writing_out_round { in_scope(locals, &) }
+
       # The locals a block takes, given +given+: its parameters, named or numbered, or `it`. A
       # block given one Array and taking two or more names takes the Array's items, as Ruby does.
       def block_locals(node, given, read_where_used: false)

@@ -496,7 +496,7 @@ module VBlank
         end
         return @builder.stop_here!("#{place(node)}: no block given (yield) (LocalJumpError)") if @own_block.nil?
 
-        run_block(node, @own_block, arguments)
+        run_yielded_round(node, @own_block, arguments)
       end
 
       # +given+, which a block cannot be handed.
@@ -513,6 +513,16 @@ module VBlank
         refuse_not_built!(node, "`block_given?` outside a method") if @own_block.equal?(NO_METHOD)
 
         !@own_block.nil?
+      end
+
+      # Runs +block+ as #run_block does, for a line of a method that yields to it. A method may
+      # yield as many times as it likes (`yield 1; yield 2` in an `each`), so a block written on its
+      # call is a round of a loop. A proc or a lambda called by name is a line of the code that
+      # calls it.
+      def run_yielded_round(node, block, arguments, keywords = {})
+        return run_block(node, block, arguments, keywords) unless block.is_a?(OwnBlock) && block.kind == :block
+
+        @builder.writing_out_round { run_block(node, block, arguments, keywords) }
       end
 
       # Runs +block+ at +node+, given +arguments+, and gives its answer.
@@ -539,7 +549,7 @@ module VBlank
         refuse_not_built!(node, "Keywords given to `#{name}`") unless keywords.empty? || (ASKED_OF_BLOCK.include?(name) && block.kind == :lambda)
         case name
         when :nil?, :! then false
-        when *ASKED_OF_BLOCK then run_block(node, block, arguments, keywords)
+        when *ASKED_OF_BLOCK then run_yielded_round(node, block, arguments, keywords)
         else refuse_not_built!(node, "`#{name}` on a method's block")
         end
       end

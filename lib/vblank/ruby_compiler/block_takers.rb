@@ -31,7 +31,7 @@ module VBlank
                         record_container drop_unneeded_item_copies recording_at_boot making_part keeping_in_part_made_every_pass
                         keeping_part recording_repeat_of_pieces record_light_shape record_row_bend record_timer_tick with_test declare_instance_routine
                         declare_routine_once repeat_in_save_routine repeat_counting_in glyph_rows_func write_picked_pose
-                        tying_timer_builds].freeze
+                        tying_timer_builds writing_out_round].freeze
 
       # The methods of handles whose block is game code the compiler
       # builds. A pool's `each` is built where the method is written (Loops::HANDLE_BLOCK_METHODS),
