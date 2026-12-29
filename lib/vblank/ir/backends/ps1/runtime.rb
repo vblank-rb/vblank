@@ -15,6 +15,7 @@ require_relative "runtime/colors"
 require_relative "runtime/collide"
 require_relative "runtime/faces"
 require_relative "runtime/place_loop"  # A place's faces drawn with the maths chip
+require_relative "runtime/place_kept"   # A run's faces, sent farthest first
 require_relative "runtime/place_pieces" # A near face cut into equal pieces
 require_relative "runtime/sound"
 require_relative "runtime/driver_timer"
@@ -115,7 +116,7 @@ module VBlank
                        count_at: nil, timer: nil, effects_cut_notes: false, disc: false,
                        channel_fades: false, camera: false, columns: false, pixelates: false,
                        gte: false,
-                       place_loop: [], place_retextures: false)
+                       place_loop: [], place_retextures: false, place_kept: nil)
             asm = R3000.new("runtime", gte: gte)
             Faces.reserve_pieces(memory) if faces
             PlacePieces.reserve(memory) if place_loop.any?(&:pieces?)
@@ -156,14 +157,14 @@ module VBlank
             # screen it starts on keeps. Its `screen` lines and scenes ask for two as tiles come up.
             emit_start(asm, sound: sound, tiles: !tiled.nil? && !tiled.crosses)
             emit_frame_begins(asm, frame_begins)
-            [asm.section, *(faces ? face_sections(memory, place_loop, place_retextures) : [])]
+            [asm.section, *(faces ? face_sections(memory, place_loop, place_retextures, place_kept) : [])]
           end
 
           # The sections of a game that fills faces, the face routines last (#sections): the
           # reciprocal table, and the maths chip's loop where the game calls it.
-          def face_sections(memory, variants, retextures)
+          def face_sections(memory, variants, retextures, kept)
             loop = []
-            loop = [PlaceLoop.section(memory, variants: variants, retextures: retextures)] unless variants.empty?
+            loop = [PlaceLoop.section(memory, variants: variants, retextures: retextures, kept: kept)] unless variants.empty?
             [Faces.reciprocals_section(Lowering::TABLES_HOLDING), *loop, Faces.section(memory)]
           end
 

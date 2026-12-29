@@ -258,6 +258,7 @@ module VBlank
             @tables = tables.to_h { |node| [node.name, node.values] }
             # A line whose shape a run keeps draws nothing; the run's `draw_place` of it does.
             @draws = program.walk.select { |node| node.kind == :draw_place && !node.in_run }
+            @kept = []
             @lines = @draws.select { |node| tables_given?(node) }
             @cut_rules = @lines.group_by(&:place).transform_values { |lines| CutRule.of(lines) }
             @resized_lists = Accesses.lists_resized_once_made(program.walk)
@@ -276,7 +277,20 @@ module VBlank
           end
 
           # Does the loop draw the `draw_place` +line+ (.slow_reasons)?
-          def takes?(line) = !line.in_run && tables_given?(line) && reasons_of(line).empty?
+          def takes?(line)
+            return false if line.keeps && !sends_faces?
+
+            !line.in_run && tables_given?(line) && reasons_of(line).empty?
+          end
+
+          # Does the loop keep the faces of the shapes a run sorts together, and send them in
+          # their order (IR::PlaceRun.send_faces_routine)? Only where it draws every such shape.
+          def sends_faces?
+            return @sends_faces if defined?(@sends_faces)
+
+            kept = @draws.select(&:keeps)
+            @sends_faces = kept.any? && kept.all? { |line| tables_given?(line) && reasons_of(line).empty? }
+          end
 
           def takes_any? = lines.any? { |line| takes?(line) }
 
@@ -353,12 +367,105 @@ module VBlank
             left, top, right, bottom = clip_within(request.clip, area)
             return if left >= right || top >= bottom
 
-            drawing_area = [left, top, right - 1, bottom - 1]
-            triangles(request.with(clip: [left, top, right, bottom])).each do |sent|
+            request = request.with(clip: [left, top, right, bottom])
+            paint(screen, request, triangles(request), [left, top, right - 1, bottom - 1])
+          end
+
+          private def paint(screen, request, sent_triangles, drawing_area)
+            sent_triangles.each do |sent|
               picture, pixels = request.pictures[sent.picture]
               @polygon_fill.paint(screen, sent.corners, drawing_area, picture, pixels,
                                   bordered: bordered?(request, sent.picture))
             end
+          end
+
+          # How the loop keeps +face+: :linked, its command written to be linked in its turn;
+          # :port, drawn at its turn by the slower way; or nil, not drawn at all. The same tests in
+          # the same order as the loop's (Runtime::PlaceLoop#emit_face): the box, then the side the
+          # face is seen from, the window, and the depth it is one piece from.
+          private def way_kept(request, face, turned, caps, cut:)
+            corners = face.points.map { |point| turned.points[point] }
+            return :port if always_clipped?(request.line, face, shape_of(request, picture_number(request, face)))
+            # A face with every corner behind the viewer leaves no marker to be drawn by: the loop
+            # passes it over (Runtime::PlaceLoop#emit_all_behind_passed_over). One always clipped
+            # names no points to be asked about, so it has its marker.
+            return if corners.all? { |corner| corner.mark == :behind }
+            return :port if cut || !corners.all? { |corner| drawable_by_chip?(corner) }
+            return unless front?(request.view, corners)
+            return if outside_window?(request.clip, corners)
+            return :linked if request.view.perspective == Nodes::FillFace::PERSPECTIVE_NONE
+
+            far_enough?(request, face, corners, turned, caps) ? :linked : :port
+          end
+
+          private def outside_window?(clip, corners)
+            left, top, right, bottom = clip
+            corners.all? { |c| c.x < left } || corners.all? { |c| c.x > right } ||
+              corners.all? { |c| c.y < top } || corners.all? { |c| c.y > bottom }
+          end
+
+          # The slot of face +number+: how far ahead the four points it takes its depth from are,
+          # a quarter of each added, as IR::PlaceDrawing works it out.
+          private def slot_of(request, number)
+            viewer = viewer_in_shape(request)
+            depth = depth_points_of(request.faces, request.line.depth_points, number).reduce(0) do |sum, point|
+              at = request.points[point * PlaceDrawing::POINT_STRIDE, PlaceDrawing::POINT_STRIDE]
+              from = at.zip(viewer.spot).map { |part, spot| Int32.sub(part, spot) }
+              Int32.add(sum, dot(from, viewer.arrows.last) >> 2)
+            end
+            DepthSlots.of(depth)
+          end
+
+          # A face kept to be sent with others': its slot (IR::DepthSlots), the run's number for
+          # its shape, and what the chip is sent for it, or nil for a face that goes to the port,
+          # which is drawn by drawing its shape again for that face alone.
+          Kept = Data.define(:slot, :thing, :face, :triangles, :request, :area)
+
+          # Keeps the faces of +request+'s shape, the run's +thing+th, for #send_faces: those the
+          # loop writes a command for, and those it leaves for the port, in the faces' order.
+          def keep_place(screen, request, thing)
+            area = screen.area || [0, 0, screen.width, screen.height]
+            left, top, right, bottom = clip_within(request.clip, area)
+            return if left >= right || top >= bottom
+
+            request = request.with(clip: [left, top, right, bottom])
+            turned = turn_points(request, viewer_in_shape(request))
+            caps = caps_of(request)
+            # The faces kept are sent under one drawing area, so those of a shape whose window
+            # cuts into it are each drawn in their turn, under the window.
+            cut = [left, top, right, bottom] != area
+            face_numbers(request).each do |number|
+              face = Face.read(request.faces, number)
+              way = way_kept(request, face, turned, caps[number], cut: cut)
+              next unless way
+
+              triangles = face_triangles(request, face, turned, caps[number]) if way == :linked
+              @kept << Kept.new(slot: slot_of(request, number), thing: thing, face: number, triangles: triangles,
+                                request: request, area: [left, top, right - 1, bottom - 1])
+            end
+          end
+
+          # The faces kept, painted farthest slot first and in the order kept within one. The
+          # block is handed the shape's number for each face that goes to the port, and draws it
+          # (#draw_place then draws that face alone).
+          def send_faces(screen)
+            kept = @kept.sort_by.with_index { |face, at| [-face.slot, at] }
+            @kept = []
+            kept.each do |face|
+              next paint(screen, face.request, face.triangles, face.area) if face.triangles
+
+              @only_face = face.face
+              yield face.thing
+              @only_face = nil
+            end
+          end
+
+          # The four points face +number+ of +faces+ (a place's table) takes its depth from: its
+          # own, or those the table +depth_points+ gives it.
+          def depth_points_of(faces, depth_points, number)
+            return Face.read(faces, number).points unless depth_points
+
+            @tables.fetch(depth_points)[number * PlaceDrawing::CORNERS, PlaceDrawing::CORNERS]
           end
 
           # The triangles the chip is sent for +request+, in order: every face of the place, or
@@ -373,6 +480,8 @@ module VBlank
 
           # The numbers of the faces a drawing draws, in order.
           def face_numbers(request)
+            return [@only_face] if @only_face
+
             every = 0...(request.faces.length / PlaceDrawing::FACE_STRIDE)
             (request.face_list&.select { |number| every.cover?(number) } || every).to_a
           end

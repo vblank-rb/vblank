@@ -17,6 +17,10 @@ module VBlank
           # perspective for each view its lines see it through, since the depths a face is one
           # piece from depend on the view; and in RAM, the points as the last drawing turned them,
           # and the light last written into lit records where the game adds light to points.
+          #
+          # Where a run sorts shapes together and the loop draws them all (PlaceFaces#sends_faces?),
+          # their faces are kept and sent by their depths (Runtime::PlaceKept) in place of the
+          # run's own drawing.
           module PlaceLoop
             # Which of Runtime::PlaceLoop's loops the lines written so far call for, or none.
             def loop_variants
@@ -28,7 +32,48 @@ module VBlank
             # changes them?
             def loop_retextures? = loop_lines.keys.any? { |line| retextures?(line) }
 
+            # Where the loop keeps a run's faces (Runtime::PlaceKept::Places), reserved the first
+            # time it is asked for; nil for a game whose runs it does not keep.
+            def loop_kept
+              return @loop_kept if defined?(@loop_kept)
+
+              @loop_kept = (reserve_kept_faces if place_faces.sends_faces?)
+            end
+
             private
+
+            # Room for the most faces a run holds (its list of keys), of the shapes with the most
+            # points.
+            def reserve_kept_faces
+              faces = @lists.fetch(PlaceRun.name_of(:keys)).capacity
+              points = place_faces.lines.select(&:keeps).map { |line| point_count(line.place) }.max
+              Runtime::PlaceKept.reserve(@memory, faces: faces, points: points)
+              Runtime::PlaceKept::Places.of(@memory, faces)
+            end
+
+            def point_count(place) = table_values(PlaceDrawing.name_of(place, :points)).length / PlaceDrawing::POINT_STRIDE
+
+            def faces_sent_by_loop?(target) = target == PlaceRun.send_faces_routine && place_faces.sends_faces?
+
+            # The faces kept, sent farthest first (Runtime::PlaceKept). Each face left to the port
+            # is drawn here by the run's own drawing of its shape, the loop told to draw that face
+            # alone, as PlaceFaces#send_faces does it for the interpreter.
+            def emit_send_faces
+              one = loop_kept.one
+              again = fresh_label("faces send")
+              done = fresh_label("faces sent")
+              call_routine("rt_place_send_begin")
+              @asm.label(again)
+              call_routine("rt_place_send_next")
+              @asm.beq(:v0, :zero, done)
+              emit_store_word(:v0, one)
+              emit_store(PlaceRun.name_of(:thing), :v1)
+              emit_call(Build.call(PlaceRun.draw_thing_routine))
+              emit_store_word(:zero, one)
+              @asm.b(again)
+              @asm.label(done)
+              call_routine("rt_place_send_end")
+            end
 
             def place_faces = (@place_faces ||= PlaceFaces.new(@program, borders: @picture_borders))
 
@@ -50,6 +95,7 @@ module VBlank
                 [PlaceDrawing.name_of(place, :draw), PlaceDrawing.name_of(place, :face_drawing),
                  *lines.select(&:from_run).flat_map { |line| line.walk.flat_map(&:callees) }]
               end
+              replaced << PlaceRun.send_faces_routine if place_faces.sends_faces?
               return @plan.called if replaced.empty?
 
               roots = [@program, *@tick_handlers.values, *@plan.row_bends.nodes]
@@ -99,8 +145,21 @@ module VBlank
               end
               emit_load_variable(variable.call(:drawing))
               emit_store_word(:v0, stack + loop::COUNT_OFFSET_BYTES)
+              emit_kept_line_numbers(line, stack) if line.keeps
               @asm.la(:a0, loop_line_label(line))
               call_routine("rt_place_draw")
+            end
+
+            # What a line that keeps its faces hands over too: the viewer's spot, for each point's
+            # depth, and the run's number for the shape, for a face drawn alone later.
+            def emit_kept_line_numbers(line, stack)
+              loop = Runtime::PlaceLoop
+              PlaceDrawing::AXES.each_with_index do |axis, i|
+                emit_load_variable(PlaceDrawing.name_of(line.place, :"viewer_#{axis}"))
+                emit_store_word(:v0, stack + loop::EYE_OFFSET_BYTES + (i * 4))
+              end
+              emit_load_variable(PlaceRun.name_of(:thing))
+              emit_store_word(:v0, stack + loop::THING_OFFSET_BYTES)
             end
 
             def loop_lines = (@loop_lines ||= {}.compare_by_identity)
@@ -128,6 +187,8 @@ module VBlank
               key = records_key(line, bits)
               made = { label: "place records #{records.length}", line: line }
               records_label = records[key] ||= made
+              # The records' measures are made for a line that cuts faces into pieces.
+              records_label[:line] = line if Runtime::PlaceLoop::Variant.of(line).pieces?
               slots = @lists.fetch(slot_list_name(line))
               raise LoweringError, "a place's slots are not words" unless slots.slot_bytes == 4
 
@@ -153,8 +214,24 @@ module VBlank
                 list: line.faces ? @lists.fetch(line.faces).address : 0,
                 listed: line.faces ? listed_records_address(line.faces) : 0,
                 turn_view: turn_view_number(line, bits),
-                **line_piece_words(line, records_label) }
-                .fetch_values(*Runtime::PlaceLoop::LINE_FIELDS)
+                **line_piece_words(line, records_label), **line_kept_words(line, packed) }
+                .fetch_values(*line_fields)
+            end
+
+            def line_fields
+              loop = Runtime::PlaceLoop
+              loop_kept ? loop::LINE_FIELDS + loop::KEPT_LINE_FIELDS : loop::LINE_FIELDS
+            end
+
+            # A line's words for keeping its faces (Runtime::PlaceLoop::KEPT_LINE_FIELDS): the
+            # labels of its points as the game has them and of the points each face takes its
+            # depth from, which #place_loop_sections makes; nought on a line that keeps none.
+            def line_kept_words(line, packed)
+              return { keeps: 0, real_points: 0, points_count: 0, face_points: 0 } unless line.keeps
+
+              real = packed[[:real, line.place]] ||= "place real points #{line.place}"
+              depth = packed[[:depth, line.place, line.depth_points]] ||= "place depth points #{packed.length}"
+              { keeps: 1, real_points: real, points_count: point_count(line.place), face_points: depth }
             end
 
             # A line's words for its light: the light floor, nought on a line not lit; and where the
@@ -279,7 +356,7 @@ module VBlank
                 asm.label(label)
                 asm.data_words(*loop_line_words(line, packed, records))
               end
-              packed.each { |(place, bits), label| emit_packed_points(asm, label, place, bits) }
+              packed.each { |key, label| emit_points_data(asm, label, key) }
               records.each_value { |made| emit_face_records(asm, made[:label], made[:line]) }
               [asm.section]
             end
@@ -291,6 +368,30 @@ module VBlank
               packed << 0 if packed.length.odd?
               asm.label("#{label} caps")
               asm.data_halves(*packed)
+            end
+
+            # The points data +key+ names: a place's packed for the chip, or, for a line that keeps
+            # its faces, its points as the game has them or those each face takes its depth from.
+            def emit_points_data(asm, label, key)
+              case key
+              in [:real, place]
+                asm.label(label)
+                asm.data_words(*table_values(PlaceDrawing.name_of(place, :points)))
+              in [:depth, place, table]
+                emit_depth_points(asm, label, place, table)
+              in [place, bits]
+                emit_packed_points(asm, label, place, bits)
+              end
+            end
+
+            # The four points each face of +place+ takes its depth from
+            # (PlaceFaces#depth_points_of), a halfword each: its place in the list of depths.
+            def emit_depth_points(asm, label, place, table)
+              faces = table_values(PlaceDrawing.name_of(place, :faces))
+              count = faces.length / PlaceDrawing::FACE_STRIDE
+              points = (0...count).flat_map { |number| place_faces.depth_points_of(faces, table, number) }
+              asm.label(label)
+              asm.data_halves(*points.map { |point| point * 4 })
             end
 
             # +place+'s points from its middle with +bits+ fraction bits, two words each as the chip

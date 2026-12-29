@@ -1695,6 +1695,7 @@ module VBlank
         def exec_call(node)
           # A call that draws faces, made for a line a drawer has taken (#exec_draw_place).
           return @place_reached = true if @calls_drawn_by_drawer&.include?(node.target)
+          return send_kept_faces if node.target == PlaceRun.send_faces_routine && @place_drawer&.sends_faces?
 
           call_func(node.target)
         end
@@ -4646,7 +4647,19 @@ module VBlank
           @place_reached = false
           node.children.each { |child| exec(child) }
           @calls_drawn_by_drawer = outer
-          @place_drawer.draw_place(@screen, place_request(node)) if @place_reached
+          return unless @place_reached
+          return @place_drawer.keep_place(@screen, place_request(node), @vars[PlaceRun.name_of(:thing)]) if node.keeps
+
+          @place_drawer.draw_place(@screen, place_request(node))
+        end
+
+        # The faces a drawer kept (PlaceFaces#keep_place), drawn in their order. A face it draws
+        # apart is drawn by the run's own drawing of its shape, run again, as its console does it.
+        private def send_kept_faces
+          @place_drawer.send_faces(@screen) do |thing|
+            @vars[PlaceRun.name_of(:thing)] = thing
+            call_func(PlaceRun.draw_thing_routine)
+          end
         end
 
         # The routines of +node+'s own that a drawer's drawing stands in for. A run's line draws a

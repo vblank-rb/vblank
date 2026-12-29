@@ -771,6 +771,7 @@ module VBlank
           def emit_call(node)
             raise LoweringError, "the routine #{node.target.inspect} is called and never declared" unless @funcs.key?(node.target)
             return emit_loop_drawing(@line_drawn_by_loop) if drawn_by_loop?(node.target)
+            return emit_send_faces if faces_sent_by_loop?(node.target)
 
             return call_routine(self.class.routine_label(node.target)) unless @held_walk
 

@@ -101,7 +101,8 @@ module VBlank
         run.variables.each { |variable| ensure_var(variable) }
         fills = []
         kinds = join_lines(lines, run, copied, held, fills)
-        declare_routine_at_finalize(IR::PlaceRun.draw_routine, run.draw_statements(kinds, fills), fast: false)
+        run.routines(kinds, fills).each { |name, statements| declare_routine_at_finalize(name, statements, fast: false) }
+        declare_routine_at_finalize(IR::PlaceRun.draw_routine, run.draw_statements, fast: false)
       end
 
       # For each line, the lists it reads that the game writes as it runs, a list of faces last:
@@ -191,7 +192,7 @@ module VBlank
                                     record_statements(line, number, fills.index(fill), sorted, run, copied))
         IR::PlaceRun::Kind.new(fill: fill, restore: restore_statements(line, sorted, run, copied, held),
                                draw: [run_drawing(line, sorted, drawing, held)],
-                               keep: face_statements_from(line, kept, held))
+                               keep: [run_keeping(line, sorted, kept, held)])
       end
 
       # The drawing at +line+ made a keeping of its shape, the +number+th way, under the same
@@ -268,13 +269,24 @@ module VBlank
       # list the game writes read from the copies in +held+. It is a `draw_place`, so a target that
       # draws places its own way draws it that way too.
       def run_drawing(line, sorted, drawing, held)
+        line_again(line, drawing, held, face_statements_from(line, drawing, held))
+      end
+
+      # The same, with the shape's faces kept by +kept+ rather than drawn. +sorted+ says where a
+      # face lies on another, for a target that keeps them its own way.
+      def run_keeping(line, sorted, kept, held)
+        line_again(line, sorted.drawing, held, face_statements_from(line, kept, held),
+                   keeps: true, depth_points: depth_point_table(sorted.shape))
+      end
+
+      def line_again(line, drawing, held, statements, **kept)
         window = IR::PlaceDrawing::CLIP_EDGES.map { |edge| Build.var_ref(drawing.clip_var(edge)) }
-        Build.draw_place(line.place, line.viewer, *face_statements_from(line, drawing, held),
+        Build.draw_place(line.place, line.viewer, *statements,
                          perspective: line.perspective, near: line.near, view_angle: line.view_angle,
                          both_sides: line.both_sides, faces: held&.faces || line.faces, window: window,
                          area: line.area, lit: line.lit, pictures: line.pictures.to_a, shading: line.shading,
                          point_lights: held&.point_lights || line.point_lights, faces_used: line.faces_used,
-                         slots: held&.slots, from_run: true)
+                         slots: held&.slots, from_run: true, **kept)
       end
 
       # The drawing of +shape+ that reads the +held+ lists, its routines made the first time.
@@ -312,6 +324,8 @@ module VBlank
         return if bases.each_with_index.all? { |base, face| base == face }
 
         name = IR::PlaceDrawing.name_of(shape.name, :depth_points)
+        return name unless (@depth_point_tables ||= Set.new).add?(name)
+
         table(name, bases.flat_map { |base| shape.corner_numbers(base) }, width: :half)
         name
       end

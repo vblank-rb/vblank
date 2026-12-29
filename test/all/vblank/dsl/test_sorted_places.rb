@@ -446,6 +446,138 @@ class TestSortedPlaces < Minitest::Test
     assert_each_row_shows_its_own_list([2], [0, 1])
   end
 
+  # The viewer stands inside the shape, so its green face is wholly behind the viewer and draws
+  # nothing, and its red face ahead is seen. The other square is near enough that the faces of the
+  # two are sorted together.
+  def test_a_face_wholly_behind_the_viewer_is_passed_over_in_a_sorted_shape
+    [true, false].each do |both_sides|
+      program = compiled_game("INSIDE") do
+        screen :bitmap, tear_free: true
+        place :shell do
+          face point(-1.0, 1.0, -1.0), point(1.0, 1.0, -1.0), point(1.0, -1.0, -1.0), point(-1.0, -1.0, -1.0), color: :green
+          face point(-1.0, 1.0, 1.0), point(1.0, 1.0, 1.0), point(1.0, -1.0, 1.0), point(-1.0, -1.0, 1.0), color: :red
+        end
+        place :blue do
+          face point(-0.2, 0.2, 0.0), point(0.2, 0.2, 0.0), point(0.2, -0.2, 0.0), point(-0.2, -0.2, 0.0), color: :blue
+        end
+        eye = viewer :eye, at: [0.3, 0.0, 0.0]
+        game_loop do
+          clear_screen :black
+          draw_place :shell, seen_by: eye, at: [0.0, 0.0, 0.0], both_sides: both_sides
+          draw_place :blue, seen_by: eye, at: [0.0, 0.5, 1.0], both_sides: both_sides
+        end
+      end
+
+      assert_equal RED, middle_of(program), "both_sides: #{both_sides}"
+    end
+  end
+
+  # Three squares near enough to be sorted face by face: blue the farthest, red in front of it
+  # and held to a window that ends a little right of the middle, and green the nearest. The
+  # window cuts red alone: green, drawn after it, shows past the window's edge.
+  def test_a_window_cuts_only_its_own_shape_among_shapes_sorted_together
+    program = compiled_game("WINDOWED") do
+      screen :bitmap, tear_free: true
+      %i[red green blue].each do |color|
+        place(color) do
+          face point(-1.0, 1.0, 0.0), point(1.0, 1.0, 0.0), point(1.0, -1.0, 0.0), point(-1.0, -1.0, 0.0), color: color
+        end
+      end
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      edge = screen_width / 2 + screen_width / 24
+      game_loop do
+        clear_screen :black
+        draw_place :green, seen_by: eye, at: [0.8, -0.4, -0.4]
+        draw_place :red, seen_by: eye, at: [0.0, 0.0, 0.0], window: [0, 0, edge, screen_height]
+        draw_place :blue, seen_by: eye, at: [-0.8, 0.0, 0.4]
+      end
+    end
+    screen = screen_of(program)
+    seen = ->(x, y) { screen.pixel((screen.width / 2) + (x * screen.width / 240), (screen.height / 2) + (y * screen.width / 240)) }
+
+    assert_equal RED, seen.call(-20, -15), "red over blue, inside its window"
+    assert_equal 0, seen.call(20, -25), "past the window, red does not show"
+    assert_equal VBlank::Testing.shown(:green), seen.call(40, 20), "green is not held to red's window"
+    assert_equal BLUE, seen.call(-45, 0)
+  end
+
+  # Twelve walls, each wider than the screen, and in front of them one group with them a floor
+  # that runs on behind the viewer. The floor is cut at the near edge and drawn last, while the
+  # walls before it are still a great deal of drawing.
+  def test_a_face_cut_at_the_near_edge_comes_after_a_long_run_of_big_faces
+    walls = Array.new(12) do |k|
+      z = (11 - k) * 0.1
+      [[-8.0, 6.0, z], [8.0, 6.0, z], [8.0, -6.0, z], [-8.0, -6.0, z]]
+    end.flatten(1)
+    faces = Array.new(12) { |k| { points: Array.new(4) { |n| (4 * k) + n }, color: k == 11 ? :red : :blue } }
+    program = compiled_game("WALLS") do
+      screen :bitmap, tear_free: true
+      place(:walls, points: walls, faces: faces)
+      place :floor do
+        face point(-1.0, -1.0, -5.0), point(-1.0, -1.0, -0.5), point(1.0, -1.0, -0.5), point(1.0, -1.0, -5.0), color: :green
+      end
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      game_loop do
+        clear_screen :black
+        draw_place :walls, seen_by: eye, at: [0.0, 0.0, 0.0]
+        draw_place :floor, seen_by: eye, at: [0.0, 0.0, 0.0], both_sides: true
+      end
+    end
+    screen = screen_of(program)
+
+    assert_equal VBlank::Testing.shown(:green), screen.pixel(screen.width / 2, screen.height * 7 / 8)
+    assert_equal RED, screen.pixel(screen.width / 2, screen.height / 4)
+  end
+
+  # Two stacks of six lit squares that reach into each other, the nearest of each, red, written
+  # fifth: a lit face is found among its line's faces too, and takes its own place in the order.
+  def test_the_faces_of_two_lit_things_are_each_sorted_by_their_own_depth
+    program = compiled_game("LIT STACK") do
+      screen :bitmap, tear_free: true
+      image :red_dot, width: 2, height: 2, data: [0x001F] * 4
+      image :blue_dot, width: 2, height: 2, data: [0x7C00] * 4
+      shading :fade, colors: [0x001F, 0x7C00, 0x0000], levels: [[2, 2, 2], [0, 1, 2]]
+      place :stack, shading: :fade do
+        pictures :red_dot, :blue_dot
+        [0.5, 0.3, 0.1, -0.1, -0.5, -0.3].each do |z|
+          face point(-1.0, 1.0, z), point(1.0, 1.0, z), point(1.0, -1.0, z), point(-1.0, -1.0, z),
+               picture: z == -0.5 ? :red_dot : :blue_dot, on_picture: [[0, 0], [2, 0], [2, 2], [0, 2]], light: 1.0
+        end
+      end
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      game_loop do
+        clear_screen :black
+        draw_place :stack, seen_by: eye, at: [0.0, 0.0, 0.0]
+        draw_place :stack, seen_by: eye, at: [2.5, 0.0, 0.0]
+      end
+    end
+
+    assert_equal RED, middle_of(program)
+  end
+
+  # Two boxes far bigger than the screen, near enough to be sorted face by face, drawn in an
+  # area: the area cuts them at each of its four edges, to the pixel.
+  def test_things_sorted_together_are_cut_at_the_edges_of_their_area
+    program = compiled_game("AREA") do
+      screen :bitmap, tear_free: true
+      place(:red) { box size: [14.0, 9.0, 0.4], color: :red }
+      place(:blue) { box size: [14.0, 9.0, 0.4], color: :blue }
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      game_loop do
+        clear_screen :black
+        inside 60, 40, 100, 80 do
+          draw_place :red, seen_by: eye, at: [0.0, 0.0, 0.4], perspective: :none
+          draw_place :blue, seen_by: eye, at: [0.2, 0.0, 0.0], perspective: :none
+        end
+      end
+    end
+    screen = screen_of(program)
+    painted = ->(x, y) { screen.pixel(x, y) != 0 }
+
+    assert_equal [false, true, true, false], [59, 60, 159, 160].map { painted.call(_1, 80) }, "left and right"
+    assert_equal [false, true, true, false], [39, 40, 119, 120].map { painted.call(110, _1) }, "top and bottom"
+  end
+
   # A run can grow without end where the game's own numbers say how many turns a loop takes.
   def test_a_run_whose_length_the_build_cannot_know_is_refused
     error = assert_raises(ArgumentError) do
@@ -1071,6 +1203,128 @@ class TestSortedPlaces < Minitest::Test
     end
 
     assert_equal RED, middle_of(program)
+  end
+
+  # A floor from behind the viewer to past the things on it, in two halves, a box sunk into it
+  # far off and a box resting on it near by, all one group, drawn nearest first. Each half is cut
+  # at the near edge and its depth lies between the boxes'. +shown+ is which are drawn, :wall a
+  # face of the floor's own place standing behind the far box; +listed+ draws the floor's faces
+  # from a list. +perspective+ :none draws them flat, which the PlayStation sends the other way
+  # from the pieces a face in perspective is cut into.
+  private def floor_game(*shown, listed: false, lit: false, perspective: nil)
+    drawn = perspective ? { perspective: perspective } : {}
+    compiled_game("FLOOR") do
+      screen :bitmap, tear_free: true
+      image :tile, width: 2, height: 2, data: [0x7FFF] * 4
+      shading :fade, colors: [0x7FFF, 0x0000], levels: [[1, 1], [0, 1]]
+      place :floor, shading: (:fade if lit) do
+        face point(-3.0, -1.0, 4.0), point(0.0, -1.0, 4.0), point(0.0, -1.0, -6.0), point(-3.0, -1.0, -6.0),
+             picture: :tile, on_picture: [[0, 0], [2, 0], [2, 2], [0, 2]], **(lit ? { light: 1.0 } : {})
+        face point(0.0, -1.0, 4.0), point(3.0, -1.0, 4.0), point(3.0, -1.0, -6.0), point(0.0, -1.0, -6.0),
+             color: :yellow, **(lit ? { light: 1.0 } : {})
+        if shown.include?(:wall)
+          face point(-2.0, 0.5, 3.0), point(0.5, 0.5, 3.0), point(0.5, -1.0, 3.0), point(-2.0, -1.0, 3.0),
+               color: :green, **(lit ? { light: 1.0 } : {})
+        end
+      end
+      place(:far) { box size: [1.0, 1.0, 1.0], color: :red, lit: false }
+      place(:near) { box size: [0.6, 0.6, 0.6], color: :blue, lit: false }
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      faces = Array.new(capacity: 3)
+      game_loop do
+        clear_screen :black
+        faces.clear
+        faces << 1 << 0
+        faces << 2 if shown.include?(:wall)
+        draw_place :near, seen_by: eye, at: [0.8, -0.7, -2.0] if shown.include?(:near)
+        if shown.include?(:floor)
+          if listed
+            draw_place :floor, seen_by: eye, faces: faces, at: [0.0, 0.0, 0.0], **drawn
+          else
+            draw_place :floor, seen_by: eye, at: [0.0, 0.0, 0.0], **drawn
+          end
+        end
+        draw_place :far, seen_by: eye, at: [-0.8, -1.0, 1.5] if shown.include?(:far)
+      end
+    end
+  end
+
+  # Where +over+ paints clear of its edges and +under+ paints nothing, +scene+ shows what +over+
+  # paints.
+  private def assert_shows(over, under, scene)
+    over = screen_of(over)
+    under = screen_of(under)
+    scene = screen_of(scene)
+    alone = (1...(over.height - 1)).to_a.product((1...(over.width - 1)).to_a).select do |y, x|
+      color = over.pixel(x, y)
+      color != 0 && (-1..1).to_a.repeated_permutation(2).all? { |dy, dx| over.pixel(x + dx, y + dy) == color && under.pixel(x + dx, y + dy) == 0 }
+    end
+
+    assert_operator alone.length, :>, 40, "enough of it shows past the other"
+    assert_empty(alone.reject { |y, x| scene.pixel(x, y) == over.pixel(x, y) }, "pixels showing something else")
+  end
+
+  # Where +over+ and +under+ both paint, clear of their edges, +scene+ shows what +over+ paints.
+  private def assert_covers(over, under, scene)
+    over = screen_of(over)
+    under = screen_of(under)
+    scene = screen_of(scene)
+    clear = lambda do |screen, x, y|
+      color = screen.pixel(x, y)
+      color != 0 && (-1..1).to_a.repeated_permutation(2).all? { |dy, dx| screen.pixel(x + dx, y + dy) == color }
+    end
+    both = (1...(over.height - 1)).to_a.product((1...(over.width - 1)).to_a)
+                                  .select { |y, x| clear.call(over, x, y) && clear.call(under, x, y) }
+
+    assert_operator both.length, :>, 40, "the two overlap enough to compare"
+    assert_empty(both.reject { |y, x| scene.pixel(x, y) == over.pixel(x, y) }, "pixels showing something else")
+  end
+
+  private def assert_floor_drawn_in_its_turn(**floor)
+    scene = floor_game(:far, :floor, :wall, :near, **floor)
+
+    assert_covers(floor_game(:floor, **floor), floor_game(:far), scene)
+    assert_covers(floor_game(:near), floor_game(:floor, **floor), scene)
+    assert_shows(floor_game(:far), floor_game(:floor, **floor), scene)
+  end
+
+  def test_a_face_cut_at_the_near_edge_is_drawn_in_its_turn
+    assert_floor_drawn_in_its_turn
+  end
+
+  def test_a_face_cut_at_the_near_edge_from_a_list_is_drawn_in_its_turn
+    assert_floor_drawn_in_its_turn(listed: true)
+  end
+
+  def test_a_lit_face_cut_at_the_near_edge_is_drawn_in_its_turn
+    assert_floor_drawn_in_its_turn(lit: true)
+  end
+
+  def test_a_face_cut_at_the_near_edge_with_no_perspective_is_drawn_in_its_turn
+    assert_floor_drawn_in_its_turn(perspective: :none)
+  end
+
+  # Four runs one after another, each a small box in front of a large one and drawn first, more
+  # faces in one pass than the room a single run is given.
+  private def four_runs(*shown)
+    compiled_game("FOUR RUNS") do
+      screen :bitmap, tear_free: true
+      place(:far) { box size: [1.2, 1.2, 1.2], color: :red, lit: false }
+      place(:near) { box size: [0.6, 0.6, 0.6], color: :blue, lit: false }
+      eye = viewer :eye, at: [0.0, 0.0, -6.0]
+      game_loop do
+        clear_screen :black
+        [-2.4, -0.8, 0.8, 2.4].each do |x|
+          draw_place :near, seen_by: eye, at: [x, 0.0, -1.0], both_sides: true if shown.include?(:near)
+          draw_place :far, seen_by: eye, at: [x, 0.0, 0.0], both_sides: true if shown.include?(:far)
+          fill_rect 0, 0, 4, 4, :black
+        end
+      end
+    end
+  end
+
+  def test_every_run_of_a_pass_is_sorted_when_there_are_several
+    assert_covers(four_runs(:near), four_runs(:far), four_runs(:near, :far))
   end
 
   def test_a_sorted_without_a_spot_is_refused

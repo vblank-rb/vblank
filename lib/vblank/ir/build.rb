@@ -240,13 +240,15 @@ module VBlank
       # draws the place its own way (see Nodes::DrawPlace).
       def draw_place(place, viewer, *body, near:, view_angle:, perspective: :none, both_sides: false, faces: nil,
                      window: nil, area: nil, lit: false, at: nil, facing: nil, pictures: nil, shading: nil,
-                     point_lights: nil, faces_used: nil, slots: nil, from_run: false)
+                     point_lights: nil, faces_used: nil, slots: nil, from_run: false, keeps: false,
+                     depth_points: nil)
         values = ->(given) { given&.map { |value| to_value_node(value) } }
         Nodes.build(:draw_place, children: body, place: place, viewer: viewer, area: area, perspective: perspective,
                                  near: near, view_angle: view_angle, both_sides: both_sides, lit: lit, faces: faces,
                                  window: values.call(window), at: values.call(at), facing: facing&.map(&values),
                                  pictures: pictures, shading: shading, point_lights: point_lights,
-                                 faces_used: faces_used, slots: slots, from_run: from_run)
+                                 faces_used: faces_used, slots: slots, from_run: from_run, keeps: keeps,
+                                 depth_points: depth_points)
       end
 
       # A game's shading: +colors+ its colours, +levels+ for each level of light, darkest first,

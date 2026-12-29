@@ -23,6 +23,15 @@ module VBlank
       # Each shift the normalising tries, biggest first: the most a depth can need is their sum.
       SHIFTS = [8, 4, 2, 1].freeze
 
+      # The slot #statements works out, as a number, for a target that sorts its own way.
+      def self.of(depth)
+        within = depth >> FIRST_SHIFT
+        return 0 if within < PER_DOUBLING
+
+        shift = within.bit_length - 1 - DOUBLING_BITS
+        (shift << DOUBLING_BITS) + (within >> shift) - PER_DOUBLING
+      end
+
       # The statements that leave in the variable +slot+ the slot of +depth+, a fraction with
       # sixteen bits (a value node). +scratch+ is a variable they work in.
       #

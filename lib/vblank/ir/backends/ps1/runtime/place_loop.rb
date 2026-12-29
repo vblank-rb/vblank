@@ -71,6 +71,12 @@ module VBlank
                          lights lights_copy light_count slot_count slots_copy measures caps
                          ratio_across ratio_down].freeze
 
+            # More words of each record on a game whose runs the loop keeps the faces of
+            # (PlaceKept): one for a line that keeps them, where its points are as the game has
+            # them, how many, and the four points each face takes its depth from, a halfword each,
+            # a point's place in the list of depths.
+            KEPT_LINE_FIELDS = %i[keeps real_points points_count face_points].freeze
+
             # A face's record (PlaceFaces#records) and its node in the drawing list: a header, the
             # picture's window, and the nine words of a textured quadrangle. A lit line's record has
             # three words of colours more, and its quadrangle is shaded: twelve words.
@@ -142,6 +148,10 @@ module VBlank
             FROM_OFFSET_BYTES = 36
             CLIP_OFFSET_BYTES = 48
             COUNT_OFFSET_BYTES = 64
+            # What a line that keeps its faces hands over too: the viewer's spot, three words, and
+            # the run's number for the shape.
+            EYE_OFFSET_BYTES = 68
+            THING_OFFSET_BYTES = 80
 
             # What the slower way keeps as it works a face out, in FILL_STACK too, and read before
             # it has rt_fill_face use it.
@@ -177,41 +187,49 @@ module VBlank
             SAVED_REGISTERS = %i[ra s0 s1 s2 s3 s4 s5 s6 s7].freeze
 
             # A loop for each way a line draws: leaving out faces seen from behind or drawing from
-            # both sides, in perspective or not, every face of the place or those of a list, and lit
-            # or not.
-            Variant = Data.define(:both_sides, :perspective, :listed, :lit) do
+            # both sides, in perspective or not, every face of the place or those of a list, lit or
+            # not, and keeping its faces to be sent in their order (PlaceKept) or not.
+            Variant = Data.define(:both_sides, :perspective, :listed, :lit, :keep) do
               def self.of(line)
                 new(both_sides: line.view.both_sides == 1,
                     perspective: line.view.perspective != Nodes::FillFace::PERSPECTIVE_NONE,
                     listed: !line.faces.nil?,
-                    lit: line.lit ? true : false)
+                    lit: line.lit ? true : false,
+                    keep: line.keeps ? true : false)
               end
 
               def suffix
                 "#{'_both' if both_sides}#{'_deep' if perspective}#{'_listed' if listed}" \
-                  "#{'_lit' if lit}"
+                  "#{'_lit' if lit}#{'_keep' if keep}"
               end
 
               # The number rt_place_draw picks the loop by.
               def code
-                (both_sides ? 1 : 0) + (perspective ? 2 : 0) + (listed ? 4 : 0) + (lit ? 8 : 0)
+                (both_sides ? 1 : 0) + (perspective ? 2 : 0) + (listed ? 4 : 0) + (lit ? 8 : 0) + (keep ? 16 : 0)
               end
 
               def record_bytes = lit ? LIT_RECORD_BYTES : RECORD_BYTES
               def node_bytes = lit ? LIT_NODE_BYTES : NODE_BYTES
-              def node_header = ((node_bytes / 4) - 1) << 24
 
-              # Are its near faces cut into equal pieces (rt_place_pieces)?
-              def pieces? = perspective
+              # From one face's node to the next: a node kept has a word more, its face's record.
+              def step_bytes = node_bytes + (keep ? 4 : 0)
+              def node_header = ((step_bytes / 4) - 1) << 24
+
+              # Where the loop goes for a face it does not send as a node.
+              def slow_label = keep ? "rt_place_slow_kept#{suffix}" : "rt_place_slow"
+
+              # Are its near faces cut into equal pieces (rt_place_pieces)? One that keeps its
+              # faces leaves them for the line that draws one alone.
+              def pieces? = perspective && !keep
             end
             VARIANTS = Ractor.make_shareable(
-              [false, true].product([false, true], [false, true], [false, true])
-                           .map { |lit, listed, deep, both| Variant.new(both, deep, listed, lit) }
+              [false, true].product([false, true], [false, true], [false, true], [false, true])
+                           .map { |keep, lit, listed, deep, both| Variant.new(both, deep, listed, lit, keep) }
             )
 
             module_function
 
-            def line_offset(field) = LINE_FIELDS.index(field) * 4
+            def line_offset(field) = (LINE_FIELDS.index(field) || (LINE_FIELDS.length + KEPT_LINE_FIELDS.index(field))) * 4
 
             def reserve(memory)
               memory.reserve_scratchpad(PLACE, BYTES)
@@ -222,17 +240,21 @@ module VBlank
 
             # The loop's routines, a section of their own after the face routines'. +variants+ is
             # which of VARIANTS the game draws with.
-            def section(memory, variants:, retextures: false)
+            def section(memory, variants:, retextures: false, kept: nil)
               asm = R3000.new("runtime place loop", gte: true)
               places = Places.new(
                 face: Memory.distance_from_scratchpad(memory[Faces::FACE]),
                 stack: Memory.distance_from_scratchpad(memory[Faces::FILL_STACK]),
                 place: Memory.distance_from_scratchpad(memory[PLACE]),
                 state: DrawList::StatePlace.for_address(memory[DrawList::STATE_BLOCK]),
-                lit: variants.any?(&:lit), retextures: retextures, pieces: variants.any?(&:pieces?)
+                lit: variants.any?(&:lit), retextures: retextures, pieces: variants.any?(&:pieces?),
+                kept: kept, memory: memory
               )
               emit_draw_routine(asm, memory, places, variants)
-              variants.each { |variant| emit_loop(asm, memory, places, variant) }
+              # The loops that keep faces come last, so the others stay close to the routines
+              # they share, in the processor's cache.
+              kept_loops, drawn_loops = variants.partition(&:keep)
+              drawn_loops.each { |variant| emit_loop(asm, memory, places, variant) }
               if variants.any?(&:listed)
                 emit_listed_records(asm, places)
                 emit_listed_turn(asm, places)
@@ -247,14 +269,17 @@ module VBlank
               emit_relight_routine(asm) if variants.any?(&:lit)
               emit_retexture_routine(asm) if retextures
               PlacePieces.emit(asm, memory, places) if places.pieces
+              kept_loops.each { |variant| emit_loop(asm, memory, places, variant) }
+              PlaceKept.emit(asm, places) if places.kept
               asm.section
             end
 
             # Where the loop's words are: distances from fp, and the drawing list's state. +lit+ is
             # whether any line draws lit, and +retextures+ whether any line's records are written
-            # with other pictures as the game runs: the code for each is in the routines only then,
-            # so that a game without it pays nothing for it.
-            Places = Data.define(:face, :stack, :place, :state, :lit, :retextures, :pieces)
+            # with other pictures as the game runs, and +kept+ where a run's faces are kept
+            # (PlaceKept::Places), or nil: the code for each is in the routines only then, so that
+            # a game without it pays nothing for it.
+            Places = Data.define(:face, :stack, :place, :state, :lit, :retextures, :pieces, :kept, :memory)
 
             # rt_place_draw: a0 = the line's record. The window, the matrix, the points, and on into
             # the loop.
@@ -269,8 +294,17 @@ module VBlank
               emit_slots_checked(asm) if places.retextures
               emit_matrix(asm, places)
               emit_points_turned(asm, places)
+              emit_keeping_line_branch(asm, places) if places.kept
               emit_drawing_set(asm, memory, places)
+              asm.label("rt_place_drawing_kept_unset") if places.kept
               emit_loop_registers(asm, places, variants)
+            end
+
+            # A line that keeps its faces draws none now, so it sets up no drawing.
+            def emit_keeping_line_branch(asm, places)
+              asm.lw(:t0, line_offset(:keeps), :s7)
+              asm.nop
+              asm.bne(:t0, :zero, "rt_place_drawing_kept_unset")
             end
 
             # A lit line of a place whose points the game adds light to has its records' colours
@@ -648,7 +682,46 @@ module VBlank
               asm.sw(:t9, face + Faces::SPANS_OFFSET_BYTES, :fp)
               emit_clip_box(asm, face, PlaceFaces::BOX)
               asm.sw(:zero, places.place + PORT_CURSOR_OFFSET_BYTES, :fp)
+              if places.kept
+                # A face drawn alone is in its place among faces sent already, which set these
+                # for the whole area. One whose window cuts into the area sets its own.
+                places.kept.emit_load_one(asm, :t4)
+                asm.beq(:t4, :zero, "rt_place_drawing_set_area")
+                emit_window_branch(asm, memory, places, cut: "rt_place_drawing_set_area")
+                asm.b("rt_place_drawing_set_done")
+                asm.label("rt_place_drawing_set_area")
+              end
+              emit_area_commands(asm, memory, bottom_right: :s1, offset: :s2)
+              asm.label("rt_place_drawing_set_done") if places.kept
+            end
 
+            # The area drawing is held to (an `inside` area, or the screen) into +registers+: left,
+            # top, right, bottom.
+            def emit_area_edges(asm, memory, registers)
+              [Paint::AREA_LEFT_OFFSET_BYTES, Paint::AREA_TOP_OFFSET_BYTES,
+               Paint::AREA_RIGHT_OFFSET_BYTES, Paint::AREA_BOTTOM_OFFSET_BYTES]
+                .zip(registers) { |edge, register| asm.lw(register, Runtime.at(memory, Paint::AREA) + edge, :gp) }
+              asm.nop # a load reaches its register an instruction late
+            end
+
+            # On to +cut+ where the line's window, held to the area (#emit_window_held), is less
+            # than the area. Changes t5 and t6.
+            def emit_window_branch(asm, memory, places, cut:)
+              [Paint::AREA_LEFT_OFFSET_BYTES, Paint::AREA_TOP_OFFSET_BYTES,
+               Paint::AREA_RIGHT_OFFSET_BYTES, Paint::AREA_BOTTOM_OFFSET_BYTES].each_with_index do |edge, i|
+                asm.lw(:t5, places.stack + CLIP_OFFSET_BYTES + (i * 4), :fp)
+                asm.lw(:t6, Runtime.at(memory, Paint::AREA) + edge, :gp)
+                asm.nop
+                asm.bne(:t5, :t6, cut)
+              end
+            end
+
+            # The drawing area and offset put in the list of commands, for the window's edges in t0
+            # to t3 (left, top, right, bottom) on the page drawn into. The two words past the
+            # first are kept in +bottom_right+ and +offset+ across the command's routine. Changes
+            # a0 and t registers.
+            def emit_area_commands(asm, memory, bottom_right:, offset:)
+              h = Console::PS1Hardware
               asm.lw(:t4, Runtime.at(memory, Paint::PAGE_Y), :gp)
               asm.nop
               asm.addu(:t5, :t1, :t4)
@@ -662,13 +735,13 @@ module VBlank
               asm.addiu(:t8, :t2, -1)
               asm.or(:t7, :t7, :t8)
               asm.lui(:t6, h::GP0_DRAWING_AREA_BOTTOM_RIGHT >> 16)
-              asm.or(:s1, :t7, :t6)
+              asm.or(bottom_right, :t7, :t6)
               asm.sll(:t8, :t4, 11)
               asm.lui(:t6, h::GP0_DRAWING_OFFSET >> 16)
-              asm.or(:s2, :t8, :t6)
+              asm.or(offset, :t8, :t6)
               DrawList.emit_command(asm, 3)
-              asm.sw(:s1, DrawList.word_offset_bytes(1), :t1)
-              asm.sw(:s2, DrawList.word_offset_bytes(2), :t1)
+              asm.sw(bottom_right, DrawList.word_offset_bytes(1), :t1)
+              asm.sw(offset, DrawList.word_offset_bytes(2), :t1)
             end
 
             # The box rt_fill_face clips to, +box+ [left, top, right, bottom] in pixels. Changes t9.
@@ -711,6 +784,7 @@ module VBlank
                   asm.la(:t0, "rt_place_#{label}#{variant.suffix}")
                   asm.sw(:t0, places.place + offset, :fp)
                 end
+                emit_one_face_only(asm, places, variant) if places.kept && !variant.keep
                 asm.j("rt_place_run#{variant.suffix}")
               end
               first, *others = variants
@@ -729,6 +803,12 @@ module VBlank
                 asm.sll(:t6, :t6, 3)
                 asm.or(:t9, :t9, :t6)
               end
+              if places.kept
+                asm.lw(:t6, line_offset(:keeps), :a0)
+                asm.nop
+                asm.sll(:t6, :t6, 4)
+                asm.or(:t9, :t9, :t6)
+              end
               others.each do |variant|
                 asm.li(:t0, variant.code)
                 asm.beq(:t9, :t0, "rt_place_go#{variant.suffix}")
@@ -738,6 +818,26 @@ module VBlank
                 asm.label("rt_place_go#{variant.suffix}")
                 go.call(variant)
               end
+            end
+
+            # Where one face is drawn alone (PlaceKept), the loop runs over its record and no
+            # other: the faces from it to the one past it, or, for a list, the list of the one
+            # word that names it.
+            def emit_one_face_only(asm, places, variant)
+              all = "rt_place_one_all#{variant.suffix}"
+              places.kept.emit_load_one(asm, :t1)
+              asm.beq(:t1, :zero, all)
+              if variant.listed
+                asm.li(:t1, places.kept.one)
+                asm.sw(:t1, places.place + RUN_END_OFFSET_BYTES, :fp)
+                asm.addiu(:t1, :t1, 4)
+                asm.sw(:t1, places.place + END_OFFSET_BYTES, :fp)
+              else
+                asm.move(:s0, :t1)
+                asm.addiu(:t1, :t1, variant.record_bytes)
+                asm.sw(:t1, places.place + END_OFFSET_BYTES, :fp)
+              end
+              asm.label(all)
             end
 
             # The window's corner at +offset+ (0 its near one, 8 its far one) with the box's bias,
@@ -754,9 +854,78 @@ module VBlank
             # One loop: a run of as many faces as the list has room for, the faces, and the list
             # sent when it has no room for more.
             def emit_loop(asm, memory, places, variant)
+              return emit_keeping_loop(asm, places, variant) if variant.keep
+
               variant.listed ? emit_listed_run(asm, places, variant) : emit_run(asm, places, variant)
               emit_face(asm, places, variant)
               emit_after_run(asm, memory, places, variant)
+            end
+
+            # The loop of a line that keeps its faces: one run, the buffer having room for every
+            # face of a run of shapes, and on to link them by their depths (rt_place_filed).
+            def emit_keeping_loop(asm, places, variant)
+              suffix = variant.suffix
+              kept = places.kept
+              asm.label("rt_place_run#{suffix}")
+              asm.lui(:t0, kept.state.high)
+              asm.lw(:s3, kept.state.at(PlaceKept::CURSOR_OFFSET_BYTES), :t0)
+              asm.li(:t1, kept.base)
+              asm.addu(:s3, :s3, :t1)
+              # The faces kept are sent under one drawing area, the run's. A shape whose window cuts
+              # into it has every face drawn in its turn instead, each under the window: with no
+              # bit of the box's mask clear, no corner passes its test.
+              emit_window_branch(asm, places.memory, places, cut: "rt_place_cut_window#{suffix}")
+              asm.b("rt_place_window_checked#{suffix}")
+              asm.label("rt_place_cut_window#{suffix}")
+              asm.li(:s6, 0xFFFF_FFFF)
+              asm.label("rt_place_window_checked#{suffix}")
+              asm.lw(:at, places.place + FAR_OFFSET_BYTES, :fp)
+              if variant.listed
+                asm.lw(:ra, places.place + RUN_END_OFFSET_BYTES, :fp)
+                asm.lw(:t2, places.place + END_OFFSET_BYTES, :fp)
+                asm.nop
+                asm.sw(:t2, places.place + LIST_RUN_END_OFFSET_BYTES, :fp)
+                asm.beq(:ra, :t2, "rt_place_filed")
+              else
+                asm.lw(:ra, places.place + END_OFFSET_BYTES, :fp)
+                asm.nop
+                asm.beq(:s0, :ra, "rt_place_filed")
+              end
+              asm.b("rt_place_face#{suffix}")
+              emit_face(asm, places, variant)
+              asm.b("rt_place_filed")
+              asm.label("rt_place_next#{suffix}")
+              emit_next_face(asm, places, variant)
+              asm.b("rt_place_filed")
+              emit_slow_kept(asm, places, variant)
+            end
+
+            # On to the next face of a run, where it has one.
+            def emit_next_face(asm, places, variant)
+              suffix = variant.suffix
+              if variant.listed
+                asm.lw(:v0, places.place + LIST_RUN_END_OFFSET_BYTES, :fp)
+                asm.nop
+                asm.bne(:ra, :v0, "rt_place_face#{suffix}")
+              else
+                asm.bne(:s0, :ra, "rt_place_face#{suffix}")
+              end
+            end
+
+            # A face that goes the slower way, of a line that keeps its faces: a marker in its
+            # place (PlaceKept), unless every corner of it is behind the viewer.
+            def emit_slow_kept(asm, places, variant)
+              asm.label(variant.slow_label)
+              emit_all_behind_passed_over(asm, places, passed: "rt_place_next#{variant.suffix}")
+              asm.lui(:t0, PlaceKept::MARKER_LENGTH << 8)
+              asm.sw(:t0, 0, :s3)
+              asm.addiu(:t0, :s0, -variant.record_bytes)
+              asm.sw(:t0, 4, :s3)
+              asm.lw(:t0, places.stack + THING_OFFSET_BYTES, :fp)
+              asm.nop
+              asm.sw(:t0, 8, :s3)
+              asm.addiu(:s3, :s3, PlaceKept::MARKER_BYTES)
+              asm.b("rt_place_next#{variant.suffix}")
             end
 
             # A run of a list's faces: as many as the list of commands has room for, from where the
@@ -861,7 +1030,7 @@ module VBlank
               asm.or(:t0, :t0, :t1)
               asm.and(:t0, :t0, :s6)
               asm.mfc2(:t1, :mac0) if culls
-              asm.bne(:t0, :zero, "rt_place_slow") { asm.addiu(:s0, :s0, variant.record_bytes) }
+              asm.bne(:t0, :zero, variant.slow_label) { asm.addiu(:s0, :s0, variant.record_bytes) }
               # The area the corners go round, above nought clockwise: the face is seen
               # (PlaceFaces#front?).
               if culls
@@ -886,9 +1055,9 @@ module VBlank
               if variant.listed
                 asm.lw(:v0, places.place + LIST_RUN_END_OFFSET_BYTES, :fp)
                 asm.nop
-                asm.bne(:ra, :v0, "rt_place_face#{suffix}") { asm.addiu(:s3, :s3, variant.node_bytes) }
+                asm.bne(:ra, :v0, "rt_place_face#{suffix}") { asm.addiu(:s3, :s3, variant.step_bytes) }
               else
-                asm.bne(:s0, :ra, "rt_place_face#{suffix}") { asm.addiu(:s3, :s3, variant.node_bytes) }
+                asm.bne(:s0, :ra, "rt_place_face#{suffix}") { asm.addiu(:s3, :s3, variant.step_bytes) }
               end
             end
 
@@ -915,7 +1084,7 @@ module VBlank
               asm.lw(:a0, 4, :a1)
               # Below nought for every corner only where each is past the depth.
               emit_all_past(asm, :a2, %i[t0 t1 a3 a0])
-              asm.bgez(:v1, "rt_place_slow")
+              asm.bgez(:v1, variant.slow_label)
             end
 
             # v1 below nought where every one of +depths+ is past +depth+. Changes a1.
@@ -930,14 +1099,14 @@ module VBlank
             # The face's node at s3, its words from the record and its corners in t2 to t5.
             def emit_node(asm, variant)
               record = ->(word) { (word * 4) - variant.record_bytes }
-              return emit_lit_node(asm, record) if variant.lit
+              return emit_lit_node(asm, variant, record) if variant.lit
 
               asm.lw(:t6, record.call(2), :s0) # the texture window
               asm.lw(:t7, record.call(3), :s0) # the command
               asm.lw(:t8, record.call(4), :s0) # corner 1's texel, and the colour table
               asm.lw(:t9, record.call(5), :s0) # corner 0's, and the page
               asm.lw(:t1, record.call(6), :s0) # corners 2's and 3's
-              asm.addiu(:t0, :s3, NODE_BYTES)
+              asm.addiu(:t0, :s3, variant.step_bytes)
               asm.or(:t0, :t0, :s1)
               asm.sw(:t0, 0, :s3)
               %i[t6 t7 t2 t8 t3 t9 t4 t1].each_with_index do |register, i|
@@ -946,11 +1115,21 @@ module VBlank
               asm.srl(:t1, :t1, 16)
               asm.sw(:t5, 36, :s3)
               asm.sw(:t1, 40, :s3)
+              emit_node_record(asm, variant) if variant.keep
+            end
+
+            # A node kept (PlaceKept) ends with a word more, its face's record's address with the
+            # top byte nought, which the chip takes as a command that does nothing.
+            def emit_node_record(asm, variant)
+              asm.addiu(:t0, :s0, -variant.record_bytes)
+              asm.sll(:t0, :t0, 8)
+              asm.srl(:t0, :t0, 8)
+              asm.sw(:t0, variant.node_bytes, :s3)
             end
 
             # A lit face's node: the same, with a colour before each corner's place, corner 1's in
             # the command word and the others in the record's last three (PlaceFaces#records).
-            def emit_lit_node(asm, record)
+            def emit_lit_node(asm, variant, record)
               asm.lw(:t6, record.call(2), :s0) # the texture window
               asm.lw(:t7, record.call(3), :s0) # the command, and corner 1's colour
               asm.lw(:t8, record.call(4), :s0) # corner 1's texel, and the colour table
@@ -959,7 +1138,7 @@ module VBlank
               asm.lw(:a2, record.call(9), :s0) # corner 2's
               asm.lw(:a3, record.call(10), :s0) # corner 3's
               asm.lw(:t1, record.call(6), :s0) # corners 2's and 3's texels
-              asm.addiu(:t0, :s3, LIT_NODE_BYTES)
+              asm.addiu(:t0, :s3, variant.step_bytes)
               asm.or(:t0, :t0, :s1)
               asm.sw(:t0, 0, :s3)
               %i[t6 t7 t2 t8 a1 t3 t9 a2 t4 t1].each_with_index do |register, i|
@@ -969,6 +1148,7 @@ module VBlank
               asm.sw(:a3, 44, :s3)
               asm.sw(:t5, 48, :s3)
               asm.sw(:t1, 52, :s3)
+              emit_node_record(asm, variant) if variant.keep
             end
 
             # The end of a run: the end of the faces, or a list with no room, which is sent (or,
@@ -1086,10 +1266,25 @@ module VBlank
             # The faces done: the list's cursor kept, the chip given back its own window, drawing
             # area and offset, rt_fill_face its clip box, and the game its registers.
             def emit_finished(asm, places)
-              h = Console::PS1Hardware
               asm.label("rt_place_finished")
               asm.lui(:t0, places.state.high)
               asm.sw(:s3, places.state.at(DrawList::CURSOR_OFFSET_BYTES), :t0)
+              if places.kept
+                # A face drawn alone is followed by faces sent after it, which count on these.
+                places.kept.emit_load_one(asm, :t0)
+                asm.bne(:t0, :zero, "rt_place_finished_one")
+              end
+              emit_chip_restored(asm, places) { asm.label("rt_place_finished_one") if places.kept }
+              asm.label("rt_place_done")
+              SAVED_REGISTERS.each_with_index { |register, i| asm.lw(register, i * 4, :sp) }
+              asm.jr(:ra) { asm.addiu(:sp, :sp, 4 * SAVED_REGISTERS.length) }
+            end
+
+            # The chip given back its own window, drawing area and offset, in the list of commands,
+            # and rt_fill_face its clip box, the block given running before that. Changes a0 and t
+            # registers.
+            def emit_chip_restored(asm, places)
+              h = Console::PS1Hardware
               DrawList.emit_command(asm, 4) { asm.lui(:a0, h::GP0_TEXTURE_WINDOW >> 16) }
               [h::GP0_DRAWING_AREA_TOP_LEFT,
                h::GP0_DRAWING_AREA_BOTTOM_RIGHT | (h::VRAM_WIDTH - 1) |
@@ -1100,10 +1295,8 @@ module VBlank
               end
               chip = places.face + Faces::CHIP_OFFSET_BYTES
               Faces::CHIP_WORDS.times { |which| asm.sw(:zero, chip + (which * 4), :fp) }
+              yield if block_given?
               emit_clip_box(asm, places.face, Faces.clip_box)
-              asm.label("rt_place_done")
-              SAVED_REGISTERS.each_with_index { |register, i| asm.lw(register, i * 4, :sp) }
-              asm.jr(:ra) { asm.addiu(:sp, :sp, 4 * SAVED_REGISTERS.length) }
             end
 
             # rt_place_turn_singly: the three points before s0 turned one at a time (RTPS), each
@@ -1343,7 +1536,8 @@ module VBlank
             # before anything of it is read: a place seen from inside has many, the floor under
             # and behind the viewer. The fast path's registers t2 to t5 still hold the four kept
             # words, and only BEHIND four times over gives BEHIND both anded and ored.
-            def emit_all_behind_passed_over(asm, places)
+            def emit_all_behind_passed_over(asm, places, passed: nil)
+              read = passed ? "rt_place_behind_read#{passed}" : "rt_place_slow_read"
               asm.and(:v0, :t2, :t3)
               asm.and(:v1, :t4, :t5)
               asm.and(:v0, :v0, :v1)
@@ -1354,11 +1548,15 @@ module VBlank
               asm.xor(:v0, :v0, :a0)
               asm.xor(:v1, :v1, :a0)
               asm.or(:v0, :v0, :v1)
-              asm.bne(:v0, :zero, "rt_place_slow_read")
-              asm.lw(:t0, places.place + NEXT_OFFSET_BYTES, :fp)
-              asm.nop
-              asm.jr(:t0)
-              asm.label("rt_place_slow_read")
+              asm.bne(:v0, :zero, read)
+              if passed
+                asm.b(passed)
+              else
+                asm.lw(:t0, places.place + NEXT_OFFSET_BYTES, :fp)
+                asm.nop
+                asm.jr(:t0)
+              end
+              asm.label(read)
             end
 
             # A face with no marked corner and one outside the box: the side test the loop makes,
@@ -1801,6 +1999,7 @@ module VBlank
 
               asm.lui(:t0, places.state.high)
               asm.sw(:s3, places.state.at(DrawList::CURSOR_OFFSET_BYTES), :t0)
+              emit_one_face_window(asm, places) if places.kept
               asm.lw(:t1, places.place + PORT_CURSOR_OFFSET_BYTES, :fp)
               asm.nop
               asm.beq(:s3, :t1, "rt_place_send_fill")
@@ -1813,6 +2012,21 @@ module VBlank
               asm.lw(:t0, places.place + RUN_OFFSET_BYTES, :fp)
               asm.sw(:t1, places.place + PORT_CURSOR_OFFSET_BYTES, :fp)
               asm.jr(:t0)
+            end
+
+            # A face drawn alone (PlaceKept) comes after faces handed over to the chip and not
+            # waited for, so its picture's window goes to the port now, and rt_fill_face finds it
+            # sent rather than waiting for the list to be drawn. Changes a0 and t registers.
+            def emit_one_face_window(asm, places)
+              places.kept.emit_load_one(asm, :t0)
+              asm.beq(:t0, :zero, "rt_place_send_not_one")
+              asm.lw(:t0, places.face + Faces::PICTURE_OFFSET_BYTES, :fp)
+              asm.nop
+              asm.lw(:a0, Faces::RECORD_WINDOW_OFFSET_BYTES, :t0)
+              asm.jal("rt_gp0_port_word")
+              asm.sw(:a0, places.face + Faces::CHIP_OFFSET_BYTES, :fp)
+              asm.b("rt_place_send_fill")
+              asm.label("rt_place_send_not_one")
             end
 
             # rt_place_cut_corner: a0 = the corner in front, a1 = the one behind. The corner where

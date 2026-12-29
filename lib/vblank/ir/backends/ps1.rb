@@ -196,6 +196,7 @@ module VBlank
                                              faces: lowering.fills_faces?, gte: lowering.draws_places?,
                                              place_loop: lowering.loop_variants,
                                              place_retextures: lowering.loop_retextures?,
+                                             place_kept: lowering.loop_kept,
                                              sound: sound, songs: songs, effects: effects,
                                              timer: timer, effects_cut_notes: IR::Tunes.effects_cut_notes?(program),
                                              music_level_at: (lowering.variables[IR::Tunes::LEVEL] if follows_level), samples: samples,

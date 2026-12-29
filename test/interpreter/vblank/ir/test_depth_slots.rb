@@ -29,4 +29,10 @@ class TestDepthSlots < Minitest::Test
   def test_the_furthest_depth_a_number_holds_is_the_last_slot
     assert_equal 2047, slot_of(VBlank::IR::Int32::MAX)
   end
+
+  def test_the_slot_worked_out_as_a_number_is_the_statements_slot
+    depths = [-WHOLE, 0, VBlank::IR::Int32::MAX, *(0..90).flat_map { |k| [(1 << (k % 31)) - 1, (1 << (k % 31)) + (k * 977)] }]
+
+    assert_equal(depths.map { |depth| slot_of(depth) }, depths.map { |depth| VBlank::IR::DepthSlots.of(depth) })
+  end
 end

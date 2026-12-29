@@ -231,7 +231,9 @@ module VBlank
               end
               emit_send(asm, state, held_back, limit_bytes(list_bytes))
               emit_kick(asm, (state if held_back))
-              emit_finish(asm, state)
+              # A list held back may still name kept faces after a finish, so it frees none.
+              kept = PlaceKept::STATE if !held_back && memory.reserved?(PlaceKept::STATE)
+              emit_finish(asm, state, (StatePlace.for_address(memory[kept]) if kept))
               emit_wait_sent(asm) if copies
             end
 
@@ -435,7 +437,11 @@ module VBlank
             # rt_draw_list_finish: everything in the lists sent, and drawn: the DMA done, then the
             # chip idle with its queue empty (Console::PS1Hardware::GPUSTAT_DRAWN). Changes only t1
             # to t3.
-            def emit_finish(asm, state)
+            #
+            # +kept+ is the state of a game's kept faces (PlaceKept). Once the DMA is done nothing
+            # sent reads them, so unless a run is being kept, the next is written from the start of
+            # their buffer, with no wait for the chip there.
+            def emit_finish(asm, state, kept = nil)
               h = Console::PS1Hardware
               asm.label("rt_draw_list_finish")
               asm.lui(:t1, state.high)
@@ -443,6 +449,7 @@ module VBlank
               asm.jal("rt_draw_list_send")
               asm.lui(:t1, h::IO >> 16)
               emit_dma_wait(asm, "rt_draw_list_finish_wait")
+              emit_kept_buffer_freed(asm, kept) if kept
               asm.lui(:t2, h::GPUSTAT_DRAWN >> 16)
               asm.label("rt_draw_list_drawn_wait")
               asm.lw(:t3, h::GP1 & 0xFFFF, :t1)
@@ -451,6 +458,17 @@ module VBlank
               asm.lui(:t1, state.high)
               asm.lw(:ra, state.at(FINISH_RETURN_OFFSET_BYTES), :t1)
               asm.jr(:ra)
+            end
+
+            # The next kept node written at the buffer's start, where no run is being kept: a run
+            # has a slot taken from its first face until it is sent. Changes t2 and t3.
+            def emit_kept_buffer_freed(asm, kept)
+              asm.lui(:t2, kept.high)
+              asm.lw(:t3, kept.at(PlaceKept::MOST_SLOT_OFFSET_BYTES), :t2)
+              asm.nop
+              asm.bne(:t3, :zero, "rt_draw_list_finish_kept_run")
+              asm.sw(:zero, kept.at(PlaceKept::CURSOR_OFFSET_BYTES), :t2)
+              asm.label("rt_draw_list_finish_kept_run")
             end
 
             # rt_draw_list_wait_sent: what has been sent is drawn, and nothing more is sent: the

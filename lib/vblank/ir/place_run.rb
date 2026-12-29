@@ -35,6 +35,19 @@ module VBlank
       CORNER_NUMBERS = Nodes::FillFace::CORNER_NUMBERS
       KEPT_WORDS_PER_FACE = MOST_KEPT_CORNERS * CORNER_NUMBERS
 
+      # The lowerings that draw a part of a run their own way, each routine of the run => the
+      # lowering's name => why. A test holds them to this list.
+      OWN_WAYS = Ractor.make_shareable(
+        {
+          send_faces: {
+            "PS1" => "The maths chip turns a group's shapes (PS1::Runtime::PlaceLoop) and each face's command is " \
+                     "linked into a list for its depth's slot and sent by the DMA (PS1::Runtime::PlaceKept). The " \
+                     "shared routine keeps each face's corners, sorts the slots and fills them by the processor, " \
+                     "which takes several times the frames for a group."
+          }
+        }
+      )
+
       # The two passes of the sort over a face's slot (IR::DepthSlots): its low bits, then its
       # high.
       LOW_BITS = 6
@@ -99,6 +112,13 @@ module VBlank
 
       # The name a routine putting a run's shapes in order takes (#order_statements).
       def self.order_routine = name_of(:order)
+
+      # The routines the run's drawing hands a shape to: one draws it whole, one keeps its faces
+      # to be sorted with others', and one then draws the faces kept (#draw_statements). A target
+      # that draws places its own way takes the last two over (PS1::PlaceFaces#sends_faces?).
+      def self.draw_thing_routine = name_of(:draw_thing)
+      def self.keep_thing_routine = name_of(:keep_thing)
+      def self.send_faces_routine = name_of(:send_faces)
 
       # The routine run before a line drawn for the +number+th viewer (#viewer_statements).
       def self.viewer_routine(number) = name_of(:"viewer_#{number}")
@@ -181,15 +201,23 @@ module VBlank
          Build.add(name(:count), 1)]
       end
 
-      # The statements of the routine that draws the run and empties it. +kinds+ are its lines'
-      # ways of drawing, by number, and +fills+ the ways faces are filled, by number.
-      def draw_statements(kinds, fills)
+      # The statements of the routine that draws the run and empties it.
+      def draw_statements
         ordered = Build.if_(Build.binop(:>, var(:things), 1), *order_statements)
         ordered.else = Build.else_(set_item(:owner, Build.int(0), 0), set_item(:thing_order, Build.int(0), 0))
         [Build.if_(Build.binop(:>, var(:things), 0),
                    ordered,
-                   *group_statements(kinds, fills),
+                   *group_statements,
                    Build.set(name(:things), 0))]
+      end
+
+      # The routines the run's drawing calls, each name => its statements. +kinds+ are its lines'
+      # ways of drawing, by number, and +fills+ the ways faces are filled, by number.
+      def routines(kinds, fills)
+        { self.class.draw_thing_routine => each_kind(kinds) { |kind| kind.restore + kind.draw },
+          self.class.keep_thing_routine => each_kind(kinds) { |kind| kind.restore + kind.keep },
+          self.class.send_faces_routine => [*sort_face_statements,
+                                            Build.repeat(var(:count), name(:at), *face_statements(fills))] }
       end
 
       # The shapes put in the order they are drawn in, thing_order: their balls scaled, those that
@@ -237,7 +265,7 @@ module VBlank
       private
 
       # Every shape, or every group, drawn in turn, in the order of thing_order.
-      def group_statements(kinds, fills)
+      def group_statements
         owner_of = ->(at) { item(:owner, item(:thing_order, at)) }
         more = Build.if_(Build.binop(:==, owner_of.call(var(:group_end)), owner_of.call(var(:first))),
                          Build.add(name(:group_end), 1))
@@ -247,15 +275,14 @@ module VBlank
 
         single = Build.if_(Build.binop(:==, var(:members), 1),
                            Build.set(name(:thing), item(:thing_order, var(:first))),
-                           *each_kind(kinds) { |kind| kind.restore + kind.draw })
+                           Build.call(self.class.draw_thing_routine))
         single.else = Build.else_(
           Build.set(name(:count), 0),
           Build.set(name(:top_word), 0),
           Build.repeat(var(:members), name(:position),
                        Build.set(name(:thing), item(:thing_order, Build.binop(:+, var(:first), var(:position)))),
-                       *each_kind(kinds) { |kind| kind.restore + kind.keep }),
-          *sort_face_statements,
-          Build.repeat(var(:count), name(:at), *face_statements(fills))
+                       Build.call(self.class.keep_thing_routine)),
+          Build.call(self.class.send_faces_routine)
         )
 
         [Build.set(name(:first), 0),
