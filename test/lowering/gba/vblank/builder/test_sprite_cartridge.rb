@@ -36,4 +36,19 @@ class TestSpriteCartridge < Minitest::Test
       assert_equal WHOLE_BLOB, shown, "pixels of #{color} on hardware"
     end
   end
+
+  def test_a_back_sprite_hidden_and_shown_leaves_nothing_behind_on_the_console
+    program = layered_blobs_program(declared: %i[green white red], stack: %i[green white red]) do |blobs, frame|
+      blobs[:green].hide if frame == 2
+      blobs[:white].hide if frame == 3
+      blobs[:green].show if frame == 4
+      blobs[:white].show if frame == 5
+    end
+    rom = ROM.assemble(GBA.new.lower(program), title: "SPRTURN", code: "BSPU", maker: "01")
+    v = assert_emulator_loads_rom(rom, frames: 20)
+    %i[red green white].each do |color|
+      shown = 240.times.sum { |x| 160.times.count { |y| v.pixel_is?(x, y, color) } }
+      assert_equal WHOLE_BLOB, shown, "pixels of #{color} on hardware"
+    end
+  end
 end

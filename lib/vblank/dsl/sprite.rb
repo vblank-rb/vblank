@@ -152,6 +152,8 @@ module VBlank
         @painted_while = painted_while
         @scene = scene
         @show_nodes = [] # every `show` written so far, so #wait_to_paint can reach them
+        @hide_nodes = [] # ...and every `hide`
+        @drawn_pose = nil # the variable of the pose last drawn, for a sprite that keeps it (#keep_drawn_pose)
         @layer = layer             # the layer it was declared in, or nil if the game names none
         @image = image             # a plain sprite draws this one image
         @poses = poses             # a faceted sprite draws poses[pose index] instead
@@ -353,6 +355,77 @@ module VBlank
         self
       end
 
+      # The statement of every `hide` and `show` written so far that puts back or saves what is
+      # under the sprite; the rest of the work stands beside it (Builder::SpritesInTurn).
+      def change_regions # :nodoc:
+        (@hide_nodes + @show_nodes).filter_map do |change|
+          change.walk.find { |node| %i[save_region restore_region].include?(node.kind) }
+        end
+      end
+
+      # The backing store holding the pixels under the sprite.
+      attr_reader :buffer # :nodoc:
+
+      # The place the sprite was last drawn at, across and down.
+      def drawn_at = [ref(@old_x), ref(@old_y)] # :nodoc:
+
+      # Keep which picture the sprite is drawn with, each time it is drawn, for a sprite that is put
+      # back as it was. The `show`s already written did not know to. Returns the variable, or nil
+      # for a sprite of one picture.
+      def keep_drawn_pose # :nodoc:
+        return unless faceted?
+
+        @drawn_pose = :"#{@painted}_pose"
+        @show_nodes.each { |shown| shown.walk.find { |node| node.kind == :save_region }.parent.add_child(drawn_pose_node) }
+        @drawn_pose
+      end
+
+      def drawn_pose_node = Build.set(@drawn_pose, pose_index_node) # :nodoc:
+
+      # The three steps that take a sprite off while one behind it changes, and put it back as it
+      # was last drawn (Builder::SpritesInTurn). The mark is a number of its own in the variable
+      # that is 1 while the sprite is on the picture.
+      def mark_node = Build.set(@painted, Build.int(TAKEN_OFF)) # :nodoc:
+
+      def take_off_marked_node # :nodoc:
+        work = @paints_by_routine ? Build.call(uncover_name) : put_back_covered
+        Build.if_(marked, work).default_source!(@source)
+      end
+
+      def put_back_marked_node # :nodoc:
+        work = @paints_by_routine ? [Build.call(cover_name)] : cover_as_drawn_nodes
+        Build.if_(marked, *work, Build.set(@painted, Build.int(1))).default_source!(@source)
+      end
+
+      # The names and bodies of the two routines that paint this sprite where and as it was last
+      # drawn: one puts back what is under it, the other saves that and draws it.
+      def uncover_routine = [uncover_name, [put_back_covered.default_source!(@source)]] # :nodoc:
+      def cover_routine = [cover_name, cover_as_drawn_nodes.each { |node| node.default_source!(@source) }] # :nodoc:
+
+      # Have the `hide` or `show` that +region+ is a statement of call those routines for its
+      # painting. A `show` notes where and as what it draws the sprite before it calls one.
+      def call_painting_beside(region) # :nodoc:
+        @paints_by_routine = true
+        holder = region.parent
+        shows = region.kind == :save_region
+        call = Build.call(shows ? cover_name : uncover_name).default_source!(@source)
+        call.parent = holder
+        at = holder.children.index { |node| node.equal?(region) }
+        return holder.children[at] = call unless shows
+
+        notes = holder.children[at + 2, 2] + holder.children.select { |node| node.kind == :set && node.var == @drawn_pose }
+        holder.children.reject! { |node| notes.any? { |note| note.equal?(node) } }
+        holder.children[at, 2] = [*notes, call]
+      end
+
+      # The test that this sprite is drawn on the picture now, with what it covered remembered.
+      def on_picture # :nodoc:
+        Build.binop(:==, ref(@painted), Build.int(1))
+      end
+
+      TAKEN_OFF = 2 # :nodoc:
+      private_constant :TAKEN_OFF
+
       # The statements #draw_initial recorded, or nil for a sprite not painted where it is declared.
       attr_reader :first_paint # :nodoc:
 
@@ -365,7 +438,7 @@ module VBlank
       end
 
       def put_back_in_front_node # :nodoc:
-        Build.if_(on_picture, *save_and_draw_nodes).default_source!(@source)
+        Build.if_(on_picture, *save_and_draw_nodes, *keep_pose_nodes).default_source!(@source)
       end
 
       private
@@ -407,7 +480,7 @@ module VBlank
 
       # What `hide` does first: put back what the sprite covered, if it is on the picture.
       def take_off_screen
-        record(take_off_picture)
+        @hide_nodes << record(take_off_picture)
       end
 
       # What `show` does: mark a hidden sprite shown, and paint it now if it may be. A scene's
@@ -428,9 +501,9 @@ module VBlank
 
       # The draw op for the sprite's image: a plain blit, or — if it has poses — a
       # blit of whichever pose it's currently facing.
-      def blit_op(x_node, y_node)
+      def blit_op(x_node, y_node, pose: nil)
         if faceted?
-          Build.blit_pose(@poses, pose_index_node, x_node, y_node, written_as: :sprite)
+          Build.blit_pose(@poses, pose || pose_index_node, x_node, y_node, written_as: :sprite)
         else
           Build.blit(@image, x_node, y_node, written_as: :sprite)
         end
@@ -444,9 +517,16 @@ module VBlank
         Build.binop(:==, ref(@active), Build.int(value))
       end
 
-      # The test that this sprite is drawn on the picture now, with what it covered remembered.
-      def on_picture
-        Build.binop(:==, ref(@painted), Build.int(1))
+      def uncover_name = Messages::MadeNames.make(:sprites_in_turn, part: "uncover_#{@painted.to_s.delete_prefix("__")}")
+      def cover_name = Messages::MadeNames.make(:sprites_in_turn, part: "cover_#{@painted.to_s.delete_prefix("__")}")
+
+      def cover_as_drawn_nodes
+        [Build.save_region(@buffer, *drawn_at), blit_op(*drawn_at, pose: @drawn_pose && ref(@drawn_pose))]
+      end
+
+      # The test that this sprite is taken off while one behind it changes.
+      def marked
+        Build.binop(:==, ref(@painted), Build.int(TAKEN_OFF))
       end
 
       # One test that every variable in +pairs+ holds its value, and +first+ too when given. A
@@ -470,8 +550,10 @@ module VBlank
 
       # Draw the sprite where it is now and mark it as on the picture.
       def paint_nodes
-        [*save_and_draw_nodes, Build.set(@painted, Build.int(1))]
+        [*save_and_draw_nodes, Build.set(@painted, Build.int(1)), *keep_pose_nodes]
       end
+
+      def keep_pose_nodes = @drawn_pose ? [drawn_pose_node] : []
 
       # Put back what the sprite covered, if it is on the picture, and mark that it no longer is.
       def take_off_picture

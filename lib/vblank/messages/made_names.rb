@@ -125,6 +125,17 @@ module VBlank
                                          words: DIGIT_WORDS),
         scene_sprites: Kind.new(spelling: "__sprites_scene_%{scene}", parts: { scene: ANY },
                                 words: ->(parts) { "moving the sprites of scene :#{parts[:scene]}" }),
+        # The routines a sprite is hidden or shown behind others with, and what they are told.
+        sprites_in_turn: Kind.new(spelling: "__sprites_in_turn_%{part}", parts: { part: PLAIN },
+                                  words: lambda do |parts|
+                                    case parts[:part]
+                                    when "take_off" then "taking sprites off to hide or show one behind them"
+                                    when "put_back" then "putting sprites back in front of one hidden or shown"
+                                    when "touch" then "finding the sprites in front of one hidden or shown"
+                                    when /\Auncover_/ then "taking one sprite off the picture"
+                                    when /\Acover_/ then "painting one sprite"
+                                    end
+                                  end),
         scene_rows_hidden_for: Kind.new(spelling: "__scene_rows_hidden_for_%{state}", parts: { state: ANY }, words: nil),
         scene_rows_hide: Kind.new(spelling: "__hide_scene_rows_%{state}", parts: { state: ANY },
                                   words: ->(_) { "hiding the sprites of a scene that went" }),

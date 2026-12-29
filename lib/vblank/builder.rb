@@ -24,6 +24,7 @@ require_relative "builder/shared_colors"
 require_relative "builder/picture_groups"
 require_relative "builder/table_groups"
 require_relative "builder/sprites"
+require_relative "builder/sprites_in_turn" # A sprite hidden or shown behind others, on a painted screen
 require_relative "builder/sprite_import"
 require_relative "builder/input"
 require_relative "builder/local_view"
@@ -109,6 +110,7 @@ module VBlank
     include PictureGroups # picture_groups (a scene's sprite pictures by room, only some of them up at a time)
     include TableGroups # table_groups (a level's tables, one group of them loaded at a time)
     include Sprites    # sprite (software + hardware, facing/frames/clip animation, hitboxes)
+    include SpritesInTurn # a sprite hidden or shown among those in front of it, on a painted screen
     include SpriteImport # sprite art adapters (sheets, Aseprite) feeding the sprite builder
     include Input      # held, pressed, players_connected, rumble
     include LocalView  # drawing_for_local_player (what only this machine's person sees, in a networked match)
@@ -882,6 +884,7 @@ module VBlank
 
       drop_waits_in_handler_funcs # before the finalize passes that fill in what follows each boundary
       finalize_scene_sprite_handover # first: it settles what each sprite waits for before it is painted
+      finalize_sprite_changes
       finalize_first_paints
       finalize_sprite_repaints
       finalize_sprite_clears

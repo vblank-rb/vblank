@@ -1,0 +1,201 @@
+# frozen_string_literal: true
+
+module VBlank
+  class Builder
+    # Sprites hidden and shown among others that overlap them, on a painted screen.
+    #--
+    # A concern of Builder. `hide` and `show` change the picture on the line that says them, not at
+    # the next frame boundary, so each is a rub-out or a paint of one sprite while the rest stand.
+    # A sprite remembers the pixels of those behind it, so one behind others cannot be rubbed out
+    # or painted by itself: its patch would go over the sprites in front, and theirs would still
+    # hold what it was, or was not, when they were painted.
+    #
+    # So the sprites in front that touch it are taken off first, front to back, and put back after,
+    # back to front. They are put back as they were last drawn, at the place and with the picture
+    # they had then: a sprite the game has moved or turned since shows it at the next boundary, as
+    # it always does.
+    #
+    # Which touch it is asked as the game runs, for two reasons. Taking a sprite off costs a
+    # restore, a save and a blit. And whatever the game painted over a sprite on this pass goes
+    # with it, which a sprite somewhere else on the screen must not lose.
+    #
+    # The work is two routines, shared by every line that hides or shows a sprite, since the code
+    # to take off and put back a sprite is large. A sprite in front that is itself hidden or shown
+    # has that code in two routines of its own, which its own lines call too. A game builds any of
+    # this only where a sprite that is hidden or shown has another in front of it.
+    #++
+    module SpritesInTurn
+      # A sprite the two routines take off and put back: +place+ is its place in the order the
+      # sprites are painted in, and +always+ whether it is in front of every sprite they are called
+      # for.
+      SpriteInFront = Data.define(:sprite, :place, :width, :height, :always)  # :nodoc:
+
+      # One `hide` or `show` in the program: its +sprite+, and the +region+ statement that puts back
+      # or saves what is under it, beside which the rest of its work stands.
+      ChangeInTurn = Data.define(:sprite, :region)  # :nodoc:
+
+      private
+
+      # Make every `hide` and `show` take its turn among the sprites in front. Runs once each
+      # sprite knows what it waits for (#finalize_scene_sprite_handover), and before anything else
+      # that paints a sprite is written, since those have to remember the picture painted.
+      def finalize_sprite_changes
+        order = sprites_back_to_front
+        changes = sprite_changes_in_turn(order)
+        return if changes.empty?
+
+        sizes = @program.walk.select { |node| node.kind == :backing_buffer }.to_h { |node| [node.name, [node.width, node.height]] }
+        in_front = sprites_taken_off(order, changes, sizes)
+        in_front.each { |each| keep_drawn_pose(each.sprite) }
+        ranked = !in_front.all?(&:always)
+        changes.each { |change| write_change_in_turn(change, sizes.fetch(change.sprite.buffer), (order.index(change.sprite) if ranked)) }
+        in_front.each { |each| share_painting(each.sprite) }
+        declare_turn_routines(in_front)
+      end
+
+      # The lines that hide or show a sprite with another in front. A line that can never do
+      # anything is left out: `start_over` writes one for each sprite, and a sprite no line hides
+      # is never shown again, nor one that never shows hidden.
+      def sprite_changes_in_turn(order)
+        states = shown_states
+        order.each_with_index.flat_map do |sprite, place|
+          next [] unless states[sprite.shown_variable] == [0, 1]
+          next [] if order.drop(place + 1).none? { |other| up_together?(sprite, other) && states[other.shown_variable].include?(1) }
+
+          sprite.change_regions.select { |region| in_program?(region) }.map { |region| ChangeInTurn.new(sprite:, region:) }
+        end
+      end
+
+      # Whether each sprite is ever hidden (0) or shown (1), by the variable that says so: what the
+      # power-on and the statements of the program set it to. A number not written in the program
+      # can be either.
+      def shown_states
+        names = @sprites.to_set(&:shown_variable)
+        sets = (@boot_inits + @program.walk.to_a).select { |node| node.kind == :set && names.include?(node.var) }
+        sets.each_with_object(names.to_h { |name| [name, []] }) do |set, states|
+          states[set.var] |= set.value.kind == :int ? [set.value.value] : [0, 1]
+        end.transform_values(&:sort)
+      end
+
+      # Can both sprites be on the picture at once? Not where each is of a scene of its own.
+      def up_together?(one, other) = one.scene.nil? || other.scene.nil? || one.scene == other.scene
+
+      def sprites_taken_off(order, changes, sizes)
+        states = shown_states
+        changed = changes.map(&:sprite).uniq
+        last = changed.map { |sprite| order.index(sprite) }.max
+        order.each_with_index.filter_map do |sprite, place|
+          next unless states[sprite.shown_variable].include?(1)
+          next unless changed.any? { |other| order.index(other) < place && up_together?(sprite, other) }
+
+          width, height = sizes.fetch(sprite.buffer)
+          SpriteInFront.new(sprite:, place:, width:, height:, always: place > last)
+        end
+      end
+
+      # A sprite with several pictures keeps which one it was last drawn with, wherever it is drawn.
+      def keep_drawn_pose(sprite)
+        painted = sprite.keep_drawn_pose or return
+
+        ensure_var(painted)
+        insert_beside(sprite.first_paint.last, 1, [sprite.drawn_pose_node]) if sprite.first_paint
+      end
+
+      # The names of the routines and of what they are told: the edges of the part of the picture
+      # that changes, and the place in the order of the sprite that changes it. TOUCH is told the
+      # edges of one sprite in front.
+      TAKE_OFF, PUT_BACK, TOUCH, TOUCHED, PLACE = %i[take_off put_back touch touched place].map do |part|
+        Messages::MadeNames.make(:sprites_in_turn, part: part)
+      end
+      LEFT, TOP, RIGHT, BOTTOM = %i[left top right bottom].map { |edge| Messages::MadeNames.make(:sprites_in_turn, part: edge) }
+      EDGES = [LEFT, TOP, RIGHT, BOTTOM].freeze
+      SPRITE_EDGES = %i[left top right bottom].map { |edge| Messages::MadeNames.make(:sprites_in_turn, part: :"sprite_#{edge}") }.freeze
+
+      def declare_turn_routines(in_front)
+        EDGES.each { |name| ensure_var(name) }
+        ensure_var(PLACE) unless in_front.all?(&:always)
+        marks = in_front.one? ? [mark_if_touched(in_front.first)] : marks_of_several(in_front)
+        sprites = in_front.map(&:sprite)
+        declare_turn_routine(TAKE_OFF, marks + sprites.reverse.map(&:take_off_marked_node))
+        declare_turn_routine(PUT_BACK, sprites.map(&:put_back_marked_node))
+      end
+
+      # Where some of the game's painting is held to an area, a line in it can call the routines,
+      # and a sprite in front that reaches out of the area still has to come off whole.
+      def declare_turn_routine(name, nodes)
+        nodes = [Build.inside(0, 0, *console.screen_size, *nodes)] if paints_inside_area?
+        declare_made_routine(name, nodes)
+      end
+
+      def declare_made_routine(name, nodes)
+        @functions[name] = proc {}
+        push_container(Build.func(name)) { nodes.each { |node| record(node) } }
+      end
+
+      def paints_inside_area? = @program.walk.any? { |node| node.kind == :inside }
+
+      # Give the painting of +sprite+ two routines of its own, and have each line that hides or
+      # shows it call them. Not where some painting is held to an area: a line in it paints only
+      # the part inside, and the routine is called from outside it too.
+      def share_painting(sprite)
+        regions = sprite.change_regions.select { |region| in_program?(region) }
+        return if regions.empty? || paints_inside_area?
+
+        declare_made_routine(*sprite.uncover_routine)
+        declare_made_routine(*sprite.cover_routine)
+        regions.each { |region| sprite.call_painting_beside(region) }
+      end
+
+      # Mark the one sprite in front to be taken off if it is on the picture and touches the part
+      # that changes.
+      def mark_if_touched(each)
+        left, top, right, bottom = edges_of(each)
+        Build.if_(all_of(each.sprite.on_picture, touching(left, top, right, bottom)), each.sprite.mark_node)
+      end
+
+      # The same for several, back to front. The part that changes grows by each one marked, for a
+      # sprite further in front that touches only that one: its patch holds that one's pixels. The
+      # test and the growing are one routine, told the edges of a sprite and answering in TOUCHED.
+      def marks_of_several(in_front)
+        [*SPRITE_EDGES, TOUCHED].each { |name| ensure_var(name) }
+        edges = SPRITE_EDGES.map { |name| Build.var_ref(name) }
+        growing = EDGES.zip(edges, %i[< < > >]).map do |part, edge, way|
+          Build.if_(Build.binop(way, edge, Build.var_ref(part)), Build.set(part, edge.copy))
+        end
+        declare_made_routine(TOUCH, [Build.set(TOUCHED, Build.int(0)),
+                                     Build.if_(touching(*edges.map(&:copy)), Build.set(TOUCHED, Build.int(1)), *growing)])
+        in_front.map do |each|
+          tests = [each.sprite.on_picture, *(Build.binop(:<, Build.var_ref(PLACE), Build.int(each.place)) unless each.always)]
+          Build.if_(all_of(*tests), *SPRITE_EDGES.zip(edges_of(each)).map { |name, edge| Build.set(name, edge) }, Build.call(TOUCH),
+                    Build.if_(Build.binop(:==, Build.var_ref(TOUCHED), Build.int(1)), each.sprite.mark_node))
+        end
+      end
+
+      def edges_of(each)
+        left, top = each.sprite.drawn_at
+        [left, top, past(left, each.width), past(top, each.height)]
+      end
+
+      # The test that a box with these edges and the part that changes share a pixel.
+      def touching(left, top, right, bottom)
+        all_of(Build.binop(:<, left, Build.var_ref(RIGHT)), Build.binop(:<, top, Build.var_ref(BOTTOM)),
+               Build.binop(:>, right, Build.var_ref(LEFT)), Build.binop(:>, bottom, Build.var_ref(TOP)))
+      end
+
+      def all_of(*tests) = tests.reduce { |all, test| Build.binop(:and, all, test) }
+
+      def past(at, size) = Build.binop(:+, at.copy, Build.int(size))
+
+      # Put the calls round the work of one `hide` or `show`: told the part of the picture it
+      # changes, the sprites in front are taken off before it and put back after.
+      def write_change_in_turn(change, size, place)
+        region = change.region
+        told = [Build.set(LEFT, region.x.copy), Build.set(TOP, region.y.copy),
+                Build.set(RIGHT, past(region.x, size[0])), Build.set(BOTTOM, past(region.y, size[1]))]
+        told << Build.set(PLACE, Build.int(place)) if place
+        insert_beside(region.parent.children.last, 1, [Build.call(PUT_BACK)])
+        insert_beside(region, 0, [*told, Build.call(TAKE_OFF)])
+      end
+    end
+  end
+end
