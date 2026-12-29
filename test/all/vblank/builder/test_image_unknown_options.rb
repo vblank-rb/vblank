@@ -32,7 +32,7 @@ class TestImageUnknownOptions < Minitest::Test
   # `see_through:`, so one list of every option there is would let it pass here.
   def test_a_picture_given_flat_data_refuses_an_option_of_another_kind_of_picture
     error = assert_raises(ArgumentError) do
-      VBlank.build("REPRO", console: :gba, consoles: %i[gba]) do
+      VBlank.build("REPRO", console: :gba, consoles: %i[gba], err: nil, out: nil) do
         screen :bitmap
         image :dot, width: 2, height: 1, data: [0x7C1F, 0x001F], see_through: true
         blit :dot, 10, 10
