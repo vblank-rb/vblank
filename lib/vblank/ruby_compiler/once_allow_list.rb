@@ -26,7 +26,7 @@ module VBlank
     # - reading and setting the instance variables of an object the once made (its `initialize`, and the
     #   methods called on it), and reading those of a frozen object;
     # - `new` of a game class whose `initialize` is on the list, a Struct or Data made, an Array, Hash or
-    #   String made;
+    #   String made, or a Set of numbers, names and Strings;
     # - a short list of Ruby's own methods (CORE) that make a new value from their receiver and arguments
     #   and change nothing but what the once made, with blocks that are on the list too;
     # - a method of the game's handed a block, which it may `yield` to and ask about with `block_given?`, and
@@ -38,7 +38,8 @@ module VBlank
     # class variable, reading what may change (an object setup made and has not frozen), `yield` in
     # the once's own code, `send`, `define_method`, `rescue`, an Enumerator kept or walked a step at
     # a time, Random (the list does not follow its numbers; a `Random` in per-frame code is the
-    # game's own random numbers, see StandIns), Set, and every method this cannot follow to one
+    # game's own random numbers, see StandIns), asking a Set anything, and every method this cannot
+    # follow to one
     # `def` of the game's or one entry of CORE. It can refuse too much; it cannot let
     # through what changes or reads a place another line can see.
     #
@@ -684,6 +685,8 @@ module VBlank
         pack_lookup = found.owner == DSL::DataPack && name == :[]
         return pack_slot_lookup(name, positional, keywords, block) if pack_lookup
 
+        return set_of(positional, keywords, block) if name == :[] && Set.equal?(receiver.object) && ruby_own?(found)
+
         field = member_field(found, name)
         return core_call(found, receiver, name, positional, keywords, block, frame) unless field
 
@@ -922,12 +925,24 @@ module VBlank
               keywords.values.all? { |each| plain?(each) } && positional.size <= (block ? 1 : 2) &&
               positional.first(1).all? { |each| kind_of(each) == Integer }
           return of(Array, :made, block ? own_block(block, frame, [of(Integer)]) : positional[1])
+        elsif rubys && simple && kind == Set && init.owner == Set && positional.size <= 1 && positional.all? { |each| plain_list?(each) }
+          return of(Set, :made)
         elsif !(rubys && simple && (kind == Hash && init.owner == Hash && positional.all? { |each| plain?(each) } ||
                                     init.owner == BasicObject && positional.empty?))
           disallow!("makes #{kind}, which this reading cannot follow")
         end
         made
       end
+
+      # `Set[1, 2]`, of items a Set can compare without a line of the game's.
+      def set_of(items, keywords, block)
+        @made_kinds << Set
+        keywords.empty? && block.nil? && items.all? { |each| plain?(each) } or disallow!("makes a Set of what may compare itself its own way")
+        of(Set, :made)
+      end
+
+      # Is +type+ an Array whose items a Set can compare without a line of the game's?
+      def plain_list?(type) = kind_of(type) == Array && (type.item.nil? || plain?(type.item))
 
       # Is the `new` of +kind+ Ruby's own, or the compiler's stand-in for it that takes an Array's
       # settings off? From Ruby 4.1 Array and Hash have a `new` of their own in C, which is
@@ -936,7 +951,7 @@ module VBlank
         found = new_of(kind)
         return true if [Class, ArraySettings::TakenOff].include?(found.owner)
 
-        found.owner.equal?(kind.singleton_class) && [Array, Hash].include?(kind) && ruby_own?(found)
+        found.owner.equal?(kind.singleton_class) && [Array, Hash, Set].include?(kind) && ruby_own?(found)
       end
 
       # The `new` a call on +kind+ reaches, found without calling it: which method that is, is what this reads.

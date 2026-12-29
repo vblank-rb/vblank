@@ -74,7 +74,13 @@ module VBlank
         # Objects whose `initialize` the watched code ran: the game has no hold on them yet, so a
         # room's class does not make them played.
         @made_here = {}.compare_by_identity
+        @older = {}.compare_by_identity
       end
+
+      # What the methods and blocks this run entered read that was there before it, each once
+      # (Places#note_once_made): what the constants, globals and class variables they name hold, and
+      # the instance variables of the game block and of a class.
+      def older = @older.keys
 
       # What +node+ reads (Reads): every local, instance variable, constant, global and class
       # variable its tree names.
@@ -224,13 +230,21 @@ module VBlank
         reads.read_fields.each { |name| note_read!(receiver, name) } unless point.event == :call && point.method_id == :initialize
 
         roots = reads.looked_up.filter_map { |written| SetupWatch.looked_up_root(binding, written) }
+        note_older(roots)
         reads.locals.each { |name| roots << [binding.local_variable_get(name), [name]] if binding.local_variable_defined?(name) }
-        reads.fields.each { |name| roots << [Places.field_start(receiver, name), [name]] }
+        fields = reads.fields.map { |name| [Places.field_start(receiver, name), [name]] }
+        # The once was handed any other object that was there before, and the walk from that goes on
+        # to its fields. The builder is never walked (Places#reach), and a class is reached from any
+        # object of its own.
+        note_older(fields) if Builder === receiver || Module === receiver # rubocop:disable Style/CaseEquality -- any object, a BasicObject too
+        roots.concat(fields)
         reached = @places.reach(roots)
         @places.note_once_reach(reached, @place)
         found = @places.played_in(reached, fresh: @made_here)
         raise Once::ReachesPlayed, "reaches #{found}, which the game changes as it plays" if found
       end
+
+      def note_older(roots) = roots.each { |object, _path| @older[object] = true }
 
       # Does a second check of this method or block on +receiver+ find what the first one did?
       def same_check_again?(receiver, reads, binding)

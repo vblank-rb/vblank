@@ -10151,6 +10151,178 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # What a scene's `||=` or `once` makes is the scene's, with what its `initialize` made.
+
+  def test_start_over_puts_back_a_struct_made_in_the_initialize_of_an_object_a_scene_keeps
+    agrees("@play ||= an object that makes a Struct, start_over on the third pass", reads: %i[out], passes: 8) do
+      out = 0
+      passes = 0
+      mode = :play
+      scene :play do
+        @play ||= AnswerPointKeeper.new
+        @play.point.x += 1
+        @play.point.y += @play.point.x
+        passes += 1
+        out = (@play.point.x * 100) + @play.point.y
+        start_over :play if passes == 3
+      end
+      game_loop { call mode }
+    end
+  end
+
+  def test_start_over_puts_back_an_object_whose_initialize_makes_a_set
+    agrees("@play ||= an object that makes a Set, start_over on the third pass", reads: %i[out], passes: 8) do
+      out = 0
+      passes = 0
+      mode = :play
+      scene :play do
+        @play ||= AnswerSetKeeper.new
+        passes += 1
+        @play.hits += passes
+        out = @play.hits
+        start_over :play if passes == 3
+      end
+      game_loop { call mode }
+    end
+  end
+
+  # No line of a game changes a Set on the console, with a part put back or without.
+  def test_start_over_with_a_set_the_game_adds_to_is_refused
+    refused("@play.lucky.add", /`add` on Set/) do
+      passes = 0
+      mode = :play
+      scene :play do
+        @play ||= AnswerSetKeeper.new
+        passes += 1
+        @play.lucky.add(passes)
+        start_over :play if passes == 3
+      end
+      game_loop { call mode }
+    end
+  end
+
+  def test_start_over_puts_back_objects_with_a_struct_and_a_set_held_by_locals_of_a_part
+    agrees("play = an object that makes a Struct, start_over on the third pass", reads: %i[out], passes: 8) do
+      out = 0
+      passes = 0
+      part :play
+      play = AnswerPointKeeper.new
+      sets = AnswerSetKeeper.new
+      game_loop do
+        play.point.x += 1
+        sets.hits += 2
+        passes += 1
+        out = (play.point.x * 100) + sets.hits
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  def test_start_over_puts_back_what_a_once_of_a_scene_made
+    agrees("play = once { an object that makes a Struct }", reads: %i[out], passes: 8) do
+      out = 0
+      passes = 0
+      mode = :play
+      scene :play do
+        play = once { AnswerPointKeeper.new }
+        play.point.x += 1
+        passes += 1
+        out = play.point.x
+        start_over :play if passes == 3 || passes == 5
+      end
+      game_loop { call mode }
+    end
+  end
+
+  def test_start_over_puts_back_objects_arrays_and_later_objects_of_what_a_scene_keeps
+    agrees("@play ||= an object of objects", reads: %i[out], passes: 8) do
+      out = 0
+      passes = 0
+      mode = :play
+      scene :play do
+        @play ||= AnswerNestKeeper.new(3)
+        @play.keeper.point.y += 1
+        @play.items[1] += 10
+        @play.spare.point.x += 100
+        passes += 1
+        out = (@play.spare.point.x * 100) + (@play.items[1] * 10) + @play.keeper.point.y
+        start_over :play if passes == 3
+      end
+      game_loop { call mode }
+    end
+  end
+
+  # Only the scene named goes back, and what the game loop itself keeps is in no scene.
+  def test_start_over_leaves_what_another_scene_and_the_game_loop_keep
+    agrees("two scenes and the loop keep an object each", reads: %i[out other kept], passes: 9) do
+      out = other = kept = 0
+      passes = 0
+      mode = :play
+      scene :play do
+        @play ||= AnswerPointKeeper.new
+        @play.point.x += 1
+        out = @play.point.x
+        start_over :play if passes == 5
+        mode = :rest
+      end
+      scene :rest do
+        @rest ||= AnswerPointKeeper.new
+        @rest.point.x += 1
+        other = @rest.point.x
+        mode = :play
+      end
+      game_loop do
+        @kept ||= AnswerPointKeeper.new
+        @kept.point.x += 1
+        kept = @kept.point.x
+        passes += 1
+        call mode
+      end
+    end
+  end
+
+  # Either scene can be the one that makes it, so which one it goes back with cannot be told.
+  def test_start_over_with_an_object_two_scenes_make_is_refused
+    refused("@play ||= in two scenes", /where setup makes a field the game changes \(`x`\)/) do
+      passes = 0
+      mode = :one
+      scene :one do
+        @play ||= AnswerPointKeeper.new
+        @play.point.x += 1
+        mode = :two
+      end
+      scene :two do
+        @play ||= AnswerPointKeeper.new
+        passes += 1
+        start_over :one if passes == 2
+        mode = :one
+      end
+      game_loop { call mode }
+    end
+  end
+
+  # Ruby makes a new object for the one scene, and the other goes on with the old one.
+  def test_start_over_with_an_object_another_scene_keeps_too_is_refused
+    refused("@held ||= a holder of @play", /`start_over` or `keep part:` in a game/) do
+      out = 0
+      passes = 0
+      mode = :one
+      scene :one do
+        @play ||= AnswerPointKeeper.new
+        @play.point.x += 1
+        passes += 1
+        start_over :one if passes == 2
+        mode = :two
+      end
+      scene :two do
+        @held ||= AnswerHolder.new(@play)
+        out = @held.held.point.x
+        mode = :one
+      end
+      game_loop { call mode }
+    end
+  end
+
   def test_start_over_puts_back_an_array_of_a_worked_out_draw
     agrees("part; row = [rand + 1, 5]; row[0] += 1; start_over", reads: %i[a], passes: 4) do
       part :play

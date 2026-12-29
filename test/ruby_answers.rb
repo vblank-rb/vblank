@@ -217,7 +217,7 @@ module RubyAnswers
     # whose `initialize` ran while it was made) are its own, as are the Arrays only they hold. What they held as
     # `initialize` left them is kept for `start_over`.
     def scene(name, *given, **settings, &body)
-      return @funcs[name] = body unless name.is_a?(Class)
+      return (@scene_bodies ||= {})[name] = @funcs[name] = body unless name.is_a?(Class)
 
       created = []
       outer = @created_into
@@ -277,7 +277,11 @@ module RubyAnswers
     # what that block made in it: the instance variables of each object made, and the Arrays only
     # those hold, all as they were when setup ended. An object that something
     # else reaches, or that the game handed in, is left alone.
+    #
+    # A scene written as a block forgets what a `||=` or a `once` in it made, so Ruby makes each
+    # again on the next pass that reaches its line.
     def start_over(*names)
+      names.each { |name| forget_made_in_scene(@scene_bodies[name]) if @scene_bodies&.key?(name) }
       names.each { |name| remake_scene(name) unless name.is_a?(Symbol) }
       names.grep(Symbol).each { |name| @part_scenes&.fetch(name, nil)&.each { |scene| remake_scene(scene) } }
       names.grep(Symbol).each { |name| put_part_locals_back(name) }
@@ -288,6 +292,18 @@ module RubyAnswers
         object.replace(state.fetch(:items)) if state.key?(:items)
         object.each_pair.map(&:first).zip(state.fetch(:members)) { |member, value| object[member] = value } if state.key?(:members)
       end
+    end
+
+    private def forget_made_in_scene(body)
+      found = VBlank::RubyCompiler::Source.tree_of(body)
+      queue = [found.node]
+      until queue.empty?
+        node = queue.shift
+        remove_instance_variable(node.name) if node.is_a?(Prism::InstanceVariableOrWriteNode) && instance_variable_defined?(node.name)
+        queue.concat(node.compact_child_nodes)
+      end
+      lines = found.node.location.start_line..found.node.location.end_line
+      @once&.delete_if { |(file, line, *), _made| file == found.file && lines.cover?(line) }
     end
 
     # What a scene made (+created+: the objects whose

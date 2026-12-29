@@ -55,6 +55,14 @@ local, is made as the game plays (below): Ruby changes it on the pass the once f
 lines before it on that pass read it as it was (Places#changed_part compares what every object
 setup's locals reach holds before and after, and each local is compared with what it held).
 
+## Which part it goes back with
+
+What a `once` or a `||=` of the game block's own makes belongs to the scene and the parts its line is in, as what a line
+there declares does. `start_over :red_field` puts back the fields the game changes, of it and of every object it holds that
+the same line made (Places#note_once_part). What it was handed (a constant's Struct, an object of setup's) was there
+before, so it is not the scene's and the build refuses to put it back (Places#note_once_made, SetupWatch#older). A
+part that lines in two scenes give is refused too, since either can be the one that makes it.
+
 ## A played value reached from a `once`
 
 Ruby runs a `once` block on the pass it is first reached, and setup runs it while building. The

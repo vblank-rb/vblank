@@ -187,7 +187,9 @@ module VBlank
       # Ruby's own constants have no file, or a `<internal:...>` one.
       # Windows Ruby gives its binary with backslashes, so the path is put in Ruby's own form first.
       def self.game_file?(path)
-        return false unless path && File.absolute_path?(path)
+        # A game run as `ruby game.rb` has its constants defined in `game.rb`, a path from the
+        # folder it is run in.
+        return false unless path && (File.absolute_path?(path) || File.file?(path))
 
         full = File.expand_path(path)
         !full.start_with?(RUBY_FOLDER) && full != RUBY_BINARY

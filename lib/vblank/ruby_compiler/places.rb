@@ -494,6 +494,11 @@ module VBlank
         @unplaceable = []
         @routine_calls = {}.compare_by_identity
         @once_reached = {}.compare_by_identity
+        @once_made = {}.compare_by_identity
+        @once_parts = {}.compare_by_identity
+        @once_parts_asked = []
+        @structs_asked = {}.compare_by_identity
+        @structs_placed = []
         @unreached_reads = {}
         @played_field_names = known.each_with_object(Set.new) { |key, names| names << key.name if FieldKey === key }
         @owned_fields = {}
@@ -1719,6 +1724,7 @@ module VBlank
       # told by which object each is, and never by the name a local or field gives it.
       def field_part_owners(key, object, name, place)
         owners = @builder.scene_object_owners[object] and return owners
+        return once_part_owners(object, place) { field_unplaced(object, name) } if once_part_of(object)
 
         # The local of the game block that holds the object, whatever locals of other blocks (a constructor's parameters)
         # hold it, or share a name with a local of the game block.
@@ -1727,8 +1733,17 @@ module VBlank
         return @builder.setup_made_part_owners(maker || holders.first, place) if maker || holders.size == 1
 
         root = owning_root(object)
-        return root_part_owners(root, place, array: false) if root
+        if root && !root.once
+          @structs_placed << [object, name, place] if root.local && object.is_a?(Struct)
+          return root_part_owners(root, place, array: false)
+        end
 
+        @builder.note_unplaced_part(place, field_unplaced(object, name))
+        []
+      end
+
+      # Why the part of the field +name+ of +object+ cannot be told (SetupParts::Unknown).
+      def field_unplaced(object, name)
         kept_in = slot_keeping(object)
         words = kept_in ? "where the game changes a field (`#{name}`), of an object kept in #{kept_in}" : "where setup makes a field the game changes (`#{name}`)"
         fix = if kept_in
@@ -1737,13 +1752,93 @@ module VBlank
               else
                 "To fix this, keep the object in one local of the game block."
               end
-        @builder.note_unplaced_part(place, SetupParts::Unknown.new(words: words, fix: fix))
-        []
+        SetupParts::Unknown.new(words: words, fix: fix)
       end
 
-      # The one thing that holds an object and made it: a scene object, or a local of the game block, which holds objects
-      # it reaches by their fields. Nil where none does or where more than one reaches the object.
-      OwningRoot = Data.define(:object, :scene, :local)
+      # An object that a `||=` or a `once` of the game block's own made while building (Once):
+      # +owners+ are the parts and the scene its line is in, nil where lines in different ones give
+      # it.
+      OncePart = Data.define(:object, :owners)
+
+      # A place the game changes in +part+ (a OncePart) or an object it holds, met at +place+, and
+      # the +unknown+ to refuse it with, made only when it is wanted.
+      OncePartAsked = Data.define(:part, :place, :unknown)
+
+      # Notes what the once that gave +made+ made: every object +made+ is or holds that was not
+      # there before. What was there is in +before+ (#reach), or reached from one of +older+: what
+      # its methods read (SetupWatch#older). A once only makes new things out of what it reads
+      # (OnceAllowList), so nothing else was.
+      def note_once_made(made, before, older)
+        return if unchanging?(made)
+
+        there = older.empty? ? before : before.merge(reach_uncached(older.map { |object| [object, []] }, copy: false))
+        reach_uncached([[made, []]], copy: false) { |object| there.key?(object) }.each_key { |object| @once_made[object] = true }
+      end
+
+      # Notes +made+, which a once of the game block's own made on a line of the parts and scene
+      # +owners+, as a part that goes back with those. An object that was there before is no part of
+      # theirs.
+      def note_once_part(made, owners)
+        return unless @once_made.key?(made) && (made.is_a?(Array) || game_part?(made))
+
+        @once_parts[made] = OncePart.new(object: made, owners: owners)
+        @owned_stale = true
+      end
+
+      # Notes that a line of the parts and scene +owners+ gives +made+ too, which an earlier line
+      # made. Where that one is in other parts, which of them it goes back with cannot be told.
+      def note_once_part_again(made, owners)
+        part = @once_parts[made] or return
+        @once_parts[made] = part.with(owners: nil) unless part.owners&.sort == owners.sort
+      end
+
+      # Notes as a place whose part cannot be told each one in a once's part that a line of another
+      # scene, walked later, gives too. Asked once every line is walked.
+      def note_once_parts_shared_since
+        shared = @once_parts_asked.reject { |asked| @once_parts[asked.part.object].owners }
+        shared.each { |asked| @builder.note_unplaced_part(asked.place, asked.unknown.call) }
+      end
+
+      # Notes as a place whose part cannot be told each field of a Struct that something outside the
+      # game block keeps too: what the block gives, all that the game's classes, its constants, its
+      # globals and the thread hold. `@point = Memo.point` hands back the Struct it made the first
+      # time, with the numbers the game left in it, and nothing tells that from a new one. Asked
+      # once every line is walked, and only of a game that puts a part back.
+      def note_structs_kept_outside
+        return if @structs_placed.empty?
+
+        kept = reach_uncached(yield.map { |value| [value, []] }, copy: false) { |object| !(Kernel === object) } # rubocop:disable Style/CaseEquality -- any object, a BasicObject too
+        @structs_placed.each { |object, name, place| @builder.note_unplaced_part(place, field_unplaced(object, name)) if kept.key?(object) }
+      end
+
+      # The OncePart +object+ is, or is held by and by nothing else, or nil.
+      def once_part_of(object)
+        return nil unless @once_made.key?(object)
+
+        found = @once_parts[object] || owning_root(object)&.once
+        found = @once_parts[found.object] if found
+        found if found&.owners
+      end
+
+      # Is +found+, what an OwnedIndex says of an object, a once's part? Then what holds that object
+      # is the part, where a method of its own made it (`@spare ||= Spare.new`).
+      def once_part_holds?(found) = found.is_a?(OwningRoot) && !found.once.nil?
+
+      # The parts of +object+, which is in a OncePart, noted to be asked again when every line is
+      # walked, with the SetupParts::Unknown the block gives.
+      def once_part_owners(object, place, &unknown)
+        part = once_part_of(object)
+        @once_parts_asked << OncePartAsked.new(part: part, place: place, unknown: unknown)
+        part.owners
+      end
+      public :note_once_made, :note_once_part, :note_once_part_again, :note_once_parts_shared_since, :note_structs_kept_outside
+
+      # The one thing that holds an object and made it: a scene object, a local of the game block,
+      # or what a once made (+once+, a OncePart), which holds objects it reaches by their fields.
+      # Nil where none does or where more than one reaches the object.
+      OwningRoot = Data.define(:object, :scene, :local, :once) do
+        def initialize(object:, scene: nil, local: nil, once: nil) = super
+      end
 
       # The OwningRoot of +object+, or nil. An object belongs to the scene or local of the game block that reaches it, when
       # the walk from that one, stopping at any other scene or local, meets it, and nothing else does: no other root, no
@@ -1813,7 +1908,7 @@ module VBlank
         rivals = [*@builder.scene_object_given.values.flatten,
                   *rival_locals(owned.roots, owned.index),
                   *class_state_objects(owned.roots), *objects_kept_by_scenes,
-                  *builder_parts.map { |_name, part| part }, *@made.map(&:first),
+                  *builder_parts.map { |_name, part| part }, *@made.map(&:first).reject { |each| once_part_holds?(owned.index[each]) },
                   *@block_selves.reject { |each| owned.index[each].is_a?(OwningRoot) }]
         rivals.reject! { |each| @rivals_started.key?(each) }
         rivals.each { |each| @rivals_started[each] = true }
@@ -1877,12 +1972,13 @@ module VBlank
       # +made_sets+ keeps, for each scene (and nil for the game block), what it made as a set told by identity, so asking
       # of every object the walks reach is one lookup each and not a scan of everything made.
       def made_by?(root, object, made_sets)
+        return @once_made.key?(object) if root.once
         return true if object.is_a?(Array) || object.is_a?(Hash) || object.is_a?(String)
 
         made = made_sets[root.scene] ||= {}.compare_by_identity.tap do |told|
           (root.scene ? @builder.scene_object_made.fetch(root.scene, []) : @builder.setup_initialized).each { |each| told[each] = true }
         end
-        return made.key?(object) unless object.is_a?(Proc)
+        return made.key?(object) || (object.is_a?(Struct) && struct_made?(root, object, made)) unless object.is_a?(Proc)
 
         # A block has no `initialize`: it was made where its `self` ran, so it is the root's where
         # that is an object the root made. A block made when a file loaded has the top level or a
@@ -1891,6 +1987,20 @@ module VBlank
         return false if captured.nil?
 
         made.key?(captured.receiver) || (root.scene && captured.receiver.equal?(root.scene))
+      end
+
+      # Did +root+ make the Struct +object+, which is not in +made+, what it is known to have made?
+      # A Struct is told only as its recording ends, and the game loop is walked while setup's is
+      # still open, so the first time each Struct is met the recordings open now are brought up to
+      # date (InitializeWatch#note_open_structs). That walks the heap, so a Struct found not to be
+      # made is not asked about again.
+      def struct_made?(root, object, made)
+        return false if @structs_asked.key?(object)
+
+        @structs_asked[object] = true
+        InitializeWatch.current.note_open_structs
+        (root.scene ? @builder.scene_object_made.fetch(root.scene, []) : @builder.setup_initialized).each { |each| made[each] = true }
+        made.key?(object)
       end
 
       # What the scenes' `initialize` made that a slot outside them still holds (MemoSlots). It may
@@ -1950,7 +2060,7 @@ module VBlank
       # Every scene object and every local of the game block itself that holds an object or an Array, each once: the code
       # around the game block (a test's own locals) is not the game's.
       def owning_roots
-        roots = @builder.scene_objects.each_key.map { |scene| OwningRoot.new(object: scene, scene: scene, local: nil) }
+        roots = @builder.scene_objects.each_key.map { |scene| OwningRoot.new(object: scene, scene: scene) }
         setup = @builder.setup_binding
         (setup ? setup.local_variables : []).each do |name|
           next unless @builder.game_block_own_local?(name)
@@ -1961,10 +2071,10 @@ module VBlank
 
           roots << OwningRoot.new(object: held, scene: nil, local: name)
         end
-        roots
+        roots.concat(@once_parts.each_value.map { |part| OwningRoot.new(object: part.object, once: part) })
       end
       private :owning_root, :owned_index, :index_owned_roots, :rival_reached, :reach_from_rivals, :index_owned_by, :owning_roots,
-              :rival_locals, :class_state_objects, :objects_kept_by_scenes, :slot_keeping, :reached_from?, :made_by?
+              :rival_locals, :class_state_objects, :objects_kept_by_scenes, :slot_keeping, :reached_from?, :made_by?, :struct_made?
 
       # The parts +root+ (an OwningRoot) belongs to: its scene's, or those of the line of the game block that makes it.
       def root_part_owners(root, place, array:)
@@ -2005,15 +2115,22 @@ module VBlank
       # a part's fields are (#field_part_owners), the first where several hold it (it is made on the first's line), or of
       # the root that alone reaches it (#owning_root). Where none does, none, noted at +place+.
       def array_part_owners(array, place)
+        return once_part_owners(array, place) { array_unplaced } if once_part_of(array)
+
         holder = game_block_locals_holding(array).first
         return @builder.setup_part_owners(@builder.game_block_key(holder), place) if holder
 
         root = owning_root(array)
-        return root_part_owners(root, place, array: true) if root
+        return root_part_owners(root, place, array: true) if root && !root.once
 
-        @builder.note_unplaced_part(place, SetupParts::Unknown.new(words: "where an Array the game changes is not held by one local of the game block",
-                                                                   fix: "To fix this, keep the Array in one local of the game block."))
+        @builder.note_unplaced_part(place, array_unplaced)
         []
+      end
+
+      # Why the part of an Array the game changes cannot be told (SetupParts::Unknown).
+      def array_unplaced
+        SetupParts::Unknown.new(words: "where an Array the game changes is not held by one local of the game block",
+                                fix: "To fix this, keep the Array in one local of the game block.")
       end
 
       # The name on the console of the place +steps+ (a path, and a field's name) lead to.

@@ -125,6 +125,9 @@ module VBlank
       # How many elements +array+ had when read, nil where it was not found.
       def length_of(array) = @arrays[array]&.last
 
+      # What the slots held.
+      def values = @held.values
+
       # What +slot+ held, nil where it held nothing.
       def held_in(slot) = @held[slot]
 

@@ -230,9 +230,10 @@ module VBlank
       # A trace of every Ruby call, let alone every C call, runs this block for each Integer#+ and
       # method call a setup makes, which costs a game that unpacks a data pack several times its
       # build. So a trace is set on each `initialize` written in Ruby that a class has, and nothing
-      # else is watched: the cost follows the initializes that run. An object whose class has no
-      # `initialize` of Ruby's (a Struct's, a Set's), or whose class the block defines as it runs,
-      # is not recorded, and Places#made_by? does not take it as made.
+      # else is watched: the cost follows the initializes that run. A Struct's `initialize` is
+      # written in C, and the Structs made are found another way (InitializeWatch#recording). Any
+      # other object whose class has no `initialize` of Ruby's (a Set's), or whose class the block
+      # defines as it runs, is not recorded, and Places#made_by? does not take it as made.
       #
       # ### Why each watch is set once
       #
@@ -2618,6 +2619,10 @@ module VBlank
         super
       end
 
+      # The parts and the scene in force on the line being walked (Parts#part_owners_here), which
+      # what a `||=` or a `once` there makes belongs to.
+      def part_owners_in_force = part_owners_here
+
       # Runs the block with +owners+, the parts and scenes, as all that is in force
       # (Parts#part_owners_here): what it declares belongs to those alone. A place of setup is
       # declared as per-frame code is walked, where whatever part setup left open, or the scene
@@ -2770,6 +2775,8 @@ module VBlank
       def refuse_unplaced_parts!
         return if @ruby_compiler_part_resets.empty?
 
+        @ruby_compiler_places.note_once_parts_shared_since
+        @ruby_compiler_places.note_structs_kept_outside { values_kept_outside }
         unplaced = places_with_no_part
         return if unplaced.empty?
 
@@ -2779,6 +2786,13 @@ module VBlank
                      fix: unknown.fix)
         end
         raise Refused.listing(errors.uniq(&:message))
+      end
+
+      # What the places that outlive the game block hold: the slots of the game's classes and
+      # modules, its globals and the thread's storage (MemoSlots), and the constants of the top
+      # level.
+      private def values_kept_outside
+        [*MemoSlots.now(game_modules_with_slots).values, *game_constant_names.map { |name| Object.const_get(name) }]
       end
 
       # Each place whose part cannot be told, with why (SetupParts::Unknown). Where the tree tells

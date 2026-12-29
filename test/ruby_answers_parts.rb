@@ -1376,3 +1376,42 @@ class AnswerRelay
   def unnamed(x, &) = inner(x, &)
   def inner(x) = block_given? ? yield(x) : 40
 end
+
+# Objects that a scene keeps, whose `initialize` makes a Struct, a Set and an Array: what
+# `start_over` puts back.
+class AnswerPointKeeper
+  attr_reader :point
+
+  def initialize = @point = AnswerPoint.new(12, 3, 0)
+end
+
+class AnswerSetKeeper
+  attr_accessor :hits
+  attr_reader :lucky
+
+  def initialize
+    @lucky = Set.new([2, 5])
+    @also = Set[1, :two]
+    @hits = 4
+  end
+end
+
+class AnswerNestKeeper
+  attr_reader :keeper, :items
+
+  def initialize(start)
+    @keeper = AnswerPointKeeper.new
+    @keeper.point.y = start
+    @items = [start, start * 2]
+  end
+
+  # Made the first time a pass asks.
+  def spare = (@spare ||= AnswerPointKeeper.new)
+end
+
+# Keeps an object it is handed.
+class AnswerHolder
+  attr_reader :held
+
+  def initialize(held) = @held = held
+end

@@ -202,6 +202,7 @@ module VBlank
           # A line of its own for `proc`, so the block keeps the line and column it was written at.
           made = run_as_setup(node, block.location.start_line - 1, site, reads) { |text| "proc \\\n#{' ' * block.location.start_column}#{text}.call" }
           @places.note_made(made, made_path(block))
+          @places.note_once_part(made, @builder.part_owners_in_force) if @self.equal?(@builder)
           SetupOnce.new(made: made, marks: [], answer_key: answer_key.with(reads: reads))
         end
         # Ruby keeps the answer of whichever is reached first.
@@ -210,6 +211,7 @@ module VBlank
         end
 
         record.marks << @builder.statement_mark unless @builder.asking_open?
+        @places.note_once_part_again(record.made, @builder.part_owners_in_force)
         record.made
       end
 
@@ -253,6 +255,7 @@ module VBlank
         now = Places.field_start(@self, name)
         if now
           @places.note_setup_make_once_again(@self, name, place(node), @builder.statement_mark, answer_key(written))
+          @places.note_once_part_again(now, @builder.part_owners_in_force)
           return now
         end
 
@@ -268,6 +271,7 @@ module VBlank
         @places.note_once_field(@self, name, now) unless @self.equal?(@builder)
         Places.set_field(@self, name, made)
         @places.note_made(made, made_path(node))
+        @places.note_once_part(made, @builder.part_owners_in_force) if @self.equal?(@builder)
         record = Places::SetupMakeOnce.new(object: @self, made: made, source: node.slice, place: place(node), marks: [],
                                            answer_key: answer_key(written).with(reads: reads))
         @places.note_setup_make_once(name, record, @builder.statement_mark)
@@ -394,11 +398,11 @@ module VBlank
         mark = @builder.statement_mark
         changed = []
         raised = nil
+        watch = SetupWatch.new(@places, place(node), read)
         made =
           begin
             # The game's own code, read from its file, run as setup runs it: what `once` means.
             @builder.noting_verb_error do
-              watch = SetupWatch.new(@places, place(node), read)
               code = once_code(node)
               below = heredocs_below(code)
               @builder.keeping_array_settings do
@@ -421,6 +425,7 @@ module VBlank
         refuse_unseen_change!(node, changed, before, mark)
         # ...which stops the game on the pass the line runs, as Ruby would.
         @builder.stop_here!("#{place(node)}: #{raised.message} (#{raised.class})") if raised
+        @places.note_once_made(made, before, watch.older)
         made
       end
 
