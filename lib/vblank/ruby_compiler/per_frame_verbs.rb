@@ -617,6 +617,41 @@ module VBlank
         end
       end
 
+      # Each `call` of a name the game works out, met so far (SceneByName).
+      def scenes_by_name = @ruby_compiler_scenes_by_name
+
+      # The names of the routines that +call+, one of #scenes_by_name's, may run, once every line is
+      # walked.
+      def routines_of_name_call(call)
+        by_name = @ruby_compiler_scenes_by_name.find { |each| each.call.equal?(call) }
+        _, routines = @ruby_compiler_name_dispatches[by_name]
+        routines || []
+      end
+
+      # The routines that the calls of each routine may run, by the routine's name.
+      def routine_call_edges
+        edges = Hash.new { |hash, name| hash[name] = Set.new }
+        @ruby_compiler_routine_calls.each { |each_call| edges[each_call.from].merge(Array(each_call.to)) if each_call.from }
+        edges
+      end
+
+      # Can a call of +targets+ (names, or ANY_ROUTINE) run +routine+, through the calls +edges+
+      # holds (each routine's names to the routines its calls may run)?
+      def routine_reaches?(edges, targets, routine)
+        return true if targets == ANY_ROUTINE
+
+        seen = Set.new
+        queue = targets.dup
+        until queue.empty?
+          name = queue.shift
+          next unless seen.add?(name)
+          return true if name == routine || edges[name].include?(ANY_ROUTINE)
+
+          queue.concat(edges[name].to_a)
+        end
+        false
+      end
+
       # A `call` written inside a walk of +array+ (DrawnArray), of the routines +to+, at +place+.
       DrawnWalkCall = Data.define(:array, :to, :place)
 
@@ -629,8 +664,7 @@ module VBlank
       # (DrawnArrayCalls#refuse_in_own_walk!, for a change written in the walk).
       def refuse_drawn_moves_in_walks!
         moves = @ruby_compiler_drawn_moves or return
-        edges = Hash.new { |hash, name| hash[name] = Set.new }
-        @ruby_compiler_routine_calls.each { |each_call| edges[each_call.from].merge(Array(each_call.to)) if each_call.from }
+        edges = routine_call_edges
         (@ruby_compiler_drawn_walk_calls || []).each do |walk_call|
           movers = moves.fetch(walk_call.array, Set.new)
           next unless movers.any? { |routine| routine_reaches?(edges, walk_call.to, routine) }
@@ -4053,23 +4087,6 @@ module VBlank
       # second loop is (BelowLoop).
       def mark_pass_start
         @ruby_compiler_pass_starts << statement_mark
-      end
-
-      # Can a call of +targets+ (names, or ANY_ROUTINE) run +routine+, through the calls +edges+
-      # holds (each routine's names to the routines its calls may run)?
-      def routine_reaches?(edges, targets, routine)
-        return true if targets == ANY_ROUTINE
-
-        seen = Set.new
-        queue = targets.dup
-        until queue.empty?
-          name = queue.shift
-          next unless seen.add?(name)
-          return true if name == routine || edges[name].include?(ANY_ROUTINE)
-
-          queue.concat(edges[name].to_a)
-        end
-        false
       end
 
       # A block that compiles +block+ when the verb runs it, or +block+ itself where it is VBlank's

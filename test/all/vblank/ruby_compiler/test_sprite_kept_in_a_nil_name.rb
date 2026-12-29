@@ -371,4 +371,114 @@ class TestSpriteKeptInANilName < Minitest::Test
       end
     end
   end
+
+  # The `func` called gives the place another sprite, or nil, between the line that gives it one and
+  # the line that reads it.
+  def test_a_read_after_a_call_that_gives_the_place_another_sprite
+    agrees("me = near, call :turn, me.x", reads: %i[seen picked gone], passes: 6, on: COMPILER) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      near = sprite :dot, at: [40, 20]
+      far = sprite :dot, at: [90, 60]
+      pass = seen = picked = gone = 0
+      me = held = @me = nil
+      func(:turn) { @me = far }
+      func(:turn_twice) { call :turn }
+      func(:drop) { held = nil if pass > 3 }
+      func(:pick) { me = far }
+      func :look do
+        @me = near
+        call :turn_twice
+        seen += @me.x
+        held = near
+        call :drop
+        gone += held ? held.x : 1000
+      end
+      game_loop do
+        pass += 1
+        call :look
+        me = near
+        call :pick if pass.even?
+        picked += me.x
+      end
+    end
+  end
+
+  # ...also where the game picks the name of what it calls: a Symbol of the game's, one it makes,
+  # one of an Array or a Hash, and a scene's. Each is read from a field of its own.
+  def test_a_read_after_a_call_of_a_name_the_game_picks
+    agrees("@one = near, call mode, @one.x", reads: %i[kept made listed looked], passes: 6, on: COMPILER) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      near = sprite :dot, at: [40, 20]
+      far = sprite :dot, at: [90, 60]
+      pass = kept = made = listed = looked = beats = 0
+      mode = :step0
+      steps = { 0 => :step0, 1 => :step1 }
+      @one = @two = @three = @four = nil
+      func(:step0) { beats += 1 }
+      func(:step1) { @one = @two = @three = @four = far }
+      func :look do
+        @one = near
+        call mode
+        kept += @one.x
+        @two = near
+        call :"step#{pass % 2}"
+        made += @two.x
+        @three = near
+        call %i[step0 step1][pass % 2]
+        listed += @three.x
+        @four = near
+        call steps[pass % 2]
+        looked += @four.x
+      end
+      game_loop do
+        pass += 1
+        mode = pass > 2 ? :step1 : :step0
+        call :look
+      end
+    end
+  end
+
+  def test_a_read_after_a_call_of_a_scene_the_game_picks
+    agrees("@me = near, call mode of two scenes, @me.x", reads: %i[seen], passes: 6, on: COMPILER) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      near = sprite :dot, at: [40, 20]
+      far = sprite :dot, at: [90, 60]
+      pass = seen = beats = 0
+      mode = :still
+      @me = nil
+      scene(:still) { beats += 1 }
+      scene(:turned) { @me = far }
+      game_loop do
+        pass += 1
+        mode = pass > 2 ? :turned : :still
+        @me = near
+        call mode
+        seen += @me.x
+      end
+    end
+  end
+
+  # A line that needs the sprite stops the game where the call left nil.
+  def test_a_read_after_a_call_that_gives_the_place_nil_stops_as_ruby_does
+    stops("me = hero, call :drop, me.x", "undefined method 'x' for nil", passes: 5, on: COMPILER) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      hero = sprite :dot, at: [40, 20]
+      pass = seen = 0
+      me = nil
+      func(:drop) { me = nil if pass > 3 }
+      func :look do
+        me = hero
+        call :drop
+        seen += me.x
+      end
+      game_loop do
+        pass += 1
+        call :look
+      end
+    end
+  end
 end

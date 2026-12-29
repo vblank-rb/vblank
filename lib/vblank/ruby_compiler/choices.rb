@@ -70,6 +70,7 @@ module VBlank
         @unmade = []
         @unmade_readers = {}
         @found_choices = []
+        @read_after_calls = []
         @first_asked = {}
         @found_before = nil
         @loop_rounds = LoopRounds.new
@@ -88,6 +89,11 @@ module VBlank
       # The place at +site+ is a choice from the next build on, whatever it is found to hold: this build took it for
       # something else and left a write of it out, or took it as nil before it met what it is given.
       def note_choice_found(site) = @found_choices << site
+
+      # The place +variable+ (Kinds::NilVariable) holds a handle that a routine gave it, and the
+      # routine read it after a call it made. What the call gave it is asked once every line is
+      # walked (#decide!).
+      def note_read_after_call(variable) = @read_after_calls << variable
 
       # A place is read from here on as one that holds one of several objects, in a build that took it for something else
       # (Kinds::Variable#stand_in!). What the build finds after, beside which places are written and what each is given, may
@@ -239,6 +245,7 @@ module VBlank
       # What this build found of every place, for the next: those that are choices, with what each may hold.
       def decide!
         @found = {}
+        @read_after_calls.uniq.each(&:become_choice_if_calls_give_another!)
         @unmade.each { |known| (made = @places.part_at(known.key)) && walk_reader_later_or_refuse(known, made) }
         [*@given.keys, *@flows.keys].uniq.each do |site|
           held = held_at(site)

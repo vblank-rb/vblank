@@ -41,6 +41,13 @@ class TestNilPlacesCost < Minitest::Test
                     "if me, me a sprite or nil, emits more than if made == 0"
   end
 
+  # Two bodies each give the place a sprite of their own. A call that cannot reach the other body
+  # changes nothing the place holds, so the read after it is of the sprite given above it.
+  def test_a_read_after_a_call_that_leaves_the_place_alone_costs_a_read_of_the_sprite
+    assert_operator sprite_read_after_a_call(:place), :<=, sprite_read_after_a_call(:sprite),
+                    "seen += me.x after me = near and an unrelated call emits more than seen += near.x"
+  end
+
   # --- writes ---
 
   # A number has no number to spare for nil, so a variable beside it says whether it is there: a
@@ -187,6 +194,33 @@ class TestNilPlacesCost < Minitest::Test
   end
 
   # The sprite is made when the game is set up, and a number says whether the game has one yet.
+  # `look` gives `me` a sprite, calls a routine that gives `me` nothing, and reads +read+.
+  def sprite_read_after_a_call(read)
+    emitted_size(screen: :tiled) do
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      near = sprite :dot, at: [40, 20]
+      far = sprite :dot, at: [90, 60]
+      pass = seen = beats = 0
+      me = nil
+      func(:beat) { beats += 1 }
+      func :look do
+        me = near
+        call :beat
+        seen += read == :place ? me.x : near.x
+      end
+      func :peek do
+        me = far
+        call :beat
+        seen += read == :place ? me.x : far.x
+      end
+      game_loop do
+        pass += 1
+        call :look
+        call :peek if pass.even?
+      end
+    end
+  end
+
   def sprite_and_flag_by_hand(work)
     emitted_size(screen: :tiled) do
       image(:dot, "#" => :white) { "########\n" * 8 }

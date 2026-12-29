@@ -124,6 +124,65 @@ module VBlank
       # (ObjectReference).
       PoolThingKind = Data.define(:pool_name)
 
+      # Which routine gives a place which handle, or nil, and the calls each makes between its own
+      # line that gives the place one and a line of it that reads the place. The walk reads the
+      # handle the routine gave (FixedField), and Ruby the one that the call left there.
+      class HandleGivers
+        # A read by +routine+ of the place, which it gave +handle+, after +call+
+        # (PerFrameVerbs::RoutineCall).
+        Read = Data.define(:routine, :handle, :call)
+
+        # How many calls the build had met: those of a routine by its name, and those of a name the
+        # game picks (PerFrameVerbs::SceneByName).
+        CallsMet = Data.define(:named, :picked)
+
+        # The last line of the game that gave a handle or nil, for a refusal to name.
+        attr_reader :place
+
+        def initialize(builder)
+          @builder = builder
+          @given = Hash.new { |hash, routine| hash[routine] = [] }
+          @calls_before = {}
+          @reads = []
+        end
+
+        # The routine walked now gives the place +value+ at +place+.
+        def note_given(value, place)
+          return unless value.nil? || Kinds.read_only_handle?(value)
+
+          body = @builder.walking_body
+          @place = place
+          @given[body&.routine] << value
+          return if body&.on_played_side?
+
+          @calls_before[body&.routine] = CallsMet.new(named: @builder.routine_calls.size, picked: @builder.scenes_by_name.size)
+        end
+
+        # The routine walked now reads +handle+ from the place. Did it make a call since it gave the
+        # place a handle on every way to here?
+        def note_read(handle)
+          routine = @builder.walking_body&.routine
+          before = @calls_before[routine] or return false
+
+          calls = [*@builder.routine_calls.drop(before.named), *@builder.scenes_by_name.drop(before.picked).map(&:call)].select { |call| call.from == routine }
+          calls.each { |call| @reads << Read.new(routine: routine, handle: handle, call: call) }
+          calls.any?
+        end
+
+        # The names of the routines that +call+ may run. A `call` of a name the game picks has none
+        # of its own.
+        def routines_of(call) = call.to || @builder.routines_of_name_call(call)
+
+        # What the calls before those reads can give the place, and is not what the read gave.
+        def given_by_calls
+          edges = @builder.routine_call_edges
+          @reads.uniq.flat_map do |read|
+            others = @given.reject { |routine, _| routine == read.routine }
+            others.select { |routine, _| @builder.routine_reaches?(edges, routines_of(read.call), routine) }.values.flatten.reject { |value| value.equal?(read.handle) }
+          end
+        end
+      end
+
       # A place that has been given nil and nothing else, as far as this build has seen. It takes its
       # kind from the first other value it is given, and the game is built again from the start
       # knowing that kind (Places::HeldKind), since code walked before that read it as nil.
@@ -140,6 +199,7 @@ module VBlank
           super(builder, nil, nil, site: site)
           @name = name
           @counted = counted
+          @givers = (HandleGivers.new(builder) if counted)
           kind = builder.held_kind(site, place)
           @held = kind && held_variable(kind)
           note_held_set_each_pass
@@ -163,11 +223,13 @@ module VBlank
         def read
           @read_while_empty = true if @held.nil?
           @builder.unmade_handles.note_read_from(@site, @held) if @nil_after_made && @held.is_a?(FixedField)
+          @builder.choices.note_read_after_call(self) if @givers && @held.is_a?(FixedField) && @givers.note_read(@held.read)
           @held&.read
         end
         def read_after(given) = @held&.read_after(given)
 
         def write(value, place)
+          @givers&.note_given(value, place)
           if @held.nil?
             @nil_after_made = @counted if value.nil?
             return self if value.nil?
@@ -191,6 +253,17 @@ module VBlank
           @builder.choices.note_undecided(@site)
           @builder.choices.note_choice_found(@site)
           @builder.note_or_nil(@site)
+        end
+
+        # Keeps which handle the place holds from the next build on, where a call between the line
+        # that gave it one and a line that reads it can give it another, or nil (HandleGivers).
+        def become_choice_if_calls_give_another!
+          return unless @held.is_a?(FixedField) && @held.nameable_with?
+
+          given = @givers.given_by_calls
+          return if given.empty? || (given.include?(nil) && !@held.nameable_apart?)
+
+          become_choice!(@held.seen, @givers.place)
         end
 
         # A handle (a sprite, a table) is about to be written inside a branch or loop played.
