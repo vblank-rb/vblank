@@ -257,6 +257,7 @@ module VBlank
         return NOT_A_PART unless game_source?(method)
 
         return assign_by_method(node, receiver, method, arguments) if assigning?(node, method)
+        return nil if guard_passed_in_ruby?(receiver, method, arguments, keywords)
 
         if receiver.is_a?(Kinds::Made)
           worked = worked_out_on_made(node, receiver, method, arguments, keywords)
@@ -291,6 +292,24 @@ module VBlank
       end
 
       NOT_KEPT = Object.new.freeze
+
+      # The guards of DSL::Background a walk runs in Ruby. A large game meets them thousands of
+      # times. Each is read by hand: it builds nothing, and only returns, raises, or notes a line
+      # to refuse once the game is read, which Ruby notes with the same words and line.
+      GUARDS_RUN_IN_RUBY = %i[refuse_now_not_flag! refuse_on_bitmap_screen!].freeze
+
+      # Is +method+ one of those guards, and does it pass, run in Ruby? Then none of it is walked.
+      # One given a value of the game's, or that refuses, is walked as any method is: its words
+      # and its line are the walk's.
+      def guard_passed_in_ruby?(receiver, method, arguments, keywords)
+        return false unless GUARDS_RUN_IN_RUBY.include?(method.name) && method.owner.equal?(DSL::Background)
+        return false unless [*arguments, *keywords.values].all? { |given| plain_kept_value?(given) }
+
+        Calls.apply(receiver, method.name, arguments, keywords)
+        true
+      rescue ArgumentError
+        false
+      end
 
       # The answer of +method+ called on +made+, an object the unpacking routine made, worked out in
       # Ruby now, or NOT_KEPT. The routine runs once, so a method that sets nothing, and reads only

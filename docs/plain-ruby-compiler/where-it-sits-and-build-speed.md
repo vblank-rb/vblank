@@ -135,6 +135,31 @@ ends early:
 | 9 | | Needed: a line refuses the nil of 2 reads. | |
 | 10 | | Needed: 2 places, learnt again. Kept. | |
 
+## Measured and not built yet
+
+### Give a later call the walk an earlier one made
+
+A large game calls the same method on the same object with the same arguments many times a reading, and each
+call is walked. Each repeated walk was compared with the first, in an instrument that reused nothing. Leaving
+out every identical repeat would save at most about 13% of one large game's build and 2% of another's, less
+about 2% to record what each walk reads. Only walks that build no statement would save about 7% and 2%.
+
+A repeat with the same key, which read the same facts, often came out otherwise: 20,967 times in one reading
+of the first game. So a reuse must hold to these, or walk the call again:
+
+- **What the walk answers from is in the key.** Today it also rests on state that no read shows, such as a
+  pool's writes and a fade's colours. Each must become a read.
+- **Every note is replayed.** Every walk notes something, and a note not made builds a wrong game with no
+  message. Some notes only a repeat makes (a handle handed on one side of a test, a loop not proven), and
+  some name the routine where the first walk's named none.
+- **Statements are made again where they differ.** A `once` adds statements on a repeat, a name or an object
+  can be the walk's own (`walk1_ahead`, `walk2_ahead`), a node can change after it is noted, and the same
+  statements can name other variables.
+- **It is checked by the cartridge.** A reuse is right only where it gives the same bytes with it off and on.
+
+The cartridge gains nothing, since the same bodies are one routine already. An earlier trial that walked a
+method once for all its callers lost what each caller knew, and built wrong games with no message.
+
 ## Tried and set aside
 
 Read this before you try one again. Each was built and measured before it was dropped, but for a row that

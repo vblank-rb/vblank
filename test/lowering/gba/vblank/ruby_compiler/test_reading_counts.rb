@@ -158,7 +158,7 @@ class TestReadingCounts < Minitest::Test
     few = counts(floor_written_by_number(4))
 
     assert_equal few, counts(floor_written_by_number(40))
-    assert_equal 1014, few.last
+    assert_equal 678, few.last
   end
 
   def test_reads_past_an_arrays_end_are_tried_as_nil_once_the_game_has_settled
