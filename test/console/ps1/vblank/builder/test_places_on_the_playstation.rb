@@ -97,6 +97,15 @@ class TestPlacesOnThePlayStation < Minitest::Test
     assert_empty declared.each_index.reject { |k| declared[k] == moved[k] }.map { |k| [k % 240, k / 240] }, "pixels that differ"
   end
 
+  # The answer key: a shape waiting to be sorted keeps a copy of the light the game adds to its
+  # points, and is drawn from that copy as the same shape drawn where the game writes it.
+  def test_a_sorted_shape_the_game_adds_light_to_is_drawn_as_it_is_unsorted
+    by_line, sorted = [false, true].map { |sorted| pixels_of(PlaceGames.shaded_discs_given_light(sorted: sorted)) }
+
+    assert_operator by_line.count { |color| color != BLACK }, :>, 1000, "the discs are drawn"
+    assert_empty by_line.each_index.reject { |k| by_line[k] == sorted[k] }.map { |k| [k % 240, k / 240] }, "pixels that differ"
+  end
+
   private def pixels_of(program)
     screen = game_player.run(program, frames: 2).screen
     (0...160).flat_map { |y| (0...240).map { |x| screen.pixel(x, y) } }

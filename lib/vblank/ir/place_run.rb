@@ -241,14 +241,20 @@ module VBlank
       def copy_start_statements = [Build.set(name(:stored), item(:snapshot_at, var(:thing)))]
 
       # The next list of the shape's copies put into the list +list+, one the run's drawing reads
-      # in place of the game's own, with room for +most+ items. It is emptied first, so it holds
-      # as many as the copy does: a drawing goes through a list of faces to its length.
-      def restore_statements(list, most)
+      # in place of the game's own, with room for +most+ items.
+      #
+      # A list that holds +most+ items for good (+full+) is written in place, so each item stays
+      # where a drawing looks for it: the PlayStation draws a shape lit by point lights its fast
+      # way only where no line adds to or takes from their list. Any other list is emptied first,
+      # so it holds as many as the copy does: a drawing goes through a list of faces to its length.
+      def restore_statements(list, most, full:)
         stored = var(:stored)
         length = item(:snapshots, stored)
-        [Build.list_new(list, most, empties: true),
-         Build.repeat(length, name(:word),
-                      Build.list_push(list, item(:snapshots, Build.binop(:+, stored, Build.binop(:+, var(:word), 1))))),
+        copied = item(:snapshots, Build.binop(:+, stored, Build.binop(:+, var(:word), 1)))
+        emptied = full ? [] : [Build.list_new(list, most, empties: true)]
+        put = full ? Build.list_set(list, var(:word), copied) : Build.list_push(list, copied)
+        [*emptied,
+         Build.repeat(length, name(:word), put),
          Build.add(name(:stored), Build.binop(:+, item(:snapshots, stored), 1))]
       end
 

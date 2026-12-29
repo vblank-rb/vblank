@@ -1376,6 +1376,29 @@ module PlaceGames
     builder.program
   end
 
+  # Two discs under a shading with a picture on top, seen from above and in front, the game adding
+  # light to one of their points. With +sorted+ each waits to be drawn farthest first and keeps a
+  # copy of that light; without, each is drawn where the game writes it.
+  def self.shaded_discs_given_light(sorted:)
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap, tear_free: true
+      image :tile, width: 8, height: 8, data: PlaceGames::TILE
+      shading :fade, colors: PlaceGames::SHADES, levels: PlaceGames::SHADE_LEVELS
+      thing = place(:thing, shading: :fade) { disc radius: 1.0, height: 0.6, picture: :tile, color: :white }
+      eye = viewer :eye, at: [0.0, 3.5, -3.5]
+      eye.turn :down, by: 45
+      game_loop do
+        clear_screen :black
+        thing.point_lights[0] = 0.5
+        draw_place :thing, seen_by: eye, at: [-1.3, 0.0, 0.0], sorted: sorted
+        draw_place :thing, seen_by: eye, at: [1.3, 0.0, 0.0], sorted: sorted
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
   # The colour the door shows on pass +pass+ of changing_door(passes:): the step's own, or for a
   # step passed over, the last one shown before it.
   def self.door_color(pass, passes: 3)

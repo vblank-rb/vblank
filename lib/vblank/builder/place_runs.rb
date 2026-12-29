@@ -241,12 +241,19 @@ module VBlank
         edges = IR::PlaceDrawing::CLIP_EDGES
         clips = edges.map { |edge| Build.set(drawing.clip_var(edge), run.kept_clip(edge)) }
         window = edges.to_h { |edge| [edge, Build.var_ref(drawing.clip_var(edge))] }
+        resized = IR::Accesses.lists_resized_once_made(@program.walk)
+        copies = copied.flat_map do |list|
+          # A list of faces holds as many as the line's did; any other that is never made longer
+          # or shorter was made full, and holds its capacity for good.
+          full = list != line.faces && !resized.include?(list)
+          run.restore_statements(held_name(line, sorted, held, list), capacities.fetch(list), full: full)
+        end
         [*IR::PlaceDrawing::VIEWER_PARTS.each_with_index.map { |part, k| Build.set(drawing.viewer_var(part), run.kept_viewer(k)) },
          *drawing.view_handover_statements(sorted.view, number),
          *clips, *drawing.outside_line_statements(window),
          drawing.handover_changed_statement, drawing.count_statement,
          *run.copy_start_statements,
-         *copied.flat_map { |list| run.restore_statements(held_name(line, sorted, held, list), capacities.fetch(list)) }]
+         *copies]
       end
 
       # The list of +held+ that the copy of +list+ is put in.
