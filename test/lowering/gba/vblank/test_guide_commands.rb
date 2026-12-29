@@ -16,6 +16,7 @@ require "tmpdir"
 # new page is run with no new test. Four things are done for the reader, who has a person's hands:
 # `bundle install` takes this checkout's gems, a window shows a few pictures and closes, `preview`
 # is stopped once its page answers, and a film is left out where the machine cannot make one.
+# A reader on Windows types them in PowerShell, as the README says, and elsewhere in `sh`.
 class TestGuideCommands < Minitest::Test
   RUBY = RbConfig.ruby
   BINDIR = RbConfig::CONFIG["bindir"]
@@ -92,8 +93,9 @@ class TestGuideCommands < Minitest::Test
   end
 
   private def run_block(reader, fence, where)
-    # A long command goes on to the next line after a `\`, as in a shell.
-    commands = fence.body.gsub(/\s*\\\n\s*/, " ").lines.map(&:strip).reject { |line| line.empty? || line.start_with?("#") }
+    commands = fence.body.lines.map(&:strip).reject { |line| line.empty? || line.start_with?("#") }
+    # PowerShell reads no line that goes on to the next after a `\`, so each command is one line.
+    assert_empty commands.grep(/\\\z/), "#{where}: write each command on one line"
     commands.each { |command| run_command(reader, command, where) }
     assert_files_written(reader, fence, where)
   end
@@ -160,8 +162,18 @@ class TestGuideCommands < Minitest::Test
                      "VBLANK_CACHE_WRITTEN_GAMES_PATH" => File.join(reader.top, "written games"))
   end
 
+  # What starts the shell the reader types +command+ in.
+  private def shell_words(command)
+    return ["/bin/sh", "-c", command] unless Gem.win_platform?
+
+    # Encoded, the command arrives whole, with no quoting between here and PowerShell to get wrong.
+    script = "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; #{command}; exit $LASTEXITCODE"
+    ["powershell.exe", "-NoProfile", "-NonInteractive", "-OutputFormat", "Text",
+     "-EncodedCommand", [script.encode("UTF-16LE")].pack("m0")]
+  end
+
   private def shell(reader, command, where)
-    out, status = Open3.capture2e(environment(reader), "/bin/sh", "-c", command, chdir: reader.folder)
+    out, status = Open3.capture2e(environment(reader), *shell_words(command), chdir: reader.folder)
     assert status.success?, "#{where}: #{command}\n#{out}"
     out
   end
@@ -171,6 +183,10 @@ class TestGuideCommands < Minitest::Test
     shim = File.join(top, "bin", "vblank")
     FileUtils.mkdir_p(File.dirname(shim))
     libraries = "#{ROOT}/lib#{File::PATH_SEPARATOR}#{ROOT}/ruby-gba-emulator/lib"
+    if Gem.win_platform?
+      return File.binwrite("#{shim}.bat", "@set \"RUBYLIB=#{libraries}\"\r\n@\"#{RUBY}\" \"#{BIN}\" %*\r\n")
+    end
+
     File.write(shim, "#!/bin/sh\nRUBYLIB='#{libraries}' exec '#{RUBY}' '#{BIN}' \"$@\"\n")
     File.chmod(0o755, shim)
   end
@@ -178,8 +194,10 @@ class TestGuideCommands < Minitest::Test
   # Serves the page as written, on a port of the test's own, fetches it once, and stops the server.
   private def preview(reader, command, where)
     port = TCPServer.open("127.0.0.1", 0) { |server| server.addr[1] }
-    Open3.popen2e(environment(reader), "/bin/sh", "-c", "exec #{command} --port #{port}", chdir: reader.folder,
-                                                                                         pgroup: true) do |_in, out, server|
+    served = "#{command} --port #{port}"
+    # Elsewhere the server takes the shell's place and leads a group, so that the group is stopped.
+    served, group = "exec #{served}", { pgroup: true } unless Gem.win_platform?
+    Open3.popen2e(environment(reader), *shell_words(served), chdir: reader.folder, **group.to_h) do |_in, out, server|
       said = read_until(out, /http:\/\/\S+/)
       address = said[/http:\/\/\S+/]
       assert address, "#{where}: #{command} gave no address\n#{said}"
@@ -187,9 +205,16 @@ class TestGuideCommands < Minitest::Test
       assert_equal "200", answer.code, "#{where}: #{address}"
       assert_includes answer.body, "<canvas", "#{where}: the page has no screen for the game"
     ensure
-      Process.kill("KILL", -server.pid) if server.alive?
+      stop_server(server.pid) if server.alive?
       server.join
     end
+  end
+
+  # Ends the server this test started, and all that it started.
+  private def stop_server(pid)
+    return Process.kill("KILL", -pid) unless Gem.win_platform?
+
+    system("taskkill", "/T", "/F", "/PID", pid.to_s, out: File::NULL, err: File::NULL)
   end
 
   # What +out+ says until it says +wanted+, or ends, or says nothing for two minutes (which only

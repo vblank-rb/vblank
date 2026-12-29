@@ -26,8 +26,7 @@ end
 A frame is one picture, and there are about sixty a second. Each `moment` names a picture to take.
 
 ```sh
-bundle exec vblank run pong.rb --script play.rb \
-  --no-window --pictures-in build/shots
+bundle exec vblank run pong.rb --script play.rb --no-window --pictures-in build/shots
 ```
 
 This writes `build/shots/at_the_right.png` and `build/shots/at_the_left.png`.
@@ -100,8 +99,7 @@ bundle exec vblank memory pong.rb --console gba
 To see what a change costs, save the list first, make the change, and compare:
 
 ```sh
-bundle exec vblank memory pong.rb --console gba \
-  --format json > before.json
+bundle exec vblank memory pong.rb --console gba --format json > before.json
 bundle exec vblank memory pong.rb --console gba --against before.json
 ```
 
@@ -113,8 +111,7 @@ To check that nothing looks different, keep the old cartridge, change the game, 
 bundle exec vblank build pong.rb
 cp build/pong.gba build/old.gba
 # change the game, then:
-bundle exec vblank compare build/old.gba pong.rb \
-  --script play.rb --console gba
+bundle exec vblank compare build/old.gba pong.rb --script play.rb --console gba
 ```
 
 It says the first frame that differs, if there is one. Add `--reports-in reports` to keep a picture of that frame.

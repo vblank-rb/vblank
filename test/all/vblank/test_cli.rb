@@ -64,6 +64,15 @@ class TestCLI < Minitest::Test
       out, status = cli("memory", "after.rb", "--against", "before.json", dir: dir)
       assert status.success?, out
       assert_match(/new: the Array `items`/, out)
+
+      # What `>` saves in Windows PowerShell is UTF-16 with a mark at the front, and in other
+      # tools UTF-8 with one.
+      ["\uFEFF#{saved}".encode("UTF-16LE"), "\uFEFF#{saved}"].each do |marked|
+        File.binwrite(File.join(dir, "before.json"), marked)
+        out, status = cli("memory", "after.rb", "--against", "before.json", dir: dir)
+        assert status.success?, out
+        assert_match(/new: the Array `items`/, out)
+      end
     end
   end
 

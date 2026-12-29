@@ -1654,8 +1654,10 @@ module VBlank
       raise Thor::Error, "I cannot find #{path}." unless File.file?(path)
       if self.class.ends_in?(path, ".json")
         begin
-          return [VBlank::Diagnostics::MemoryListing.from_h(JSON.parse(File.read(path))), nil]
-        rescue JSON::ParserError, KeyError
+          # Windows PowerShell's `>` saves UTF-16. A mark at the front of the file says which it is.
+          saved = File.read(path, mode: "rb:BOM|UTF-8").encode(Encoding::UTF_8)
+          return [VBlank::Diagnostics::MemoryListing.from_h(JSON.parse(saved)), nil]
+        rescue JSON::ParserError, KeyError, EncodingError
           raise Thor::Error, "#{path} is not a list saved by vblank memory --format json."
         end
       end
