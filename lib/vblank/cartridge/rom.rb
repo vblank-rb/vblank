@@ -114,6 +114,8 @@ module VBlank
       #   image checks) after finalizing (default: true). Raises ROMError on a
       #   structural problem. Pass false to skip.
       def finalize!(validate: true)
+        refuse_too_big!
+
         # Entry point at 0x00: branch to ENTRY_OFFSET
         # Branch offset in words from PC+8: (target - 8) / 4 = (0x20 - 8) / 4 = 6
         entry_branch = [0xEA000000 | ((ENTRY_OFFSET / 4) - 2)].pack("V")
@@ -250,6 +252,16 @@ module VBlank
       def write_maker(maker)
         raise ArgumentError, "maker code must be #{MAKER_LENGTH} chars" unless maker.bytesize == MAKER_LENGTH
         @buffer[HEADER_MAKER, MAKER_LENGTH] = maker
+      end
+
+      # The console gives a cartridge 32 MB of its addresses, from 0x08000000 (GBATEK, "GBA Memory
+      # Map"), so nothing past that can be read. What counts is where the game's code and data end,
+      # not the buffer's size, which can grow ahead of them.
+      def refuse_too_big!
+        return if @code_offset <= ROM_MAX_SIZE
+
+        raise ROMError, "This game does not fit in a Game Boy Advance cartridge. A cartridge holds #{ROM_MAX_SIZE} bytes. " \
+                        "The game needs #{@code_offset} bytes. To fix this, use fewer or smaller pictures, recordings or tables."
       end
 
       def grow_if_needed(min_size)
