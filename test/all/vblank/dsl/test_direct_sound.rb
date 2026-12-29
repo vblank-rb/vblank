@@ -64,6 +64,29 @@ class TestDirectSound < Minitest::Test
     assert_equal [3, held].min, i.active_samples.compact.size
   end
 
+  # A recording half a second long, asked for on the third pass and again on the twentieth. Stopped
+  # first, it starts over and sounds for its whole length from there, on a console with room for one
+  # recording too, where a second play alone is dropped.
+  def test_a_recording_stopped_and_played_again_sounds_for_its_whole_length
+    game = VBlank.game("AGAIN", consoles: [game_console]) do
+      screen :tiled, backdrop: :black
+      hello = sample :hello, pcm: ([80] * 16 + [-80] * 16) * 128, rate: 8192
+      count = 0
+      game_loop do
+        count += 1
+        hello.play if count == 3
+        if count == 20
+          hello.stop
+          hello.play
+        end
+      end
+    end
+    program = game.program(console: game_console, for_computer: computer_run?, variant: VBlank::Testing.variant)
+    sounding = [30, 43, 60].map { |frames| game_player.run(program, frames: frames).active_samples.compact.size }
+
+    assert_equal [1, 1, 0], sounding, "the first play alone ends about the 33rd frame, the second about the 50th"
+  end
+
   # A song with a part on the wave voice, and a recording played over it: every note of the song is
   # still played, by the log, on every lowering, while the recording sounds and after it.
   def test_a_recording_over_a_songs_wave_part_leaves_the_song_playing

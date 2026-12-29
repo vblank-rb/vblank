@@ -54,6 +54,16 @@ module VBlank
       # boom.play                              # once, at full volume
       # ```
       #
+      # A console sounds only so many recordings at once: sixteen on the Advance, one on the Genesis
+      # and the Color. A play past that is not heard, even of the recording that is sounding. Where
+      # there is room, a second play sounds over the first. To start the recording again on any
+      # console, stop it first:
+      #
+      # ```ruby
+      # boom.stop
+      # boom.play
+      # ```
+      #
       # It takes no `now:`: the recording takes its place in the mix at this line, and is heard
       # from the next sound the console makes. On the Genesis, in a game with `sound_driver`,
       # the driver's next wake starts it. #stop is the same.

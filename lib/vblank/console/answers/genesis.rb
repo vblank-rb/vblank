@@ -372,8 +372,9 @@ module VBlank
                                "`note_fade_out:` says."),
           sample: works("a recording is played on the FM chip's sixth voice, which can play a recording of eight " \
                         "bits. The sound processor sounds about 13300 samples a second, and plays each recording at " \
-                        "the rate it was recorded at. Only one recording plays at a time, and a recording cannot " \
-                        "have a shape (`envelope:`). #{RECORDING_LOUDNESS} " \
+                        "the rate it was recorded at. Only one recording plays at a time, and a play while one " \
+                        "sounds is not heard. To start a recording again while it sounds, stop it first: " \
+                        "`boom.stop`, then `boom.play`. A recording cannot have a shape (`envelope:`). #{RECORDING_LOUDNESS} " \
                         "An instrument made with `fm:` is not a recording here: the FM chip makes it, on a " \
                         "voice of its own for each note, at the volume of the play. So its notes sound together. " \
                         "A chord of more notes than there are voices plays its first notes. " \

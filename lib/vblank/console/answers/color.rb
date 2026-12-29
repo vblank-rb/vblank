@@ -351,7 +351,8 @@ module VBlank
                                "cartridge always in view, the build keeps them in the banks."),
           sample: works("it plays one recording at a time, on the wave voice. Each sample " \
                         "turns the voice full on or off, so the sound is rough, as a Color game's voice " \
-                        "clips are. A play while a recording sounds is not heard. A recording can loop " \
+                        "clips are. A play while a recording sounds is not heard. To start a recording again while " \
+                        "it sounds, stop it first: `boom.stop`, then `boom.play`. A recording can loop " \
                         "and play at another note (`pitch:`). The wave voice has no three quarters, so a " \
                         "recording at three quarters of its volume plays at full. A recording with a shape " \
                         "(`envelope:`) is refused. The wave voice is the recording's while it plays: a " \
