@@ -84,6 +84,7 @@ module VBlank
           change_picture: works("a slot is a number in a list. To draw the place is refused: see `draw_place`."),
           shading: works("a shading is data in the cartridge. To draw a place with it is refused: see `draw_place`."),
           sunlight: works("the light of a place is data in the cartridge. To draw the place is refused: see `draw_place`."),
+          fog: works("the fog of a place is data in the cartridge. To draw the place is refused: see `draw_place`."),
           screen_spot: works("the processor turns and projects the point. With no multiply instruction, each " \
                              "spot takes many times longer than on a Game Boy Advance."),
           draw_place: refused("this build does not draw a place on a Game Boy Color yet. For a view of walls, " \

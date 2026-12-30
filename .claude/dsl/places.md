@@ -5,7 +5,7 @@ verb here; the entries after it tell each one in full.
 
 ## On this page
 
-- `place :cube do … end` (with `box`, `disc`, `ball` in it) or `points:, faces:` (data), `viewer` (`look_at`, `orbit`, `glide_to`, `gliding?`, `heading`, `upright_facing`), `draw_place` (`at:`, `facing:`, `sorted:`), `screen_spot`, `change_picture` — 3D, its shapes lit by `sunlight`, its faces by `shading` (`image shading:`).
+- `place :cube do … end` (with `box`, `disc`, `ball` in it) or `points:, faces:` (data), `viewer` (`look_at`, `orbit`, `glide_to`, `gliding?`, `heading`, `upright_facing`), `draw_place` (`at:`, `facing:`, `sorted:`), `screen_spot`, `change_picture` — 3D, its shapes lit by `sunlight`, its faces by `shading` (`image shading:`), far things faded by `fog`.
 - Two patterns with no verb of their own: flat pictures that face the viewer, and a sky behind the place.
 
 ## In full
@@ -203,6 +203,27 @@ a face's **`light:`** (below) is how bright you make one face of a place lit by 
 - Friendly errors: a second `sunlight`, one after a `place`, a `from:` that is not three numbers or
   is `[0, 0, 0]`, a `color:` or `everywhere:` that is not a color, and a color that is not a gray
   with a shaded place that has a lit shape.
+
+## Far things in fog: `fog`
+
+```ruby
+fog from: 6.0, to: 18.0, color: :gray
+draw_place :sun, seen_by: eye, at: [0.0, 8.0, 40.0], fog: false
+```
+
+`fog` makes far things fade into one color. A thing nearer to the viewer than `from:` shows its own
+color. A thing farther than `to:` shows only the fog's color. Between the two, it fades into the
+fog, more the farther it is. The distances are in the place's own units, ahead of the viewer. Clear
+the screen in the fog's color for a sky the far things go into.
+
+- Give `fog` once, before the first `place`. `color:` is black if you give none: a color name, a
+  hex string or a number `rgb` gives.
+- `from:` and `to:` are numbers from 0 to 16000 written in the game. `to:` is more than `from:`.
+- `draw_place ..., fog: false` draws that place with no fog, such as a sun or a moon far away.
+  `screen_spot` gives the same spot with fog or without.
+- A console can fade less smoothly than this. Its page tells how.
+- Friendly errors: a second `fog`, one after a `place`, a distance the game works out, `to:` that is
+  not more than `from:`, and a color that is not a color.
 
 ## The viewer
 

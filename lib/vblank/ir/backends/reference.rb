@@ -987,6 +987,16 @@ module VBlank
           self
         end
 
+        # Fade faces into fog the way a console does, not by the plain meaning of `fog`: +source+
+        # is asked for each fogged face's fog (#of, given the fill's fog and corners), which gives
+        # nil for a face it leaves as it is, or the colour each of its pixels takes (#color_at).
+        # A console whose build rounds fog has its check tell the interpreter so
+        # (GBA::FaceFogShades). Returns self.
+        def fog_faces_with(source)
+          @face_fog = source
+          self
+        end
+
         # Draw places the way a console does, not by the framework's own statements. +drawer+ is
         # asked of each `draw_place` line whether it takes it (takes?(line)); for one it does, the
         # statements under the line run as ever except the calls that draw faces, and then the
@@ -4760,6 +4770,7 @@ module VBlank
           right = [right, @screen.width].min
           bottom = [bottom, @screen.height].min
           spans = eval_value(node.perspective)
+          fog = node.fog && (@face_fog || FaceFog).of(node.fog, corners)
           shade = node.shading && @shadings.fetch(node.shading) { raise ProgramError, "fill_face with undeclared shading #{node.shading.inspect}" }
           # A console's own model of its drawing shades as its chip does, by colour, and reads no
           # shading tables, so a picture given as numbers is its colours there.
@@ -4781,7 +4792,33 @@ module VBlank
             next if crossing.length < 2
 
             fill_face_row(row, crossing.min_by(&:first), crossing.reverse.max_by(&:first), [left, right],
-                          picture, pixels, spans, shade)
+                          picture, pixels, spans, shade, fog)
+          end
+        end
+
+        # The fog one face fades into (IR::Fog). Every corner has one over its distance (w), so the
+        # distance of any point of the face is one over w there, which steps evenly across the
+        # screen. A face whose every corner is nearer than the fog's start shows its own colors,
+        # and one whose every corner is past its end is all the fog's color; in between, each
+        # pixel takes the fog of its own distance.
+        FaceFog = Data.define(:from, :per_amount, :color, :least, :most) do
+          # The fog of a face whose corners are +corners+, or nil where it is all nearer than the
+          # fog. +fog+ is Nodes::FillFace#fog.
+          def self.of(fog, corners)
+            from, to, color = fog
+            per_amount = Fog.distance_per_amount(from, to)
+            least, most = corners.map { |corner| Fog.amount(Reciprocals.distance(corner[4]), from, per_amount) }.minmax
+            new(from: from, per_amount: per_amount, color: color, least: least, most: most) unless most.zero?
+          end
+
+          # Is the whole face the fog's color?
+          def everywhere? = least >= Fog::FULL
+
+          # The color +color+ shows at one over distance +w+.
+          def color_at(color, w)
+            return self.color if everywhere?
+
+            Fog.mix(color, self.color, Fog.amount(Reciprocals.distance(w), from, per_amount))
           end
         end
 
@@ -4853,7 +4890,7 @@ module VBlank
         #
         # Lit with +shade+ (a Shade), each pixel's colour is looked up at its level of light, the
         # shade stepping by one equal amount a pixel whatever the perspective.
-        def fill_face_row(row, from, to, span, picture, pixels, spans, shade = nil)
+        def fill_face_row(row, from, to, span, picture, pixels, spans, shade = nil, fog = nil)
           half = 1 << 15
           start = Int32.shift_right(Int32.add(from[0], half - 1), 16)
           stop = Int32.shift_right(Int32.add(to[0], half - 1), 16)
@@ -4877,6 +4914,7 @@ module VBlank
             next if picture.transparent && color == picture.transparent
 
             color = shade.pixel_color_at(at / 2, color, Int32.add(from[4], Int32.mul(steps[3], along))) if shade
+            color = fog.color_at(color, Int32.add(from[3], Int32.mul(steps[2], along))) if fog
             @screen.set_pixel(x, row, color)
           end
         end

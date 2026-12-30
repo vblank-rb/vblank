@@ -241,14 +241,14 @@ module VBlank
       def draw_place(place, viewer, *body, near:, view_angle:, perspective: :none, both_sides: false, faces: nil,
                      window: nil, area: nil, lit: false, at: nil, facing: nil, pictures: nil, shading: nil,
                      point_lights: nil, faces_used: nil, slots: nil, from_run: false, keeps: false,
-                     depth_points: nil, one_pixel_slots_from: nil)
+                     depth_points: nil, one_pixel_slots_from: nil, fog: nil)
         values = ->(given) { given&.map { |value| to_value_node(value) } }
         Nodes.build(:draw_place, children: body, place: place, viewer: viewer, area: area, perspective: perspective,
                                  near: near, view_angle: view_angle, both_sides: both_sides, lit: lit, faces: faces,
                                  window: values.call(window), at: values.call(at), facing: facing&.map(&values),
                                  pictures: pictures, shading: shading, point_lights: point_lights,
                                  faces_used: faces_used, slots: slots, from_run: from_run, keeps: keeps,
-                                 depth_points: depth_points, one_pixel_slots_from: one_pixel_slots_from)
+                                 depth_points: depth_points, one_pixel_slots_from: one_pixel_slots_from, fog: fog)
       end
 
       # A game's shading: +colors+ its colours, +levels+ for each level of light, darkest first,
@@ -260,9 +260,10 @@ module VBlank
       # Fill one face already on the screen: picture number +picture+ of +pictures+, its corners
       # the first +count+ fours of list +corners+, nothing drawn outside +edges+ ([left, top,
       # right, bottom]). See Nodes::FillFace.
-      def fill_face(pictures, picture, corners, count, edges, perspective: Nodes::FillFace::PERSPECTIVE_NONE, shading: nil)
+      def fill_face(pictures, picture, corners, count, edges, perspective: Nodes::FillFace::PERSPECTIVE_NONE, shading: nil,
+                    fog: nil)
         Nodes.build(:fill_face, pictures: pictures.to_a, picture: to_value_node(picture), corners: corners,
-                                count: to_value_node(count), perspective: to_value_node(perspective), shading: shading,
+                                count: to_value_node(count), perspective: to_value_node(perspective), shading: shading, fog: fog,
                                 **%i[left top right bottom].zip(edges).to_h { |side, edge| [side, to_value_node(edge)] })
       end
 

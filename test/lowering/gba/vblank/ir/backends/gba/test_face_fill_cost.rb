@@ -129,6 +129,46 @@ class TestFaceFillCost < Minitest::Test
                       "a stretch at a time it cost 71; reading its shifts from memory, 34; unlit it costs under 22")
   end
 
+  # Fog takes each face's shade once, from two of its corners' nearness, by halving a list of
+  # where each shade starts, and no pixel costs more: a face's picture is already in the shade.
+  def test_fog_costs_a_face_under_two_hundred_and_fifty_cycles_and_no_pixel_any
+    plain = pass_cycles(small_faces(fog: false))
+    foggy = pass_cycles(small_faces(fog: true))
+
+    # Measured at under two hundred, of the thousands a face costs without fog.
+    assert_operator (foggy - plain) / SMALL_FACES, :<, 250, "#{plain.round} cycles a pass without fog, #{foggy.round} with"
+  end
+
+  SMALL_FACES = 64
+
+  # A wall of 8 by 8 small faces, each its own face to fill, four ahead, in a fog from 2 to 10.
+  private def small_faces(fog:)
+    b = Builder.new
+    b.instance_exec(fog) do |foggy|
+      screen :bitmap, tear_free: true
+      fog from: 2.0, to: 10.0, color: :gray if foggy
+      place :wall do
+        8.times do |down|
+          8.times do |across|
+            x = -1.6 + (across * 0.4)
+            y = 1.2 - (down * 0.3)
+            face point(x, y, 0.0), point(x + 0.3, y, 0.0), point(x + 0.3, y - 0.2, 0.0), point(x, y - 0.2, 0.0),
+                 color: :red
+          end
+        end
+      end
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      game_loop { draw_place :wall, seen_by: eye }
+    end
+    b.finalize_program
+    b.program
+  end
+
+  private def pass_cycles(program)
+    profile = VBlank::Diagnostics::Profiler.run(assemble_rom(program, name: "FOGCOST"), frames: 60, picture: false)
+    (1 - profile.idle_share) * CYCLES_A_SECOND / profile.fps
+  end
+
   private def assert_fill_under(most, program, before)
     rom = assemble_rom(program, name: "FILLCOST")
     profile = VBlank::Diagnostics::Profiler.run(rom, frames: 60, picture: false)

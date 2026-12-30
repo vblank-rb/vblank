@@ -54,7 +54,7 @@ module VBlank
       # The verbs that do nothing without another verb, each to that verb. A console that refuses
       # the second shows nothing of the first, so the first's answer case names it (`needs:`), and
       # a case can name no other pair.
-      VERB_NEEDS = Ractor.make_shareable({ sunlight: :draw_place })
+      VERB_NEEDS = Ractor.make_shareable({ sunlight: :draw_place, fog: :draw_place })
 
       # The parts that use other parts, each [verb, part] to the [verb, part]s it needs: a game
       # that uses the first uses the others too, so a console that refuses one of those refuses

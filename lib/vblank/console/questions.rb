@@ -65,7 +65,8 @@ module VBlank
         iris_shut?: WrittenVerb.new("This game asks whether the circle has closed (`iris_shut?`)", :spotlight),
         pixelate_out: WrittenVerb.new("This game breaks the picture into blocks over time (`pixelate_out`)", :pixelate),
         pixelate_in: WrittenVerb.new("This game brings the picture back from blocks over time (`pixelate_in`)", :pixelate),
-        instrument: WrittenVerb.new("This game has an instrument (`instrument`)", :sample)
+        instrument: WrittenVerb.new("This game has an instrument (`instrument`)", :sample),
+        fog: WrittenVerb.new("This game fades a place into fog (`fog`)", :draw_place)
       })
 
       module_function

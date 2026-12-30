@@ -60,6 +60,10 @@ module VBlank
           sunlight: works("the build works out the colours of each lit side. A colour is darkened in eight steps. " \
                           "A colour of the light tints the sides. Where the game also draws a shape's own " \
                           "colour elsewhere, a tinted side takes one more of the screen's colours."),
+          fog: works("on `screen :bitmap, tear_free: true`, as `draw_place` is. Each face fades as one, by " \
+                     "the fog at its middle. To make a long floor fade smoothly, make it of shorter faces. The " \
+                     "fog needs colors between each color and the fog's color. Where the screen has few colors " \
+                     "left for them, the build warns you."),
 
           # --- fades, tints and screen effects ---
           fade: works("`fade ..., by:` and `back_by:` move each of red, green and blue by the same " \

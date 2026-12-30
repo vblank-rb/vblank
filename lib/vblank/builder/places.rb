@@ -249,6 +249,63 @@ module VBlank
                       everywhere: sunlight_color(:everywhere, everywhere) }
       end
 
+      # Makes far things fade into a color, the fog.
+      #
+      # A thing nearer to the viewer than `from:` shows its own color. A thing farther than `to:`
+      # shows only the fog's color. Between the two, it fades into the fog, more the farther it
+      # is. Give the line once, before the first `place`. To draw one thing with no fog, such as a
+      # sun far away, give its `draw_place` line `fog: false`.
+      #
+      # Posts coming out of the fog as the viewer flies ahead:
+      #
+      # ```ruby picture=loop frames=120
+      # VBlank.game "FOG", consoles: %i[gba] do
+      #   screen :bitmap, tear_free: true
+      #   fog from: 3.0, to: 14.0, color: :gray
+      #   place :post do
+      #     box size: [0.5, 2, 0.5], color: :orange
+      #   end
+      #   eye = viewer :eye, at: [0.0, 1.2, 0.0]
+      #   flown = 0
+      #   once_a_frame do
+      #     eye.move :ahead, by: 0.125
+      #     flown += 1
+      #     # 24 steps go past one post, so
+      #     # the viewer steps back one post
+      #     if flown == 24
+      #       eye.move :back, by: 3.0
+      #       flown = 0
+      #     end
+      #   end
+      #   game_loop do
+      #     # the sky is the fog's color
+      #     clear_screen :gray
+      #     5.times do |post|
+      #       ahead = 15.0 - post * 3.0
+      #       draw_place :post, seen_by: eye,
+      #                  at: [-1.5, 1.0, ahead]
+      #       draw_place :post, seen_by: eye,
+      #                  at: [1.5, 1.0, ahead]
+      #     end
+      #   end
+      # end
+      # ```
+      #
+      # * `from:` - the distance ahead of the viewer where fog starts, in the place's own units.
+      # * `to:` - the distance where nothing shows but the fog. It is more than `from:`.
+      # * `color:` - the color of the fog: black if you give none.
+      #--
+      # See IR::Fog for what is exact and what a console may round.
+      #++
+      def fog(from:, to:, color: :black)
+        refuse_second_fog!
+        refuse_late_fog!
+        refuse_bad_fog_distances!(from, to)
+        distances = [from, to].map { |distance| DSL::Fraction.scale(distance, DSL::Fraction::DEFAULT_BITS) }
+        note_verb_written(:fog)
+        @fog = Ractor.make_shareable([*distances, fog_color(color)])
+      end
+
       # Declares the spot a place is seen from, and which way it faces, and returns it.
       #
       # ```ruby
@@ -437,10 +494,12 @@ module VBlank
       #   not sorted with the shapes drawn before and after it. It also saves the sorting, where the
       #   game knows the order itself.
       def draw_place(name, seen_by:, perspective: PERSPECTIVE_NOT_GIVEN, near: NEAR, view_angle: VIEW_ANGLE, both_sides: false,
-                     faces: nil, window: nil, lit: true, at: nil, facing: nil, sorted: nil)
+                     faces: nil, window: nil, lit: true, at: nil, facing: nil, sorted: nil, fog: true)
         DSL::Condition.refuse_as_option!(:draw_place, :both_sides, both_sides)
         DSL::Condition.refuse_as_option!(:draw_place, :lit, lit)
         DSL::Condition.refuse_as_option!(:draw_place, :sorted, sorted)
+        DSL::Condition.refuse_as_option!(:draw_place, :fog, fog)
+        refuse_unknown_fog_setting!(fog)
         shape = known_place(name, "draw_place")
         refuse_unknown_viewer!(name, seen_by)
         perspective = default_perspective(shape) if PERSPECTIVE_NOT_GIVEN.equal?(perspective)
@@ -461,7 +520,7 @@ module VBlank
         drawing = place_drawing(shape)
         place_draw_routines(drawing)
         view = place_view(DSL::Fraction.scale(near, DSL::Fraction::DEFAULT_BITS), view_angle, both_sides, perspective,
-                          lit: lit && !shape.shading.nil?)
+                          lit: lit && !shape.shading.nil?, fogged: (fog != false if @fog))
         drawn = faces ? drawing.listed_statements(faces.name) : [Build.call(drawing.routine)]
         drawn = [*place_clip(drawing, view, window_nodes), *[relit && light_call(relit)].compact, drawing.count_statement,
                  *drawn]
@@ -511,7 +570,8 @@ module VBlank
         # A question shares its points with the drawings, so it is asked in no more perspective
         # than the place is drawn with.
         spot_perspective = default_perspective(shape) == :none ? :none : drawing.spot_perspective
-        view = place_view(DSL::Fraction.scale(near, DSL::Fraction::DEFAULT_BITS), view_angle, false, spot_perspective)
+        view = place_view(DSL::Fraction.scale(near, DSL::Fraction::DEFAULT_BITS), view_angle, false, spot_perspective,
+                          fogged: (false if @fog))
         @screen_spots = (@screen_spots || 0) + 1
         answers = DSL::ScreenSpot::ANSWERS.to_h do |part|
           variable = IR::PlaceDrawing.name_of(name, :"spot#{@screen_spots}_#{part}")
@@ -744,6 +804,58 @@ module VBlank
                              "shapes of this place `lit: false`."
       end
 
+      # The most `to:` of a fog can be, in wholes: past the farthest a point can be from a viewer.
+      FARTHEST_FOG = 16_000 # :nodoc:
+
+      # The least distance between `from:` and `to:`, so that the fog has steps between them.
+      LEAST_FOG_SPAN = 0.01 # :nodoc:
+
+      def refuse_second_fog!
+        return unless @fog
+
+        raise ArgumentError, "There is already a `fog`. A game has one fog. To fix this, give `fog` one time, with " \
+                             "all its settings."
+      end
+
+      def refuse_late_fog!
+        first = (@places || {}).keys.first or return
+
+        raise ArgumentError, "`fog` comes after place :#{first}. To fix this, move the `fog` line before the first " \
+                             "`place`."
+      end
+
+      def refuse_bad_fog_distances!(from, to)
+        { from: from, to: to }.each do |setting, distance|
+          if distance.is_a?(DSL::Value)
+            raise ArgumentError, "fog #{setting}: has a number that the game works out. The fog does not change as " \
+                                 "the game plays. To fix this, give a number, as in `fog from: 6.0, to: 18.0`."
+          end
+          next if distance.is_a?(Numeric) && distance.real? && distance.to_f.finite? && distance.between?(0, FARTHEST_FOG)
+
+          raise ArgumentError, "fog #{setting}: #{distance.inspect} must be a distance from 0 to #{FARTHEST_FOG}. To " \
+                               "fix this, write it as in `fog from: 6.0, to: 18.0`."
+        end
+        return if to - from >= LEAST_FOG_SPAN
+
+        raise ArgumentError, "fog to: #{to.inspect} is not farther than from: #{from.inspect}. Fog starts at `from:` " \
+                             "and is full at `to:`. To fix this, give a `to:` farther than `from:`, as in " \
+                             "`fog from: 6.0, to: 18.0`."
+      end
+
+      def fog_color(color)
+        if color.is_a?(DSL::Value)
+          raise ArgumentError, "fog color: has a color that the game works out. The fog does not change as the game " \
+                               "plays. To fix this, give a color name or a number that rgb gives."
+        end
+        color = color.to_sym if color.is_a?(String) && Graphics::Color::PRESETS.key?(color.to_sym)
+        begin
+          Graphics::Color.resolve(color)
+        rescue ArgumentError
+          raise ArgumentError, "fog color: #{color.inspect} is not a color. To fix this, give a color name such as " \
+                               ":gray, a hex string such as \"#8899AA\" or a number that rgb gives."
+        end
+      end
+
       def refuse_bad_levels!(name, colors, levels)
         fits = levels.is_a?(Array) && !levels.empty? &&
                levels.all? { |level| level.is_a?(Array) && level.length == colors.length && level.all? { |place| place.is_a?(Integer) && place.between?(0, colors.length - 1) } }
@@ -770,6 +882,13 @@ module VBlank
 
         raise ArgumentError, "draw_place was given perspective: #{perspective.inspect}. The settings are " \
                              "#{PERSPECTIVES.map(&:inspect).join(', ')}. To fix this, use one of them."
+      end
+
+      def refuse_unknown_fog_setting!(fog)
+        return if true.equal?(fog) || false.equal?(fog)
+
+        raise ArgumentError, "draw_place was given fog: #{fog.inspect}. The settings are `fog: true` and " \
+                             "`fog: false`. To fix this, use one of them."
       end
 
       def refuse_bad_near!(near)
@@ -829,6 +948,20 @@ module VBlank
       # where one of its points lands. With +keep+, the routine its faces are handed to instead of
       # being filled, and with +held+, the lists read in place of its slots and lights
       # (IR::PlaceDrawing).
+      # Takes the fog out of the faces of a place that every `draw_place` line draws with
+      # `fog: false`, so that the screen keeps no shades of its colors. Its routines are made at
+      # the first line, when the later ones are not known yet.
+      def finalize_unfogged_places
+        return unless @fog_drawings
+
+        lines = @program.walk.select { |node| node.kind == :draw_place && node.fog }
+        fogged = lines.to_set(&:place)
+        routines = @fog_drawings.reject { |drawing| fogged.include?(drawing.place) }.to_set(&:face_routine)
+        @program.walk.select { |node| node.kind == :func && routines.include?(node.name) }.each do |routine|
+          routine.walk { |node| node.fog = nil if node.kind == :fill_face }
+        end
+      end
+
       def place_drawing(shape, keep: nil, held: nil)
         drawing = IR::PlaceDrawing.new(shape.name, faces: shape.face_count, points: shape.point_count,
                                                    pictures: shape.drawn_pictures, shading: shape.shading,
@@ -837,7 +970,8 @@ module VBlank
                                                    outcode_test: !@console.face_fill_skips_outside_window,
                                                    fill_by_row_middles: @console.face_fill_by_row_middles,
                                                    faces_used: shape.faces_used_table,
-                                                   numbers_held: shape.from_pack?, keep: keep, held: held)
+                                                   numbers_held: shape.from_pack?, keep: keep, held: held, fog: @fog)
+        (@fog_drawings ||= []) << drawing if @fog
         @place_variables ||= {}
         @place_variables[shape.name] ||= drawing.variables.each { |variable| ensure_var(variable) }
         drawing
@@ -897,9 +1031,9 @@ module VBlank
       end
 
       # The view the place is drawn into.
-      def place_view(near, view_angle, both_sides, perspective = :none, lit: false)
+      def place_view(near, view_angle, both_sides, perspective = :none, lit: false, fogged: nil)
         IR::PlaceDrawing::View.over(*view_area, degrees: view_angle, near: near, both_sides: both_sides,
-                                                perspective: perspective, lit: lit)
+                                                perspective: perspective, lit: lit, fogged: fogged)
       end
 
       # The `inside` area drawing is held to, or the screen, as [left, top, width, height].
@@ -910,7 +1044,7 @@ module VBlank
       # where the shape stands. The stance's values are copies, as the statements hold the ones
       # given.
       def place_request(shape, view, stance)
-        { area: view_area.dup, lit: view.lit == 1, at: stance&.spot&.map(&:copy),
+        { area: view_area.dup, lit: view.lit == 1, fog: (@fog.dup if view.fogged == 1), at: stance&.spot&.map(&:copy),
           facing: stance&.arrows&.map { |arrow| arrow.map(&:copy) },
           pictures: shape.drawn_pictures, shading: shape.shading, point_lights: shape.point_lights&.name,
           faces_used: shape.faces_used_table, one_pixel_slots_from: shape.one_pixel_slots_from }

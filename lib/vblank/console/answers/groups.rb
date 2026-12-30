@@ -31,7 +31,7 @@ module VBlank
                         color],
         "backgrounds" => %i[tiles canvas tile_pictures background status_bar],
         "layers" => %i[layers layer draw_in_order],
-        "places" => %i[place viewer draw_place screen_spot change_picture shading sunlight],
+        "places" => %i[place viewer draw_place screen_spot change_picture shading sunlight fog],
         "collision" => %i[box],
         "text" => %i[draw_text draw_number text_width text_height font],
         "menus" => %i[menu],

@@ -133,6 +133,10 @@
       "code": 5944,
       "data": 2832
     },
+    "foggy_road": {
+      "code": 88044,
+      "data": 0
+    },
     "font_styles": {
       "code": 2836,
       "data": 0

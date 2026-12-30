@@ -21,8 +21,8 @@ module VBlank
     #   farthest first, faces in one slot in the order kept, and filled.
     class PlaceRun
       # A way faces of a run are filled: their place's pictures, its shading where they are lit,
-      # and how far apart a row's pictures are put in perspective.
-      Fill = Data.define(:pictures, :shading, :perspective)
+      # how far apart a row's pictures are put in perspective, and the fog they fade into, or nil.
+      Fill = Data.define(:pictures, :shading, :perspective, :fog)
 
       # One line's way of drawing its shapes in a run: +fill+ a Fill, +restore+ the statements
       # setting its drawing up again as kept, +draw+ those filling its faces as they are turned,
@@ -607,7 +607,7 @@ module VBlank
         edges = EDGES.map { |edge| item(edge, var(:thing)) }
         filled = fills.map do |fill|
           Build.fill_face(fill.pictures, item(:pictures, var(:face)), filled_list, var(:corners_here), edges,
-                          perspective: fill.perspective, shading: fill.shading)
+                          perspective: fill.perspective, shading: fill.shading, fog: fill.fog)
         end
         return filled if filled.length == 1
 

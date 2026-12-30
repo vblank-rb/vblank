@@ -29,6 +29,7 @@ class TestTrueOrFalseOptions < Minitest::Test
       b.play_song :tune, now: on
     end,
     "Builder::Places#draw_place both_sides" => ->(b, on) { b.draw_place :room, seen_by: nil, both_sides: on },
+    "Builder::Places#draw_place fog" => ->(b, on) { b.draw_place :room, seen_by: nil, fog: on },
     "Builder::Places#draw_place lit" => ->(b, on) { b.draw_place :room, seen_by: nil, lit: on },
     "Builder::Places#draw_place sorted" => ->(b, on) { b.draw_place :room, seen_by: nil, sorted: on },
     "Builder::SaveData#save_data fast" => ->(b, on) { b.save_data :file, fast: on },

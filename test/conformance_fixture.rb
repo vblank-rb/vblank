@@ -267,6 +267,25 @@ B.func(:driver_clock, B.sound_clock(true, first_wake_after: 1), B.sound_clock(fa
                                [B.int(0), B.int(0), B.int(115), B.int(160)], perspective: B.int(8),
                                                                              shading: :fixture_shading),
                    near: 16_384, view_angle: 90),
+      # The same face twice more, to the left, fading into blue from one to four ahead: once
+      # as it is and once lit. A backend that fogs a pixel, or a face, by another rule draws other
+      # colours.
+      *[[:fixture_fog_corners, 960, nil], [:fixture_lit_fog_corners, 1440, :fixture_shading]].flat_map { |list, left, shading|
+        [B.list_new(list, 48, full_of: 0),
+         *[[1608, 1600, -65_536, -65_536, 1 << 26, 0], [1930, 1650, 196_608, -65_536, 1 << 24, 0x9000],
+           [1960, 1720, 196_608, 65_536, 3 << 23, 0x1_2000], [1900, 1800, 196_608, 196_608, 1 << 25, 0x5000],
+           [1603, 1790, -65_536, 196_608, 1 << 27, 0]].each_with_index.flat_map { |corner, k|
+           corner.each_with_index.map { |number, field|
+             B.list_set(list, B.int((k * 6) + field), B.int(field.zero? ? number - left : number))
+           }
+         },
+         B.draw_place(:fixture_place, :fixture_viewer,
+                      B.fill_face(%i[pose_b sprite], B.int(1), list, B.int(5),
+                                  [B.int(0), B.int(0), B.int(115), B.int(160)], perspective: B.int(8),
+                                                                                shading: shading,
+                                                                                fog: [65_536, 262_144, 0x7C00]),
+                      near: 16_384, view_angle: 90)]
+      },
       B.draw_text("HI", 10, 10, :white),
       # A font the program declared for itself, and a line drawn with it. Every backend has
       # to find a font the program owns, not only the two that ship.

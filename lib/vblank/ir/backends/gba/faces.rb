@@ -127,6 +127,7 @@ module VBlank
             @picture_tables = {}
             @shadings = {}
             @shading_tables = {}
+            @fog_tables = {}
             @corner_lists_in_words = Set.new
           end
 
@@ -286,6 +287,7 @@ module VBlank
             @emitter.emit_branch(:bcond, done, cond: :lt)
             @primitives.store_var(ACC, :_face_corners)
             emit_copy_corners(node) unless @corner_lists_in_words.include?(node.corners)
+            emit_fog_shade(node) if node.fog
             emit_shading_words(node) if @lit
             node.edges.zip(EDGE_WORDS).each do |value, word|
               @lowering.value(value)
@@ -460,9 +462,10 @@ module VBlank
             @emitter.emit_number(TMP, node.pictures.length - 1)
             @emitter.emit(ASM.cmp_reg(ACC, TMP))
             @emitter.emit(ASM.mov_reg_cond(:gt, ACC, TMP))
+            emit_pick_fogged_pictures(node.pictures.length) if fogs_pictures?(node)
             @emitter.emit_number(TMP, PICTURE_ENTRY_BYTES)
             @emitter.emit(ASM.mul(SPARE, ACC, TMP))
-            @emitter.emit_load_data_address(ACC, picture_table(node.pictures))
+            @emitter.emit_load_data_address(ACC, picture_table(node.pictures, fogs_pictures?(node) ? node.fog : nil))
             @emitter.emit(ASM.add_reg(SPARE, SPARE, ACC))
             @primitives.load_var(TMP, :_face_entry)
             @emitter.emit(ASM.cmp_reg(SPARE, TMP))
@@ -490,15 +493,196 @@ module VBlank
           end
 
           # The table of +pictures+ for the screen being drawn, one entry each, made once for each
-          # list of pictures and screen.
-          def picture_table(pictures)
+          # list of pictures and screen. With +fog+, the list is there once for each shade of the
+          # fog, nought first, its pictures recoloured into that shade (#fogged_blob). On the
+          # tear-free screen a lit face's pictures are not (its shading's table is, instead).
+          def picture_table(pictures, fog = nil)
             buffered = @lowering.mode == :buffered
-            @picture_tables[[pictures, buffered]] ||= :"__fill_face_pictures_#{@picture_tables.length}".tap do |blob|
-              @emitter.data_blobs[blob] = pictures.map { |name| picture_entry(name, buffered) }.flatten.pack("l<*")
-              pictures.each_with_index do |name, i|
-                @emitter.link_data(blob, i * PICTURE_ENTRY_BYTES, buffered ? @framebuffer.indexed_blob(name) : name)
+            @picture_tables[[pictures, buffered, fog]] ||= :"__fill_face_pictures_#{@picture_tables.length}".tap do |blob|
+              shades = fog ? fog_shades : 0
+              entries = pictures.map { |name| picture_entry(name, buffered) }
+              @emitter.data_blobs[blob] = (entries * (shades + 1)).flatten.pack("l<*")
+              (0..shades).each do |shade|
+                pictures.each_with_index do |name, i|
+                  held = buffered ? @framebuffer.indexed_blob(name) : name
+                  held = fogged_blob(name, fog.last, shade) unless shade.zero?
+                  @emitter.link_data(blob, ((shade * pictures.length) + i) * PICTURE_ENTRY_BYTES, held)
+                end
               end
             end
+          end
+
+          # +name+'s pixels, each turned into shade +shade+ of the fog of +color+: its palette number
+          # on the tear-free screen, its colour on the other. A see-through pixel stays.
+          def fogged_blob(name, color, shade)
+            return fogged_colors_blob(name, color, shade) unless @lowering.mode == :buffered
+
+            DerivedNames.sub_label(@framebuffer.indexed_blob(name), "fog#{color}_#{shade}").tap do |blob|
+              @emitter.data_blobs[blob] ||=
+                @emitter.data_blobs.fetch(@framebuffer.indexed_blob(name)).bytes
+                        .map { |number| @palette.fogged_index(number, shade, color) }.pack("C*")
+            end
+          end
+
+          def fogged_colors_blob(name, color, shade)
+            DerivedNames.sub_label(name, "fog#{color}_#{shade}").tap do |blob|
+              bitmap, = @pictures.call(name)
+              @emitter.data_blobs[blob] ||=
+                bitmap.pixels.unpack("v*")
+                      .map { |pixel| pixel == bitmap.transparent ? pixel : fogged_color(pixel, color, shade) }.pack("v*")
+            end
+          end
+
+          def fogged_color(color, fog, shade) = IR::Fog.mix(color, fog, shade * IR::Fog::FULL / fog_shades)
+
+          # How many shades a face's fog has: the palette's own on the tear-free screen
+          # (IR::Palette::FogFit), and all of them on a screen that keeps a colour in every pixel.
+          def fog_shades
+            (@lowering.mode == :buffered && @palette.fog_fit&.shades) || IR::Palette::MOST_FOG_SHADES
+          end
+
+          # Does the fill's fog recolour its pictures? A lit face on the tear-free screen fogs its
+          # shading's table instead.
+          def fogs_pictures?(node) = !node.fog.nil? && !(node.shading && @lowering.mode == :buffered)
+
+          # The picture's number in ACC moved on to its copy in the face's shade: the list of
+          # +count+ pictures is there once for each shade.
+          def emit_pick_fogged_pictures(count)
+            @primitives.load_var(SPARE, :_face_fog_shade)
+            @emitter.emit_number(TMP, count)
+            @emitter.emit(ASM.mul(TMP, SPARE, TMP))
+            @emitter.emit(ASM.add_reg(ACC, ACC, TMP))
+          end
+
+          # The shade of fog the face takes, once a face, into _face_fog_shade: the shade nearest
+          # the fog at its middle (#emit_fog_middle). The shade is found among the w at which each
+          # shade starts (#fog_starts_table), by halving, five times over.
+          #
+          #   r0 the middle's w, r1 the table, r2 the shade, r12 a place in the table
+          def emit_fog_shade(node)
+            from, to, = node.fog
+            emit_fog_middle
+            @emitter.emit_load_data_address(TMP, fog_starts_table(from, to))
+            @emitter.emit_number(SPARE, 0)
+            FOG_STARTS_HALVES.each do |half|
+              @emitter.emit(ASM.add_imm(ADDR, SPARE, half - 1))
+              @emitter.emit(ASM.ldr_reg_lsl(ADDR, TMP, ADDR, 2))
+              @emitter.emit(ASM.cmp_reg(ACC, ADDR))
+              @emitter.emit(ASM.add_imm_cond(:le, SPARE, SPARE, half))
+            end
+            @primitives.store_var(SPARE, :_face_fog_shade)
+          end
+
+          # ACC = w, one over the distance, at the face's middle. A face of four corners takes it
+          # halfway between its first and third, a rectangle's middle. A triangle, or a face the
+          # near limit cut to five or more, takes the average of its corners', since halfway
+          # between two of them can be the middle of one of its edges. A triangle can come as four
+          # corners with one given twice: a place keeps it with the last repeated, and the near
+          # limit can leave the repeat in second and third place. Each w is moved down before it
+          # is added, since a face very near has w too big to add as they are.
+          def emit_fog_middle
+            average = @emitter.gensym
+            summed = @emitter.gensym
+            made = @emitter.gensym
+            last_apart = @emitter.gensym
+            quad = @emitter.gensym
+            @primitives.load_var(SPARE, :_face_corners)
+            @emitter.emit(ASM.cmp_imm(SPARE, 4))
+            @emitter.emit_branch(:bcond, average, cond: :ne)
+            emit_branch_unless_corners_meet(2, 3, last_apart)
+            @emitter.emit_number(SPARE, 3)
+            @emitter.emit_branch(:b, average)
+            @emitter.place_label(last_apart)
+            emit_branch_unless_corners_meet(1, 2, quad)
+            @primitives.load_var(ACC, corner_word(:w, 0))
+            @emitter.emit(ASM.lsr_imm(ACC, ACC, FOG_AVERAGE_SHIFT))
+            [1, 3].each { |k| emit_fog_corner_added(k) }
+            @emitter.emit_number(SPARE, 3)
+            @emitter.emit_branch(:b, summed)
+            @emitter.place_label(quad)
+            @primitives.load_var(ACC, corner_word(:w, 0))
+            @primitives.load_var(TMP, corner_word(:w, 2))
+            @emitter.emit(ASM.lsr_imm(ACC, ACC, 1))
+            @emitter.emit(ASM.add_reg_lsr(ACC, ACC, TMP, 1))
+            @emitter.emit_branch(:b, made)
+            @emitter.place_label(average)
+            emit_fog_average(summed)
+            @emitter.place_label(made)
+          end
+
+          def emit_branch_unless_corners_meet(one, other, target)
+            %i[x y].each do |part|
+              @primitives.load_var(ACC, corner_word(part, one))
+              @primitives.load_var(TMP, corner_word(part, other))
+              @emitter.emit(ASM.cmp_reg(ACC, TMP))
+              @emitter.emit_branch(:bcond, target, cond: :ne)
+            end
+          end
+
+          # The average of the w of the first r2 corners: their sum, each moved down by
+          # FOG_AVERAGE_SHIFT, times one over their count (#fog_one_over_table, the high word of
+          # the product), moved back up.
+          def emit_fog_average(summed)
+            @primitives.load_var(ACC, corner_word(:w, 0))
+            @emitter.emit(ASM.lsr_imm(ACC, ACC, FOG_AVERAGE_SHIFT))
+            (1...3).each { |k| emit_fog_corner_added(k) }
+            (3...MOST_CORNERS).each do |k|
+              @emitter.emit(ASM.cmp_imm(SPARE, k))
+              @emitter.emit_branch(:bcond, summed, cond: :le)
+              emit_fog_corner_added(k)
+            end
+            @emitter.place_label(summed)
+            @emitter.emit_load_data_address(TMP, fog_one_over_table)
+            @emitter.emit(ASM.ldr_reg_lsl(TMP, TMP, SPARE, 2))
+            @emitter.emit(ASM.umull(ADDR, SPARE, ACC, TMP))
+            @emitter.emit(ASM.lsl_imm(ACC, SPARE, FOG_AVERAGE_SHIFT))
+          end
+
+          def emit_fog_corner_added(corner)
+            @primitives.load_var(TMP, corner_word(:w, corner))
+            @emitter.emit(ASM.add_reg_lsr(ACC, ACC, TMP, FOG_AVERAGE_SHIFT))
+          end
+
+          # One over each count of corners a face can have, as a share of 2 to the 32nd, rounded
+          # up, by the count: nought for a count no face has.
+          def fog_one_over_table
+            :__fill_face_fog_one_over.tap do |blob|
+              @emitter.data_blobs[blob] ||= (0..MOST_CORNERS).map { |n| n < 3 ? 0 : ((1 << 32) + n - 1) / n }.pack("L<*")
+            end
+          end
+
+          # How far each w is moved down before the corners' are added for their average.
+          FOG_AVERAGE_SHIFT = 4
+
+          # The halves #emit_fog_shade looks by, whose sum is the places #fog_starts_table has.
+          FOG_STARTS_HALVES = [16, 8, 4, 2, 1].freeze
+
+          # For each shade of fog from the first, the largest w whose distance takes it or a later
+          # one, or nought for a shade no face takes: a face takes shade k where the fog's amount at
+          # its middle is at least (256k - 128) over the shades, the one nearest.
+          def fog_starts_table(from, to)
+            @fog_tables[[from, to]] ||= :"__fill_face_fog_#{@fog_tables.length}".tap do |blob|
+              shades = fog_shades
+              per_amount = IR::Fog.distance_per_amount(from, to)
+              starts = (1..FOG_STARTS_HALVES.sum).map do |shade|
+                next 0 if shade > shades
+
+                amount = -(-((IR::Fog::FULL * shade) - (IR::Fog::FULL / 2)) / shades)
+                largest_w_at_least(from + (amount * per_amount))
+              end
+              @emitter.data_blobs[blob] = starts.pack("l<*")
+            end
+          end
+
+          # The largest w (one over the distance, IR::Reciprocals.distance) as far off as +distance+
+          # or farther, or nought for a distance no w reaches. A farther w is a smaller one, so it
+          # is found by halving.
+          def largest_w_at_least(distance)
+            most = 1 << 30
+            return 0 if IR::Reciprocals.distance(1) < distance
+
+            past = (1..most).bsearch { |w| IR::Reciprocals.distance(w) < distance }
+            past ? past - 1 : most
           end
 
           # A picture's entry, its first word filled in once the cartridge is laid out. A picture
@@ -515,7 +699,8 @@ module VBlank
           # has; an unlit one hands it nought for the table, which is how the routine tells.
           def emit_shading_words(node)
             if node.shading
-              @emitter.emit_load_data_address(ACC, shading_table(node.shading))
+              @emitter.emit_load_data_address(ACC, shading_table(node.shading, node.fog))
+              emit_move_to_fog_shade(node.shading, node.fog) if node.fog
               @primitives.store_var(ACC, :_face_shading)
               @emitter.emit_number(ACC, @shadings.fetch(node.shading).levels.length)
               @primitives.store_var(ACC, :_face_levels)
@@ -538,12 +723,44 @@ module VBlank
           # table is the shading's colours, which a pixel's colour is looked for among, and then
           # for each level the colour each becomes: a word for how many colours there are, then
           # those colours and the levels' colours, two bytes each.
-          def shading_table(name)
+          def shading_table(name, fog = nil)
             buffered = @lowering.mode == :buffered
-            @shading_tables[[name, buffered]] ||= :"__fill_face_shading_#{@shading_tables.length}".tap do |blob|
+            @shading_tables[[name, buffered, fog&.last]] ||= :"__fill_face_shading_#{@shading_tables.length}".tap do |blob|
               shading = @shadings.fetch(name)
-              @emitter.data_blobs[blob] = buffered ? palette_shading_bytes(shading) : color_shading_bytes(shading)
+              bytes = buffered ? palette_shading_bytes(shading) : color_shading_bytes(shading)
+              @emitter.data_blobs[blob] = fog ? fogged_shading_bytes(shading, bytes, fog.last) : bytes
             end
+          end
+
+          # The shading's table once for each shade of the fog of +color+, nought first, so a pixel
+          # is lit and then fogged, as the interpreter works it out. On the tear-free screen each
+          # number is turned into its fogged number. On the other, each colour: the face's pictures
+          # are fogged too (#picture_table), so the colours looked for are fogged with the rest.
+          def fogged_shading_bytes(shading, lit, color)
+            if @lowering.mode == :buffered
+              numbers = lit.bytes
+              return (0..fog_shades).flat_map { |shade| numbers.map { |n| @palette.fogged_index(n, shade, color) } }.pack("C*")
+            end
+
+            count = shading.colors.length
+            colors = lit.byteslice(4, lit.bytesize - 4).unpack("v*")
+            (0..fog_shades).map do |shade|
+              [count].pack("l<") + colors.map { |held| fogged_color(held, color, shade) }.pack("v*")
+            end.join
+          end
+
+          # The address in ACC of shading +name+'s fogged table moved on to the face's shade.
+          def emit_move_to_fog_shade(name, fog)
+            shading = @shadings.fetch(name)
+            row = if @lowering.mode == :buffered
+                    shading.levels.length * 256
+                  else
+                    color_shading_bytes(shading).bytesize
+                  end
+            @primitives.load_var(SPARE, :_face_fog_shade)
+            @emitter.emit_number(TMP, row)
+            @emitter.emit(ASM.mul(TMP, SPARE, TMP))
+            @emitter.emit(ASM.add_reg(ACC, ACC, TMP))
           end
 
           # A palette number whose colour the shading lists, but whose colour at a level the

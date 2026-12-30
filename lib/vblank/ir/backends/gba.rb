@@ -44,6 +44,7 @@ require_relative "gba/routine_pieces" # a routine too big for the quick memory, 
 require_relative "gba/placement"
 require_relative "gba/buffered"
 require_relative "gba/faces" # a face of a place filled with its picture, on the tear-free screen
+require_relative "gba/face_fog_shades" # ...and the shade of fog each takes, for a check
 require_relative "gba/sound_registers"
 require_relative "gba/main_volume" # the main volume a game names, as SOUNDCNT's three settings
 require_relative "gba/effect_strikes" # sound effects on a timer, written to the chip as each tick comes

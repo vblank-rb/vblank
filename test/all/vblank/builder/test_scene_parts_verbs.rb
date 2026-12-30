@@ -58,6 +58,7 @@ class TestScenePartsVerbs < Minitest::Test
     repeat: -> { trail = list(:trail, capacity: 4); repeat(3) { |at| trail.push at } },
     shading: -> { shading :lit, colors: %i[red blue], levels: [[0, 1], [1, 1]] },
     sunlight: -> { sunlight from: [3, 4, -2] },
+    fog: -> { fog from: 4, to: 20 },
     song: -> { song(:tune, &TestScenePartsVerbs.tune) },
     songs: -> { songs :music, { tune: TestScenePartsVerbs.score } },
     sound_driver: -> { sound_driver },

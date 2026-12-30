@@ -38,6 +38,7 @@ require_relative "ir/run_sharing"          # Which drawings of shapes can share 
 require_relative "ir/viewer_motion"         # How the viewer moves and turns
 require_relative "ir/viewer_views"          # How the viewer looks at a spot, circles one and glides
 require_relative "ir/reciprocals"           # How far a point on a face is, for a picture in perspective
+require_relative "ir/fog"                   # How far faces fade into the fog's color
 require_relative "ir/kept_widths"           # A variable kept a byte or two wide, on every backend
 require_relative "ir/sprite_reading"        # Where a named sprite's state is kept, for reading it back
 require_relative "ir/background_reading"    # Where a background's state is kept, for reading it back

@@ -932,6 +932,7 @@ module VBlank
       finalize_pool_colors
       finalize_place_light # before the runs, which keep a copy of each list the game writes
       finalize_place_runs # after every pass that adds drawing: each one ends a run of shapes
+      finalize_unfogged_places # after the runs, whose lines are drawn lines too
       # Must run after every pass that puts work after a wait: it goes in ahead of that work.
       finalize_sprite_pages
       verify_targets_defined!

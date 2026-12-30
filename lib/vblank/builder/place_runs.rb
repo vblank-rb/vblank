@@ -190,7 +190,8 @@ module VBlank
         drawing = held ? held_drawing(sorted.shape, held) : sorted.drawing
         kept = kept_drawing(sorted.shape, sorted.drawing, run, held)
         fill = IR::PlaceRun::Fill.new(pictures: sorted.shape.drawn_pictures, shading: (sorted.shape.shading if line.lit),
-                                      perspective: IR::Nodes::FillFace::PERSPECTIVE_SPANS.fetch(line.perspective))
+                                      perspective: IR::Nodes::FillFace::PERSPECTIVE_SPANS.fetch(line.perspective),
+                                      fog: line.fog)
         fills << fill unless fills.include?(fill)
         declare_routine_at_finalize(IR::PlaceRun.record_routine(number),
                                     record_statements(line, number, fills.index(fill), sorted, run, copied))
@@ -310,7 +311,8 @@ module VBlank
                          both_sides: line.both_sides, faces: held&.faces || line.faces, window: window,
                          area: line.area, lit: line.lit, pictures: line.pictures.to_a, shading: line.shading,
                          point_lights: held&.point_lights || line.point_lights, faces_used: line.faces_used,
-                         slots: held&.slots, from_run: true, one_pixel_slots_from: line.one_pixel_slots_from, **kept)
+                         slots: held&.slots, from_run: true, one_pixel_slots_from: line.one_pixel_slots_from,
+                         fog: line.fog, **kept)
       end
 
       # The drawing of +shape+ that reads the +held+ lists, its routines made the first time.

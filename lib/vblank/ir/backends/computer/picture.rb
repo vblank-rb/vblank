@@ -1090,12 +1090,14 @@ module VBlank
           def lower_draw_place(node) = body_of(node)
 
           # Reference#exec_fill_face: the pictures it picks from and which, the list of corners and
-          # how many, then the edges nothing outside is drawn.
+          # how many, then the edges nothing outside is drawn, and where its fog starts, where it is
+          # full and its colour (all nought for none).
           def lower_fill_face(node)
             pictures = drawing_array("pictures", "int32_t", node.pictures.map { |name| image_number(name) })
             [eval_call("rg_screen_face", pictures, Statements::Int.new(node.pictures.length), value(node.picture),
                        Statements::AddressOf.new(list(node.corners)), value(node.count),
-                       *node.edges.map { |operand| value(operand) }, value(node.perspective), shading_array(node))]
+                       *node.edges.map { |operand| value(operand) }, value(node.perspective), shading_array(node),
+                       *(node.fog || [0, 0, 0]).map { |number| Statements::Int.new(number) })]
           end
 
           # A lit fill's shading as the runtime reads it: how many levels, how many colours, the

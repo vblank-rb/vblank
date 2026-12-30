@@ -40,6 +40,21 @@ module VBlank
       CAPACITY = 256
       BLACK = 0x0000
 
+      # The most shades a face can fade through on its way into the fog (IR::Fog), where a face of
+      # this screen takes one shade of them.
+      MOST_FOG_SHADES = 16
+
+      # Fewer shades than this and each jump into the fog is plain to see.
+      FEWEST_SMOOTH_FOG_SHADES = 4
+
+      # How the shades of fog came out. A face takes one of +shades+ shades, the last the fog's own
+      # color. +fits+ says the screen has a color for every shade of every color fog reaches; where
+      # not, each shade is the nearest color the screen has. +screen_colors+ is how many colors the
+      # screen shows without fog, +light_colors+ how many of those only the light on shapes makes,
+      # +given+ whether the game gave the screen its colors, and +missing+ whether that list lacks
+      # the fog's color.
+      FogFit = Data.define(:shades, :fits, :screen_colors, :light_colors, :given, :missing, :smooth_colors)
+
       # What to do where a lit shape draws a color the screen's `colors:` leave out.
       SHAPE_LIGHT_FIX = "To fix this, give the shape `lit: false`, or use a screen without `colors:`."
 
@@ -75,6 +90,18 @@ module VBlank
       # The raw 15-bit color at a slot (what a backend uploads for that entry).
       def color_at(index)
         @entries.fetch(index)
+      end
+
+      # How the shades of fog came out (FogFit), or nil where no face of this screen fades.
+      attr_reader :fog_fit
+
+      # The slot a pixel of slot +number+ takes in shade +shade+ of +fog+ (0 none, then up to
+      # #fog_fit's shades): the slot of that mix, or of the nearest color the screen has. A number
+      # that is no slot, the see-through one, keeps itself.
+      def fogged_index(number, shade, fog)
+        return number if shade.zero? || number >= @entries.size
+
+        @fogged_indices[[number, shade, fog]] ||= nearest_index(Fog.mix(@entries[number], fog, fog_amount(shade, @fog_fit.shades)))
       end
 
       # A picture as palette numbers: one byte a pixel, each the slot its color sits in.
@@ -160,9 +187,14 @@ module VBlank
         @place_slots = {} # [shading name, place] => the number that place is drawn with (#slot_for_place)
         @slot_places = {} # that number => [shading name, place]
         @slots_by_darkening = {} # PlaceDarkenedApart#slot_key => its number, shared by places that darken alike
+        @fogged_indices = {}
         apart = places_darkened_apart(roots)
         given = given_entries(program)
-        return use_given_palette!(given, roots, apart) if given
+        if given
+          use_given_palette!(given, roots, apart)
+          add_fog_shades(roots, given: true)
+          return
+        end
 
         distinct = colors_drawn_in(roots).uniq # first-seen order, deduped by resolved value
         extra = apart.map(&:slot_key).uniq.size
@@ -175,6 +207,79 @@ module VBlank
         distinct.each { |value| @slots[value] ||= @slots.size }
         @entries = @slots.keys # keys are inserted in slot order, so this is the table
         apart.each { |place| assign_place_slot(place) { @entries.size.tap { @entries << place.color } } }
+        add_fog_shades(roots, given: false)
+      end
+
+      # Gives the screen the colors the faces that fade into fog need, after every other color, so a
+      # game with no fog keeps its numbers. As many shades as fit are used, the same at every
+      # build. Where not one fits, or the game gave the screen its colors, each shade is the nearest
+      # color the screen has, so fog never stops a game that builds without it.
+      def add_fog_shades(roots, given:)
+        fogged = fogged_colors(roots)
+        return if fogged.empty?
+
+        screen_colors = @entries.size
+        smooth_colors = fog_mixes(fogged, FEWEST_SMOOTH_FOG_SHADES).size
+        room = CAPACITY - screen_colors - (see_through_pictures? ? 1 : 0)
+        fits = given ? nil : MOST_FOG_SHADES.downto(1).find { |shades| fog_mixes(fogged, shades).size <= room }
+        fits && fog_mixes(fogged, fits).each do |color|
+          @slots[color] = @entries.size
+          @entries << color
+        end
+        @fog_fit = FogFit.new(shades: fits || MOST_FOG_SHADES, fits: !fits.nil?, screen_colors: screen_colors,
+                              light_colors: fog_light_colors(roots), given: given, smooth_colors: smooth_colors,
+                              missing: given && fogged.keys.any? { |fog| !@slots.key?(fog) })
+      end
+
+      # The colors the faces that fade show, by the fog's color: their pictures', and where the face
+      # is lit, those at every level of its shading.
+      def fogged_colors(roots)
+        fills = roots.flat_map { |root| root.walk.select { |node| node.kind == :fill_face && node.fog } }
+        return {} if fills.empty?
+
+        bitmaps = shadings_and_bitmaps.last
+        fills.group_by { |fill| fill.fog[2] }.transform_values do |group|
+          pictures = group.flat_map(&:pictures).uniq.filter_map { |name| bitmaps[name] }
+          colors = []
+          pictures.each { |bitmap| collect_bitmap(bitmap, colors) }
+          colors.concat(shaded_colors(group.select(&:shading))).uniq
+        end
+      end
+
+      # The colors +shades+ shades of fog make that the screen does not have yet.
+      def fog_mixes(fogged, shades)
+        fogged.flat_map do |fog, colors|
+          colors.flat_map { |color| (1..shades).map { |shade| Fog.mix(color, fog, fog_amount(shade, shades)) } }
+        end.uniq - @slots.keys
+      end
+
+      def fog_amount(shade, shades) = shade * Fog::FULL / shades
+
+      # How many of the screen's colors only the light on shapes makes: those a lit face takes that
+      # none of its pictures holds.
+      def fog_light_colors(roots)
+        lit = roots.flat_map { |root| root.walk.select { |node| node.kind == :fill_face && node.shading } }
+        return 0 if lit.empty?
+
+        bitmaps = shadings_and_bitmaps.last
+        held = []
+        lit.flat_map(&:pictures).uniq.filter_map { |name| bitmaps[name] }.each { |bitmap| collect_bitmap(bitmap, held) }
+        (shaded_colors(lit).uniq - held).size
+      end
+
+      # Is some picture of the program see-through anywhere? Its see-through pixels take the number
+      # past the last color, which the fog must leave free.
+      def see_through_pictures?
+        @program.walk.any? do |node|
+          node.kind == :bitmap && node.transparent && node.pixels.unpack("v*").include?(node.transparent)
+        end
+      end
+
+      # The slot of the color nearest +color+, by red, green and blue.
+      def nearest_index(color)
+        @slots[color] || @entries.each_index.min_by do |slot|
+          [0, 5, 10].sum { |at| (((@entries[slot] >> at) & 31) - ((color >> at) & 31))**2 }
+        end
       end
 
       # A place of a lit picture of numbers that holds the colour of an earlier place of its

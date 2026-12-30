@@ -107,13 +107,50 @@ static int32_t shaded_color(const int32_t *shading, int32_t color, int32_t shade
   return shaded_place(shading, place, shade);
 }
 
+/* Reference::FaceFog: the fog one face fades into (IR::Fog), from its start, the distance one part of
+ * an amount covers, and its color; +everywhere+ where every corner is past its end. */
+typedef struct { int32_t from, per_amount, color; int everywhere; } face_fog;
+
+/* IR::Fog.amount: how much of the fog's color a point +distance+ ahead takes, 0 to 256. */
+static int32_t fog_amount(int32_t distance, const face_fog *fog) {
+  if (distance <= fog->from) return 0;
+  return clamp32((distance - fog->from) / fog->per_amount, 0, 256);
+}
+
+/* IR::Fog.mix: +color+ with +amount+ of +fog+ in it, each of red, green and blue on its own, to the
+ * nearest. */
+static int32_t fog_mix(int32_t color, int32_t fog, int32_t amount) {
+  int32_t mixed = 0;
+  for (int at = 0; at <= 10; at += 5) {
+    int32_t own = (color >> at) & 31;
+    mixed |= (own + (((((fog >> at) & 31) - own) * amount + 128) >> 8)) << at;
+  }
+  return mixed;
+}
+
+/* Reference::FaceFog.of: the fog of a face whose +count+ corners are +corners+ in +fog+, or 0 where
+ * the face is all nearer than the fog. */
+static int face_fog_of(face_fog *fog, int32_t from, int32_t to, int32_t color, int32_t corners[][6], int32_t count) {
+  fog->from = from;
+  fog->per_amount = (to - from) >> 8 > 1 ? (to - from) >> 8 : 1;
+  fog->color = color;
+  int32_t least = 256, most = 0;
+  for (int32_t k = 0; k < count; k++) {
+    int32_t amount = fog_amount(face_distance(corners[k][4]), fog);
+    if (amount < least) least = amount;
+    if (amount > most) most = amount;
+  }
+  fog->everywhere = least >= 256;
+  return most > 0;
+}
+
 /* Reference#fill_face_row: one row of a face, from +from+ to +to+ (each x, u, v, w), in
  * perspective every +spans+ pixels (none when nought).
  *
  * +numbers+ is, for a picture given as numbers into the shading's colours, those numbers as a
  * picture of the same size (Computer::Picture#shading_array); its pixels is NULL for any other. */
 static void face_row(int32_t row, int32_t *from, int32_t *to, int32_t left, int32_t right, picture art,
-                     picture numbers, int32_t spans, const int32_t *shading) {
+                     picture numbers, int32_t spans, const int32_t *shading, const face_fog *fog) {
   int32_t start = rg_shr(rg_add(from[0], (1 << 15) - 1), 16);
   int32_t stop = rg_shr(rg_add(to[0], (1 << 15) - 1), 16);
   int32_t count = rg_sub(stop, start);
@@ -161,6 +198,11 @@ static void face_row(int32_t row, int32_t *from, int32_t *to, int32_t left, int3
       color = numbers.pixels ? shaded_place(shading, numbers.pixels[down * art.width + across], shade)
                              : shaded_color(shading, color, shade);
     }
+    if (fog) {
+      color = fog->everywhere
+                  ? fog->color
+                  : fog_mix(color, fog->color, fog_amount(face_distance(rg_add(from[3], rg_mul(steps[2], along))), fog));
+    }
     set_pixel(x, row, color);
   }
 }
@@ -175,10 +217,11 @@ enum { FACE_MOST_CORNERS = 8 };
  * is its levels, its colours and each level's places (Computer::Picture#shading_array), and every
  * pixel is drawn in the colour its blended light's level gives. The picture's number is held to the ends of the list of pictures, and the count
  * to FACE_MOST_CORNERS. In perspective (+spans+ not nought) u and v become u and v over the
- * distance (Reference::FaceEdges.in_perspective) before the edges are walked. */
+ * distance (Reference::FaceEdges.in_perspective) before the edges are walked. With +fog_to+ more
+ * than nought, each pixel fades into +fog_color+ by its distance, from +fog_from+ to +fog_to+. */
 void rg_screen_face(const int32_t *pictures, int32_t picture_count, int32_t which, const rg_list *corner_list,
                     int32_t corner_count, int32_t left, int32_t top, int32_t right, int32_t bottom, int32_t spans,
-                    const int32_t *shading) {
+                    const int32_t *shading, int32_t fog_from, int32_t fog_to, int32_t fog_color) {
   if (corner_count > FACE_MOST_CORNERS) corner_count = FACE_MOST_CORNERS;
   if (corner_count < 3) return;
   if (shading[0] == 0) shading = NULL;
@@ -220,6 +263,8 @@ void rg_screen_face(const int32_t *pictures, int32_t picture_count, int32_t whic
     int32_t numbered = shading[2 + shading[1] + shading[0] * shading[1] + clamp32(which, 0, picture_count - 1)];
     if (numbered >= 0) numbers = picture_of(numbered);
   }
+  face_fog fog;
+  int fogged = fog_to > 0 && face_fog_of(&fog, fog_from, fog_to, fog_color, corners, corner_count);
   for (int32_t row = first; row < past; row++) {
     int32_t from[5] = {INT32_MAX, 0, 0, 0, 0}, to[5] = {INT32_MIN, 0, 0, 0, 0};
     int crossing = 0;
@@ -234,6 +279,6 @@ void rg_screen_face(const int32_t *pictures, int32_t picture_count, int32_t whic
       if (at[0] < from[0]) memcpy(from, at, sizeof at);
       if (at[0] >= to[0]) memcpy(to, at, sizeof at);
     }
-    if (crossing >= 2) face_row(row, from, to, left, right, art, numbers, spans, shading);
+    if (crossing >= 2) face_row(row, from, to, left, right, art, numbers, spans, shading, fogged ? &fog : NULL);
   }
 }

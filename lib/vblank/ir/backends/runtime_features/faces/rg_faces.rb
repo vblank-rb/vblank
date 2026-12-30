@@ -86,8 +86,40 @@ def rg_shading_places_of(shading)
   @rg_shading_places[shading] ||= (0...shading[1]).reverse_each.to_h { |place| [shading[2 + place], place] }
 end
 
+# Reference::FaceFog: the fog one face fades into (IR::Fog), from its start, the distance one
+# part of an amount covers, and its colour; +everywhere+ where every corner is past its end.
+RgFaceFog = Data.define(:from, :per_amount, :color, :everywhere)
+
+# IR::Fog.amount: how much of the fog's colour a point +distance+ ahead takes, 0 to 256.
+def rg_fog_amount(distance, from, per_amount)
+  return 0 if distance <= from
+
+  amount = (distance - from) / per_amount
+  amount > 256 ? 256 : amount
+end
+
+# IR::Fog.mix: +color+ with +amount+ of +fog+ in it, each of red, green and blue on its own, to the
+# nearest.
+def rg_fog_mix(color, fog, amount)
+  red = color & 31
+  green = (color >> 5) & 31
+  blue = (color >> 10) & 31
+  (red + ((((fog & 31) - red) * amount + 128) >> 8)) |
+    ((green + (((((fog >> 5) & 31) - green) * amount + 128) >> 8)) << 5) |
+    ((blue + (((((fog >> 10) & 31) - blue) * amount + 128) >> 8)) << 10)
+end
+
+# Reference::FaceFog.of: the fog of a face whose corners are +corners+ fading from +from+ to +to+
+# ahead into +color+, or nil where the face is all nearer than the fog.
+def rg_face_fog_of(from, to, color, corners)
+  per_amount = (to - from) >> 8 > 1 ? (to - from) >> 8 : 1
+  least, most = corners.map { |corner| rg_fog_amount(rg_face_distance(corner[4]), from, per_amount) }.minmax
+  RgFaceFog.new(from, per_amount, color, least >= 256) unless most.zero?
+end
+
 # Reference#fill_face_row: one row of a face, from +from+ to +to+ (each x, u, v, w, shade), in
-# perspective every +spans+ pixels (none when nought), each pixel through +shading+ when lit.
+# perspective every +spans+ pixels (none when nought), each pixel through +shading+ when lit, and
+# fading into +fog+ (an RgFaceFog) where the face is fogged.
 # +numbers+ is, for a picture given as numbers into the shading's colours, the image of those
 # numbers; nil for any other.
 #
@@ -107,7 +139,7 @@ end
 # colours rg_set_pixel would give. Any other row paints through rg_set_pixel, pixel by pixel. The
 # shading's places are fetched once a row too, and the shift and mask that find a pixel of the
 # picture are written in place: YJIT makes each small method a call of its own, several a pixel.
-def rg_face_row(row, from, to, left, right, image, numbers, spans, shading)
+def rg_face_row(row, from, to, left, right, image, numbers, spans, shading, fog)
   start = rg_shr(rg_add(from[0], (1 << 15) - 1), 16)
   stop = rg_shr(rg_add(to[0], (1 << 15) - 1), 16)
   count = rg_sub(stop, start)
@@ -204,6 +236,16 @@ def rg_face_row(row, from, to, left, right, image, numbers, spans, shading)
         place = numbers ? numbered[numbered_at + (down * art_width) + across] : places[color]
         color = shading[2 + shading[2 + shading_colors + ((shade >> 16) * shading_colors) + place]] unless place.nil?
       end
+      # Only a pixel of a face that fog reaches, short of the face being all fog, works out how far
+      # it is.
+      if fog
+        color = if fog.everywhere
+                  fog.color
+                else
+                  rg_fog_mix(color, fog.color,
+                             rg_fog_amount(rg_face_distance(rg_add(from_w, rg_mul(step_w, along))), fog.from, fog.per_amount))
+                end
+      end
       if plain
         target[row_at + x] = color & 0xFFFF
         is_mixed[row_at + x] = 0 if is_mixed
@@ -229,7 +271,7 @@ end
 # Reference#exec_fill_face: one face already on the screen, filled with its picture, each pixel
 # through +shading+ unless it is [0] (Computer::Picture#shading_array).
 def rg_screen_face(pictures, picture_count, picture, corner_list, corner_count, left, top, right, bottom, spans,
-                   shading)
+                   shading, fog_from, fog_to, fog_color)
   corner_count = RG_FACE_MOST_CORNERS if corner_count > RG_FACE_MOST_CORNERS
   return if corner_count < 3
 
@@ -279,6 +321,7 @@ def rg_screen_face(pictures, picture_count, picture, corner_list, corner_count, 
   end
   first = [edges.map(&:first_row).min, top].max
   past = [edges.map(&:past_row).max, bottom].min
+  fog = fog_to.positive? ? rg_face_fog_of(fog_from, fog_to, fog_color, corners) : nil
   # Each row's two ends are chosen by their x alone, and only those two edges' crossings are worked
   # out whole: a row costs no array for an edge that is not one of its ends.
   edge_count = edges.length
@@ -308,6 +351,6 @@ def rg_screen_face(pictures, picture_count, picture, corner_list, corner_count, 
     next if crossing < 2
 
     rg_face_row(row, rg_face_crossing(from_edge, row), rg_face_crossing(to_edge, row), left, right, image, numbers,
-                spans, shading)
+                spans, shading, fog)
   end
 end

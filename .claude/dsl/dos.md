@@ -55,6 +55,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `change_picture` — works: every picture the place lists is in memory from the start, so a change copies nothing.
 - `shading` — works: a shading is data in the program.
 - `sunlight` — works: the light of a place is data in the program. To draw the place is refused: see `draw_place`.
+- `fog` — works: the fog of a place is data in the program. To draw the place is refused: see `draw_place`.
 - `screen_spot` — works: the processor turns and projects the point. To draw the place is refused: see `draw_place`.
 - `draw_place` — **refused**: this build does not make 3D places yet. To fix this, take out `draw_place`, or leave `:dos` out of `consoles:`.
 - `clear_screen` — works: the same as on the Advance.

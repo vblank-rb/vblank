@@ -67,7 +67,7 @@ module VBlank
       VIEWER_PARTS = %i[x y z right_x right_y right_z up_x up_y up_z ahead_x ahead_y ahead_z].freeze
 
       # What the routine is told about the view before each drawing (see View).
-      VIEW_PARTS = %i[left top right bottom middle_x middle_y focal near both_sides perspective lit].freeze
+      VIEW_PARTS = %i[left top right bottom middle_x middle_y focal near both_sides perspective lit fogged].freeze
 
       # The edges a face is held to, in the order a window gives them.
       CLIP_EDGES = %i[left top right bottom].freeze
@@ -76,15 +76,17 @@ module VBlank
       # sixteenths of one, how far a point one whole to the side at one whole ahead lands from the
       # middle (+focal+, sixteenths), the near limit (a fraction with sixteen bits), 1 when a face
       # is drawn from behind as well, how far apart a row's pictures are put in perspective
-      # (Nodes::FillFace::PERSPECTIVE_SPANS), and 1 when the place is drawn lit by its shading.
+      # (Nodes::FillFace::PERSPECTIVE_SPANS), 1 when the place is drawn lit by its shading, and in
+      # a game with fog 1 when the place is drawn fading into it (nil in a game with none).
       View = Data.define(*VIEW_PARTS) do
         # The view over the screen area +left+, +top+, +width+, +height+, +degrees+ across.
-        def self.over(left, top, width, height, degrees:, near:, both_sides:, perspective: :none, lit: false)
+        def self.over(left, top, width, height, degrees:, near:, both_sides:, perspective: :none, lit: false, fogged: nil)
           focal = ((width / 2.0) / Math.tan(degrees * Math::PI / 360) * SUBPIXEL).round
           new(left: left, top: top, right: left + width, bottom: top + height,
               middle_x: ((left * 2) + width) * SUBPIXEL / 2, middle_y: ((top * 2) + height) * SUBPIXEL / 2,
               focal: focal, near: near, both_sides: both_sides ? 1 : 0,
-              perspective: Nodes::FillFace::PERSPECTIVE_SPANS.fetch(perspective), lit: lit ? 1 : 0)
+              perspective: Nodes::FillFace::PERSPECTIVE_SPANS.fetch(perspective), lit: lit ? 1 : 0,
+              fogged: ({ true => 1, false => 0 }.fetch(fogged) unless fogged.nil?))
         end
       end
 
@@ -178,9 +180,13 @@ module VBlank
       # a run (IR::PlaceRun). +held+ (a Held) names the lists such a shape's drawing reads in place
       # of the slots and the lights, copies taken at its line. A drawing with either has its own
       # drawing and face routines and shares the rest.
+      #
+      # +fog+ is [from, to, color] in a game with fog (IR::Fog), which a drawing whose view is
+      # fogged fills its faces with.
       def initialize(place, faces:, points:, pictures:, shading: nil, point_lights: nil, corners_in_a_loop: false,
                      outcode_test: true, fill_by_row_middles: false, faces_used: nil, numbers_held: false, keep: nil,
-                     held: nil)
+                     held: nil, fog: nil)
+        @fog = fog
         @place = place
         @faces = faces
         @points = points
@@ -195,6 +201,9 @@ module VBlank
         @keep = keep
         @held = held
       end
+
+      # The name of the place drawn.
+      attr_reader :place
 
       def routine = name(:"draw#{"_kept" if @keep}#{"_held" if @held}")
       def face_routine = name(:"face_drawing#{"_kept" if @keep}#{"_held" if @held}")
@@ -488,7 +497,7 @@ module VBlank
       # +view+ handed over, numbered +number+ among the place's views: its parts written only when the
       # routines hold another view.
       def view_handover_statements(view, number)
-        parts = view.to_h.map { |part, value| Build.set(view_var(part), Build.int(value)) }
+        parts = view.to_h.compact.map { |part, value| Build.set(view_var(part), Build.int(value)) }
         [Build.if_(Build.binop(:!=, var(:view_number), number),
                    Build.set(name(:view_number), number), *parts, handover_changed_statement)]
       end
@@ -642,7 +651,7 @@ module VBlank
 
       # Every variable the routines keep their work in, the viewer's and the view's included.
       def variables
-        VIEWER_PARTS.map { |part| viewer_var(part) } + VIEW_PARTS.map { |part| view_var(part) } +
+        VIEWER_PARTS.map { |part| viewer_var(part) } + view_parts_handed.map { |part| view_var(part) } +
           CLIP_EDGES.map { |edge| clip_var(edge) } + outcode_variables +
           %i[face listed base slot picture point seen_point dx dy dz count along area each next drawing
              at_x at_y at_z at_u at_v at_light spot_point spot_x spot_y spot_behind turn_changed
@@ -650,6 +659,10 @@ module VBlank
           OUTCODE_EDGES.map { |edge| code_line_var(edge.side) } +
           turn_parts.map { |part| turn_var(part) } + corner_variables
       end
+
+      # The parts of the view the routines are told: whether the drawing fades into fog only in a
+      # game with fog.
+      def view_parts_handed = @fog ? VIEW_PARTS : VIEW_PARTS - [:fogged]
 
       # The variables the test for a face outside its window keeps its work in, where the drawing makes it.
       def outcode_variables
@@ -693,7 +706,7 @@ module VBlank
          end,
          *code_line_statements,
          Build.if_(Build.binop(:<, turn_part_now(:near), Build.var_ref(turn_var(:near))), Build.set(changed, 1)),
-         *(kept.include?(:in_perspective) ? [Build.if_(Build.binop(:>, in_perspective, Build.var_ref(turn_var(:in_perspective))), Build.set(changed, 1))] : []),
+         *(kept.include?(:in_perspective) ? [Build.if_(Build.binop(:>, reads_nearness, Build.var_ref(turn_var(:in_perspective))), Build.set(changed, 1))] : []),
          Build.if_(Build.var_ref(changed), Build.add(drawing_var, 1),
                    *kept.map { |part| Build.set(turn_var(part), turn_part_now(part)) }),
          *code_mask_statements]
@@ -820,8 +833,8 @@ module VBlank
         end
         # A corner's nearness is kept in its z variable, which a face drawn whole has no other use for.
         written_nearness = CORNERS.times.map { |k| Build.list_set(corners_list, place.call(k, 4), turned(:z, k)) }
-        handed_on = [*picture_statements, Build.if_(in_perspective, *nearness), *written,
-                     Build.if_(in_perspective, *written_nearness), Build.set(name(:count), CORNERS)]
+        handed_on = [*picture_statements, Build.if_(reads_nearness, *nearness), *written,
+                     Build.if_(reads_nearness, *written_nearness), Build.set(name(:count), CORNERS)]
         filled = if @outcode_test
                    outcode = CORNERS.times.map { |k| corner_outcode_bits(turned(:screen_x, k), turned(:screen_y, k)) }
                                     .reduce { |all, bits| Build.binop(:&, all, bits) }
@@ -946,7 +959,7 @@ module VBlank
                                   *(@outcode_test ? corner_outcode_statements : []),
                                   Build.list_set(corners_list, corner.call(2), on_face.call(1)),
                                   Build.list_set(corners_list, corner.call(3), on_face.call(2)),
-                                  Build.if_(in_perspective,
+                                  Build.if_(reads_nearness,
                                             Build.set(name(:corner_nearness), seen.call(SEEN_NEARNESS)),
                                             nearness_read,
                                             Build.list_set(corners_list, corner.call(4), var(:corner_nearness))),
@@ -1002,7 +1015,7 @@ module VBlank
                    *corner_on_screen_statements(corner, seen.call(:corner_point, SEEN_ACROSS), seen.call(:corner_point, SEEN_DOWN)),
                    Build.list_set(corners_list, corner.call(2), on_face.call(here, 1)),
                    Build.list_set(corners_list, corner.call(3), on_face.call(here, 2)),
-                   Build.if_(in_perspective,
+                   Build.if_(reads_nearness,
                              nearness_filled(Build.binop(:+, Build.binop(:*, var(:corner_point), SEEN_STRIDE), SEEN_NEARNESS), z_here),
                              Build.list_set(corners_list, corner.call(4), seen.call(:corner_point, SEEN_NEARNESS))),
                    *(@shading ? [Build.list_set(corners_list, corner.call(5), light.call(here, :corner_point))] : []),
@@ -1085,7 +1098,7 @@ module VBlank
       def nearness_or_nought(place)
         return Build.if_(Build.var_ref(turn_var(:in_perspective)), Build.list_set(seen_list, place, nearness)) unless @corners_in_a_loop
 
-        kept = Build.if_(in_perspective, Build.list_set(seen_list, place, nearness))
+        kept = Build.if_(reads_nearness, Build.list_set(seen_list, place, nearness))
         kept.else = Build.else_(Build.list_set(seen_list, place, 0))
         kept
       end
@@ -1106,7 +1119,7 @@ module VBlank
         [*corner_on_screen_statements(place, landed(:+, :at_x, :middle_x), landed(:-, :at_y, :middle_y)),
          Build.list_set(corners_list, place.call(2), var(:at_u)),
          Build.list_set(corners_list, place.call(3), var(:at_v)),
-         Build.if_(in_perspective, Build.list_set(corners_list, place.call(4), nearness)),
+         Build.if_(reads_nearness, Build.list_set(corners_list, place.call(4), nearness)),
          *(@shading ? [Build.list_set(corners_list, place.call(5), var(:at_light))] : []),
          Build.add(name(:count), 1)]
       end
@@ -1116,7 +1129,15 @@ module VBlank
       # perspective, the only one that reads it: a divide a point.
       def nearness = Build.div_fix(1 << 16, var(:at_z), 26)
 
-      def in_perspective = Build.binop(:!=, Build.var_ref(view_var(:perspective)), Nodes::FillFace::PERSPECTIVE_NONE)
+      # Does the drawing read each corner's nearness? A picture in perspective does, and so does
+      # fog.
+      def reads_nearness
+        in_perspective = Build.binop(:!=, Build.var_ref(view_var(:perspective)), Nodes::FillFace::PERSPECTIVE_NONE)
+        @fog ? Build.binop(:or, in_perspective, fogged) : in_perspective
+      end
+
+      # Is the drawing fading into fog?
+      def fogged = Build.binop(:==, Build.var_ref(view_var(:fogged)), 1)
 
       # The statements of the routine a face of a run is handed to (#keep_routine): its depth, the
       # average of how far ahead its four points are, then the face kept in +run+ (IR::PlaceRun).
@@ -1181,7 +1202,7 @@ module VBlank
 
       # +part+ of TURN_PARTS as this drawing has it.
       def turn_part_now(part)
-        return in_perspective if part == :in_perspective
+        return reads_nearness if part == :in_perspective
         return Build.var_ref(view_var(part)) if TURN_VIEW_PARTS.include?(part)
 
         Build.var_ref(viewer_var(part))
@@ -1256,7 +1277,7 @@ module VBlank
                                      Build.list_get(seen_list, Build.binop(:+, seen, SEEN_DOWN))),
                    Build.list_set(corners_list, corner.call(2), turned(:u, k)),
                    Build.list_set(corners_list, corner.call(3), turned(:v, k)),
-                   Build.if_(in_perspective,
+                   Build.if_(reads_nearness,
                              Build.list_set(corners_list, corner.call(4),
                                             Build.list_get(seen_list, Build.binop(:+, seen, SEEN_NEARNESS)))),
                    *(@shading ? [Build.list_set(corners_list, corner.call(5), turned(:light, k))] : []),
@@ -1310,17 +1331,25 @@ module VBlank
       # faces are kept, the call that keeps it.
       def fill_statement
         return Build.call(@keep) if @keep
+        return lit_or_unlit_fill(nil) unless @fog
 
-        edges = CLIP_EDGES.map { |edge| Build.var_ref(clip_var(edge)) }
-        perspective = Build.var_ref(view_var(:perspective))
-        fill = Build.fill_face(@pictures, var(:picture), corners_list, var(:count), edges, perspective: perspective)
-        return fill unless @shading
+        fogged_or_not = Build.if_(fogged, lit_or_unlit_fill(@fog))
+        fogged_or_not.else = Build.else_(lit_or_unlit_fill(nil))
+        fogged_or_not
+      end
 
-        # A place with a shading is drawn lit unless the drawing asks for it unlit.
-        lit = Build.fill_face(@pictures, var(:picture), corners_list, var(:count), edges, perspective: perspective,
-                                                                                      shading: @shading)
-        lit_or_not = Build.if_(Build.binop(:==, Build.var_ref(view_var(:lit)), 1), lit)
-        lit_or_not.else = Build.else_(fill)
+      # The fill into fog +fog+ (nil for none). A place with a shading is drawn lit unless the
+      # drawing asks for it unlit.
+      def lit_or_unlit_fill(fog)
+        filled = lambda do |shading|
+          edges = CLIP_EDGES.map { |edge| Build.var_ref(clip_var(edge)) }
+          Build.fill_face(@pictures, var(:picture), corners_list, var(:count), edges,
+                          perspective: Build.var_ref(view_var(:perspective)), shading: shading, fog: fog)
+        end
+        return filled.call(nil) unless @shading
+
+        lit_or_not = Build.if_(Build.binop(:==, Build.var_ref(view_var(:lit)), 1), filled.call(@shading))
+        lit_or_not.else = Build.else_(filled.call(nil))
         lit_or_not
       end
     end

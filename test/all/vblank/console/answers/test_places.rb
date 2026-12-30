@@ -24,6 +24,21 @@ class TestPlaceAnswers < Minitest::Test
     end
   end
 
+  # The box is farther than where the fog is full, so it shows the fog's color.
+  def test_fog_takes_the_far_shapes_of_a_drawn_place
+    assert_answer :fog, needs: :draw_place, shows: { [100, 80] => :green }, without: unlit_wall do
+      screen :bitmap, tear_free: true
+      fog from: 1.0, to: 2.0, color: :green
+      place(:wall) { box size: 2.0, color: :white }
+      eye = viewer :eye, at: [0.0, 0.0, -3.5]
+      drawing = 0
+      game_loop do
+        draw_place :wall, seen_by: eye if drawing == 1
+        drawing = 1
+      end
+    end
+  end
+
   # The same box under the light a game has without `sunlight`.
   private def unlit_wall
     proc do

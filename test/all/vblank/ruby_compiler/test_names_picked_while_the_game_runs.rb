@@ -605,7 +605,7 @@ class TestNamesPickedWhileTheGameRuns < Minitest::Test
       redraw_on_change repeat save_data scene shell_screen
     ],
     "is answered or settled while the game is built" => %i[
-      built_for? computer_gamepad computer_keys dump_func feature? saves_keep_everything screen setting sunlight
+      built_for? computer_gamepad computer_keys dump_func feature? fog saves_keep_everything screen setting sunlight
     ],
     "a game has one, in one place of the stack or with one kind of outside" => %i[
       pixelate pixelate_out spotlight

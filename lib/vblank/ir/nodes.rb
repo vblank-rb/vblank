@@ -1148,6 +1148,7 @@ module VBlank
       #   +view_angle+    how wide the view is, in degrees across
       #   +both_sides+    whether a face is drawn from behind as well as from in front
       #   +lit+           whether this drawing's faces are lit by +shading+
+      #   +fog+           [from, to, color], the fog the faces fade into (IR::Fog), or nil for none
       #   +faces+         a list of the faces to draw, in order, or nil for all of them in the
       #                   order the place declares them
       #   +window+        four values, the left, top, right and bottom the view is held to as the
@@ -1182,7 +1183,8 @@ module VBlank
         operands place: :name, viewer: :name, area: :list, perspective: :option, near: :int, view_angle: :int,
                  both_sides: :flag, lit: :flag, faces: :name, window: :list, at: :list, facing: :list,
                  pictures: :list, shading: :name, point_lights: :name, faces_used: :name, in_run: :flag,
-                 slots: :name, from_run: :flag, keeps: :flag, depth_points: :name, one_pixel_slots_from: :int
+                 slots: :name, from_run: :flag, keeps: :flag, depth_points: :name, one_pixel_slots_from: :int,
+                 fog: :list
         accesses_nothing
 
         # The view the place is drawn into (PlaceDrawing::View).
@@ -1216,20 +1218,26 @@ module VBlank
       #
       # How the corners become pixels is written down once, in Reference#exec_fill_face, and
       # every target lands every pixel where that puts it.
+      #
+      # With +fog+, [from, to, color], each pixel also fades into the fog's color by how far ahead
+      # it is, which the corners' one over their distance gives (IR::Fog, which says what is exact
+      # and what a console may round).
       class FillFace
         include Node
         kind :fill_face
         category :draw
         operands pictures: :list, picture: :value, corners: :name, count: :value,
-                 left: :value, top: :value, right: :value, bottom: :value, perspective: :value, shading: :name
+                 left: :value, top: :value, right: :value, bottom: :value, perspective: :value, shading: :name,
+                 fog: :list
         accesses reads_lists: :corners
 
         # The most corners a face can have: four, each cut by the near limit into two.
         MOST_CORNERS = 8
 
         # How many numbers a corner is in the list: x, y, u, v, one over its distance (w, with
-        # 26 bits of fraction), which only a picture in perspective reads, and its light (0 for
-        # dark to LIGHTEST, with sixteen bits of fraction), which only a fill with +shading+ reads.
+        # 26 bits of fraction), which only a picture in perspective or a fill with +fog+ reads, and
+        # its light (0 for dark to LIGHTEST, with sixteen bits of fraction), which only a fill with
+        # +shading+ reads.
         CORNER_NUMBERS = 6
 
         # The most light a corner can have: a hair under one whole, so the brightest level of a

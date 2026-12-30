@@ -188,7 +188,7 @@ module VBlank
         # What the interpreter shows, not what it stored. A fade, a tint and the camera all
         # change the picture without touching a drawn pixel, so reading the stored cells
         # would compare a picture nobody is looking at against one the console really put out.
-        oracle = IR::Backends::Reference.new.hold(*keys).run(program, frames: ran).screen.shown
+        oracle = advance_oracle(program).hold(*keys).run(program, frames: ran).screen.shown
         [oracle, console, ran]
       end
 
@@ -218,6 +218,15 @@ module VBlank
       end
 
       private
+
+      # The interpreter as the console's cartridge is held to it: fogging a place's faces as the
+      # Advance does, where +program+ is one of its own (GBA::FaceFogShades).
+      def advance_oracle(program)
+        interpreter = IR::Backends::Reference.new
+        return interpreter unless program.described_console.name == :gba
+
+        IR::Backends::GBA::FaceFogShades.tell(interpreter, program)
+      end
 
       # The Advance shows a finished pass from the frame after it ends. The game finishes a pass
       # part-way down a frame, and that is when the pass is counted. What it drew is shown from the
@@ -426,6 +435,8 @@ module VBlank
         native = Testing.player_class.new.hold(*keys).run(program, frames: frames).screen.shown
         player = Testing.player_class
         played = player.respond_to?(:program_played) ? player.program_played(program) : program
+        # A build checked this way is no Advance cartridge, even played as the Advance, so the
+        # interpreter paints its own picture.
         oracle = IR::Backends::Reference.new.hold(*keys).run(played, frames: frames).screen.shown
         [oracle, native, frames]
       end
