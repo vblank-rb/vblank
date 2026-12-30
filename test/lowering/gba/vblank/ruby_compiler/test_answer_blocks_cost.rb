@@ -14,8 +14,9 @@ class TestAnswerBlocksCost < Minitest::Test
   end
 
   ARM_INSTRUCTION_BYTES = 4
-  # What the old front end emitted for these games.
-  OLD_BEND_BYTES = 1488
+  # What the old front end emitted for these games. The bend is counted with the feed of its rows
+  # that the screen's interrupt starts again each frame, which came later and is the same for both.
+  OLD_BEND_BYTES = 1560
   OLD_ORDER_BYTES = 2504
 
   # Which sprite the order asks about is known while building, so the test of it costs nothing.
