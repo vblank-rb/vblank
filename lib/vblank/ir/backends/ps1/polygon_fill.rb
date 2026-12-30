@@ -114,6 +114,20 @@ module VBlank
             end
           end
 
+          # Paints on +screen+ a triangle with a colour at each corner and no picture (GP0 30h), of
+          # corners [x, y, [red, green, blue]] with eight bits a part: each part steps across it on
+          # its own, and the pixel keeps the top five bits of each (dithering off).
+          def paint_blended(screen, corners, area)
+            drawn = [0, 1, 2].map do |part|
+              found = {}
+              fill(corners.map { |x, y, color| [x, y, 0, 0, color[part]] }, area) { |x, y, _, _, c| found[[x, y]] = c }
+              found
+            end
+            drawn[0].each do |place, red|
+              screen.set_pixel(*place, (red >> 3) | ((drawn[1][place] >> 3) << 5) | ((drawn[2][place] >> 3) << 10))
+            end
+          end
+
           private
 
           def s32(n) = ((n + (1 << 31)) & WORD_MASK) - (1 << 31)

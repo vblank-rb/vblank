@@ -264,7 +264,7 @@ module VBlank
         nodes = nodes.reject { |node| node.kind == :see_through && fixed.include?(node.layer) }
         written = nodes.select { |node| node.kind == :program }.flat_map do |program|
           Questions.verb_questions(program).filter_map do |question|
-            refusal = refusal_of(program, question, console) or next
+            refusal = refusal_of(Questions.line_asking(program, question), question, console) or next
             [question.verb, refusal]
           end
         end

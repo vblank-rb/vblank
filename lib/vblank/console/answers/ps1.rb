@@ -95,8 +95,14 @@ module VBlank
           shading: works("a shading is data in the program."),
           sunlight: works("the build works out the colours of each lit side, so a colour of the light costs " \
                           "nothing as the game runs."),
-          fog: refused("this build does not fade places into fog yet. To fix this, take out `fog`, or leave " \
-                       "`:ps1` out of `consoles:`.", because: :not_made),
+          fog: works("the maths chip mixes each corner's colour toward the fog's, and the graphics chip " \
+                     "blends the corners across the face. A line with fog takes much more time to draw than a " \
+                     "line with `fog: false`. If a game runs slowly, give `fog: false` to each line that does " \
+                     "not need fog.", limits: [
+            refused_part(:fog_over_pictures,
+                         "this build does not fade a face that shows a picture into fog yet. To fix this, give " \
+                         "that `draw_place` line `fog: false`, or give its faces colors.", because: :not_made)
+          ]),
           screen_spot: works("the processor turns and projects the point, as the drawing of a place does."),
           draw_place: works("it draws as on the other consoles. The PlayStation's maths chip turns and projects " \
                             "the corners for a line that it can take, and the processor does this for the other " \

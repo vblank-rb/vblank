@@ -74,10 +74,37 @@ module VBlank
       # The Question each verb +program+ (the program's own step) notes as written asks: of that
       # verb's own answer, which decides.
       def verb_questions(program)
-        (program.verbs_written || []).filter_map do |verb|
+        asked = (program.verbs_written || []).filter_map do |verb|
           written = WRITTEN_VERBS[verb] or next
           Question.new(verb, written.words, nil)
         end
+        asked << fogged_pictures_question if fog_over_pictures?(program)
+        asked
+      end
+
+      def fogged_pictures_question
+        Question.new(verb: :fog, words: "This game fades a face with a picture into fog", can: nil, part: :fog_over_pictures)
+      end
+
+      # Does a line that draws a place into fog show a picture that is not one plain color?
+      def fog_over_pictures?(program) = !fogged_picture_line(program).nil?
+
+      # The first line that draws a place into fog with a picture that is not one plain color on
+      # it, or nil.
+      def fogged_picture_line(program)
+        fogged = program.walk.select { |node| node.kind == :draw_place && node.fog }
+        return if fogged.empty?
+
+        names = fogged.flat_map { |node| node.pictures.to_a }.uniq
+        pictured = program.walk.select { |node| node.kind == :bitmap && names.include?(node.name) && !IR::Fog.one_color_of(node) }
+                          .map(&:name)
+        fogged.find { |node| node.pictures.to_a.any? { |name| pictured.include?(name) } }
+      end
+
+      # The line +question+, one of #verb_questions of +program+, is about, which a refusal names:
+      # +program+ itself where it is about no one line.
+      def line_asking(program, question)
+        (fogged_picture_line(program) if question.part == :fog_over_pictures) || program
       end
 
       # A cell written on the frame being drawn: a bar's is asked under the status bar's answer, a

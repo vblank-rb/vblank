@@ -42,6 +42,7 @@ module VBlank
         above_row: "A background held above a row (`above_row:`)",
         cells_in_front: "Cells in front of the sprites (`cells_in_front: true`)",
         sprites_in_blocks: "Sprites in blocks too (`pixelate` with no `sprites: false`)",
+        fog_over_pictures: "A face with a picture that fades into fog",
         solid_first_color_behind_sprite: "A sprite behind a background that shows its first colour",
         solid_first_color_recolored: "Changing the colours of a background that shows its first colour",
         solid_first_color_in_front: "Cells in front on a background that shows its first colour",

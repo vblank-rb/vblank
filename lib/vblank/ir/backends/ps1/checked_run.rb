@@ -84,6 +84,13 @@ module VBlank
             self
           end
 
+          # Colour faces fading into fog on the interpreter's side by +model+ (a PS1::FaceFog), a
+          # wrong one showing the run catches it. Returns self.
+          def use_fog_model(model)
+            @faces = FacesByChip.new(@polygon_fill, fog: model)
+            self
+          end
+
           # Stretched columns drawn on the interpreter's side as the shapes +shapes+ gives, in place
           # of ColumnShapes: a wrong one shows the run catches it.
           def use_column_shapes(shapes)
@@ -362,7 +369,8 @@ module VBlank
 
           # Reference#fill_faces_with's filler: one face as the chip fills it.
           class FacesByChip
-            def initialize(polygon_fill, clip_box: FacePieces::SCREEN_BOX)
+            def initialize(polygon_fill, clip_box: FacePieces::SCREEN_BOX, fog: FaceFog.new)
+              @fog = fog
               @polygon_fill = polygon_fill
               @clip_box = clip_box
               self.bordered_pixels = []
@@ -374,15 +382,37 @@ module VBlank
               @bordered = Set.new.compare_by_identity.merge(pixels)
             end
 
+            # A fogged face of one colour (FaceFog): each corner's amount sent where its place
+            # across a picture goes, one face with no perspective, and each triangle blends its
+            # corners' colours.
+            def fill_fogged(screen, pixels, corners, held, shade, fog)
+              from, to, fog_color = fog
+              from, to = @fog.ends(from, to)
+              face = @fog.face(corners, from, Fog.distance_per_amount(from, to))
+              color = pixels.getbyte(0) | (pixels.getbyte(1) << 8)
+              triangles = FacePieces.triangles(corners: face, edges: held, spans: Nodes::FillFace::PERSPECTIVE_NONE,
+                                               width: 256, height: 256, levels: shade ? shade.level_count : 0, box: @clip_box)
+              area = [held[0], held[1], held[2] - 1, held[3] - 1]
+              triangles.each do |triangle|
+                amounts = @fog.triangle(triangle.corners.map { |corner| corner[2] })
+                mixed = triangle.corners.zip(amounts).map do |(x, y, _, _, gray), amount|
+                  [x, y, @fog.color(color, fog_color, gray || FaceFog::FULL_GRAY, amount)]
+                end
+                @polygon_fill.paint_blended(screen, mixed, area)
+              end
+            end
+
             # The face the interpreter worked out, painted on +screen+ (a Reference::Framebuffer): its edges
             # held to the area drawing is held to, as the runtime holds them, then each triangle the
             # runtime sends filled inside them. Lit by +shade+ (a Reference::Shade), each triangle is shaded
             # by the chip: each texel multiplied by the colour stepped across it from its corners
             # (PolygonFill.modulated).
-            def fill_face(screen, picture:, pixels:, corners:, edges:, spans:, shade:)
+            def fill_face(screen, picture:, pixels:, corners:, edges:, spans:, shade:, fog: nil)
               area = screen.area || [0, 0, screen.width, screen.height]
               left, top, right, bottom = edges
               held = [[left, area[0]].max, [top, area[1]].max, [right, area[2]].min, [bottom, area[3]].min]
+              return fill_fogged(screen, pixels, corners, held, shade, fog) if fog
+
               triangles = FacePieces.triangles(corners: corners, edges: held, spans: spans, width: picture.width,
                                                height: picture.height, levels: shade ? shade.level_count : 0,
                                                box: @clip_box, bordered: @bordered.include?(pixels))

@@ -18,6 +18,7 @@ require_relative "ps1/r3000"
 require_relative "ps1/linker"
 require_relative "ps1/memory"
 require_relative "ps1/face_pieces" # what the runtime cuts a face of a place into, before the runtime that cuts it
+require_relative "ps1/face_fog"    # how a colour face fades into fog, before the runtime that mixes it
 require_relative "ps1/adpcm"
 require_relative "ps1/sound_memory"
 require_relative "ps1/spu_writes" # what each sound is on the sound chip, before the runtime that writes it
@@ -170,7 +171,8 @@ module VBlank
           colors = by_number || Lowering::Picture.changes_colors?(program)
           counted = IR::Frames.counts_from_power_on?(program)
           place_faces = PlaceFaces.new(program)
-          Runtime.reserve(memory, faces: program.walk.any? { |node| node.kind == :fill_face }, sound: sound, counted: counted,
+          fogged = program.walk.any? { |node| node.kind == :fill_face && node.fog }
+          Runtime.reserve(memory, faces: program.walk.any? { |node| node.kind == :fill_face }, fogged: fogged, sound: sound, counted: counted,
                                   songs: songs, follows_level: follows_level, effects: effects, timer: !timer.nil?,
                                   effects_at_once: timer&.effects_at_once,
                                   stamps_calls: !timer.nil? && Lowering::Sound.asks_at_call?(program),
@@ -194,7 +196,7 @@ module VBlank
           lowering = Lowering.new(program, memory: memory, cache: cache, rooms: rooms, picture_borders: picture_borders)
           game = lowering.sections
           runtime = Runtime.sections(memory, main: Lowering::MAIN, frame_begins: lowering.frame_begins,
-                                             faces: lowering.fills_faces?, gte: lowering.draws_places?,
+                                             faces: lowering.fills_faces?, fogged: fogged, gte: lowering.draws_places?,
                                              place_loop: lowering.loop_variants,
                                              place_retextures: lowering.loop_retextures?,
                                              place_kept: lowering.loop_kept,

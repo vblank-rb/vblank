@@ -9,6 +9,8 @@ module VBlank
       WORDS = Ractor.make_shareable({
         pack: "Its place is read from a data pack with `faces_used:`.",
         points: "Its place has too many points.",
+        fog: "It fades into fog, which this build does not draw the faster way yet. To draw it the " \
+             "faster way, give the line `fog: false`.",
         point_lights: "The game adds items to its point lights, or takes items from them. Set " \
                       "them by point (`point_lights[point] = value`) to draw it the faster way.",
         numbers: "A face names a point or a picture that the place does not have. Check the " \

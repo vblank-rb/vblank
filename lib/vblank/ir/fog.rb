@@ -10,10 +10,11 @@ module VBlank
     #
     # ### What is exact, and what a console may round
     #
-    # Exact on every console: a point nearer than the start shows its own color, a point past the
-    # end shows the fog's color, and the color is the one given (as near as the screen holds it).
-    # Between the two the amount of fog grows evenly with distance, and a console may round it: its
-    # amounts can be coarser, and a part of a face can share one amount.
+    # Exact on every console: where fog starts and where it is full, in the game's own distances,
+    # and its color (as near as the screen holds it). So a face wholly nearer than the start shows
+    # its own color, and one wholly past the end shows the fog's. Between the two the amount of
+    # fog grows evenly with distance, and a console may round it: its amounts can be coarser, a
+    # part of a face can share one amount, and a face can be blended between its corners' amounts.
     #
     # The reference interpreter draws the plain meaning, each pixel mixed by its own distance.
     # These are those sums.
@@ -25,6 +26,15 @@ module VBlank
     module Fog
       # An amount of fog with eight bits of fraction: nothing but the fog's color.
       FULL = 256
+
+      # The color of the picture +bitmap+ where it is one solid pixel, as a plain color face's is,
+      # or nil for any other picture: a larger one, or one see-through pixel.
+      def self.one_color_of(bitmap)
+        return unless bitmap.width == 1 && bitmap.height == 1
+
+        image = Assets::Image.of(bitmap)
+        image.color_at(0) if image.drawn_at?(0)
+      end
 
       # The distance one part of an amount covers: the way from start to end over FULL, at least
       # one.

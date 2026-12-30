@@ -50,6 +50,11 @@ module VBlank
           # colour, which the chip steps across the triangle and multiplies each texel by (FacePieces says
           # why). It is cut no more than a face not lit.
           module Faces
+            # The maths chip's two commands a fogged corner's colour takes, each with its fraction
+            # shifted off: GPF, a number times three, and INTPL, three toward the far colour.
+            GTE_DARKEN = GTE::COMMAND_PREFIX | GTE::SF_BIT | 0x3D
+            GTE_FADE = GTE::COMMAND_PREFIX | GTE::SF_BIT | 0x11
+
             FACE = "rt face"
             PIECES = "face pieces"
             SECTION = "runtime faces"
@@ -206,6 +211,10 @@ module VBlank
             RECORD_ACROSS_ORIGIN_OFFSET_BYTES = 20
             RECORD_DOWN_ORIGIN_OFFSET_BYTES = 24
 
+            # The colour of the fogged face being filled (FaceFog.color_word), nought for a face
+            # with no fog: only a game with fog has the word, and the code that reads it.
+            FOG_FACE = "rt face fog"
+
             # IR::Reciprocals::TABLE, as the processor reads it.
             RECIPROCALS = "rt face reciprocals"
 
@@ -252,19 +261,22 @@ module VBlank
             # the region cleared at power-on takes it in.
             def reserve_pieces(memory) = memory.reserve(PIECES, PIECES_BYTES)
 
+            def reserve_fog(memory) = memory.reserve(FOG_FACE, 4)
+
             # The routines filling a face, a section of their own, which the build places last of the runtime's
             # so that the game's routines filling faces come straight after it (Lowering::Faces#face_filling_routines
             # says why).
-            def section(memory)
+            def section(memory, fogged: false)
               asm = R3000.new(SECTION)
+              fog = (Runtime.at(memory, FOG_FACE) if fogged)
               at = Memory.distance_from_scratchpad(memory[FACE])
               pieces = memory[PIECES]
               polygon = ->(name) { pieces + (POLYGONS.index(name) * POLYGON_BYTES) }
               emit_face_corners_routine(asm, at)
-              emit_fill_face_routine(asm, at, memory, polygon, pieces + POOL_OFFSET_BYTES)
+              emit_fill_face_routine(asm, at, memory, polygon, pieces + POOL_OFFSET_BYTES, fog)
               emit_sweep_routine(asm, at)
               emit_send_piece_routine(asm, at, polygon, pieces + WAITING_OFFSET_BYTES)
-              emit_fan_routine(asm, at, memory)
+              emit_fan_routine(asm, at, memory, fog)
               emit_cut_routine(asm, at)
               emit_extent_routine(asm)
               emit_extents_routine(asm, at)
@@ -276,6 +288,10 @@ module VBlank
               emit_row_routine(asm, at, polygon)
               emit_column_corner_routine(asm, at)
               emit_quad_routine(asm, at, memory, polygon)
+              if fogged
+                emit_fog_corners_routine(asm, at)
+                emit_fog_color_routine(asm, fog)
+              end
               asm.section
             end
 
@@ -442,7 +458,7 @@ module VBlank
             # window and drawing area are set for the face, and put back before the painted screen next
             # draws (rt_face_chip_put_back), since its drawing counts on the whole of video RAM and no
             # window (Runtime::Boot).
-            def emit_fill_face_routine(asm, at, memory, polygon, pool)
+            def emit_fill_face_routine(asm, at, memory, polygon, pool, fog)
               h = Console::PS1Hardware
               area = ->(offset) { Runtime.at(memory, Paint::AREA) + offset }
               face = polygon.call(:face)
@@ -474,8 +490,8 @@ module VBlank
                 asm.slt(:t2, :t0, :t1)
                 asm.beq(:t2, :zero, "rt_fill_face_done")
               end
-              # s7 is 1 for a face sent straight from its corners (#emit_straight_face_records), nought for one
-              # made into pieces.
+              # s7 is 1 for a face sent straight from its corners (#emit_straight_face_records),
+              # nought for one made into pieces.
               emit_straight_face_records(asm, at, memory)
               asm.b("rt_fill_face_chip") { asm.li(:s7, 1) }
               asm.label("rt_fill_face_pieces")
@@ -558,7 +574,7 @@ module VBlank
               asm.la(:t4, "rt_face_row")
               asm.jal("rt_face_sweep")
               asm.b("rt_fill_face_done")
-              emit_straight_face_fan(asm, at, memory)
+              emit_straight_face_fan(asm, at, memory, fog)
               asm.label("rt_fill_face_done")
               # The kept registers back, and the caller's stack.
               KEPT_REGISTERS.each_with_index { |register, i| asm.lw(register, i * 4, :sp) }
@@ -895,7 +911,7 @@ module VBlank
             # #emit_straight_face_records made. s5 is the first corner's record, s6 the second's of the
             # triangle, s2 how many triangles are left, s1 the picture's record and s4 not nought on a lit
             # face. On to rt_fill_face_done once sent.
-            def emit_straight_face_fan(asm, at, memory)
+            def emit_straight_face_fan(asm, at, memory, fog)
               h = Console::PS1Hardware
               records = Memory.distance_from_scratchpad(memory[FILL_STACK])
               place = STRAIGHT_PLACE_BYTES
@@ -935,6 +951,7 @@ module VBlank
               asm.lw(:t0, RECORD_PAGE_OFFSET_BYTES, :s1)
               asm.or(:t7, :t7, :t0)
               asm.lw(:t9, STRAIGHT_CORNER_BYTES + STRAIGHT_TEXEL_U_BYTES, :s6)
+              emit_fog_branch(asm, fog, "rt_fill_face_straight_fog") if fog
               asm.bne(:s4, :zero, "rt_fill_face_straight_shaded")
               asm.label("rt_fill_face_straight_raw")
               emit_port_command(asm) { asm.lui(:a0, h::GP0_TEXTURED_TRIANGLE >> 16) }
@@ -947,6 +964,7 @@ module VBlank
               asm.lui(:t0, h::GP0_SHADED_TEXTURED_TRIANGLE >> 16)
               emit_port_command(asm) { asm.or(:a0, :a0, :t0) }
               emit_words_stored(asm, %i[t4 t5 a1 t6 t7 a2 t8 t9])
+              emit_straight_fog_triangle(asm) if fog
               asm.label("rt_fill_face_straight_next")
               asm.addiu(:s2, :s2, -1)
               asm.bne(:s2, :zero, "rt_fill_face_straight_triangle") { asm.addiu(:s6, :s6, STRAIGHT_CORNER_BYTES) }
@@ -2244,7 +2262,7 @@ module VBlank
             # where the next corner is in the piece and s1 how many are left; s3 and s4 the picture's place
             # moved down to a whole picture each way, s5 the top of the page drawn into, s2 the picture's
             # page, and v1 not nought on a lit face.
-            def emit_fan_routine(asm, at, memory)
+            def emit_fan_routine(asm, at, memory, fog)
               h = Console::PS1Hardware
               asm.label("rt_face_fan")
               emit_keep_registers(asm)
@@ -2289,6 +2307,7 @@ module VBlank
               asm.mflo(:t8)
               asm.beq(:t2, :t8, "rt_face_fan_next")
               asm.label("rt_face_fan_send")
+              emit_fog_branch(asm, fog, "rt_face_fan_fog") if fog
               asm.or(:t9, :t5, :s2) # the second corner's place on the picture, with the page
               asm.bne(:v1, :zero, "rt_face_fan_shaded")
               asm.label("rt_face_fan_raw")
@@ -2301,6 +2320,15 @@ module VBlank
               asm.lui(:t0, h::GP0_SHADED_TEXTURED_TRIANGLE >> 16)
               emit_port_command(asm) { asm.or(:a0, :a3, :t0) }
               emit_words_stored(asm, %i[s6 s7 t6 t4 t9 a2 v0 a1])
+              if fog
+                asm.b("rt_face_fan_next")
+                asm.label("rt_face_fan_fog")
+                [%i[s7 a3 a0], %i[t5 t6 t8], %i[a1 a2 t9]].each do |texel, color, into|
+                  asm.andi(:t0, texel, 0xFF)
+                  emit_fog_color(asm, into, lit: :v1) { asm.move(:t1, color) }
+                end
+                emit_fog_triangle(asm, %i[a0 t8 t9], %i[s6 t4 v0])
+              end
               # The third corner is the next triangle's second.
               asm.label("rt_face_fan_next")
               asm.move(:t4, :v0)
@@ -2310,6 +2338,142 @@ module VBlank
               asm.bne(:s1, :zero, "rt_face_fan_triangle")
               asm.label("rt_face_fan_done")
               emit_return_with_registers(asm)
+            end
+
+            # A triangle of the straight fan on a fogged face: its corners' amounts are across their
+            # places on the picture.
+            def emit_straight_fog_triangle(asm)
+              asm.b("rt_fill_face_straight_next")
+              asm.label("rt_fill_face_straight_fog")
+              second = STRAIGHT_CORNER_BYTES
+              [[:s5, 0, :a0], [:s6, 0, :a1], [:s6, second, :a2]].each do |corner, offset, into|
+                asm.load(:lbu, :t0, offset + STRAIGHT_TEXEL_U_BYTES, corner)
+                emit_fog_color(asm, into, lit: :s4) { asm.lw(:t1, offset + STRAIGHT_COLOR_BYTES, corner) }
+              end
+              emit_fog_triangle(asm, %i[a0 a1 a2], %i[t4 t6 t8])
+            end
+
+            # On to +label+ for a fogged face (FOG_FACE).
+            def emit_fog_branch(asm, fog, label)
+              asm.lw(:t0, fog, :gp)
+              asm.nop
+              asm.bne(:t0, :zero, label)
+            end
+
+            # A fogged corner's colour into +into+: its amount in t0, and its light the gray the
+            # block puts in t1 where the register +lit+ is not nought, else as it is. Changes t0 to
+            # t3 and ra.
+            def emit_fog_color(asm, into, lit:)
+              gray = "rt_face_fog_gray#{asm.here}"
+              asm.li(:t1, FaceFog::FULL_GRAY)
+              asm.beq(lit, :zero, gray)
+              yield
+              asm.label(gray)
+              asm.jal("rt_face_fog_color")
+              asm.move(into, :t0)
+            end
+
+            # A Gouraud triangle of the three +colors+ at the three places +places+ (GP0 30h:
+            # psx-spx, "GPU Render Polygon Commands"). Changes a0, t0 to t3 and ra.
+            def emit_fog_triangle(asm, colors, places)
+              asm.lui(:t0, Console::PS1Hardware::GP0_SHADED_TRIANGLE >> 16)
+              emit_port_command(asm) { asm.or(:a0, colors[0], :t0) }
+              emit_words_stored(asm, [places[0], colors[1], places[1], colors[2], places[2]])
+            end
+
+            # rt_face_fog_color: t0 = a corner's amount of fog, t1 = its light's gray; t0 = its
+            # colour (FaceFog#color) as a command carries it. Changes t1 to t3.
+            def emit_fog_color_routine(asm, fog)
+              asm.label("rt_face_fog_color")
+              asm.andi(:t1, :t1, 0xFF)
+              asm.sll(:t1, :t1, 5)
+              asm.mtc2(:t1, :ir0)
+              asm.lw(:t2, fog, :gp)
+              %i[ir1 ir2 ir3].each_with_index do |register, part|
+                asm.srl(:t3, :t2, part * 8)
+                asm.andi(:t3, :t3, 0xFF)
+                asm.sll(:t3, :t3, 4)
+                asm.mtc2(:t3, register)
+              end
+              asm.nop
+              asm.nop
+              asm.gte(GTE_DARKEN)
+              asm.mfc2(:t3, :mac1) # waits for the command
+              asm.sll(:t0, :t0, 5)
+              asm.mtc2(:t0, :ir0)
+              asm.nop
+              asm.nop
+              asm.gte(GTE_FADE)
+              asm.mfc2(:t0, :rgb2)
+              asm.nop
+              asm.sll(:t0, :t0, 8)
+              asm.jr(:ra) { asm.srl(:t0, :t0, 8) }
+            end
+
+            # rt_face_fog: a0 = where fog starts, a1 = the distance one part of an amount covers
+            # (IR::Fog), a2 = the fog's colour, the face's in FOG_FACE and its corners as
+            # rt_face_corners read them. Each corner's place across its picture becomes its amount
+            # (FaceFog#amount), and the chip's far colour becomes the fog's.
+            def emit_fog_corners_routine(asm, at)
+              asm.label("rt_face_fog")
+              %i[rfc gfc bfc].each_with_index do |register, part|
+                asm.srl(:t0, :a2, part * 5)
+                asm.andi(:t0, :t0, 31)
+                asm.sll(:t0, :t0, 7)
+                asm.ctc2(:t0, register)
+              end
+              asm.addiu(:sp, :sp, -24)
+              %i[ra s0 s1 s2 s3].each_with_index { |register, i| asm.sw(register, i * 4, :sp) }
+              asm.addiu(:s0, FACE_BASE, at + CORNERS_OFFSET_BYTES)
+              asm.lw(:s1, at + COUNT_OFFSET_BYTES, FACE_BASE)
+              asm.move(:s2, :a0)
+              asm.move(:s3, :a1)
+              asm.label("rt_face_fog_corner")
+              asm.lw(:t0, 16, :s0) # one over its distance
+              asm.nop
+              asm.slti(:t1, :t0, IR::Reciprocals::LEAST)
+              asm.beq(:t1, :zero, "rt_face_fog_near_enough")
+              asm.li(:t0, IR::Reciprocals::LEAST)
+              asm.label("rt_face_fog_near_enough")
+              # The distance, one over that, from the table (IR::Reciprocals.distance): t2 how far
+              # the number is moved down to eleven bits.
+              asm.mtc2(:t0, :lzcs)
+              asm.nop
+              asm.nop
+              asm.mfc2(:t2, :lzcr)
+              asm.li(:t3, 32 - 11)
+              asm.subu(:t2, :t3, :t2)
+              asm.srlv(:t3, :t0, :t2)
+              asm.addiu(:t3, :t3, -IR::Reciprocals::LEADING)
+              asm.sll(:t3, :t3, 2)
+              asm.la(:t4, RECIPROCALS)
+              asm.addu(:t4, :t4, :t3)
+              asm.lw(:t4, 0, :t4)
+              asm.addiu(:t2, :t2, -2)
+              asm.srlv(:t4, :t4, :t2)
+              # The amount: nought up to where fog starts, then a part for each step, held to FULL.
+              asm.subu(:t4, :t4, :s2)
+              asm.blez(:t4, "rt_face_fog_none")
+              asm.divu(:t4, :s3)
+              asm.mflo(:t4)
+              asm.sltiu(:t0, :t4, IR::Fog::FULL + 1)
+              asm.bne(:t0, :zero, "rt_face_fog_kept")
+              asm.li(:t4, IR::Fog::FULL)
+              asm.b("rt_face_fog_kept")
+              asm.label("rt_face_fog_none")
+              asm.move(:t4, :zero)
+              asm.label("rt_face_fog_kept")
+              asm.srl(:t4, :t4, 1)
+              asm.sll(:t4, :t4, 16)
+              asm.sw(:t4, 8, :s0)
+              asm.sw(:zero, 12, :s0)
+              asm.addiu(:s1, :s1, -1)
+              asm.bne(:s1, :zero, "rt_face_fog_corner") { asm.addiu(:s0, :s0, LIST_CORNER_BYTES) }
+              # One face, never cut into squares: cuts of faces side by side do not meet, and the
+              # sky would show between them (FaceFog).
+              asm.sw(:zero, at + SPANS_OFFSET_BYTES, FACE_BASE)
+              %i[ra s0 s1 s2 s3].each_with_index { |register, i| asm.lw(register, i * 4, :sp) }
+              asm.jr(:ra) { asm.addiu(:sp, :sp, 24) }
             end
 
             # The corner at s0 in the piece, as rt_face_fan sends it, into +into+ (its place as the chip takes

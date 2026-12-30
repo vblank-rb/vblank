@@ -285,6 +285,9 @@ module VBlank
       # bits; the first's in the command word itself) before its place, and each texel multiplied by the
       # colour stepped across the triangle, 80h the texel as it is (psx-spx, "GPU Render Polygon Commands").
       GP0_SHADED_TEXTURED_TRIANGLE = 0x34 << 24
+      # A triangle with a colour at each corner and no picture (psx-spx, "GPU Render Polygon
+      # Commands").
+      GP0_SHADED_TRIANGLE = 0x30 << 24
       GP0_DRAW_MODE = 0xE1 << 24
       # The texture window: a power-of-two part of the page a texture repeats in. Bits 0-4 are which bits
       # of u are replaced (in eights of a texel's place: (256 - width) / 8), bits 5-9 the same of v, bits

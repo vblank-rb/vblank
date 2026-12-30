@@ -387,8 +387,9 @@ module VBlank
             set_texel!(corner, spans)
           end
 
-          # The whole texel at +corner+, into its u and v: without perspective u and v's whole parts; in
-          # perspective the place over the distance times the distance (Reciprocals.distance).
+          # The whole texel at +corner+, into its u and v: without perspective u and v's whole
+          # parts; in perspective the place over the distance times the distance
+          # (Reciprocals.distance).
           def set_texel!(corner, spans)
             if spans == Nodes::FillFace::PERSPECTIVE_NONE
               corner[TEXEL_U] = Int32.shift_right(corner[U_SOURCE], 16)

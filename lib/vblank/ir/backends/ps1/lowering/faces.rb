@@ -75,12 +75,30 @@ module VBlank
               end
               face_picture_lists.each do |(names, shading), label|
                 tables.label(label)
-                tables.data_words(names.map { |name| face_pictures.fetch([name, shading]).label })
+                records = names.map { |name| shading == :fog ? FOG_RECORD : face_pictures.fetch([name, shading]).label }
+                tables.data_words(records)
               end
+              emit_fog_tables(tables)
               [tables.section, *place_loop_sections]
             end
 
+            # A fogged face's record (face_record's fields): no window, no colour table or page, and
+            # masks of 256 with no origin, so an amount from nought to 128 is sent as it is.
+            FOG_RECORD = "face fog record"
+            FOG_RECORD_WORDS = [0, 0, -256 & 0xFFFF_FFFF, -256 & 0xFFFF_FFFF, 0, 0].freeze
+
             private
+
+            def emit_fog_tables(tables)
+              return if fog_color_tables.empty?
+
+              tables.label(FOG_RECORD)
+              tables.data_words(Console::PS1Hardware::GP0_TEXTURE_WINDOW, *FOG_RECORD_WORDS)
+              fog_color_tables.each do |names, label|
+                tables.label(label)
+                tables.data_words(names.map { |name| FaceFog.color_word(one_color_picture(name)) })
+              end
+            end
 
             # The list a place's drawing hands each face's corners in, kept in the scratchpad where
             # the runtime reads a face's corners (Runtime::Faces::CORNERS_LIST_OFFSET_BYTES), or nil
@@ -102,10 +120,14 @@ module VBlank
               handed = @program.walk.select { |node| node.kind == :fill_face }.map(&:corners).uniq
               name = handed.first if handed.length == 1 && !place_faces.takes_any?
               list = name && @declared_lists[name]
-              fits = list && LoweringPlan::SLOT_BYTES.fetch(list.width) == 4 && list.capacity <= room &&
+              # A fogged face's corners are changed where they are read, so the list cannot be kept
+              # there.
+              fits = list && !fogs_faces? && LoweringPlan::SLOT_BYTES.fetch(list.width) == 4 && list.capacity <= room &&
                      !@lists_dropped_from_front.include?(name)
               @corners_list_in_face = fits ? name : nil
             end
+
+            def fogs_faces? = @program.walk.any? { |node| node.kind == :fill_face && node.fog }
 
             # A picture a face shows, as faces lit by one shading (or by none, +shading+ nil) show
             # it: its record's label, its size, its texture, and whether it is kept with a border.
@@ -131,9 +153,11 @@ module VBlank
             # its edges and perspective worked out and the face filled. A lit face's records name its
             # shading's colour tables, and the face is told how many levels the shading has.
             def emit_fill_face(node)
+              fog = fill_fog(node)
               shading = node.shading && shading_named(node.shading)
               node.pictures.each { |name| register_face_picture(name, shading) }
               table = face_picture_lists[[node.pictures, node.shading]] ||= "face picture list #{face_picture_lists.length}"
+              table = fog_picture_table(node) if fog
               face = runtime_place(Runtime::Faces::FACE)
               emit_value(Build.clamped(node.picture, Build.int(0), Build.int(node.pictures.length - 1)))
               @asm.sll(:v0, :v0, 2)
@@ -141,6 +165,7 @@ module VBlank
               @asm.addu(:t0, :t0, :v0)
               @asm.lw(:v0, 0, :t0)
               emit_store_word(:v0, face + Runtime::Faces::PICTURE_OFFSET_BYTES)
+              emit_fog_color_chosen(node) if fog
               corners = @lists.fetch(node.corners) { raise LoweringError, "the list #{node.corners.inspect} is used and never declared" }
               runtime_call("rt_face_corners", [Build.int(corners.address), node.count])
               too_few = fresh_label("face_too_few")
@@ -157,9 +182,52 @@ module VBlank
               # Its corners are moved down to the page drawn into.
               emit_load_word(:v0, runtime_place(Runtime::Paint::PAGE_Y))
               emit_store_word(:v0, face + Runtime::Faces::CORNER_Y_ADD_OFFSET_BYTES)
+              emit_fogged(node) if fog
               call_routine("rt_fill_face")
               @asm.label(too_few)
+              emit_store_word(:zero, runtime_place(Runtime::Faces::FOG_FACE)) if fog
             end
+
+            # The table of records a fogged fill picks its picture from: every entry the one record
+            # of a fogged face, which has no window and no masks a place could wrap on.
+            def fog_picture_table(node)
+              face_picture_lists[[node.pictures, :fog]] ||= "face picture list #{face_picture_lists.length}"
+            end
+
+            # The fog a fill fades into, or nil. A picture is not faded yet: a line that draws one
+            # into fog is refused before this (Console::Questions), and a place that no line draws
+            # into fog has none.
+            def fill_fog(node)
+              return unless node.fog
+
+              picture = node.pictures.find { |name| !one_color_picture(name) }
+              raise LoweringError, "the picture #{picture.inspect} is drawn into fog" if picture
+
+              node.fog
+            end
+
+            # The colour of the picture +name+ where it is one solid pixel, or nil for any other.
+            def one_color_picture(name) = IR::Fog.one_color_of(picture_named(name))
+
+            # The fogged face's own colour, the picked picture's, into FOG_FACE's way to the
+            # corners.
+            def emit_fog_color_chosen(node)
+              label = fog_color_tables[node.pictures] ||= "face fog colors #{fog_color_tables.length}"
+              emit_value(Build.clamped(node.picture, Build.int(0), Build.int(node.pictures.length - 1)))
+              @asm.sll(:v0, :v0, 2)
+              @asm.la(:t0, label)
+              @asm.addu(:t0, :t0, :v0)
+              @asm.lw(:v0, 0, :t0)
+              emit_store_word(:v0, runtime_place(Runtime::Faces::FOG_FACE))
+            end
+
+            # The corners' amounts and the chip's far colour (rt_face_fog), once they are read.
+            def emit_fogged(node)
+              from, to, color = node.fog
+              runtime_call("rt_face_fog", [Build.int(from), Build.int(IR::Fog.distance_per_amount(from, to)), Build.int(color)])
+            end
+
+            def fog_color_tables = (@fog_color_tables ||= {})
 
             # The game's shading named +name+ (Nodes::Shading).
             def shading_named(name)

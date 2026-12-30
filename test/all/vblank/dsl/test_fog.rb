@@ -49,12 +49,16 @@ class TestFog < Minitest::Test
 
   # A floor running into the fog, a turned box part way in, and two cards reaching into each other,
   # one drawn with no fog: the run's check holds every pixel of them, the cards sorted face by face.
+  # The floor is three faces, so that the pixels asserted are on a face wholly before the fog and
+  # on one wholly past it, which every console draws alike.
   def test_shapes_part_way_into_the_fog_fade_the_same_way_on_every_pass
     program = compiled_game("DEEPER") do
       screen :bitmap, tear_free: true
-      fog from: 4.0, to: 14.0, color: :blue
+      fog from: 8.0, to: 16.0, color: :blue
       place :floor do
-        face point(-6.0, 0.0, 30.0), point(6.0, 0.0, 30.0), point(6.0, 0.0, 1.0), point(-6.0, 0.0, 1.0), color: :red
+        [[60.0, 16.0], [16.0, 8.0], [8.0, 1.0]].each do |far, near|
+          face point(-6.0, 0.0, far), point(6.0, 0.0, far), point(6.0, 0.0, near), point(-6.0, 0.0, near), color: :red
+        end
       end
       place :crate do
         box size: 1.5, color: :white

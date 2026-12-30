@@ -23,7 +23,7 @@ module FoggyRoad
   # How far the viewer flies before it steps back: eighths of a unit, so 32 is four units.
   STRIDE = 32
 
-  GAME = VBlank.game("FOGGY ROAD", consoles: %i[gba]) do
+  GAME = VBlank.game("FOGGY ROAD", consoles: %i[gba ps1]) do
     screen :bitmap, tear_free: true
     fog from: 4.0, to: 15.0, color: :gray
 

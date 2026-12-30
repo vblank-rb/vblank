@@ -4776,7 +4776,7 @@ module VBlank
           # shading tables, so a picture given as numbers is its colours there.
           if @face_filler
             return @face_filler.fill_face(@screen, picture: picture, pixels: pixels, corners: corners,
-                                                   edges: [left, top, right, bottom], spans: spans, shade: shade)
+                                                   edges: [left, top, right, bottom], spans: spans, shade: shade, fog: node.fog)
           end
 
           corners = corners.map { |corner| FaceEdges.in_perspective(corner) } unless spans == Nodes::FillFace::PERSPECTIVE_NONE

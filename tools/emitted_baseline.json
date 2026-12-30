@@ -137,6 +137,10 @@
       "code": 88044,
       "data": 0
     },
+    "foggy_road@ps1": {
+      "code": 75072,
+      "data": 7952
+    },
     "font_styles": {
       "code": 2836,
       "data": 0

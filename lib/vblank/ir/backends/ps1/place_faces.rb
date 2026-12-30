@@ -365,6 +365,8 @@ module VBlank
             end
             reasons = self.class.slow_reasons(line, points, faces)
             reasons << :point_lights if point_lights_move?(line)
+            # The maths chip's loop draws no fog yet, so a fogged line is filled by the statements.
+            reasons << :fog if line.fog
             reasons
           end
 

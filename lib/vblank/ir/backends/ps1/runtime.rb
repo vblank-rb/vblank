@@ -62,13 +62,14 @@ module VBlank
           # own; and Frame's count of the frames setting up took for one that reads how many frames
           # it has shown since power-on (+counted+); and the places of the pads it reads (+pads+,
           # Pads.pads_read). +place_loop+ is whether the maths chip's loop draws a place's line.
-          def reserve(memory, faces:, sound: false, songs: false, follows_level: false, effects: 0, holds_music: false, notes: {},
+          def reserve(memory, faces:, fogged: false, sound: false, songs: false, follows_level: false, effects: 0, holds_music: false, notes: {},
                       samples: false, recorded_pans: false, glides: false, tiles: false, colors: false, by_number: false,
                       over_picture: false, camera: false, pixelates: false, counted: false, pads: 1, timer: false,
                       effects_at_once: nil,
                       counts_shape_frames: false, stamps_calls: false,
                       keeps_step: false, place_loop: false)
             Faces.reserve(memory) if faces
+            Faces.reserve_fog(memory) if fogged
             PlaceLoop.reserve(memory) if place_loop
             Frame.reserve(memory, counted: counted)
             Pads.reserve(memory, pads: pads)
@@ -114,7 +115,7 @@ module VBlank
           # ..., by:`), which Colors then works out too.
           def sections(memory, main:, frame_begins: nil, faces: false, sound: false, songs: false, effects: 0, music_level_at: nil,
                        samples: false, tiled: nil, colors: false, collides: false, by_number: false, over_picture: false,
-                       count_at: nil, timer: nil, effects_cut_notes: false, disc: false,
+                       count_at: nil, timer: nil, effects_cut_notes: false, disc: false, fogged: false,
                        channel_fades: false, camera: false, columns: false, pixelates: false,
                        gte: false,
                        place_loop: [], place_retextures: false, place_kept: nil)
@@ -158,15 +159,15 @@ module VBlank
             # screen it starts on keeps. Its `screen` lines and scenes ask for two as tiles come up.
             emit_start(asm, sound: sound, tiles: !tiled.nil? && !tiled.crosses)
             emit_frame_begins(asm, frame_begins)
-            [asm.section, *(faces ? face_sections(memory, place_loop, place_retextures, place_kept) : [])]
+            [asm.section, *(faces ? face_sections(memory, place_loop, place_retextures, place_kept, fogged) : [])]
           end
 
           # The sections of a game that fills faces, the face routines last (#sections): the
           # reciprocal table, and the maths chip's loop where the game calls it.
-          def face_sections(memory, variants, retextures, kept)
+          def face_sections(memory, variants, retextures, kept, fogged)
             loop = []
             loop = [PlaceLoop.section(memory, variants: variants, retextures: retextures, kept: kept)] unless variants.empty?
-            [Faces.reciprocals_section(Lowering::TABLES_HOLDING), *loop, Faces.section(memory)]
+            [Faces.reciprocals_section(Lowering::TABLES_HOLDING), *loop, Faces.section(memory, fogged: fogged)]
           end
 
           # The runtime's sections placed after the game's: for a game that fills faces (+faces+),
