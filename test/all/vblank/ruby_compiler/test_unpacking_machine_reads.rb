@@ -3,6 +3,7 @@
 require "test_helper"
 require "tmpdir"
 require "ruby_answers"
+require "yaml"
 require "made_up_original"
 require "rbconfig"
 require "open3"
@@ -159,6 +160,221 @@ class TestUnpackingMachineReads < Minitest::Test
   end
 end
 
+# What only the computer that builds the game knows, asked by a method of an object the routine
+# makes itself, whose calls the build works out by running them in Ruby.
+class MachineAsker
+  def home = Dir.home.size
+  def tilde = File.expand_path("~").size
+  def zone = (Time.now.utc_offset / 3600) + 20
+  def zone_of_a_time = Time.at(0).hour
+  def new_time = Time.new.year % 100
+  def shell = `hostname`.size
+  def thread = Thread.new { ENV.fetch("VBLANK_TEST_MACHINE_READS", "none").size }.value
+  def current = (Ractor.current[:vblank_test_machine_asker] ||= 7)
+
+  def rescued
+    ENV.fetch("VBLANK_TEST_MACHINE_READS", "none").size
+  rescue Exception # rubocop:disable Lint/RescueException -- it swallows the build's own stop
+    3
+  end
+
+  def below = [home, 1].sum
+
+  def spawned = Process.spawn("exit 0").clamp(1, 2)
+  def piped = IO.popen("hostname", &:read).size
+  def ractor = Ractor.new { ENV.fetch("VBLANK_TEST_MACHINE_READS", "none").size }.value
+
+  def today = Date.today.year % 100
+  def date_time = DateTime.now.year % 100
+  def real_path = File.realpath(".").size
+  def real_dir_path = File.realdirpath("a").size
+  def drawn = Kernel.rand(6)
+  def drawn_by_random = Random.rand(6)
+  def dated_time = Time.new(2000, 1, 2).yday
+  def local_time = Time.local(2000).yday
+  def working_folder = Dir.pwd.size
+
+  def yaml_load = YAML.load("- 1\n- 2").size
+  def yaml_safe_load = YAML.safe_load("- 1\n- 2\n- 3").size
+  def yaml_dump = [1].to_yaml.size
+  def seeded = Random.new(1).rand(6)
+
+  def joined = File.join("a", "b").size
+  def base = File.basename("x/y.bin").size
+  def full_path = File.expand_path("/vblank_test/../a.bin").size
+  def in_full_folder = File.expand_path("a.bin", "/vblank_test").size
+  def zone_given = Time.at(0, in: "+02:00").hour
+  def date_with_zone = Time.new(2000, 1, 2, 3, 4, 5, "+02:00").hour
+
+  def rescued_error
+    [1, 2].fetch(9)
+  rescue Exception # rubocop:disable Lint/RescueException -- an error of the routine's own
+    3
+  end
+
+  # The routine that puts what the method +name+ gives in the first cell.
+  def self.filler(name)
+    case name
+    when :home then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.home }
+    when :tilde then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.tilde }
+    when :zone then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.zone }
+    when :zone_of_a_time then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.zone_of_a_time }
+    when :new_time then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.new_time }
+    when :shell then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.shell }
+    when :thread then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.thread }
+    when :current then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.current }
+    when :rescued then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.rescued }
+    when :below then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.below }
+    when :spawned then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.spawned }
+    when :piped then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.piped }
+    when :ractor then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.ractor }
+    when :joined then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.joined }
+    when :base then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.base }
+    when :full_path then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.full_path }
+    when :in_full_folder then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.in_full_folder }
+    when :zone_given then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.zone_given }
+    when :date_with_zone then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.date_with_zone }
+    when :rescued_error then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.rescued_error }
+    when :today then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.today }
+    when :date_time then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.date_time }
+    when :real_path then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.real_path }
+    when :real_dir_path then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.real_dir_path }
+    when :drawn then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.drawn }
+    when :drawn_by_random then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.drawn_by_random }
+    when :dated_time then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.dated_time }
+    when :local_time then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.local_time }
+    when :working_folder then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.working_folder }
+    when :yaml_load then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.yaml_load }
+    when :yaml_safe_load then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.yaml_safe_load }
+    when :yaml_dump then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.yaml_dump }
+    when :seeded then proc { |_copy, pack| pack[:cell][0] = MachineAsker.new.seeded }
+    when :copy then proc { |copy, pack| pack[:cell][0] = copy.byte(3) }
+    end
+  end
+end
+
+# Each call above in a small game with a data pack. A build in a Ractor watches the call another way
+# than one in the main Ractor, so each case is played in both.
+module MachineAskerCases
+  include RubyAnswers
+  include MadeUpOriginal
+
+  READ_ABOVE = "read it above the unpacking routine, keep it in a constant, and read that here."
+  NO_THREAD = "do the work here without a thread or a Ractor."
+  GIVE_THE_ZONE = 'give the zone, for example `in: "UTC"`.'
+  SEED_FIX = "use a generator with a seed, for example `Random.new(1).rand(6)`."
+
+  def test_the_home_folder_is_refused = assert_machine_read(:home, "`Dir.home`")
+  def test_a_path_from_the_home_folder_is_refused = assert_machine_read(:tilde, "`File.expand_path`")
+  def test_the_clock_and_its_time_zone_are_refused = assert_machine_read(:zone, "`Time.now`")
+  def test_a_time_in_the_machines_own_zone_is_refused = assert_machine_read(:zone_of_a_time, "`Time.at`", fix: GIVE_THE_ZONE)
+  def test_a_time_of_a_date_with_no_zone_is_refused = assert_machine_read(:dated_time, "`Time.new`", fix: GIVE_THE_ZONE)
+  def test_a_local_time_is_refused = assert_machine_read(:local_time, "`Time.local`", fix: 'give the zone: use `Time.new` with `in: "UTC"`.')
+  def test_the_date_of_today_is_refused = assert_machine_read(:today, "`Date.today`")
+  def test_the_date_and_time_of_now_is_refused = assert_machine_read(:date_time, "`DateTime.now`")
+  def test_a_real_path_of_the_working_folder_is_refused = assert_machine_read(:real_path, "`File.realpath`")
+  def test_a_real_folder_path_is_refused = assert_machine_read(:real_dir_path, "`File.realdirpath`")
+  def test_a_random_number_from_kernel_is_refused = assert_machine_read(:drawn, "`Kernel.rand`", fix: SEED_FIX)
+  def test_a_random_number_from_random_is_refused = assert_machine_read(:drawn_by_random, "`Random.rand`", fix: SEED_FIX)
+  def test_a_time_made_now_is_refused = assert_machine_read(:new_time, "`Time.new`")
+  def test_a_shell_command_is_refused = assert_machine_read(:shell, "A shell command in backticks")
+  def test_a_thread_is_refused = assert_machine_read(:thread, "`Thread.new`", fix: NO_THREAD)
+  def test_what_the_current_ractor_keeps_is_refused = assert_machine_read(:current, "`Ractor`")
+  def test_a_command_spawned_is_refused = assert_machine_read(:spawned, "`Process.spawn`")
+  def test_a_command_piped_is_refused = assert_machine_read(:piped, "`IO.popen`")
+  def test_a_ractor_started_is_refused = assert_machine_read(:ractor, "`Ractor.new`", fix: NO_THREAD)
+
+  # The routine's own rescue takes the stop, so the build stops by what it noted.
+  def test_a_read_whose_stop_is_rescued_is_refused = assert_machine_read(:rescued, "`ENV`", lines_down: 1)
+
+  def test_a_read_some_calls_down_names_the_lines_that_called_it
+    words = asker_refusal(:below)
+
+    assert_match(/\A#{line_of(:home)}: `Dir.home` cannot run/, words)
+    assert_match(/Called from #{line_of(:below)}, from test_unpacking_machine_reads.rb:\d+\.\z/, words)
+  end
+
+  def test_joined_names_build = assert_builds(:joined, 3)
+  def test_the_last_name_of_a_path_builds = assert_builds(:base, 5)
+  def test_a_full_path_expanded_builds = assert_builds(:full_path, "/a.bin".size)
+  def test_a_path_in_a_full_folder_builds = assert_builds(:in_full_folder, "/vblank_test/a.bin".size)
+  def test_a_time_with_its_zone_given_builds = assert_builds(:zone_given, 2)
+  def test_a_date_with_its_zone_given_builds = assert_builds(:date_with_zone, 3)
+  def test_an_error_the_routine_rescues_builds = assert_builds(:rescued_error, 3)
+  def test_yaml_read_builds = assert_builds(:yaml_load, 2)
+  def test_yaml_read_safely_builds = assert_builds(:yaml_safe_load, 3)
+  def test_yaml_written_builds = assert_builds(:yaml_dump, "---\n- 1\n".size)
+  def test_a_number_drawn_from_a_seed_builds = assert_builds(:seeded, Random.new(1).rand(6))
+
+  def test_a_read_of_the_copy_builds
+    assert_equal MadeUpOriginal::COPY.getbyte(3), asker_answer(:copy)
+  end
+
+  private
+
+  def answer_parts = [*super, "MachineAsker"]
+
+  def line_of(method, lines_down = 0)
+    file, line = MachineAsker.instance_method(method).source_location
+    "#{File.basename(file)}:#{line + lines_down}"
+  end
+
+  # The words are ENV's, with the thing's own name and the line that asks.
+  def assert_machine_read(method, what, lines_down: 0, fix: READ_ABOVE)
+    words = asker_refusal(method)
+
+    assert_match(/\A#{line_of(method, lines_down)}: #{Regexp.escape(what)} cannot run on the console\.$/, words)
+    assert_match(/this code runs after the build\.$/, words)
+    assert_match(/^To fix this, #{Regexp.escape(fix)}$/, words)
+  end
+
+  def assert_builds(method, answer) = assert_equal(answer, asker_answer(method))
+
+  def asker_refusal(method) = assert_raises(VBlank::RubyCompiler::Refused) { asker_answer(method) }.message
+
+  # What the first cell holds in the game, played.
+  def asker_answer(method)
+    fill = MachineAsker.filler(method)
+    Dir.mktmpdir do |folder|
+      from = original(folder)
+      played_game(2, :compiled) do
+        pack = data_pack(from: from, version: "1", cache: false) do |slots|
+          slots.numbers :cell, count: 1, width: :byte, signed: false
+          slots.fill_from_copy(&fill)
+        end
+        cells = table :cells, pack[:cell]
+        n = 0
+        game_loop { n = cells[0] }
+      end.var(:n)
+    end
+  end
+end
+
+class TestMachineAsker < Minitest::Test
+  include MachineAskerCases
+end
+
+class TestMachineAskerInTheMainRactor < Minitest::Test
+  include MachineAskerCases
+
+  runs_on_the_main_ractor!
+
+  # Methods in front are handed the arguments, so they can say which folder was asked for.
+  def test_a_refusal_says_which_folder_was_read
+    assert_match(/It reads the home folder of the machine/, asker_refusal(:home))
+    assert_match(/It reads the home folder of the machine/, asker_refusal(:tilde))
+    assert_match(/It reads the working folder of the machine/, asker_refusal(:working_folder))
+    assert_match(/It reads the working folder of the machine/, asker_refusal(:real_path))
+  end
+
+  def test_a_refusal_says_whether_the_clock_or_the_time_zone_was_read
+    assert_match(/It reads the clock of the machine/, asker_refusal(:zone))
+    assert_match(/It reads the clock of the machine/, asker_refusal(:new_time))
+    assert_match(/It reads the time zone of the machine/, asker_refusal(:zone_of_a_time))
+    assert_match(/It reads the time zone of the machine/, asker_refusal(:dated_time))
+  end
+end
+
 # The watch itself: what it stops while a run is watched, and what it leaves alone. A run in a
 # Ractor is watched by a trace and a run in the main Ractor by methods in front, so each is asked
 # in both.
@@ -195,6 +411,84 @@ module MachineReadsWatchCases
     assert_equal :stopped, watched { Ractor.store_if_absent(:vblank_test_machine_reads) { 1 } }
     assert_equal :stopped, watched { VBlank::Original.copies_hidden? }
     assert_equal Ractor.current.object_id, watched { Ractor.current.object_id }, "only the store is the machine's"
+  end
+
+  def test_what_only_this_computer_knows_stops_a_watched_run
+    utc = Time.at(0, in: "UTC").freeze
+    reads = {
+      "Dir.home" => -> { Dir.home }, "Dir.pwd" => -> { Dir.pwd }, "a path from ~" => -> { File.expand_path("~/a") },
+      "a path from here" => -> { File.expand_path("a") }, "a folder from ~" => -> { File.expand_path("a", "~") },
+      "absolute_path" => -> { File.absolute_path("a") }, "Pathname" => -> { Pathname.new("~").expand_path },
+      "Time.now" => -> { Time.now(in: "UTC") }, "Time.new" => -> { Time.new }, "Time.new, a date" => -> { Time.new(2000, 1, 2) },
+      "Time.new, words" => -> { Time.new("2000-01-02 03:04:05") }, "Time.at" => -> { Time.at(0) }, "Time.local" => -> { Time.local(2000) },
+      "getlocal" => -> { utc.getlocal }, "localtime" => -> { utc.dup.localtime }, "a shell" => -> { `exit 0` },
+      "system" => -> { system("exit 0") }, "Kernel.system" => -> { Kernel.system("exit 0") }, "IO.popen" => -> { IO.popen("exit 0", &:read) },
+      "Thread.new" => -> { Thread.new { 1 }.value }, "Ractor.current[]" => -> { Ractor.current[:vblank_test_machine_reads] },
+      "Ractor.current[]=" => -> { Ractor.current[:vblank_test_machine_reads] = 1 },
+      "Date.today" => -> { Date.today }, "DateTime.now" => -> { DateTime.now }, "realpath" => -> { File.realpath(".") },
+      "realdirpath" => -> { File.realdirpath("a") }, "Kernel.rand" => -> { Kernel.rand(6) }, "Random.rand" => -> { Random.rand(6) },
+      "Ractor.new" => -> { Ractor.new { 1 }.value }
+    }
+    reads.each { |name, read| assert_equal :stopped, watched { read.call }, name }
+  end
+
+  def test_what_every_computer_answers_alike_goes_on
+    utc = Time.at(0, in: "UTC").freeze
+    asked = {
+      "a full path" => -> { File.expand_path("/vblank_test/../a") }, "a full folder" => -> { File.expand_path("a", "/vblank_test") },
+      "folders in a full one" => -> { File.expand_path("a", "/vblank_test/b") }, "File.join" => -> { File.join("~", "a") },
+      "Time.at" => -> { Time.at(5, in: "+02:00").hour }, "Time.at, parts" => -> { Time.at(5, 6, :millisecond, in: "UTC").usec },
+      "Time.utc" => -> { Time.utc(2000, 1, 2).yday }, "Time.new, in:" => -> { Time.new(2000, 1, 2, in: "+02:00").utc_offset },
+      "Time.new, a zone" => -> { Time.new(2000, 1, 2, 3, 4, 5, "+02:00").utc_offset },
+      "Time.new, words" => -> { Time.new("2000-01-02 03:04:05 +02:00").utc_offset },
+      "getlocal" => -> { utc.getlocal("+02:00").hour }, "Thread.current" => -> { Thread.current.name.to_s },
+      "realpath of a full path" => -> { File.realpath("/") }, "realdirpath of a full one" => -> { File.realdirpath("/vblank_test") },
+      "a seeded draw" => -> { Random.new(1).rand(6) }, "YAML.load" => -> { YAML.load("a: 1") },
+      "YAML.safe_load" => -> { YAML.safe_load("- 1") }, "to_yaml" => -> { { "a" => 1 }.to_yaml }
+    }
+    asked.each { |name, read| assert_equal read.call, watched { read.call }, name }
+  end
+
+  # Ruby's YAML library keeps a cache in its Ractor's store, which is no read of the game's.
+  def test_a_yaml_file_is_read_in_a_watched_run
+    Dir.mktmpdir do |folder|
+      path = File.join(folder, "sizes.yml")
+      File.write(path, "a: 1\n")
+
+      assert_equal({ "a" => 1 }, watched { YAML.load_file(path) })
+    end
+  end
+
+  # The run ends with an answer, or with an error of its own that came of the stop.
+  def test_a_stop_the_run_rescues_still_counts
+    rescued = lambda do |&after|
+      ENV.size
+    rescue Exception # rubocop:disable Lint/RescueException -- the stop is one
+      after.call
+    end
+
+    assert_equal :stopped, watched { rescued.call { 3 } }
+    assert_equal :stopped, watched { rescued.call { raise ArgumentError, "after the stop" } }
+  end
+
+  def test_an_error_of_the_runs_own_is_raised_as_it_was
+    error = assert_raises(ArgumentError) { watched { raise ArgumentError, "its own" } }
+
+    assert_equal "its own", error.message
+    assert_kind_of Integer, ENV.size
+    assert_kind_of String, Dir.home
+    assert_kind_of Time, Time.now
+  end
+
+  # A step resumes the Fiber made by the first one, before the run was watched.
+  def test_a_read_as_an_enumerator_stepped_before_the_run_is_stepped_again
+    steps = Enumerator.new do |given|
+      given << 1
+      given << ENV.size
+    end
+    steps.next
+
+    assert_equal :stopped, watched { steps.next }
   end
 
   def test_a_run_inside_another_leaves_the_outer_one_watched
@@ -244,6 +538,23 @@ class TestMachineReadsWatchInTheMainRactor < Minitest::Test
 
     assert_equal [[:stopped]] * 3, watching.map(&:value)
     assert reading.value
+  end
+
+  # A thread that is not watched uses Ruby as ever while the methods are in front for another.
+  def test_a_thread_not_watched_goes_on_while_another_is
+    asked = Queue.new
+    answers = Queue.new
+    other = Thread.new do
+      asked.pop
+      answers << [Dir.home, File.expand_path("~"), Time.new.class, Time.at(0).class, Thread.new { 5 }.value, `echo a`.strip]
+    end
+    seen = watched do
+      asked << :go
+      answers.pop
+    end
+    other.join
+
+    assert_equal [Dir.home, Dir.home, Time, Time, 5, "a"], seen
   end
 end
 
@@ -444,6 +755,45 @@ class TestMachineReadsInItsOwnProcess < Minitest::Test
     assert_empty said.lines.grep(/machine reads/), "the methods in front answer: nothing is logged"
   end
 
+  # Whatever a run came to, a game's own use of Ruby afterwards is Ruby's, with nothing printed.
+  # A method left in front would call itself for ever once it is kept by another name, as
+  # minitest's `stub` keeps it.
+  def test_nothing_is_left_in_front_of_ruby_after_a_run
+    script = <<~'RUBY'
+      def stubbed(owner, name)
+        owner.alias_method(:kept_by_stub, name)
+        owner.define_method(name) { |*| "stubbed" }
+        yield
+      ensure
+        owner.remove_method(name)
+        owner.alias_method(name, :kept_by_stub)
+        owner.remove_method(:kept_by_stub)
+      end
+
+      $VERBOSE = true
+      [proc { 1 }, proc { Dir.home }, proc { raise "its own" }, proc { throw :out }].each do |run|
+        catch(:out) { watched(&run) }
+      rescue RuntimeError
+        nil
+      end
+      Thread.new { watched { Thread.current.kill } }.join
+      puts $VERBOSE.inspect
+
+      ENV["VBLANK_WATCHED"] = "value"
+      stubbed(ENV.singleton_class, :fetch) { puts ENV.fetch("VBLANK_WATCHED") }
+      stubbed(Time.singleton_class, :now) { puts Time.now }
+      stubbed(Dir.singleton_class, :home) { puts Dir.home }
+      stubbed(File.singleton_class, :expand_path) { puts File.expand_path("a") }
+      stubbed(Thread.singleton_class, :new) { puts Thread.new }
+      stubbed(Random.singleton_class, :rand) { puts Random.rand }
+      puts ENV.fetch("VBLANK_WATCHED"), Time.now.class, Dir.home == ENV["HOME"], File.expand_path("/a/../b"), Thread.new { 5 }.value
+    RUBY
+
+    home = Dir.home == ENV.fetch("HOME", nil)
+
+    assert_equal "true\n#{"stubbed\n" * 6}value\nTime\n#{home}\n/b\n5\n", ran(script)
+  end
+
   # A thread killed as the methods go in front, or as they are taken away, leaves none there. The
   # kill comes from another thread as the module says it gained or lost `fetch`, so no race.
   def test_a_thread_killed_as_the_methods_go_in_front_or_are_taken_away_leaves_none_there
@@ -472,6 +822,22 @@ class TestMachineReadsInItsOwnProcess < Minitest::Test
     none = "0 left, stopped, 0 left"
 
     assert_equal "method_added: #{none}\nmethod_removed: #{none}\n", ran(script)
+  end
+
+  # Ruby names a game started by a relative path (`ruby two.rb`) that way in `__FILE__`.
+  def test_a_path_from_the_games_own_file_goes_on_however_the_game_was_started
+    script = <<~'RUBY'
+      puts watched { File.basename(File.expand_path("../data.txt", __FILE__)) }
+      puts watched { File.basename(File.expand_path(__FILE__)) }
+      puts watched { File.basename(File.expand_path("data.txt", File.dirname(__FILE__))) }
+      puts watched { File.basename(File.realpath(__FILE__)) }
+      puts watched { File.expand_path("data.txt") }
+      puts watched { File.expand_path("../data.txt", "other.rb") }
+    RUBY
+    answers = "data.txt\nscript.rb\ndata.txt\nscript.rb\nstopped\nstopped\n"
+
+    assert_equal answers, ran(script, started_by: :relative_path)
+    assert_equal answers, ran(script)
   end
 
   def test_an_error_of_envs_own_starts_at_the_line_that_read
@@ -518,12 +884,13 @@ class TestMachineReadsInItsOwnProcess < Minitest::Test
   # What a Ruby of its own prints for SCRIPT_START and +script+, run from a file as a game is. These
   # scripts ask about the watch a compiled routine is run under, so the routine is compiled: a
   # routine run as plain Ruby runs in a process of its own.
-  def ran(script)
+  def ran(script, started_by: :full_path)
     Dir.mktmpdir do |folder|
       path = File.join(folder, "script.rb")
       File.write(path, SCRIPT_START + script)
       environment = { "VBLANK_CACHE_PACKS_PATH" => folder, "VBLANK_UNPACK" => "compiled" }
-      said, status = Open3.capture2e(environment, RbConfig.ruby, "-I", VBlank.root.join("lib").to_s, path)
+      named = started_by == :relative_path ? "script.rb" : path
+      said, status = Open3.capture2e(environment, RbConfig.ruby, "-I", VBlank.root.join("lib").to_s, named, chdir: folder)
 
       assert status.success?, said[0, 3000]
       said

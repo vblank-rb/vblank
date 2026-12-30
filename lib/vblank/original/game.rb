@@ -45,7 +45,7 @@ module VBlank
     # Whether a shell is being built on this thread now (Original.without_copies). A call the
     # build works out in Ruby is stopped here (RubyCompiler::MachineReads).
     def self.copies_hidden?
-      RubyCompiler::MachineReads.stop_watched_run
+      RubyCompiler::MachineReads.stop_watched_run(RubyCompiler::Source::SHELL_QUESTION)
       Thread.current.thread_variable_get(COPIES_HIDDEN_KEY) == true
     end
 

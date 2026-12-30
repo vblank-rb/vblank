@@ -13,6 +13,10 @@ module VBlank
     # (Calls.refuse_run_over_walked_method!). A fault of the library, never of a game.
     class WalkedMethodRunAsRuby < StandardError; end
 
+    # What a refusal says before it has a line of the game: +what+ cannot run on the console,
+    # +why+, and the +fix+.
+    RefusalWords = Data.define(:what, :why, :fix)
+
     class Refused < BuildError
       # Say where this refusal was reached from: +place+ ("game.rb:42") is the line of a call, the innermost call first.
       # The words then end with the lines that called the method it is in, so a person can find the line of the game that

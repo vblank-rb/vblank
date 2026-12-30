@@ -91,7 +91,7 @@ of Wolfenstein 3D.
 | 7 | `ReadingVerbs`, scenes | What does `initialize` begin with? | Each one: 40 | Same, set once |
 | 8 | `KeptPlaces`, `ReadingVerbs` | What does the caller hold? | Process: 689 | Caller: 1.7 M |
 | 9 | `SetupWatch` | Does a `once` block read what is played? | Process: 0 | Its methods: 0 |
-| 10 | `MachineReads` | Does unpacking read `ENV`? | Process: 25 | Methods in front: 0 |
+| 10 | `MachineReads` | Does unpacking ask the machine? | Process: 25 | Methods in front: 0 |
 | 11 | `OutsideState`, `InitializeWatch` | A fallback, where a wrapper fails | Both: 0 | Both: 0 |
 
 A count of 0 means the game has no such line. Number 10 runs only in a build that compiles the
@@ -117,8 +117,8 @@ Can each be answered with no trace, or with a narrow one?
 - **8, the caller's variables: yes.** A trace on that one method will do, or a debug inspector.
 - **9, a `once` block: a narrow one, for most.** It must see each call, and the build has already
   read which methods the block should call. Where that reading can be wrong, no.
-- **10, unpacking: yes, for most builds.** It asks about three objects, so methods of VBlank's stand
-  in front of each while the build works a call out, and stop it.
+- **10, unpacking: yes, for most builds.** It asks about `ENV` and some thirty methods of Ruby's, so
+  methods of VBlank's stand in front of each while the build works a call out, and stop it.
 - **11, the fallbacks:** already the rare case.
 
 Two of these need to see every event, because they stop the build at the first bad one: 1 and 9.
@@ -206,28 +206,43 @@ How much each piece gave, on Mean Bean Machine at 3,000 calls: YJIT alone made t
 (22.6 s to 25.5 s). With the loop's trace gone too it was still no faster (26 s). With each trace
 set once as well it took 16.3 s. So the pieces work only together.
 
-**The unpacking's watch stands in front of the three things it asks about.** A call of an unpacking
+**The unpacking's watch stands in front of the things it asks about.** A call of an unpacking
 routine that the build works out by running it in Ruby must not read this machine: an environment
-variable, what a Ractor keeps, or whether the build is a shell's. It was a trace of every call over
-the whole process. It was set only a few times, in a build that compiles the unpacking, and every
-later reading of the game then ran on marked methods. Now an empty module is put in front of `ENV`
-and of `Ractor` as `MachineReads` is loaded. While a call is watched, the module holds a method for
-each name `ENV`'s own singleton class defines then and for each of a Ractor's own store, and each
-stops the call. `Original.copies_hidden?` asks for itself.
+variable, what a Ractor keeps, whether the build is a shell's, the home or the working folder, the
+clock, the date or the time zone, a random number, what a program prints, or anything a Thread or a
+Ractor it starts reads. It was a trace of every call over the whole process. It was set only a few
+times, in a build that compiles the unpacking, and every later reading of the game then ran on marked
+methods. Now an empty module is put in front of `ENV` and of each class in the table
+`MachineReads::ASKING` as `MachineReads` is loaded. While a call is watched, the modules hold a method
+for each name `ENV`'s own singleton class defines then and for each the table lists, and each stops
+the call. `Original.copies_hidden?` asks for itself.
+
+A method in front is handed the arguments, so `File.expand_path` of a full path or from the game's own
+file, and `Time.at` with a zone, go on. A Ractor's store is stopped only where a line of the game reads
+or writes it, as Ruby's YAML library and VBlank keep things of their own there. The stop is noted as
+well as raised, so a game's `rescue Exception`, which takes the raise, cannot take the note. For a call
+on an object the routine made, the build refuses it by the note. For a call whose answer the build
+would keep, the build keeps none, and the walk of the method refuses it in the walk's own words.
+
+A watched call makes a few hundred more objects than it did for `ENV` and `Ractor` alone, where a
+small game with a data pack makes 250,000 to build. YJIT throws away nothing it compiled. A method in
+front of `Time.new` did make it throw away every call of a `new`, as Time shares that method with every
+class, so the one in front is of Time's `initialize`.
 
 The names `ENV` takes from elsewhere get no method. Enumerable's read through `each`, and Object's
 and Kernel's read no variable. A method that hides one of Object's, even for a moment, makes YJIT
-compile again much of what it had compiled: with all of them in front, a build of Pinball took 4%
-more instructions than with none, and with `ENV`'s own alone it took the same.
+compile again much of what it had compiled: with all of `ENV`'s in front, those of Object's among
+them, a build of Pinball took 4% more instructions than with none, and with `ENV`'s own alone it took
+the same. The table does list Kernel's `system`, `spawn`, `exec` and backtick, which few builds call.
 
 The methods are there only while a call is watched. A method that stays in front breaks
 `alias_method`, which minitest's `stub` uses: the alias calls `super`, finds the new method, and
 calls itself for ever. An empty module has no method to alias and no line in an error's backtrace.
 
-The trace is still used where the methods can miss a read: in a Ractor other than the main one, where
-no state is shared; where `ENV` has other modules than it had as VBlank loaded, as after
-`ENV.extend`, or something was put in front of `Ractor`; where a Method or an UnboundMethod of `ENV`'s
-is held, which runs Ruby's own method; and where the constant `ENV` names another object. A walk of
+The trace is still used where the methods can miss a read: in a Ractor other than the main one, as
+Ruby lets no Ractor change a module another made; where `ENV` has other modules than it had as VBlank
+loaded, as after `ENV.extend`, or something was put in front of `Ractor`; where a Method or an
+UnboundMethod of `ENV`'s is held, which runs Ruby's own method; and where the constant `ENV` names another object. A walk of
 the heap finds the two kinds of method. The modules that `vblank build` puts in front, to note what a
 build reads, call `super`, and do not count. A trace costs the whole process: one set in another
 Ractor slows the main Ractor too, several times over. So the log says when one is used, and why. The

@@ -243,7 +243,7 @@ module VBlank
         return Time === receiver || Random === receiver if name == :initialize # rubocop:disable Style/CaseEquality -- as above
         return true if SEEDED_METHODS.include?(name) || @read_by_any[receiver] || Random === receiver # rubocop:disable Style/CaseEquality -- as above
 
-        (Ractor.equal?(receiver) && RubyCompiler::MachineReads::RACTOR_STORE.include?(name)) ||
+        (Ractor.equal?(receiver) && RubyCompiler::MachineReads::RACTOR_STORE_METHODS.include?(name)) ||
           (name == :copies_hidden? && Original.equal?(receiver)) ||
           (THREAD_READS.include?(name) && Thread.equal?(receiver)) ||
           (KERNEL_READS.include?(name) && (Kernel.equal?(receiver) || Kernel == point.defined_class))

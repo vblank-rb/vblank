@@ -165,11 +165,18 @@ module VBlank
       def refuse_shell_question!(method, place)
         return unless method.owner.equal?(Original.singleton_class) && method.name == :copies_hidden?
 
-        raise Refused::MachineRead.at(place, "`VBlank::Original.copies_hidden?`",
-                         why: "It says whether this build is a shell's, and this code runs after the build.",
-                         fix: "To fix this, do not branch on whether this build is a shell's here. Read the value you " \
-                              "need above the unpacking routine, keep it in a constant, and read that here.")
+        raise Refused::MachineRead.at(place, SHELL_QUESTION.what, why: SHELL_QUESTION.why, fix: SHELL_QUESTION.fix)
       end
+
+      # The words of that refusal, which MachineReads gives a call worked out in Ruby that asks.
+      SHELL_QUESTION = Ractor.make_shareable(
+        RefusalWords.new(
+          what: "`VBlank::Original.copies_hidden?`",
+          why: "It says whether this build is a shell's, and this code runs after the build.",
+          fix: "To fix this, do not branch on whether this build is a shell's here. Read the value you " \
+               "need above the unpacking routine, keep it in a constant, and read that here."
+        )
+      )
 
       # The tree of +method+, made by `define_method` from a block written in a class body: the
       # block on its line. A block that reads a local of the class body is refused, since the

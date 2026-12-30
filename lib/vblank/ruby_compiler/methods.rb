@@ -314,7 +314,8 @@ module VBlank
       # The answer of +method+ called on +made+, an object the unpacking routine made, worked out in
       # Ruby now, or NOT_KEPT. The routine runs once, so a method that sets nothing, and reads only
       # constants and fields that hold plain values, gives the same answer each time. Ruby runs it
-      # on a stand-in object of the same class holding just those fields.
+      # on a stand-in object of the same class holding just those fields. A run that reads this
+      # machine is refused here (MachineReads).
       def worked_out_on_made(node, made, method, arguments, keywords)
         return NOT_KEPT unless @builder.walking_unpacking_routine? && node.is_a?(Prism::CallNode)
         return NOT_KEPT unless node.block.nil? && keywords.empty?
@@ -326,8 +327,12 @@ module VBlank
         return NOT_KEPT unless found && fields_plain?(found.node, stand_in)
         return NOT_KEPT unless call_unchanging?(node, stand_in, method, arguments)
 
-        answer = MachineReads.answer_unless_read(NOT_KEPT) { Calls.apply(stand_in, method.name, arguments, keywords) }
+        answer = MachineReads.answer_unless_read(NOT_KEPT, refused_at: place(node)) do
+          Calls.apply(stand_in, method.name, arguments, keywords)
+        end
         holdable_answer?(answer) ? answer : NOT_KEPT
+      rescue Refused::MachineRead
+        raise # the build stops, whatever the game's method rescues
       rescue StandardError
         NOT_KEPT # Ruby cannot run it on the stand-in, so the walk meets whatever it meets
       end

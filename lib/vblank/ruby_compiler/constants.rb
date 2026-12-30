@@ -117,11 +117,12 @@ module VBlank
         Ractor: "What a Ractor keeps belongs to the Ruby that is running, and this code runs after the build.",
       }.freeze
 
+      # The way out of each.
+      READ_ABOVE_ROUTINE = "To fix this, read it above the unpacking routine, keep it in a constant, and read that here."
+
       def refuse_machine_read!(name, place)
         why = MACHINE_READS[name] or return
-        raise Refused::MachineRead.at(place, "`#{name}`", why: why,
-                                      fix: "To fix this, read it above the unpacking routine, keep it in a constant, " \
-                                           "and read that here.")
+        raise Refused::MachineRead.at(place, "`#{name}`", why: why, fix: READ_ABOVE_ROUTINE)
       end
 
       def refuse_with_own_words!(name, place)
