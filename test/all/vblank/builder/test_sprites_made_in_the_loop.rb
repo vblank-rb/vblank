@@ -53,6 +53,42 @@ module LoopSpriteGames
   end
 end
 
+# The games, played by the cartridge's test too, whose scene or `func` reads its own sprite above
+# the line that makes it, or in `at:` itself. The build reads such a body ahead once, when `at:`
+# holds a plain 30.
+module ReadAheadSpriteGames
+  READ_AHEAD_FORMS = %i[in_at through_a_variable].freeze
+
+  private
+
+  def sprite_read_above_its_line(form, line:)
+    loop_sprite_game do
+      mode = 0
+      d = nil
+      body = lambda do
+        if form == :in_at
+          d = sprite :red, at: [d ? 60 : 30, 30]
+        else
+          x = 30
+          x = d.x if d
+          d = sprite :red, at: [x, x]
+        end
+      end
+      func(:make) { instance_exec(&body) } if line == :func
+      scene(:only) { instance_exec(&body) } if line == :scene
+      game_loop do
+        if line == :func
+          call :make
+        else
+          case mode
+          when 0 then call :only
+          end
+        end
+      end
+    end
+  end
+end
+
 # A sprite whose `sprite` line stands in the game loop, on a painted screen: it is on the picture on
 # every frame, in one place, as one made in setup is. Each test reads every pixel of the part of the
 # screen its game uses, on frames one after another, so on both pictures of a tear-free screen.
@@ -62,6 +98,7 @@ end
 class TestSpritesMadeInTheLoop < Minitest::Test
   include SharedConstants
   include LoopSpriteGames
+  include ReadAheadSpriteGames
 
   FRAMES_AT_REST = 4
 
@@ -1305,6 +1342,275 @@ class TestSpritesMadeInTheLoop < Minitest::Test
 
     assert_frames(program, 8..11, [])
     assert_frames(program, at_rest(14), [[:red, 16, 16]])
+  end
+
+  # --- a place the game works out ---
+
+  WORKED_OUT_LINE_PLACES = %i[loop func scene].freeze
+
+  # The line of the sprite is in the loop, in a `func` or in a scene, and the number in `at:` is 5
+  # at power-on and +number+ when the line first runs.
+  def placed_by_a_number(screen, line:, at: ->(n) { [n, 16] }, number: 40, &after)
+    loop_sprite_game(screen: screen) do
+      n = 5
+      mode = 0
+      place = -> { sprite :red, at: at.call(n) }
+      func(:make) { instance_exec(&place) } if line == :func
+      scene(:only) { instance_exec(&place) } if line == :scene
+      game_loop do
+        n = number
+        case line
+        when :loop then instance_exec(&place)
+        when :func then call :make
+        when :scene
+          case mode
+          when 0 then call :only
+          end
+        end
+        instance_exec(&after) if after
+      end
+    end
+  end
+
+  def test_a_worked_out_place_is_the_number_when_the_line_first_runs
+    %i[bitmap tiled].product(WORKED_OUT_LINE_PLACES).each do |screen, line|
+      program = placed_by_a_number(screen, line: line)
+
+      assert_frames(program, 2..7, [[:red, 40, 16]], "#{line} on :#{screen}")
+    end
+  end
+
+  def test_one_worked_out_coordinate_is_placed_the_same_way
+    { ->(n) { [n, 16] } => [:red, 40, 16], ->(n) { [16, n] } => [:red, 16, 40] }.each do |at, square|
+      WORKED_OUT_LINE_PLACES.each do |line|
+        program = placed_by_a_number(:bitmap, line: line, at: at)
+
+        assert_frames(program, 2..7, [square], "#{line}, #{square}")
+      end
+    end
+  end
+
+  def test_a_number_changed_after_the_line_does_not_move_it
+    WORKED_OUT_LINE_PLACES.each do |line|
+      program = placed_by_a_number(:bitmap, line: line) { n = 90 }
+
+      assert_frames(program, 2..7, [[:red, 40, 16]], line.to_s)
+    end
+  end
+
+  def test_one_first_reached_on_a_later_pass_stands_where_the_number_is_then
+    %i[loop func].each do |line|
+      program = loop_sprite_game do
+        pass = n = 0
+        func(:make) { sprite :red, at: [n, 16] } if line == :func
+        game_loop do
+          pass += 1
+          n = pass * 10
+          if pass == 4
+            line == :func ? call(:make) : sprite(:red, at: [n, 16])
+          end
+        end
+      end
+
+      assert_frames(program, 2..3, [], line.to_s)
+      assert_frames(program, 6..10, [[:red, 40, 16]], line.to_s)
+    end
+  end
+
+  def test_a_line_of_a_scene_entered_twice_does_not_move_it
+    program = loop_sprite_game do
+      pass = mode = n = 0
+      scene(:one) { sprite :red, at: [n, 16] }
+      scene(:two) { pass += 0 }
+      game_loop do
+        pass += 1
+        n = pass * 10
+        mode = pass.between?(5, 8) ? 1 : 0
+        case mode
+        when 0 then call :one
+        when 1 then call :two
+        end
+      end
+    end
+
+    assert_frames(program, 3..4, [[:red, 10, 16]], "first time in the scene")
+    assert_frames(program, 12..16, [[:red, 10, 16]], "second time in the scene")
+  end
+
+  def test_one_with_a_test_in_shown_and_a_worked_out_place
+    WORKED_OUT_LINE_PLACES.each do |line|
+      program = loop_sprite_game do
+        n = 5
+        show = 0
+        func(:make) { sprite :red, at: [n, 16], shown: show > 0 } if line == :func
+        mode = 0
+        scene(:only) { sprite :red, at: [n, 16], shown: show > 0 } if line == :scene
+        game_loop do
+          n = 40
+          show = 1
+          case line
+          when :loop then sprite :red, at: [n, 16], shown: show > 0
+          when :func then call :make
+          when :scene
+            case mode
+            when 0 then call :only
+            end
+          end
+        end
+      end
+
+      assert_frames(program, 2..7, [[:red, 40, 16]], line.to_s)
+    end
+  end
+
+  def test_a_place_worked_out_by_a_scene_that_reads_the_sprite_above_its_line
+    program = loop_sprite_game do
+      n = 5
+      mode = 0
+      b = nil
+      scene(:only) do
+        b.x += 0 if b
+        b = sprite :red, at: [n, 16]
+      end
+      game_loop do
+        n = 40
+        case mode
+        when 0 then call :only
+        end
+      end
+    end
+
+    assert_frames(program, 2..7, [[:red, 40, 16]])
+  end
+
+  # The build reads such a scene ahead once, and works the line's number out in variables that
+  # the game does not keep.
+  def test_a_drawn_place_in_a_scene_that_reads_the_sprite_above_its_line
+    program = loop_sprite_game do
+      mode = seen = 0
+      b = nil
+      scene(:only) do
+        seen = b.x if b
+        b = sprite :red, at: [rand(40..40), 16]
+      end
+      game_loop do
+        case mode
+        when 0 then call :only
+        end
+      end
+    end
+
+    assert_frames(program, 2..7, [[:red, 40, 16]])
+  end
+
+  def test_a_place_that_is_a_plain_number_when_read_ahead_is_where_the_line_first_runs
+    READ_AHEAD_FORMS.product(%i[scene func]).each do |form, line|
+      program = sprite_read_above_its_line(form, line: line)
+
+      assert_frames(program, 2..7, [[:red, 30, 30]], "#{form} in the #{line}")
+    end
+  end
+
+  def test_a_sprite_from_aseprite_stands_where_the_number_is_when_the_line_first_runs
+    file = VBlank.root.join("test/fixtures/aseprite/hero.json").to_s
+    worked_out, plain = [true, false].map do |worked|
+      program = loop_sprite_game do
+        n = 5
+        game_loop do
+          n = 40
+          worked ? sprite(:hero, at: [n, 40], from_aseprite: file) : sprite(:hero, at: [40, 40], from_aseprite: file)
+        end
+      end
+      screen = game_player.run(program, frames: 3).screen
+      (0...CHECKED_HEIGHT_PIXELS).map { |y| (0...CHECKED_WIDTH_PIXELS).map { |x| screen.pixel(x, y) } }
+    end
+
+    assert_operator plain.flatten.uniq.size, :>, 1
+    assert_equal plain, worked_out
+  end
+
+  def test_one_with_a_test_in_shown_read_ahead_as_a_plain_number
+    program = loop_sprite_game do
+      mode = 0
+      d = nil
+      show = 1
+      scene(:only) { d = sprite :red, at: [d ? 60 : 30, 30], shown: show > 0 }
+      game_loop do
+        case mode
+        when 0 then call :only
+        end
+      end
+    end
+
+    assert_frames(program, 2..7, [[:red, 30, 30]])
+  end
+
+  # The sprite's local is kept outside the part, so after the restart the line reads where that
+  # sprite stood.
+  def test_a_new_game_keeps_the_place_of_a_sprite_its_line_reads
+    READ_AHEAD_FORMS.product(%i[scene func], [false, true]).each do |form, line, tested|
+      program = VBlank.game("LOOPSPR", consoles: [game_console]) do
+        screen :bitmap
+        image(:red, "#" => :red) { SQUARE }
+        mode = pass = 0
+        d = nil
+        part :play
+        show = 1
+        body = lambda do
+          x = 30
+          x = d.x if d && form == :through_a_variable
+          at = form == :in_at ? [d ? d.x : 30, 30] : [x, x]
+          d = tested ? sprite(:red, at: at, shown: show > 0) : sprite(:red, at: at)
+        end
+        func(:make) { instance_exec(&body) } if line == :func
+        scene(:only) { instance_exec(&body) } if line == :scene
+        game_loop do
+          pass += 1
+          if line == :func
+            call :make
+          else
+            case mode
+            when 0 then call :only
+            end
+          end
+          start_over :play if pass == 8
+        end
+      end.program(console: game_console, variant: VBlank::Testing.variant)
+
+      told = "#{form} in the #{line}, shown: #{tested}"
+      assert_frames(program, 3..6, [[:red, 30, 30]], told)
+      assert_frames(program, at_rest(11), [[:red, 30, 30]], "after the restart, #{told}")
+    end
+  end
+
+  def test_a_new_game_places_it_again
+    WORKED_OUT_LINE_PLACES.each do |line|
+      program = VBlank.game("LOOPSPR", consoles: [game_console]) do
+        screen :bitmap
+        image(:red, "#" => :red) { SQUARE }
+        best = mode = 0
+        part :play
+        pass = 0
+        func(:make) { sprite :red, at: [best, 16] } if line == :func
+        scene(:only) { sprite :red, at: [best, 16] } if line == :scene
+        game_loop do
+          pass += 1
+          best += 16 if pass == 1 || pass == 9
+          case line
+          when :loop then sprite :red, at: [best, 16]
+          when :func then call :make
+          when :scene
+            case mode
+            when 0 then call :only
+            end
+          end
+          start_over :play if pass == 8
+        end
+      end.program(console: game_console, variant: VBlank::Testing.variant)
+
+      assert_frames(program, 3..6, [[:red, 16, 16]], line.to_s)
+      assert_frames(program, at_rest(13), [[:red, 32, 16]], line.to_s)
+    end
   end
 
   private def name_of(pixel) = %i[red green black].find { |name| Color.resolve(name) == pixel }

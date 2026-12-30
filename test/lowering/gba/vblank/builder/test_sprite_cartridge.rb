@@ -14,6 +14,7 @@ class TestSpriteCartridge < Minitest::Test
   include SceneSpriteInTurnGames
   include ScreenKindInTurnGames
   include LoopSpriteGames
+  include ReadAheadSpriteGames
 
   def test_it_restores_patterned_scenery_on_the_console
     rom = ROM.assemble(GBA.new.lower(scenery_program(frames: 25)), title: "SPRSCEN", code: "BSPS", maker: "01")
@@ -127,6 +128,34 @@ class TestSpriteCartridge < Minitest::Test
       # Nothing is on the console's screen before frame 3, and the number changes on frame 6.
       red = red_on_the_console(program, 3..12)
       assert_equal ([before] * 3) + ([after] * 7), red, "from #{from} to #{to} on :#{screen}"
+    end
+  end
+
+  def test_a_place_read_ahead_as_a_plain_number_is_where_the_line_first_runs_on_the_console
+    READ_AHEAD_FORMS.product(%i[scene func]).each do |form, line|
+      rom = ROM.assemble(GBA.new.lower(sprite_read_above_its_line(form, line: line)), title: "SPRLOOP", code: "BSPO", maker: "01")
+
+      (8..13).each do |frame|
+        v = assert_emulator_loads_rom(rom, frames: frame)
+        assert v.pixel_is?(30, 30, :red), "#{form} in the #{line}, frame #{frame}: nothing red at (30, 30)"
+        refute v.pixel_is?(0, 30, :red), "#{form} in the #{line}, frame #{frame}: red at (0, 30)"
+      end
+    end
+  end
+
+  def test_a_worked_out_place_is_the_number_when_the_line_runs_on_the_console
+    whole = LoopSpriteGames::SIDE**2
+    %i[loop func].each do |line|
+      program = loop_sprite_game do
+        n = 5
+        func(:make) { sprite :red, at: [n + 11, 16] } if line == :func
+        game_loop do
+          n = 5
+          line == :func ? call(:make) : sprite(:red, at: [n + 11, 16])
+        end
+      end
+
+      assert_equal [whole] * 6, red_on_the_console(program, 8..13), line.to_s
     end
   end
 end

@@ -117,7 +117,9 @@ module VBlank
       #   sprites that show one picture each have a name of their own: `sprite :walker2, image:
       #   :walker`. The picture's size becomes the sprite's size. Not with `facing:`, `frames:` or
       #   the other settings that give it its pictures.
-      # * `at:` - the sprite's starting place, as `[x, y]`.
+      # * `at:` - the sprite's starting place, as `[x, y]`. Where the line runs in the game loop, a
+      #   scene or a `func` and a number here changes each pass, a painted sprite stays where the
+      #   first run put it, and a sprite the console draws moves each time the line runs.
       # * `facing:` - a map from direction to picture, for a sprite that turns.
       # * `frames:` - same-size pictures to cycle as an animation.
       # * `frames_from:` - a sprite-sheet image file to slice into frames.
@@ -327,6 +329,8 @@ module VBlank
         # and last-drawn positions both start at `at`, the on/off flag records
         # whether the sprite starts visible, and a posed sprite starts on pose 0.
         start = shown_at_start(shown)
+        place = place_at_start({ pos_x => start_x, pos_y => start_y })
+        start_x, start_y = place.x, place.y
         boot = { pos_x => start_x, pos_y => start_y, old_x => start_x, old_y => start_y, active => (start.shown ? 1 : 0) }
         boot[pose_var] = 0 if has_poses
         boot[frame_var] = 0 if animated_facing
@@ -358,10 +362,10 @@ module VBlank
                                   frame_var: frame_var, frames_per_dir: frames_per_dir,
                                   layer: current_layer, source: caller_source_location,
                                   **sprite_painting_state(id))
+        emit_first_run(handle, place.first_run, start.test) if place.first_run || start.test
         # A new game moves it back the way move_to does, and shows or hides it with its own verbs.
         add_sprite_to_part([pos_x, pos_y, pose_var], counted: [frame_var],
                                                      painted: Parts::SpriteShown.new(sprite: handle, shown: start.shown))
-        show_first_time_if(start.test, handle) if start.test
         declare_software_sprite(handle, start.shown)
       end
 
@@ -978,6 +982,8 @@ module VBlank
         buffer = :"__spr#{id}_under"
 
         start = shown_at_start(shown)
+        place = place_at_start({ pos_x => start_x, pos_y => start_y })
+        start_x, start_y = place.x, place.y
         { pos_x => start_x, pos_y => start_y, old_x => start_x, old_y => start_y, active => (start.shown ? 1 : 0) }.each do |var, value|
           at_boot(Build.set(var, DSL::Value.node_for(value)))
           ensure_var(var)
@@ -991,8 +997,8 @@ module VBlank
                                   clips: clips, clip_off_var: off, clip_len_var: len, frame_var: frame,
                                   layer: current_layer, source: caller_source_location,
                                   **sprite_painting_state(id))
+        emit_first_run(handle, place.first_run, start.test) if place.first_run || start.test
         add_sprite_to_part([pos_x, pos_y], painted: Parts::SpriteShown.new(sprite: handle, shown: start.shown))
-        show_first_time_if(start.test, handle) if start.test
         declare_software_sprite(handle, start.shown)
       end
 
@@ -1044,25 +1050,72 @@ module VBlank
       # line reads as it runs, or nil.
       ShownAtStart = Data.define(:shown, :test) # :nodoc:
 
+      # Is the line being recorded one the game runs: in the loop, a scene or a `func`?
+      def recording_line_game_runs? = !!(@building_routine || recording_in_game_loop?)
+
+      # Where a painted sprite's place starts: +x+ and +y+ for power-on, and +first_run+, the
+      # variables of the place each with the number its line sets as it first runs, or nil.
+      PlaceAtStart = Data.define(:x, :y, :first_run) # :nodoc:
+
+      # +place+ is the variables of a painted sprite's place, across and then down, each with its
+      # number in `at:`.
+      def place_at_start(place)
+        first_run = first_run_place(place)
+        across, down = first_run ? [0, 0] : place.values
+        PlaceAtStart.new(x: across, y: down, first_run: first_run)
+      end
+
+      # +place+, the variables of a painted sprite's place each with its number in `at:`, where the
+      # line is to set them as it first runs: a line the game runs, handed a number the game works
+      # out. Nil where power-on can set them.
+      def first_run_place(place)
+        place if recording_line_game_runs? && place.each_value.any? { |number| DSL::Value.fixed_number(number).nil? }
+      end
+
       # A sprite whose line reads a test as it runs starts hidden (#sprite_handle). A `shown:` in
       # setup is passed on as it is.
       def shown_at_start(shown)
-        runs = @building_routine || recording_in_game_loop?
+        runs = recording_line_game_runs?
         return ShownAtStart.new(shown: false, test: shown) if shown.is_a?(DSL::Condition) && runs
 
         ShownAtStart.new(shown: shown, test: nil)
       end
 
-      # Show the painted sprite +handle+ where +test+ holds as its line first runs. A new game reads
-      # it again.
-      def show_first_time_if(test, handle)
+      # What the line of the painted sprite +handle+ does the first time it runs: sets +place+, the
+      # sprite's place where power-on could not (#first_run_place), and shows it where +test+
+      # holds. Each may be nil. A new game does it again.
+      def emit_first_run(handle, place, test)
         made = handle.made_variable
         start_at_boot(made, 0)
         add_sprite_to_part([made])
-        push_container(Build.if_(Build.binop(:==, Build.var_ref(made), Build.int(0)))) do
+        block = Build.if_(Build.binop(:==, Build.var_ref(made), Build.int(0)))
+        handle.first_run_block = block
+        places_set_on_first_run.merge(place.keys) if place
+        push_container(block) do
           record(Build.set(made, Build.int(1)))
-          test.record_branch { record(Build.set(handle.shown_variable, Build.int(1))) }
+          place&.each { |name, number| handle.add_first_run_place_node(record(Build.set(name, DSL::Value.node_for(number)))) }
+          test&.record_branch { record(Build.set(handle.shown_variable, Build.int(1))) }
         end
+        # The repaint and a `show` leave it off the picture until the line has given it a place.
+        handle.wait_to_paint(made, 1) if place
+      end
+
+      # Has the line of +handle+ set +place+ as it first runs, where the line was recorded
+      # without: a scene or `func` read ahead handed it plain numbers, and the walk that stays
+      # hands it numbers the game works out (RubyCompiler::Rehearsal).
+      def emit_late_first_run_place(handle, place)
+        block = handle.first_run_block
+        return emit_first_run(handle, place, nil) unless block
+
+        # The line reads a test in `shown:`, so it has its statements for the first run already.
+        places_set_on_first_run.merge(place.keys)
+        place.each do |name, number|
+          node = Build.set(name, DSL::Value.node_for(number))
+          block.add_child(node)
+          note_later_reader(node)
+          handle.add_first_run_place_node(node)
+        end
+        handle.wait_to_paint(handle.made_variable, 1)
       end
 
       # Show the sprite the console draws, whose variable for it is +active+, where +test+ holds,

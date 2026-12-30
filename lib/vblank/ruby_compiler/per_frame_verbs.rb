@@ -3209,15 +3209,31 @@ module VBlank
       end
 
       # Starts the sprite +line+ made at +place+, at power-on and where the line runs
-      # (#line_starts_of), with the rest of its start as the line first made it.
+      # (#line_starts_of), with the rest of its start as the line first made it. A painted sprite
+      # that takes its place as its line first runs is given the numbers there.
       private def start_sprite_at(line, place)
         across, down = place
         moved = line.handle.place_variables.zip([across, down]).each_with_object({}) do |(names, number), all|
           names.compact.each { |name| all[name] = DSL::Value.node_for(number) }
         end
+        first_run = line.handle.first_run_place_nodes
+        return first_run.each { |node| node.set_operand(:value, moved.fetch(node.var)) } if first_run.any?
+
+        late = late_first_run_place(line.handle, across, down)
+        moved.transform_values! { IR::Build.int(0) } if late
         starts = line.starts.map { |start| moved.key?(start.var) ? IR::Build.set(start.var, moved.fetch(start.var)) : start.copy }
         @boot_inits.map! { |start| start.kind == :set && moved.key?(start.var) ? IR::Build.set(start.var, moved.fetch(start.var)) : start }
         (@ruby_compiler_line_starts ||= {}.compare_by_identity)[line.handle] = starts
+        emit_late_first_run_place(line.handle, late) if late
+      end
+
+      # The place a painted sprite's line must set as it first runs, where the walk ahead was
+      # handed plain numbers and recorded none (#first_run_place).
+      private def late_first_run_place(sprite, across, down)
+        return unless sprite.is_a?(DSL::Sprite)
+
+        x_names, y_names = sprite.place_variables
+        first_run_place({ x_names.first => across, y_names.first => down })
       end
 
       def line_starts_of(sprite, booted) = @ruby_compiler_line_starts&.fetch(sprite, nil) || super

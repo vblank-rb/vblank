@@ -98,6 +98,9 @@ module VBlank
       # The variables a `sprite` line's `at:` starts, across and then down.
       def place_variables = [[@x_var], [@y_var]] # :nodoc:
 
+      # None: the console draws this sprite, and its line starts its place each time it runs.
+      def first_run_place_nodes = [] # :nodoc:
+
       # The object node itself, for the build to read where the sprite sits — its layer, its
       # scene — when it puts sprites in an order (see Builder#draw_in_order).
       attr_reader :object_node # :nodoc:

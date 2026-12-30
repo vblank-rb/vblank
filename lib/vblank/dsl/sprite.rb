@@ -193,6 +193,17 @@ module VBlank
       # where it was last drawn.
       def place_variables = [[@x_var, @old_x], [@y_var, @old_y]] # :nodoc:
 
+      # The statements that set this sprite's place as its line first runs, for a place the game
+      # works out. None for a sprite given its place at power-on.
+      def first_run_place_nodes = @first_run_place_nodes ||= [] # :nodoc:
+
+      def add_first_run_place_node(node) # :nodoc:
+        first_run_place_nodes << node
+      end
+
+      # The test of the statements the line runs the first time alone, or nil where it has none.
+      attr_accessor :first_run_block # :nodoc:
+
       # The scene this sprite was declared inside, or nil for one every scene shows.
       attr_reader :scene # :nodoc:
 
@@ -395,9 +406,10 @@ module VBlank
       # The variable that is 1 once the line of a sprite has run.
       def made_variable = :"#{@active}_made" # :nodoc:
 
-      # Have the repaint leave the sprite alone until its line has run.
+      # Have the repaint leave the sprite alone until its line has run. A sprite that takes its
+      # place on that run waits for it already, for a `show` too, so one test is enough.
       def gate_repaint_on_made_flag # :nodoc:
-        @drawn_while = [[made_variable, 1]]
+        @drawn_while = [[made_variable, 1]] unless @painted_while.include?([made_variable, 1])
       end
 
       # The variable that is 1 from a clear of the screen until the sprite's line or a `show` runs.

@@ -258,6 +258,9 @@ module VBlank
         add_part_member(:shown, painted, framework: true) if painted
       end
 
+      # The variables of the painted sprites' places that their lines set as they first run.
+      def places_set_on_first_run = @places_set_on_first_run ||= Set.new
+
       # The parts and scene in force on this line: the part `part` opened, the scene whose body
       # is being built, and those the routine being built was written in. Where the plain Ruby
       # compiler named the owners (RubyCompiler::PerFrameVerbs#with_part_owners), those alone.
@@ -307,7 +310,12 @@ module VBlank
           # then the lines are gathered again for each member.
           index = index_lines_for_start_over if index.nil? || index.setup_runs_start_over
           case member.kind
-          when :var then emit_variable_start(member.thing, declared: member.as_declared, index: index)
+          when :var
+            # A new game leaves this one as it is: the sprite's line sets it again when it first
+            # runs, and may read where the sprite stood to do so.
+            next if places_set_on_first_run.include?(member.thing)
+
+            emit_variable_start(member.thing, declared: member.as_declared, index: index)
           when :list
             written = last_setup_list_write_to_copy(member.thing, index)
             made = index.list_declarations.fetch(member.thing)
