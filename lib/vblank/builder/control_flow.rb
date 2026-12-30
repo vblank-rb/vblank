@@ -331,7 +331,8 @@ module VBlank
       # enemies or a repeating sound.
       #
       # The counter behind it is kept for you, so there is nothing to declare or reset. Write it
-      # once inside your game loop.
+      # once inside your game loop. A line above the `game_loop` runs once, as the game starts, and
+      # so is a build error.
       #
       # ```ruby
       # every(30) { blink = 1 }              # every 30 frames
@@ -354,7 +355,7 @@ module VBlank
       # Runs the block once after a delay, and never again.
       #
       # Use it for a timeout on a title screen, a "GO!" that clears itself or a scripted beat.
-      # Write it inside your game loop.
+      # Write it inside your game loop. A line above the `game_loop` is a build error.
       #
       # ```ruby
       # after(600) { state = 1 }             # 600 frames in

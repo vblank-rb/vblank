@@ -582,21 +582,6 @@ class TestOnceAllowList < Minitest::Test
     end
   end
 
-  def test_a_once_in_every_and_after_reads_a_field_setup_changes_below_them
-    agrees("every(1) { n = once { box.v } }; after(1) { m = once { box.v } }; box.v = 4", reads: %i[m n], passes: 3, on: COMPILER) do
-      box = AllowBox.new(3)
-      m = n = 0
-      every(1) do
-        n = once { box.v }
-      end
-      after(1) do
-        m = once { box.v * 10 }
-      end
-      box.v = 4
-      game_loop { n += 0 }
-    end
-  end
-
   # --- what a block gives, and what it is not handed ---
 
   def test_a_method_entered_again_with_values_of_another_shape_is_played

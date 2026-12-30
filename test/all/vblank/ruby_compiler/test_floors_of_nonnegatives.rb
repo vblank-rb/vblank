@@ -100,10 +100,12 @@ class TestFloorsOfNonnegatives < Minitest::Test
     agrees("a timer changes the number between the test and the divide", reads: %i[m a], passes: 8, on: COMPILER) do
       a = 12
       m = 0
-      every(2) { a = -a - 1 }
       game_loop do
         a += 3
-        m = a / 10 if a >= 0
+        if a >= 0
+          every(2) { a = -a - 1 }
+          m = a / 10
+        end
       end
     end
   end

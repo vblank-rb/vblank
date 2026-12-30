@@ -367,6 +367,7 @@ require_relative "guardrails/orphaned_expression"
 require_relative "guardrails/song_words" # shared by the music checks below
 require_relative "guardrails/channel_conflict"
 require_relative "guardrails/song_needs_frames"
+require_relative "guardrails/timer_above_game_loop"
 require_relative "guardrails/song_instrument_unknown"
 require_relative "guardrails/effect_timer_too_fast"
 require_relative "guardrails/sound_driver_rate_too_fine"
@@ -449,6 +450,7 @@ module VBlank
         Checks::OffScreenDraw.new,
         Checks::ChannelConflict.new,
         Checks::SongNeedsFrames.new,
+        Checks::TimerAboveGameLoop.new,
         Checks::SongInstrumentUnknown.new,
         Checks::EffectTimerTooFast.new,
         Checks::SoundDriverRateTooFine.new,

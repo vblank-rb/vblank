@@ -190,33 +190,8 @@ class TestSetupParts < Minitest::Test
   end
 
   # A block above a `part` line that changes a number is compiled where it stands, before setup has
-  # run the `part` lines below it. The number's part is still the one open where it was made. An
-  # `every` or an `after` above the loop is a line of setup, so it counts there once.
+  # run the `part` lines below it. The number's part is still the one open where it was made.
   def test_a_block_above_the_part_line_leaves_each_number_its_part
-    puts_back("every above", [1, 2], %i[ticks score]) do
-      k = 0
-      ticks = 0
-      every(1) { ticks += 1 }
-      part :play
-      score = 0
-      game_loop do
-        k += 1
-        score += 1
-        start_over :play if k == 3
-      end
-    end
-    puts_back("after above", [1, 2], %i[ticks score]) do
-      k = 0
-      ticks = 0
-      after(1) { ticks += 1 }
-      part :play
-      score = 0
-      game_loop do
-        k += 1
-        score += 1
-        start_over :play if k == 3
-      end
-    end
     puts_back("once_a_frame above", [5, 2], %i[ticks score]) do
       k = 0
       ticks = 0
@@ -266,7 +241,7 @@ class TestSetupParts < Minitest::Test
       k = 0
       x = 0
       y = 0
-      every(1) { ball.x += 1; steps[0] += 1 }
+      repeat(1) { ball.x += 1; steps[0] += 1 }
       part :play
       score = 0
       game_loop do
@@ -279,7 +254,7 @@ class TestSetupParts < Minitest::Test
     end
   end
 
-  # The timer above the loop runs once, as setup does, so setup gave `a` 1, and 1 is what
+  # The `repeat` above the loop runs as setup does, so setup gave `a` 1, and 1 is what
   # `start_over` puts back.
   def test_a_number_made_between_two_parts_goes_back_with_the_first
     [[:one, [1, 5]], [:two, [1, 2]]].each do |part_put_back, expected|
@@ -287,7 +262,7 @@ class TestSetupParts < Minitest::Test
         k = 0
         part :one
         a = 0
-        every(1) { a += 1 }
+        repeat(1) { a += 1 }
         part :two
         b = 0
         game_loop do
@@ -306,7 +281,7 @@ class TestSetupParts < Minitest::Test
         k = 0
         part :one
         a = 0
-        every(1) { a += 1 }
+        repeat(1) { a += 1 }
         part :two
         b = 0
         game_loop do

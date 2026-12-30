@@ -2402,21 +2402,6 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_a_timer_above_the_loop_that_sets_a_number
-    agrees("every above the loop", reads: %i[seen blink beat], passes: 4) do
-      blink = 0
-      beat = 0
-      seen = 0
-      every(1) { blink = 1 }
-      width = blink + 4
-      game_loop do
-        seen = width
-        blink = 0
-        every(2) { beat += 1 }
-      end
-    end
-  end
-
   def test_an_instance_variable_given_a_counted_number_keeps_it
     agrees("@level = level, then level += 1", reads: %i[seen other third], passes: 3) do
       level = 0
@@ -9655,22 +9640,6 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_start_over_puts_back_an_array_an_every_wrote_in_setup
-    agrees("every { row[0] += 4 }, start_over on the third pass", reads: %i[a], passes: 8) do
-      a = 0
-      passes = 0
-      part :play
-      row = [3, 7]
-      every(1) { row[0] += 4 }
-      game_loop do
-        passes += 1
-        row[0] += 1
-        a = row[0]
-        start_over :play if passes == 3
-      end
-    end
-  end
-
   # A number a line above the loop changed, then an item or a field holds: each place its own.
 
   def test_a_drawn_number_stepped_on_its_line_and_then_held_by_an_item_changes_alone
@@ -9718,10 +9687,10 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_a_field_holds_the_number_an_every_left_and_changes_alone
-    agrees("n = 4; every { n += 1 }; q = Pt.new(n); q.x += 2", reads: %i[a b]) do
+  def test_a_field_holds_the_number_a_repeat_left_and_changes_alone
+    agrees("n = 4; repeat { n += 1 }; q = Pt.new(n); q.x += 2", reads: %i[a b]) do
       n = 4
-      every(1) { n += 1 }
+      repeat(1) { n += 1 }
       q = AnswerPoint.new(n, 0, 0)
       a = 0
       b = 0
