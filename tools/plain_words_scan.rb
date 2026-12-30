@@ -29,7 +29,7 @@ module PlainWordsScan
   # Every piece of text the library could print, with where it was written.
   def literals(root = LIB)
     Dir[File.join(root, "**", "*.rb")].sort.flat_map do |path|
-      Ripper.lex(File.read(path)).filter_map do |(line, _col), type, text, _state|
+      Ripper.lex(File.read(path, encoding: Encoding::UTF_8)).filter_map do |(line, _col), type, text, _state|
         next unless type == :on_tstring_content
 
         Finding.new(file: path.delete_prefix("#{root}/"), line: line, text: text)

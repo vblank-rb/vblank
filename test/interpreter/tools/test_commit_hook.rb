@@ -11,6 +11,8 @@ require "fileutils"
 class TestCommitHook < Minitest::Test
   runs_on_the_main_ractor! # runs git and the hook in child processes
 
+  RUBY = RbConfig.ruby
+
   OLD_LONG = "# #{(['old'] * 40).join(' ')}"
   NEW_LONG = "# #{(['new'] * 40).join(' ')}"
 
@@ -283,6 +285,19 @@ class TestCommitHook < Minitest::Test
       lines = repo.committed(path).force_encoding(Encoding::UTF_8).lines(chomp: true)
       assert(lines.all? { |line| line.length <= 100 }, lines.inspect)
       assert_equal 40, lines.join(" ").scan("caf\u00e9").length
+    end
+  end
+
+  # The hook's first check reads every file of lib/, comments in any language and all.
+  def test_the_plain_words_scan_reads_the_library_whatever_the_locale
+    Dir.mktmpdir do |lib|
+      File.binwrite(File.join(lib, "cafe.rb"), "TEXT = <<~SAY\n  caf\u00e9\nSAY\n")
+      script = "require ARGV[0]; PlainWordsScan.literals(ARGV[1]).each { |one| puts one.line }"
+      out, status = Open3.capture2e({ "LC_ALL" => "C", "LANG" => "C" }, RUBY, "-e", script,
+                                    VBlank.root.join("tools/plain_words_scan.rb").to_s, lib)
+
+      assert status.success?, out
+      assert_equal "2\n", out
     end
   end
 
