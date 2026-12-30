@@ -491,6 +491,13 @@ module VBlank
         operands name: :name
         accesses reads_lists: :list_of_run
 
+        # Whether it copies a background's tiles, and not a sprite's picture.
+        def copies_background_tiles?
+          root.asked_of_program([:copies_background_tiles, name]) do
+            root.walk.any? { |node| node.kind == :tile_run && !node.picture && node.name == name }
+          end
+        end
+
         def list_of_run
           root.asked_of_program([:list_of_run, name]) do
             root.walk.select { |node| node.kind == :tile_run && node.name == name }.map(&:list)
@@ -508,6 +515,13 @@ module VBlank
         category :draw
         operands runs: :list, masks: :list
         accesses reads: :masks, reads_lists: :lists_of_runs
+
+        # Whether a run it copies is a background's tiles, and not a sprite's picture.
+        def copies_background_tiles?
+          root.asked_of_program([:copies_background_tiles, runs]) do
+            root.walk.any? { |node| node.kind == :tile_run && !node.picture && runs.include?(node.name) }
+          end
+        end
 
         def lists_of_runs
           root.asked_of_program([:lists_of_runs, runs]) do

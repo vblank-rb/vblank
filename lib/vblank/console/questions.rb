@@ -215,9 +215,12 @@ module VBlank
           asked = button_question(node, console)
           asked.can ? Question.new(:pulled, "This line reads how far a button is pulled (`pulled`)", nil) : asked
         when :rumble then Question.new(:rumble, "This line rumbles the controller (`rumble`)", nil)
+        # The same steps copy a sprite's picture, which each lowering refuses in words of its own.
         when :copy_tiles, :copy_owed_tiles
-          words = "This game paints tiles while it runs (`changed`)"
-          Question.new(verb: :tiles, words: words, can: nil, part: :painted_array)
+          if node.copies_background_tiles?
+            words = "This game paints tiles while it runs (`changed`)"
+            Question.new(verb: :tiles, words: words, can: nil, part: :painted_array)
+          end
         when :set_tile_block
           Question.new(verb: :background, can: nil, part: :cell_block,
                        words: "This line writes a block of cells at once (`fill_tiles`, `fill_cells`, `restore_cells`)")
