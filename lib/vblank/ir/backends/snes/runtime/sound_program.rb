@@ -106,6 +106,30 @@ module VBlank
           # hears them. The console waits there only for the sound unit to read the turn before, and
           # a turn it does not read in time stays in the ring for the next blank.
           #
+          # ### The game's own sounds
+          #
+          # A `beep`, a `noise`, a `wave` and a `stop_wave` are asked for in a game whose program
+          # wakes on its timer, and made where the interpreter makes them: at the blank that ends
+          # the pass, before the wake after it (Reference::SoundProgram#play_own_sound_before). At
+          # the call the console only lists the sound (rt_spc_own_sound). As the pass ends it writes
+          # each into the sound log, so the log's count of marks is the pass's end, and puts a turn
+          # for it in the ring (rt_spc_own_sounds). The program makes a turn's sound as it takes it:
+          # each sound is a routine of its own writing its S-DSP registers (DSPWrites), reached
+          # through a table by its number. The game's own sound claims no voice and has no rank, so
+          # a song's or an effect's next note there writes over it, as in the interpreter.
+          #
+          # The own sounds' turns are the last of a pass's, and a turn is answered once its sound is
+          # made. The voices they start are keyed on together, by the last turn of the blank before
+          # it is answered (own_sound_keys): the S-DSP reads its key-on register once every other
+          # sample, so a second write sooner than that replaces the first, and one write for them
+          # all needs no wait between them (fullsnes, "KON"). The timer is read between a sound's
+          # writes, so a tick that falls while it is made is found then (emit_tick_held).
+          #
+          # Every sound a pass asks is logged, but the sound unit is sent only the last of each that
+          # writes its voice in one way (DSPWrites::OWN_SOUND_WRITE_SETS), in the order asked: a
+          # later sound writes every register an earlier one of its way wrote, so the registers end
+          # as they would with all of them made.
+          #
           # ### The music volume
           #
           # In a game that sets it (SNES::Music.follows_level?), the level the pass left goes with the
@@ -310,6 +334,32 @@ module VBlank
             # thing it does. Where it is not reserved, the tail is the only place turns are added.
             ASK_RING_STAGED = "rt spc ask ring staged"
 
+            # The game's own sounds the sound unit is to be sent as the pass ends ("### The game's
+            # own sounds"): how many, and for each its number (the low byte) with the way it writes
+            # its voice (the high byte).
+            OWN_SOUND_COUNT = "rt spc own sound count"
+            OWN_SOUNDS_ASKED = "rt spc own sounds asked"
+            # ...and the sound log entry's number of every sound the pass asked, with how many: a
+            # ring as long as the sound log itself, which holds no more of one pass.
+            OWN_SOUNDS_LOGGED = "rt spc own sounds logged"
+            OWN_SOUND_ENTRIES = "rt spc own sound entries"
+            OWN_SOUNDS_HOLD = "rt spc own sounds hold"         # Set while the pass's end has own sounds yet to queue
+            OWN_SOUNDS_FIRST = "rt spc own sounds first"       # The log entry the pass's own sounds start at
+            OWN_SOUNDS_MARKS = "rt spc own sounds marks"       # The marks sent as their turns went to the blank
+
+            # The most of the game's own sounds one pass sends, one of each way: a turn of the
+            # mailboxes each, within the blank.
+            OWN_SOUNDS_MOST = DSPWrites::OWN_SOUND_WRITE_SETS.size
+
+            # The turns of an empty loop the program waits after the key-on of the game's own
+            # sounds, so that a wake's key-on does not replace it: two samples, 64 of the program's
+            # cycles (fullsnes, "KON").
+            KEY_ON_WAIT_TURNS = 12
+
+            # The most writes of one of the game's own sounds between two reads of the timer: less
+            # than the four samples a tick may be found late (CheckedRun::TICK_FOUND_LATE_SAMPLES).
+            OWN_SOUND_WRITES_A_TIMER_READ = 4
+
             # The ticks found while turns were coming in, held for the wake after them, in the
             # program's direct page,
             TICK_HELD = 0x0C
@@ -335,10 +385,12 @@ module VBlank
             # Whether a game's blank only counts ("### The blank counter"): the program wakes on its timer.
             def self.counts_blanks?(memory) = memory.reserved?(ON_TIMER)
 
-            # Whether an effect with no group is asked by a turn made ahead (ASK_RING_STAGED): in a game whose program
-            # wakes on its timer and whose driver does not keep the last request, which weighs one ask against the
-            # next at the program's wake instead.
-            def self.stages_asks?(memory) = memory.reserved?(ASK_RING_STAGED)
+            # Whether an effect with no group is asked by a turn made ahead (ASK_RING_STAGED): in a
+            # game whose program wakes on its timer and whose driver does not keep the last request,
+            # which weighs one ask against the next at the program's wake instead. The turns of the
+            # game's own sounds are made ahead on such a driver too, so the ring's staged place
+            # alone does not say this.
+            def self.stages_asks?(memory) = memory.reserved?(ASK_RING_STAGED) && !memory.reserved?(LAST_ASK)
 
             # The same, asked of the +program+, for the lowering that picks the routine an ask calls.
             def self.stages_asks_in?(program) = !timer_clock(program).nil? && !IR::Tunes.keeps_last_request?(program)
@@ -401,6 +453,9 @@ module VBlank
             # The turn after a send at a call: the program decides the grouped effects it holds
             # (#emit_groups_closed).
             GROUPS_CLOSED = 0x10
+            # The turn that makes one of the game's own sounds, mailbox 2 its number ("### The
+            # game's own sounds").
+            OWN_SOUND = 0x11
             LEVEL_MARK = 0x80
             LEVEL_BITS = 0x1F
 
@@ -731,7 +786,7 @@ module VBlank
             end
 
             # +effects+ is how many sound effects the game has.
-            def reserve(memory, follows_level: false, effects: 0, timer: false, keeps_last: false)
+            def reserve(memory, follows_level: false, effects: 0, timer: false, keeps_last: false, own_sounds: false)
               [WANTED, STOPS, STOPS_PUBLISHED, HELD_WANTED, HOLDS, HOLDS_PUBLISHED, PUBLISHING, CHANGED, PUBLISHED, MARKS, BUSY,
                OWED, MARKS_LATE].each { |name| memory.reserve(name, 2) }
               memory.reserve(PUBLISHED_LEVEL, 2) if follows_level
@@ -739,9 +794,16 @@ module VBlank
               if timer
                 memory.reserve(WORD_DUE, 2)
                 memory.reserve(PENDING, 2)
-                memory.reserve(ASK_RING_STAGED, 2) if effects.positive? && !keeps_last
+                staged = own_sounds || (effects.positive? && !keeps_last)
+                memory.reserve(ASK_RING_STAGED, 2) if staged
                 [ASK_RING_HEAD, ASK_RING_TAIL, SPLIT_BLANK, REST_DUE].each { |name| memory.reserve(name, 2) }
-                [ASK_RING_COMMANDS, ASK_RING_WORDS].each { |name| memory.reserve_table(name, ask_ring_bytes(effects, staged: effects.positive? && !keeps_last)) }
+                bytes = ask_ring_bytes(effects, staged: staged, own_sounds: own_sounds)
+                [ASK_RING_COMMANDS, ASK_RING_WORDS].each { |name| memory.reserve_table(name, bytes) }
+                if own_sounds
+                  [OWN_SOUND_COUNT, OWN_SOUNDS_LOGGED, OWN_SOUNDS_HOLD, OWN_SOUNDS_FIRST, OWN_SOUNDS_MARKS].each { |name| memory.reserve(name, 2) }
+                  memory.reserve(OWN_SOUNDS_ASKED, OWN_SOUNDS_MOST * 2)
+                  memory.reserve_table(OWN_SOUND_ENTRIES, Sound::LOG_LENGTH * 2)
+                end
               end
               memory.reserve(LAST_ASK, 2) if keeps_last && effects.positive?
               if effects.positive?
@@ -758,9 +820,13 @@ module VBlank
             # The bytes of PASS_BITS for +effects+ sound effects: a word for each sixteen.
             def pass_bytes(effects) = ((effects + 15) / 16) * 2
 
-            # The bytes of each table of ASK_RING for a game of +effects+ sound effects: a word a turn, room for
-            # four passes' asks and words, and the one place that stays empty to tell a full ring from an empty one.
-            def ask_ring_bytes(effects, staged: false) = (4 * ((staged ? STAGED_ASKS_MOST : 0) + pass_bytes(effects) / 2 + 1) + 1) * 2
+            # The bytes of each table of ASK_RING for a game of +effects+ sound effects: a word a
+            # turn, room for four passes' asks, words and own sounds, and the one place that stays
+            # empty to tell a full ring from an empty one.
+            def ask_ring_bytes(effects, staged: false, own_sounds: false)
+              turns = (staged ? STAGED_ASKS_MOST : 0) + (own_sounds ? OWN_SOUNDS_MOST : 0) + pass_bytes(effects) / 2 + 1
+              (4 * turns + 1) * 2
+            end
 
             # The most turns a pass makes ahead (#emit_effect_asked_staged); the pass's further asks are listed and published
             # as one turn for each word of sixteen effects.
@@ -805,8 +871,9 @@ module VBlank
               asks = memory.reserved?(PASS_BITS)
               emit_effect_asked(asm, memory, effects) if asks
               counts = SoundProgram.counts_blanks?(memory)
-              ring_bytes = SoundProgram.ask_ring_bytes(effects ? effects.effects.size : 0, staged: stages_asks?(memory))
-              emit_effect_asked_staged(asm, memory, effects, ring_bytes) if stages_asks?(memory)
+              own_sounds = memory.reserved?(OWN_SOUND_COUNT)
+              ring_bytes = SoundProgram.ask_ring_bytes(effects ? effects.effects.size : 0, staged: memory.reserved?(ASK_RING_STAGED), own_sounds: own_sounds)
+              emit_effect_asked_staged(asm, memory, effects, ring_bytes) if effects&.effects&.any? && stages_asks?(memory)
 
               emit_publish(asm, memory, level_at)
               emit_frame_mark(asm, memory)
@@ -815,10 +882,136 @@ module VBlank
                 emit_ring_sent(asm, memory, ring_bytes)
                 emit_rest_sent(asm, memory)
                 emit_call_sent(asm, memory, closes_groups) if calls
+                emit_own_sound_asked(asm, memory) if own_sounds
+                emit_own_sounds_queued(asm, memory) if own_sounds
               else
                 emit_asks_sent(asm, memory) if asks
                 emit_asks_dropped(asm, memory) if memory.reserved?(LAST_ASK)
               end
+            end
+
+            # rt_spc_own_sound(named, entry): one of the game's own sounds listed for the pass's
+            # end, +named+ (R0) its number with the way it writes its voice in the high byte, and
+            # +entry+ (R1) its sound log entry's number. The entry is added to those to be logged. A
+            # sound already listed that writes its voice the same way is taken out of those to be
+            # sent, the rest moved down, and this one goes last. A and X are lost.
+            def emit_own_sound_asked(asm, memory)
+              at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
+              asm.label("rt_spc_own_sound")
+              asm.lda(at.call(OWN_SOUNDS_LOGGED))
+              asm.and_a(Sound::LOG_LENGTH - 1)
+              asm.asl
+              asm.tax
+              asm.lda(asm.direct(Sound::R1))
+              asm.sta(memory.indexed(asm, OWN_SOUND_ENTRIES))
+              asm.inc(at.call(OWN_SOUNDS_LOGGED))
+              asm.ldx(0)
+              asm.label("rt_spc_own_sound_look")
+              asm.txa
+              asm.lsr
+              asm.cmp(at.call(OWN_SOUND_COUNT))
+              asm.beq("rt_spc_own_sound_listed")
+              asm.lda(memory.indexed(asm, OWN_SOUNDS_ASKED))
+              asm.eor(asm.direct(Sound::R0))
+              asm.and_a(0xFF00)
+              asm.beq("rt_spc_own_sound_out")
+              asm.inx
+              asm.inx
+              asm.bra("rt_spc_own_sound_look")
+              asm.label("rt_spc_own_sound_out")
+              asm.txa
+              asm.lsr
+              asm.inc
+              asm.cmp(at.call(OWN_SOUND_COUNT))
+              asm.beq("rt_spc_own_sound_moved_down")
+              asm.lda(memory.indexed(asm, OWN_SOUNDS_ASKED, 2))
+              asm.sta(memory.indexed(asm, OWN_SOUNDS_ASKED))
+              asm.inx
+              asm.inx
+              asm.bra("rt_spc_own_sound_out")
+              asm.label("rt_spc_own_sound_moved_down")
+              asm.dec(at.call(OWN_SOUND_COUNT))
+              asm.label("rt_spc_own_sound_listed")
+              asm.lda(at.call(OWN_SOUND_COUNT))
+              asm.asl
+              asm.tax
+              asm.lda(asm.direct(Sound::R0))
+              asm.sta(memory.indexed(asm, OWN_SOUNDS_ASKED))
+              asm.inc(at.call(OWN_SOUND_COUNT))
+              asm.rtl
+            end
+
+            # rt_spc_own_sounds (as the pass ends, after its requests are published, the list not
+            # empty; A, X, Y and R0 lost): every sound asked written into the sound log in the order
+            # asked, then the turn of each listed one put in the ring, after the pass's others, and
+            # the ring's tail moved once, so the blank takes all of what the pass asked or none of
+            # it.
+            #
+            # The log's entries say how many marks had gone, which puts them in the interpreter's
+            # order. A blank that falls while they are logged takes none of the turns, so where
+            # the count of marks moved since the first of them, they are given the new count. That
+            # look and the move of the tail have the blank's interrupt held off across them, and the
+            # move is the last thing done: a blank after it would take turns whose pass has yet to
+            # begin its wait.
+            def emit_own_sounds_queued(asm, memory)
+              at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
+              rows = memory.reserved?(SoundRows::HELD_COUNT)
+              asm.label("rt_spc_own_sounds")
+              asm.lda(at.call(Sound::LOGGED))
+              asm.sta(at.call(OWN_SOUNDS_FIRST))
+              asm.lda(at.call(MARKS))
+              asm.sta(at.call(OWN_SOUNDS_MARKS))
+              asm.ldx(0)
+              asm.label("rt_spc_own_sounds_logging")
+              asm.phx
+              asm.txa
+              asm.and_a(Sound::LOG_LENGTH - 1)
+              asm.asl
+              asm.tax
+              asm.lda(memory.indexed(asm, OWN_SOUND_ENTRIES))
+              asm.sta(asm.direct(Sound::R0))
+              asm.jsl(asm.long("rt_sound_log"))
+              asm.plx
+              asm.inx
+              asm.txa
+              asm.cmp(at.call(OWN_SOUNDS_LOGGED))
+              asm.bne("rt_spc_own_sounds_logging")
+              asm.stz(at.call(OWN_SOUNDS_LOGGED))
+              asm.ldx(0)
+              asm.label("rt_spc_own_sounds_next")
+              asm.lda(memory.indexed(asm, OWN_SOUNDS_ASKED))
+              asm.and_a(0x00FF)
+              asm.ldy(OWN_SOUND)
+              asm.jsr(asm.abs("rt_spc_ring_put"))
+              asm.inx
+              asm.inx
+              asm.txa
+              asm.lsr
+              asm.cmp(at.call(OWN_SOUND_COUNT))
+              asm.bne("rt_spc_own_sounds_next")
+              asm.stz(at.call(OWN_SOUND_COUNT))
+              asm.stz(at.call(OWN_SOUNDS_HOLD))
+              Frame.emit_interrupt_setting(asm, Frame::INTERRUPT_HELD_OFF, rows: rows)
+              asm.lda(at.call(MARKS))
+              asm.cmp(at.call(OWN_SOUNDS_MARKS))
+              asm.beq("rt_spc_own_sounds_marked")
+              asm.sta(at.call(OWN_SOUNDS_MARKS)) # a blank just passed, so the next is a frame away
+              asm.lda(at.call(OWN_SOUNDS_FIRST))
+              asm.label("rt_spc_own_sounds_marking")
+              asm.pha
+              asm.and_a(Sound::LOG_LENGTH - 1)
+              asm.asl
+              asm.tax
+              asm.lda(at.call(OWN_SOUNDS_MARKS))
+              asm.sta(memory.indexed(asm, LOG_MARKS))
+              asm.pla
+              asm.inc
+              asm.cmp(at.call(Sound::LOGGED))
+              asm.bne("rt_spc_own_sounds_marking")
+              asm.label("rt_spc_own_sounds_marked")
+              emit_staged_live(asm, memory)
+              Frame.emit_interrupt_setting(asm, Frame::INTERRUPT_ON, rows: rows)
+              asm.rtl
             end
 
             # A song, stop or hold asked this pass: the word is to be published, and the pass has something pending.
@@ -862,7 +1055,7 @@ module VBlank
                 asm.cmp(at.call(PUBLISHED_LEVEL))
                 asm.bne("rt_spc_publish_changed")
               end
-              emit_staged_live(asm, memory)
+              emit_staged_live_unless_held(asm, memory, "rt_spc_publish_kept_back")
               asm.rtl
               asm.label("rt_spc_publish_changed")
               asm.stz(at.call(CHANGED))
@@ -941,13 +1134,26 @@ module VBlank
               asm.lda(at.call(PUBLISHED))
               asm.jsr(asm.abs("rt_spc_ring_put"))
               asm.label("rt_spc_publish_word_queued")
+              emit_staged_live_unless_held(asm, memory, "rt_spc_publish_word_kept_back")
+            end
+
+            # #emit_staged_live, but where the pass's end has own sounds still to queue
+            # (OWN_SOUNDS_HOLD), which move the tail after them. +label+ names the place after. A is
+            # lost.
+            def emit_staged_live_unless_held(asm, memory, label)
+              held = memory.reserved?(OWN_SOUNDS_HOLD)
+              if held
+                asm.lda(asm.abs(memory[OWN_SOUNDS_HOLD]))
+                asm.bne(label)
+              end
               emit_staged_live(asm, memory)
+              asm.label(label) if held
             end
 
             # In a game that stages its asks (ASK_RING_STAGED): the turns the pass added, made the blank's with the
             # one store of the tail, the last thing rt_spc_publish does. A and X and Y are lost.
             def emit_staged_live(asm, memory)
-              return unless stages_asks?(memory)
+              return unless memory.reserved?(ASK_RING_STAGED)
 
               asm.ldx(asm.abs(memory[ASK_RING_STAGED]))
               asm.stx(asm.abs(memory[ASK_RING_TAIL]))
@@ -960,7 +1166,7 @@ module VBlank
             # is and the turn is not made.
             def emit_ring_put(asm, memory, ring_bytes)
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
-              add_at = stages_asks?(memory) ? ASK_RING_STAGED : ASK_RING_TAIL
+              add_at = memory.reserved?(ASK_RING_STAGED) ? ASK_RING_STAGED : ASK_RING_TAIL
               asm.label("rt_spc_ring_put")
               asm.phx
               asm.ldx(at.call(add_at))
@@ -1844,12 +2050,12 @@ module VBlank
             # voice stepped at the end of every wake.
             def emit_player(spc, rows_at:, plan:, levels: false, scripts: [], first_voices: [], started: [], wobbles_at: nil, shapes_at: nil, openings: [],
                             fades: false, slides_at: nil, alone: false, swells_at: nil, drum_swells: false, lanes: nil, ends: nil, sides_at: nil,
-                            timer: nil, keeps_last: false, at_rows: false, closes_groups: false)
+                            timer: nil, keeps_last: false, at_rows: false, closes_groups: false, own_sounds: [])
               ports = Sound::PORTS
               effected = !plan.effects.empty?
               steps = !(wobbles_at.nil? && shapes_at.nil? && slides_at.nil? && swells_at.nil?)
-              emit_wake(spc, ports, levels, effected, timer: timer, keeps_last: keeps_last, at_rows: at_rows, lanes: lanes,
-                                                    ends: !ends.nil?, closes_groups: closes_groups)
+              emit_wake(spc, ports, levels, effected: effected, timer: timer, keeps_last: keeps_last, at_rows: at_rows, lanes: lanes,
+                                                    ends: !ends.nil?, closes_groups: closes_groups, own_sounds: !own_sounds.empty?)
               opened = opening_bytes(openings, levels)
               emit_switch(spc, opened, steps, lanes&.songs?, ends: !ends.nil?, lane_levels: lanes&.levels?, timer: !timer.nil?)
               emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: drum_swells, lanes: lanes, ends: !ends.nil?, sides_at: sides_at,
@@ -1870,6 +2076,7 @@ module VBlank
               emit_voice_writes_planned(spc, plan, levels, effect_lanes: lanes&.effects?, timer_songs: !timer&.song_steps.nil?,
                                                     effects_tick_gated: !!(timer&.tick_can_miss_its_forecast?))
               emit_claims(spc, levels, alone: alone, lane_levels: lanes&.levels?)
+              emit_own_sounds(spc, ports, own_sounds, steps: steps) unless own_sounds.empty?
               emit_effect_tables(spc, plan, scripts, first_voices, started) if effected
               emit_song_tables(spc, plan, ends)
               emit_opening_tables(spc, opened, openings)
@@ -1906,7 +2113,8 @@ module VBlank
               end
             end
 
-            def emit_wake(spc, ports, levels, effected, timer: nil, keeps_last: false, at_rows: false, lanes: nil, ends: false, closes_groups: false)
+            def emit_wake(spc, ports, levels, effected:, timer: nil, keeps_last: false, at_rows: false, lanes: nil, ends: false, closes_groups: false,
+                          own_sounds: false)
               spc.instance_eval do
                 label "frame_command"
                 if levels
@@ -1924,6 +2132,12 @@ module VBlank
                   mov abs("groups_due"), :a
                   jmp "turn_taken"
                   label "frame_not_closing"
+                end
+                if own_sounds
+                  cmp :a, imm(OWN_SOUND)
+                  bne "frame_not_own_sound"
+                  jmp "own_sound"
+                  label "frame_not_own_sound"
                 end
                 jmp "answer"
                 if at_rows # a song asked at a screen row: the next wake switches to it, and no mark is counted
@@ -4840,7 +5054,10 @@ module VBlank
               blank_mixed: 46,        # ...and done
               blank_owing: 47,        # The check for work owed, called where a wake starts or the program waits (blank_mixed_owed)
               blank_owed: 48,         # ...and returned from, whatever it owed done
-              held_mixing: 49         # A tick held as a word's blank work starts, so its wake is due from here
+              held_mixing: 49,        # A tick held as a word's blank work starts, so its wake is due from here
+              # In a game that plays its own sounds, at a blank ("### The game's own sounds"):
+              own_sound_begun: 50,    # One's turn begun
+              own_sound_made: 51      # ...and its sound made, the turn about to be answered
             }.freeze
             # Fiber-local (Thread.current[]), as tests run side by side: a build in a fiber of its own
             # makes no marks, and the tests that read them then fail
@@ -8130,6 +8347,105 @@ module VBlank
                 WOBBLE_FIELDS.each do |field|
                   label "wobble_#{field}"
                   data_bytes(noughts)
+                end
+              end
+            end
+
+            # "own_sound", mailbox 2 the sound's number: the sound's routine run, its S-DSP writes
+            # and then, on a voice a song's note can be moved on, that note moved no more (+steps+,
+            # player_voice_stop); "own_sound_made" keys the voices on where no turn follows, and
+            # answers the turn. It ends at "turn_taken", as a turn does ("### The game's own
+            # sounds").
+            def emit_own_sounds(spc, ports, own_sounds, steps:)
+              names = own_sounds.each_index.map { |number| "own_sound_#{number}" }
+              spc.instance_eval do
+                label "own_sound"
+                SoundProgram.emit_phase_mark(self, :own_sound_begun)
+                mov :a, direct(ports[2])
+                asl :a
+                mov :x, :a
+                jmp abs_x_ind("own_sound_table")
+                label "own_sound_table"
+                data_addresses(names)
+              end
+              own_sounds.zip(names).each do |sound, name|
+                spc.label(name)
+                writes = sound.writes.reject { |write| write.first == DSPWrites::KEY_ON }
+                writes.each_slice(OWN_SOUND_WRITES_A_TIMER_READ) do |some|
+                  SoundProgram.emit_tick_held(spc)
+                  some.each { |write| emit_own_sound_write(spc, write) }
+                end
+                SoundProgram.emit_tick_held(spc)
+                emit_own_sound_keys_kept(spc, sound)
+                spc.instance_eval do
+                  if steps && sound.stopped_voice
+                    mov :y, imm(sound.stopped_voice)
+                    call "player_voice_stop"
+                  end
+                  jmp "own_sound_made"
+                end
+              end
+              spc.instance_eval do
+                label "own_sound_made"
+                mov :a, direct(TURN_MORE_HELD)
+                bne "own_sound_answered"
+                call "own_sound_keys"
+                label "own_sound_answered"
+                SoundProgram.emit_phase_mark(self, :own_sound_made)
+                mov :a, direct(Sound::LAST_ANSWERED)
+                mov direct(ports[0]), :a
+                jmp "turn_taken"
+                label "own_sound_keys" # the voices kept, keyed on; A and Y lost
+                SoundProgram.emit_tick_held(self) # or the way here and the wait below outlast a tick's four samples
+                mov :a, abs("own_keys")
+                beq "own_sound_keys_done"
+                mov direct(Sound::DSP_ADDRESS), imm(DSPWrites::KEY_ON)
+                mov direct(Sound::DSP_DATA), :a
+                mov :a, imm(0)
+                mov abs("own_keys"), :a
+                mov :y, imm(KEY_ON_WAIT_TURNS)
+                label "own_sound_key_waiting"
+                dbnz :y, "own_sound_key_waiting"
+                SoundProgram.emit_tick_held(self)
+                label "own_sound_keys_done"
+                ret
+              end
+              spc.label("own_keys") # the voices the game's own sounds have yet to key on, a bit each
+              spc.data_bytes([0])
+            end
+
+            # The voices +sound+ keys on kept for own_sound_keys, and those it lets go taken out of
+            # them.
+            def emit_own_sound_keys_kept(spc, sound)
+              keyed, let_go = DSPWrites.keyed_and_let_go(sound.writes)
+              return if keyed.zero? && let_go.zero?
+
+              spc.instance_eval do
+                mov :a, abs("own_keys")
+                and_ :a, imm(0xFF ^ let_go) unless let_go.zero?
+                or_ :a, imm(keyed) unless keyed.zero?
+                mov abs("own_keys"), :a
+              end
+            end
+
+            # One write of DSPWrites: a register's value, or bits of it (DSPWrites::SET_BITS) with
+            # the rest kept.
+            def emit_own_sound_write(spc, write)
+              register, *values = write
+              if register == DSPWrites::SET_BITS
+                target, mask, bits = values
+                spc.instance_eval do
+                  mov direct(Sound::DSP_ADDRESS), imm(target)
+                  mov :a, direct(Sound::DSP_DATA)
+                  and_ :a, imm(0xFF ^ mask) unless mask == bits
+                  or_ :a, imm(bits & mask) unless (bits & mask).zero?
+                  mov direct(Sound::DSP_DATA), :a
+                end
+              else
+                value = values.first
+                spc.instance_eval do
+                  mov direct(Sound::DSP_ADDRESS), imm(register)
+                  mov direct(Sound::DSP_DATA), imm(value)
                 end
               end
             end

@@ -307,8 +307,11 @@ module VBlank
           # game's own sound it made are stamped (IR::SoundTimeline#plain_stamp_frame).
           def end_pass(started, ended)
             frame = @timeline.plain_stamp_frame(started, ended)
-            stamp = Stamp.new(moment: @stamp_moves.fetch(frame) { @timeline.blank(frame) }, rank: PASS_END_RANK)
-            @requests.concat(@plain.map { |sent| SoundRequest.new(**sent.to_h, stamp: stamp) })
+            unmoved = Stamp.new(moment: @timeline.blank(frame), rank: PASS_END_RANK)
+            stamp = Stamp.new(moment: @stamp_moves.fetch(frame) { unmoved.moment }, rank: PASS_END_RANK)
+            # A move is of the wake that hears a request (#move_stamps). The game's own sound is no
+            # wake's to hear: the console logs it as its pass ends, so it stays at the blank.
+            @requests.concat(@plain.map { |sent| SoundRequest.new(**sent.to_h, stamp: sent.kind == :own_sound ? unmoved : stamp) })
             @plain.clear
             time_logged(stamp, nil, @own + @log.take_untimed)
             @own.clear

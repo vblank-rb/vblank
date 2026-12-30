@@ -51,6 +51,18 @@ class TestSNESSoundProgramRefused < Minitest::Test
     assert_match(%r{8000 / 83r}, error.message)
   end
 
+  def test_more_different_beeps_than_the_sound_program_can_name_are_refused
+    program = VBlank.game("MANY", consoles: %i[snes]) do
+      sound_driver interrupts_per_second: 100
+      fx = sound_effects :sfx, { chime: Score.new(tempo: 125, length: 2, plays_once: true, parts: [Score::Part.new(notes: [])]) }
+      129.times { |n| func(:"beep_#{n}") { beep 100 + n } }
+      game_loop { fx.play :chime }
+    end.program(console: :snes)
+
+    error = assert_raises(SNES::LoweringError) { SNES.new.build(program) }
+    assert_match(/129 different beeps, noises and waves/, error.message)
+  end
+
   # A `song` block moves a tick a sixtieth of a second, so wakes slower than that fall behind it.
   def test_a_song_block_on_wakes_slower_than_its_ticks_is_refused
     program = game(rate: 50, recorded: true)

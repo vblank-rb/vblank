@@ -50,6 +50,9 @@ module VBlank
             end
           end
 
+          # One write to a register of the S-DSP (#dsp_writes), with the S-DSP's clock at it.
+          DSPWrite = Data.define(:register, :value, :clocks)
+
           # The moments the words of one blank were seen between, first and last, on the timeline's axis.
           Span = Data.define(:first, :last)
 
@@ -62,7 +65,8 @@ module VBlank
           CLOCKS_A_SAMPLE = 32
 
           # +console+ is the Console::Description of the game's console, whose frame and sound unit give the axis.
-          def initialize(console, counts_blanks: true)
+          def initialize(console, counts_blanks: true, keeps_writes: false)
+            @dsp_writes = ([] if keeps_writes)
             @console = console
             @counts_blanks = counts_blanks # whether mailbox 0 holds the blank counter in its high nibble
             @counter = nil # ...and that nibble, as the last word left it
@@ -160,6 +164,19 @@ module VBlank
           # voice keyed again while its bit is set changes no register: only a count of the writes
           # shows that note.
           attr_reader :key_ons
+
+          # Every write the sound unit made to the S-DSP, oldest first, for a run made to keep
+          # them, else nil.
+          attr_reader :dsp_writes
+
+          # The turns blank +number+ sent for a sound of the game's own (Runtime::SoundProgram, "The
+          # game's own sounds"), in the order sent.
+          def own_sound_turns(number)
+            counter = @marks[number - 1] or return []
+            turns_of(number, counter).select do |word|
+              word.command & ~Runtime::SoundProgram::TURN_MORE == Runtime::SoundProgram::OWN_SOUND
+            end
+          end
 
           # The volumes each key-on of voice +voice+ found its registers at, oldest first: [left,
           # right] as the writes before it left them, which are the volumes its note starts at.
@@ -536,6 +553,7 @@ module VBlank
           end
 
           def dsp_write_stamped(write)
+            @dsp_writes << DSPWrite.new(register: write.address, value: write.value, clocks: write.dsp_clocks) if @dsp_writes
             return volume_stamped(write) unless write.address == DSPWrites::KEY_ON
             return unless write.value.positive?
 

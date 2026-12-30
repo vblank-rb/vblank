@@ -20,6 +20,7 @@ require_relative "snes/linker"
 require_relative "snes/memory"
 require_relative "snes/samples"
 require_relative "snes/dsp_writes"
+require_relative "snes/own_sound_writes"
 require_relative "snes/music"
 require_relative "snes/compact_songs"
 require_relative "snes/effect_plan"
@@ -65,32 +66,34 @@ module VBlank
       # the slow speed, with the chip's registers and RAM beside it, and the routines the game marks
       # `on_chip: true` lowered to the chip's own code (ChipCode). The SA-1 and the MSU-1 are not made.
       class SNES
-        # Where a running cartridge keeps what a reader wants, which nothing in its bytes shows: every
-        # variable by the game's name (its address in work RAM), every list ([its 24-bit place, its
-        # capacity, the bytes a slot, its name]), where the runtime keeps how the run stands
-        # (Runtime::Frame's names), where every label of the code went, the program it was built
-        # from, each entry of the interpreter's sound log by the number the cartridge's own log keeps
-        # it as (empty for a game that makes no sound), what the DSP writes for those entries are
-        # worked out with (DSPWrites::Voicing, Lowering::Sound#sound_voicing), and the game's
-        # recordings by the number a place playing one keeps (Runtime::Recordings), each sprite
-        # picture's number as SpriteNames numbers the picture it shows (Lowering::Picture#sprite_picture_names),
-        # and the pieces it made of each picture (Lowering::Picture#sprite_pieces_built); and how much
-        # of the sound chip's memory the game uses (Cartridge::SNESROM::SoundMemory, nil for no sound).
-        # +slot_places+ is where each list a pool's layout moved keeps its slots, counted from the end
-        # of its header (Backends::PoolLayout::SlotPlace, CartridgeHeadlessRun#slot_place_of).
-        # +half_variables+ is the variables kept in two bytes (HalfVariables), read back with their
-        # sign spread upward; +unsigned_lists+ the lists kept in two-byte slots read back with no sign.
-        # +bytes+ gives what the cartridge's sections come to, as :code (what the processor runs) and
-        # :data (what it only reads or sends on), for the size check (tools/emitted_snes_probe.rb).
+        # Where a running cartridge keeps what a reader wants, which nothing in its bytes shows:
+        # every variable by the game's name (its address in work RAM), every list ([its 24-bit
+        # place, its capacity, the bytes a slot, its name]), where the runtime keeps how the run
+        # stands (Runtime::Frame's names), where every label of the code went, the program it was
+        # built from, each entry of the interpreter's sound log by the number the cartridge's own
+        # log keeps it as (empty for a game that makes no sound), what the DSP writes for those
+        # entries are worked out with (DSPWrites::Voicing, Lowering::Sound#sound_voicing), and the
+        # game's recordings by the number a place playing one keeps (Runtime::Recordings), each
+        # sprite picture's number as SpriteNames numbers the picture it shows
+        # (Lowering::Picture#sprite_picture_names), and the pieces it made of each picture
+        # (Lowering::Picture#sprite_pieces_built); and how much of the sound chip's memory the game
+        # uses (Cartridge::SNESROM::SoundMemory, nil for no sound). +slot_places+ is where each list
+        # a pool's layout moved keeps its slots, counted from the end of its header
+        # (Backends::PoolLayout::SlotPlace, CartridgeHeadlessRun#slot_place_of). +half_variables+ is
+        # the variables kept in two bytes (HalfVariables), read back with their sign spread upward;
+        # +unsigned_lists+ the lists kept in two-byte slots read back with no sign. +bytes+ gives
+        # what the cartridge's sections come to, as :code (what the processor runs) and :data (what
+        # it only reads or sends on), for the size check (tools/emitted_snes_probe.rb).
         # +sound_effect_voicing+ says how to read which voices the sound effects hold as it runs
         # (Runtime::Effects::HeldVoices). +work_memory+ is the allocator and +chip_memory+ a Super
         # FX chip's (Lowering::Chip::ChipMemory, nil with none), for a listing of them
-        # (#memory_areas).
+        # (#memory_areas). +own_sound_write_sets+ is how each of the game's own sounds writes its
+        # voice, by the number the sound unit is told it by (DSPWrites.own_sound_write_set).
         Places = Data.define(:variables, :lists, :runtime, :source_program, :code, :routines, :sound_entries,
                              :sound_voicing, :recording_names, :sprite_picture_names, :sprite_pieces, :console_voice_bits,
                              :sound_memory, :slot_places, :half_variables, :unsigned_lists, :bytes,
                              :sound_effect_voicing, :work_memory, :chip_memory,
-                             :sharing_variables) do
+                             :sharing_variables, :own_sound_write_sets) do
           # What each memory was handed out as (Backends::MemoryArea), for a listing of them
           # (Diagnostics::MemoryListing), worked out only when one is asked for.
           def memory_areas = [*work_memory.areas, chip_memory&.area].compact
@@ -305,7 +308,11 @@ module VBlank
         private :slow_wake_findings
 
         private def slow_wake_message(program)
-          return slow_song_message(program) if program.walk.none? { |node| node.kind == :sound_effect_list }
+          if program.walk.none? { |node| node.kind == :sound_effect_list }
+            return slow_song_message(program) if Lowering::Sound.own_sound_count(program).zero?
+
+            return "#{slow_song_message(program)} The game's beeps, noises and waves add to each step."
+          end
 
           most = EffectWakeCost.most_at_once_that_fits(program)
           return "By a high estimate, the sound can fall behind when much plays at once." unless most
@@ -406,6 +413,7 @@ module VBlank
           end
           built = Places.new(variables: lowering.variables, lists: lowering.lists,
                              sharing_variables: lowering.sharing_variables,
+                             own_sound_write_sets: lowering.own_sound_write_sets,
                              runtime: memory.places.select { |name, _| name.start_with?("rt ") },
                              source_program: program, code: linked.places, routines: routines,
                              sound_entries: lowering.sound_entries, sound_voicing: lowering.sound_voicing,

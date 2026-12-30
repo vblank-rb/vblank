@@ -170,6 +170,70 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
     SNES::CheckedRun.new.run(striking_game, frames: FRAMES)
     SNES::CheckedRun.new.run(recording_game, frames: FRAMES)
   end
+  # A beep and a noise asked on one pass, on the driver's timer, and nothing else sounding.
+  private def own_sound_game
+    chime = Score.new(tempo: 125, length: 2, plays_once: true, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :E5, length: 1)])])
+    VBlank.game("OWN SOUNDS WRONG", consoles: %i[snes]) do
+      sound_driver interrupts_per_second: 100
+      sfx = sound_effects :sfx, { chime: chime }
+      pass = 0
+      game_loop do
+        pass += 1
+        sfx.play :chime if pass == 30_000 # never reached; a sound effect puts the game on the sound program
+        if pass == 10
+          beep 800
+          noise :snare
+        end
+      end
+    end.program(console: :snes)
+  end
+
+  # The console logs a sound of the game's own as its pass ends, and the sound unit makes it at the
+  # blank after, so the read between them holds the registers without it (CheckedRun#places_made).
+  def test_the_game_with_sounds_of_its_own_agrees_with_the_interpreter_as_it_is
+    run = SNES::CheckedRun.new.run(own_sound_game, frames: FRAMES)
+
+    assert_includes run.own_sounds_unmade_each_read, %i[beep metallic_noise], "a read with the sounds logged and not made"
+  end
+
+  # ...and one blank is all it waits: the sounds still not made at the read after disagree.
+  def test_sounds_of_its_own_made_a_blank_late_disagree
+    late = Class.new(SNES::CheckedRun) do
+      define_method(:dsp_reads) do
+        reads = super().dup
+        logged_at = own_sounds_unmade_as_read.index(&:any?)
+        reads[logged_at + 1] = [reads[logged_at + 1].first, reads[logged_at].last]
+        reads
+      end
+
+      define_method(:own_sounds_unmade_each_read) do
+        unmade = own_sounds_unmade_as_read.dup
+        logged_at = unmade.index(&:any?)
+        unmade[logged_at + 1] = unmade[logged_at]
+        unmade
+      end
+
+      define_method(:own_sounds_unmade_as_read) { @own_sounds_unmade_each_read }
+    end.new
+
+    assert_disagrees(late, own_sound_game, /DSP registers/)
+  end
+
+  # The voices of one blank's sounds are keyed on in one write, and a write short of one of them
+  # disagrees.
+  def test_sounds_of_its_own_keyed_on_one_voice_short_disagree
+    short = Class.new(SNES::CheckedRun) do
+      define_method(:dsp_reads) do
+        super().map do |logged, registers|
+          keys = registers.getbyte(DSP::KEY_ON)
+          [logged, keys.zero? ? registers : registers.dup.tap { |r| r.setbyte(DSP::KEY_ON, keys & (keys - 1)) }]
+        end
+      end
+    end.new
+
+    assert_disagrees(short, own_sound_game, /\$4C/)
+  end
+
   # ...and what the allowance leaves in is held: a key-off bit wrong beside it fails.
   def test_a_key_off_wrong_disagrees_where_effects_strike
     wrong = run_rewriting_reads { |_, r, _| r.setbyte(DSP::KEY_OFF, r.getbyte(DSP::KEY_OFF) ^ 0x01) }

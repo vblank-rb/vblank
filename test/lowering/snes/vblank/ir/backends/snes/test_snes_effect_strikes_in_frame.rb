@@ -36,6 +36,10 @@ class TestSNESEffectStrikesInFrame < Minitest::Test
     Rational(8000, (Rational(8000) / [2 * rate, MOST_WAKES_A_SECOND].min).ceil)
   end
 
+  # The sound program does not play a note at a volume of nought yet, so the silent part has no
+  # notes.
+  private def silent_square_part(_notes) = Part.new(notes: [])
+
   DSP = VBlank::IR::Backends::SNES::DSPWrites
   Score = VBlank::Audio::Score
   Part = Score::Part
@@ -424,10 +428,67 @@ class TestSNESEffectStrikesInFrame < Minitest::Test
     assert_equal quiet.dsp_reads.size, run.dsp_reads.size
   end
 
-  # A game's own sound (`define_sound`) beside effects on a sound driver's timer is not made on the Super Nintendo yet:
-  # the sound unit's program decides what sounds at each wake, and the build says so rather than playing the
-  # game's sound out of step with it.
-  def test_a_game_with_its_own_sound_beside_a_drivers_timer_is_refused_for_now
-    assert_raises(VBlank::StoppedByChecks) { game_sound_cartridge(:snes, true, :beep) }
+  # ### The game's own sound over an effect
+  #
+  # The game's `beep` or `wave` on a driver's timer is made at the blank that ends the pass that
+  # asked for it, and the effect's next tick on that voice writes over it, as the interpreter's
+  # sound program says. Each is heard at that blank, within an eighth of a frame, and at a tick a
+  # frame and a fifth it is gone again before the frame ends.
+
+  GAME_SOUND_NEAR = Rational(1, 8)
+  GAME_SOUND_RATE = 50
+
+  # The two measures of a game's sound, on made-up samples. Its frame's last samples are short
+  # where the sound is held, and also where it comes back after a long run of the effect's note, or
+  # where the frame's end cuts that note's wave short. The long run is found after its onset.
+  def test_the_measures_of_a_sound_held_to_the_frames_end
+    held = square_samples(20, 534)
+    back = square_samples(20, 200) + square_samples(120, 120) + square_samples(20, 214)
+    cut = square_samples(20, 200) + square_samples(120, 120) + square_samples(3, 12) + square_samples(32, 32)
+
+    assert_equal [[true, false], [true, true], [true, true]], [held, back, cut].map { |frame| measures_of(frame) }
+  end
+
+  private def measures_of(last_frame)
+    low = square_samples(120, 534)
+    heard = game_sound_onset(Array.new(EffectStrikesHeard::SOUNDED_ON) { low } + [last_frame])
+    [heard.held_to_frame_end, heard.long_run_after_onset]
+  end
+
+  # +count+ samples that cross nought every +half+.
+  private def square_samples(half, count) = Array.new(count) { |at| (at / half).even? ? 9 : -9 }
+
+  def test_the_games_beep_is_heard_at_the_blank_over_four_ticks_a_frame
+    heard = assert_game_sound_heard_at_blank(:beep, rate: RATE)
+
+    assert heard.long_run_after_onset, "the beep held to the frame's end, though the effect writes the voice on every tick"
+  end
+
+  def test_the_games_beep_over_an_effect_is_rewritten_by_the_effects_next_tick
+    heard = assert_game_sound_heard_at_blank(:beep, rate: GAME_SOUND_RATE)
+
+    assert heard.long_run_after_onset, "the beep held to the frame's end, though the effect writes the voice on every tick"
+  end
+
+  def test_the_games_wave_over_an_effect_is_rewritten_by_the_effects_next_tick
+    heard = assert_game_sound_heard_at_blank(:wave, rate: GAME_SOUND_RATE)
+
+    assert heard.long_run_after_onset, "the wave held to the frame's end, though the effect writes the voice on every tick"
+  end
+
+  def test_the_tune_taking_back_a_voice_the_effect_lets_go_is_heard_on
+    assert_tune_heard_after_effect_lets_go(:snes)
+  end
+
+  # The game's +sound+ asked over the effect ticking +rate+ times a second: the checked run holds
+  # the cartridge to the interpreter, and the sound is first heard at the blank that ends the pass
+  # that asked for it.
+  private def assert_game_sound_heard_at_blank(sound, rate:)
+    VBlank::IR::Backends::SNES::CheckedRun.new.run(game_sound_program(:snes, sound, rate), frames: EffectStrikesHeard::FRAMES)
+    heard = game_sound_heard(console: :snes, on_timer: true, sound: sound, rate: rate)
+
+    refute_nil heard.onset, "the game's #{sound} heard over the effect"
+    assert_in_delta EffectStrikesHeard::SOUNDED_ON + 1, heard.onset, GAME_SOUND_NEAR, "the game's #{sound} first heard"
+    heard
   end
 end

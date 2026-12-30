@@ -33,6 +33,11 @@ module VBlank
               found << "The game never asks for a song or a sound effect to play, so the sound program has nothing to play."
             end
             found << "The board has a Super FX chip. The sound program cannot run on that board." if chip
+            own = Lowering::Sound.own_sound_count(program)
+            if own > Lowering::Sound::MOST_OWN_SOUNDS
+              found << "The game has #{own} different beeps, noises and waves of its own. The sound program can name " \
+                       "#{Lowering::Sound::MOST_OWN_SOUNDS}. Use fewer different ones."
+            end
             found.concat(effect_reasons(program))
             found.concat(timer_reasons(program))
             found << "A recorded part is one the sound program cannot play." unless Lowering::Sound.recorded_parts_played?(program)

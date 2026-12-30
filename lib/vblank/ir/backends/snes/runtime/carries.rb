@@ -72,7 +72,7 @@ module VBlank
                                 :paint_turns, :third_layer, :chip_envelopes, :mosaic, :recorded_pans, :shown_band,
                                 :doubled, :boxes, :sprites_over_picture, :effect_clock_step, :effect_tempo_step,
                                 :effects_cut_notes, :note_fades, :effect_count_at_song_start, :tune_tempo_steps,
-                                :driver_habits, :sound_program, :sound_timer, :keeps_last, :sound_rows, :sound_calls,
+                                :driver_habits, :sound_program, :sound_timer, :keeps_last, :sound_rows, :sound_calls, :own_sounds,
                                 :watches_picture, :sprites, :big_maps) do
             # What +program+ needs on +board+. The rest are what the build chose: +screen_colors+ and
             # +sprite_colors+ bring colours in by scene, +sprite_tiles+ and +background_tiles+ tiles.
@@ -129,6 +129,7 @@ module VBlank
                   sound_timer: sound_program && !SNES::Runtime::SoundProgram.timer_clock(program).nil?,
                   keeps_last: sound_program && IR::Tunes.keeps_last_request?(program),
                   sound_rows: (IR::Tunes.row_request_count(program).nonzero? if sound_program),
+                  own_sounds: sound_program && program.walk.any? { |node| Lowering::Sound::OWN_SOUND_KINDS.include?(node.kind) },
                   sound_calls: sound_program && program.walk.any? { |node| IR::Tunes::ROW_REQUESTS.include?(node.kind) && node.at_call },
                   watches_picture: board.name != :super_fx && !Lowering::Paint.doubled?(program) &&
                                    program.walk.any? { |node| node.kind == :if && node.sprite_repaint },

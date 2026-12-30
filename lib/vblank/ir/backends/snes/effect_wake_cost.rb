@@ -146,6 +146,7 @@ module VBlank
           KEY_GROUP_WORD = 95        # ...and each holding effects of a group, those asked gathered
           KEY_DECIDE_GROUP = 120     # ...each group asked, weighed against its pending one and asked
           KEY_GROUP_VOICES = 22      # ...and in a game whose effects of a group differ in the voices they play first on, those voices gathered
+          KEY_OWN_SOUND = 400        # ...each turn that makes one of the game's own sounds, from one taken to the next (SoundProgram, "The game's own sounds")
           CAP_MERGE = 65             # A driver that caps the effects of no group running at once: the held asks listed with the new ones in word order, begun and ended (SoundProgram.emit_effects_capped)
           CAP_MERGE_WORD = 52        # ...each word, a held ask of it asked again and its word listed
           CAP_COUNT = 22             # ...the room counted from the effects sounding, begun and ended
@@ -367,6 +368,7 @@ module VBlank
                               walked: envelopes.filter_map { |envelope| envelope.walk&.first }.max, chip: envelopes.any?(&:chip),
                               recording_voices: Music.recording_voices(program).size, keeps_last: IR::Tunes.keeps_last_request?(program),
                               timer: timer, rows: IR::Tunes.row_request_count(program), at_once: at_once, running: running,
+                              own_sound_turns: timer ? Lowering::Sound.own_sound_way_count(program) : 0,
                               ticks_apart: !timer.nil? && IR::Tunes.song_ticks_wakes_apart?(program))
           end
 
@@ -422,12 +424,13 @@ module VBlank
           # leaves the others in the few instructions an effect not running costs. The asks, the words and the places stay the game's whole.
           def initialize(songs, lists, levels: false, enveloped: false, shaped: false, walked: nil, chip: false,
                          recording_voices: DSPWrites::RECORDING_VOICES.size, keeps_last: false, timer: nil, rows: 0, at_once: nil, running: nil, lane_wake: nil,
-                         ticks_apart: false)
+                         ticks_apart: false, own_sound_turns: 0)
             given_running = running
             @lane_wake = lane_wake.is_a?(LaneWake) ? lane_wake : nil
             @lane_wake_sums = []
             options = { levels: levels, enveloped: enveloped, shaped: shaped, walked: walked, chip: chip, recording_voices: recording_voices,
-                        keeps_last: keeps_last, timer: timer, rows: rows, lane_wake: @lane_wake || EVERY_LANE, ticks_apart: ticks_apart }
+                        keeps_last: keeps_last, timer: timer, rows: rows, lane_wake: @lane_wake || EVERY_LANE, ticks_apart: ticks_apart,
+                        own_sound_turns: own_sound_turns }
             @tick_cycles = timer && (timer.target * CYCLES_A_COUNT)
             @enveloped = enveloped
             @shaped = shaped
@@ -452,6 +455,9 @@ module VBlank
             turn_cycles = keeps_last ? KEY_TURN + KEY_TURN_REPLACED : turns * KEY_TURN
             # A request at a row is its own word, taken in as a turn is: as many more turns as the console holds at once.
             turn_cycles += [rows, 0].max.positive? ? Runtime::SoundRows.held_most(rows) * KEY_TURN : 0
+            # The game's own sounds are turns too, as many as one pass can send
+            # (Lowering::Sound.own_sound_way_count), taken before the wake after the blank.
+            turn_cycles += own_sound_turns * KEY_OWN_SOUND
             all_numbered = plan.effects.each_with_index
             single_wakes = {}
             running = at_once && (running&.to_set || dearest_free_numbers(all_numbered, at_once, single_wakes) do |numbers|

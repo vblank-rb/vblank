@@ -185,6 +185,10 @@ module VBlank
           def data_bytes(*values) = values.flatten.each { |value| emit(byte!(value)) }
           def data_words(*values) = values.flatten.each { |value| emit(*word!(value)) }
 
+          # A table of the places of +labels+, two bytes each, for a jump through it (#jmp with
+          # #abs_x_ind).
+          def data_addresses(*labels) = labels.flatten.each { |label| emit_address(label.to_s) }
+
           # --- instructions ---
 
           def mov(destination, source) = emit_form(MOVES, :mov, destination, source)

@@ -131,6 +131,52 @@ module VBlank
           # whose sound is not on it.
           attr_reader :dsp_read_wakes
 
+          # At each of #dsp_reads, the ways (DSPWrites::OWN_SOUND_WRITE_SETS) of the game's own
+          # sounds that the sound unit had yet to make (#own_sounds_unmade).
+          attr_reader :own_sounds_unmade_each_read
+
+          # At each of #dsp_reads, how many entries the console had logged as the pass before the
+          # one then waiting ended: those after are the sounds of the pass just ended.
+          attr_reader :console_logged_before_each_read
+
+          # The game's own sounds one pass asked for, as the console logged them: the pass's number,
+          # the blank that ended it and the log's entries. The pass is nil for the one the run ended
+          # in, halted or past the last frame asked for, whose sounds the interpreter's log holds
+          # too. No wait of its ends where the run reads, so its blank is the one after the marks
+          # the console had sent as it logged the sounds (nil where it asked for none).
+          OwnSoundsAsked = Data.define(:pass, :blank, :entries)
+
+          # Each pass the run played that asked for a sound of the game's own (OwnSoundsAsked), in
+          # order.
+          def own_sounds_asked
+            from = 0
+            asked = @pass_reads.keys.sort.take_while { @last_pass_read && it <= @last_pass_read }.map do |pass|
+              read = @pass_reads.fetch(pass)
+              entries = own_sound_entries(from...read.logged)
+              from = read.logged
+              OwnSoundsAsked.new(pass: pass, blank: read.marks, entries: entries)
+            end
+            if @stopped_pass || @halted
+              numbers = from...(@stopped_pass&.logged || @cpu_entries.size)
+              first = numbers.find { DSPWrites.own_sound_write_set(@cpu_entries[it].first) }
+              asked << OwnSoundsAsked.new(pass: nil, blank: (@cpu_marks[first] + 1 if first), entries: own_sound_entries(numbers))
+            end
+            asked.reject { it.entries.empty? }
+          end
+
+          # Every write the sound unit made to the S-DSP (SoundStamps#dsp_writes). Public so a test
+          # can stand in a cartridge that writes a sound of its own wrong or late.
+          def sound_unit_writes = @stamps.dsp_writes
+
+          # The turns blank +number+ sent for a sound of the game's own
+          # (SoundStamps#own_sound_turns). Public so a test can stand in a cartridge that sends one
+          # late.
+          def own_sound_turns(number) = @stamps.own_sound_turns(number)
+
+          private def own_sound_entries(numbers)
+            @cpu_entries[numbers].map(&:first).select { DSPWrites.own_sound_write_set(it) }
+          end
+
           # The wake that made each entry of the sound log, in order, nil for one the console made,
           # in a game whose songs play on the sound program.
           attr_reader :logged_wakes
@@ -256,6 +302,7 @@ module VBlank
             @pixel_size = program.described_console.pixel_size
             @logged_entries = []
             @cpu_entries = [] # in a game on the sound program, the console's entries, each with its marks
+            @cpu_marks = [] # ...and the count of marks the console had sent as it logged each
             @spc_entries = [] # ...and the sound program's, each with its wake
             @spc_read = 0
             @wakes_done = 0
@@ -267,6 +314,7 @@ module VBlank
             @songs_end = CompactSongs.tunes_end?(program)
             @compact_songs_played = nil
             @last_pass_read = nil
+            @stopped_pass = nil
             @sounds = 0
             @audio = []
             @audio_handed = 0
@@ -274,6 +322,9 @@ module VBlank
             @register_on_way_each_read = []
             @unanswered = @late_command = nil
             @dsp_read_wakes = []
+            @own_sounds_unmade_each_read = []
+            @console_logged_before_each_read = []
+            @halted = false
             @logged_wakes = []
             @listed_key_ons_each_read = []
             @wake_reads = {}
@@ -308,7 +359,8 @@ module VBlank
             set_buttons(@held)
             return watch_console_frames unless sound_program?
 
-            @stamps = SoundStamps.new(@rom.built.source_program.described_console, counts_blanks: @timeline.timer?)
+            @stamps = SoundStamps.new(@rom.built.source_program.described_console, counts_blanks: @timeline.timer?,
+                                      keeps_writes: @places.runtime.key?(Runtime::SoundProgram::OWN_SOUND_COUNT))
             blank = SoundStamps::Interrupt.new(start: @places.code.fetch("rt_vblank_interrupt"),
                                                done: @places.code.fetch("rt_vblank_work_done"))
             holds = hold_places
@@ -509,6 +561,7 @@ module VBlank
             @queue_drops = half(runtime_place(Runtime::Sound::QUEUE_DROPPED)) if frame == :end && @places.runtime.key?(Runtime::Sound::QUEUE_DROPPED)
             @sounding = recordings_at(frame)
             read_last_wake if frame == :end && timer_wake_reads?
+            @stamps.take(@core) if frame == :end && @stamps&.dsp_writes # to the last sound of the game's own
             @drops = drops_now
             @owners = owners_now if frame == :end
             @moments << Moment.new(frame: frame, variables: variables, picture: HeadlessRun.moment_picture(picture.shown, @near),
@@ -517,17 +570,25 @@ module VBlank
             @on_vblank&.call(frame) unless frame == :end
           end
 
-          # The merged log's entries at the moment the run ended on: the console's, and the program's
-          # from the wakes up to the end of the last pass read. That moment is read at the end of the
-          # pass after it, whose blanks the interpreter never plays, though the sound program wakes at
-          # each of them; so the DSP's registers read there are not held to the log either.
+          # The merged log's entries at the moment the run ended on: the console's, and the
+          # program's from the wakes up to the end of the last pass read. That moment is read at the
+          # end of the pass after it, or where the game halted in it, whose blanks the interpreter
+          # never plays, though the sound program wakes at each of them. So what the console logged
+          # in that pass, its own sounds, comes after the wakes the interpreter played and no more,
+          # and the DSP's registers read there are not held to the log.
           def sounds_at_end
             logged = console_logged(half(runtime_place(Runtime::Sound::LOGGED)))
             read_sound_entries(logged)
-            count = merged_count(logged, wakes_expected(@pass_reads.fetch(@last_pass_read).marks))
+            last = @pass_reads.fetch(@last_pass_read)
+            wakes = wakes_expected(last.marks)
+            @stopped_pass = StoppedPass.new(logged_before: last.logged, logged: logged, wakes: wakes)
+            @logged_entries = merged_sound_entries
+            count = merged_count(logged, wakes)
             if @dsp_reads.last && @dsp_reads.last.first > count
               @dsp_reads.pop
               @dsp_read_wakes.pop
+              @own_sounds_unmade_each_read.pop
+              @console_logged_before_each_read.pop
             end
             @unfinished_wakes -= 1 if @last_read_unfinished
             count
@@ -573,12 +634,24 @@ module VBlank
             if settled
               @dsp_reads << [timer_count(logged, done, count), @core.dsp_registers]
               @dsp_read_wakes << done
+              @own_sounds_unmade_each_read << own_sounds_unmade
+              @console_logged_before_each_read << console_logged_before_newest_pass(logged)
             elsif !settled.nil?
               @unfinished_wakes += 1
             end
             @wakes_watched ||= compact_songs_played.lanes?
             read_wake_after_frame if @wakes_watched
             count
+          end
+
+          # How many entries the console had logged before the pass it is in began, of its +logged+
+          # entries now. A pass that halts the game is not counted, so while it runs the wait of the
+          # pass the count names has ended, and that is where its entries start.
+          private def console_logged_before_newest_pass(logged)
+            counted = @pass_reads[passes]&.logged
+            return counted if counted && counted < logged
+
+            @pass_reads[passes - 1]&.logged || 0
           end
 
           # ### The registers each wake left
@@ -816,6 +889,30 @@ module VBlank
               (@core.apu_ram.getbyte(Runtime::SoundProgram::BLANK_LAST) & 0xF0) == (half(runtime_place(Runtime::Sound::SENT)) & 0xF0)
           end
 
+          # The ways of the game's own sounds that the sound unit has not made yet, by the turns
+          # that make them: those the ring still holds for the next blank, and the last one sent
+          # where it is not answered, which it is once its sound is made (Runtime::SoundProgram,
+          # "The game's own sounds"). The console logs a pass's sounds as it ends and the sound unit
+          # makes them at the blank, so a look between the two finds them in the log and not in the
+          # registers.
+          def own_sounds_unmade
+            program = Runtime::SoundProgram
+            return [] unless @places.runtime.key?(program::OWN_SOUND_COUNT)
+
+            ring_bytes = program.ask_ring_bytes(compact_songs_played.effects.effects.size,
+                                                staged: @places.runtime.key?(program::ASK_RING_STAGED), own_sounds: true)
+            head = half(runtime_place(program::ASK_RING_HEAD))
+            turns = (0...((half(runtime_place(program::ASK_RING_TAIL)) - head) % ring_bytes)).step(2).map { |at| head + at }
+            answered = @core.apu_ram.getbyte(Runtime::Sound::LAST_ANSWERED) & 0x0F
+            turns.unshift(head - 2) unless answered == (half(runtime_place(Runtime::Sound::SENT)) & 0x0F)
+            turns.filter_map do |at|
+              place = at % ring_bytes
+              next unless (half(runtime_place(program::ASK_RING_COMMANDS) + place) & 0xFF & ~program::TURN_MORE) == program::OWN_SOUND
+
+              @rom.built.own_sound_write_sets.fetch(half(runtime_place(program::ASK_RING_WORDS) + place) & 0xFF)
+            end
+          end
+
           # The log entries the registers stand for: the console's and the wakes done so far, which on the
           # timer is not the pass's own count (+count+), for the sound unit has gone on some wakes since.
           def timer_count(logged, done, count)
@@ -847,6 +944,11 @@ module VBlank
           # the count of entries, the console's alone in a game on the sound program, and +marks+ how many
           # marks had gone, in a game on it.
           PassRead = Data.define(:logged, :marks)
+
+          # The pass the run stopped in: +logged_before+ is how many entries the console had logged
+          # as the last pass before it was read, +logged+ how many as the run ended, and +wakes+ how
+          # many wakes the interpreter played.
+          StoppedPass = Data.define(:logged_before, :logged, :wakes)
 
           # Reads the sound log's count and the marks sent where a pass's wait ends, which the emulator is
           # stopped at (Runtime::Sound's rt_sound_frame_done, #run_one_frame): after the pass's frame
@@ -1106,7 +1208,8 @@ module VBlank
             marks = runtime_place(Runtime::SoundProgram::LOG_MARKS)
             (@cpu_entries.size...logged).each do |count|
               at = (count % Runtime::Sound::LOG_LENGTH) * 2
-              @cpu_entries << [@places.sound_entries.fetch(half(ring + at)), console_entry_wakes(marks_total(half(marks + at)))]
+              @cpu_marks << marks_total(half(marks + at))
+              @cpu_entries << [@places.sound_entries.fetch(half(ring + at)), console_entry_wakes(@cpu_marks.last)]
             end
             read_spc_entries
             @logged_entries = merged_sound_entries
@@ -1285,7 +1388,8 @@ module VBlank
               wakes << wake
               merged << entry
             end
-            @cpu_entries.each do |entry, marks|
+            @cpu_entries.each_with_index do |(entry, marks), number|
+              marks = [marks, @stopped_pass.wakes].min if @stopped_pass && number >= @stopped_pass.logged_before
               take.() while waiting.first && waiting.first.first <= marks
               wakes << nil
               merged << entry
@@ -1305,6 +1409,7 @@ module VBlank
           # it is found halted, and the frames after are played to their ends, since it goes on
           # reaching the places that stop the emulator part way through one (#watch_pass_ends).
           def finish_after_halt
+            @halted = true
             plays_on = IR::Tunes.plays_past_end?(@rom.built.source_program)
             sounds = read_sounds if plays_on
             keep_recordings_at_halt if plays_on

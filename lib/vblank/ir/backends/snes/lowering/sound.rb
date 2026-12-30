@@ -16,6 +16,15 @@ module VBlank
               play_sound_effect play_sample stop_sample
             ].freeze
 
+            # The statements that play a sound of the game's own, as against a song or a sound
+            # effect.
+            OWN_SOUND_KINDS = %i[beep noise wave stop_wave].freeze
+
+            # The most different sounds of its own a game on the sound program can have: the console
+            # names one by a byte, and the sound unit jumps through a table of two bytes each
+            # (Runtime::SoundProgram, "The game's own sounds").
+            MOST_OWN_SOUNDS = 128
+
             def emit_sound_statement(node)
               case node.kind
               when :enable_sound then emit_enable_sound(node)
@@ -89,10 +98,38 @@ module VBlank
                 when :play_song, :play_sound_effect then (!node.sent_after_rows || rows_sent?(program)) && call_sent?(program, node)
                 when :play_from_list then (!node.sent_after_rows || rows_sent?(program)) && call_sent?(program, node) && !list_span(program, node.name).nil?
                 when :song then plain_song?(node, levels: SNES::Music.follows_level?(program))
-                when :define_sound then false
+                when :define_sound, *OWN_SOUND_KINDS then own_sounds_played?(program)
                 else !STATEMENT_KINDS.include?(node.kind)
                 end
               end
+            end
+
+            # Whether the sound program plays +program+'s own sounds, each asked of it at the end of
+            # the pass (Runtime::SoundProgram, "The game's own sounds"): on a driver's timer, and no
+            # more different ones than it can name. A game that names no timer keeps the console's
+            # player for them.
+            def self.own_sounds_played?(program)
+              IR::SoundTimeline.of(program, program.described_console).timer? && own_sound_count(program) <= MOST_OWN_SOUNDS
+            end
+
+            # How many of the ways a sound of the game's own writes a voice
+            # (DSPWrites::OWN_SOUND_WRITE_SETS) +program+ uses: the most turns the console sends the
+            # sound unit for such sounds in one pass, since it sends the last of each way.
+            def self.own_sound_way_count(program)
+              ways = program.walk.filter_map do |node|
+                next unless OWN_SOUND_KINDS.include?(node.kind)
+                next node.kind unless node.kind == :noise
+
+                [:noise, VBlank::Audio::Sound.resolve_noise(node.preset, pitch: node.pitch, decay: node.decay,
+                                                                       volume: node.volume, metallic: node.metallic)[:metallic]]
+              end
+              ways.uniq.size
+            end
+
+            # How many different sounds of its own +program+ asks for, two lines asking alike
+            # counted once.
+            def self.own_sound_count(program)
+              program.walk.select { |node| OWN_SOUND_KINDS.include?(node.kind) }.map { |node| [node.kind, node.attrs] }.uniq.size
             end
 
             # Whether the sound program sends requests at a screen row (`sent_after_rows:`): it wakes on a timer of its
@@ -470,8 +507,20 @@ module VBlank
             def compact_songs
               return unless sound_program?
 
-              @compact_songs ||= CompactSongs.of(@program, waves: @sound_waves, recorded: ->(part, event, fade_out) { program_recorded_sound(part, event, fade_out) })
+              @compact_songs ||= CompactSongs.of(@program, waves: @sound_waves, own_sounds: own_sounds,
+                                                           recorded: ->(part, event, fade_out) { program_recorded_sound(part, event, fade_out) })
             end
+
+            # The sound log's entry for each different sound of its own the game asks for, numbered
+            # as the console names them to the sound program (Runtime::SoundProgram, "The game's own
+            # sounds").
+            def own_sounds
+              @own_sounds ||= @program.walk.select { |node| OWN_SOUND_KINDS.include?(node.kind) }.map { |node| own_sound_entry(node) }.uniq
+            end
+
+            # How each of #own_sounds writes its voice, by its number.
+            def own_sound_write_sets = sound_program? ? own_sounds.map { |entry| DSPWrites.own_sound_write_set(entry) } : []
+            public :own_sound_write_sets
 
             # A recorded part's note or rest as the sound program plays it (CompactSongs, "Recorded
             # parts"), as Reference::Player#play_recorded_note and Reference::Mixer#start_music_note
@@ -1001,15 +1050,9 @@ module VBlank
             # Reference#exec_wave's entry.
             def wave_params(node) = { shape: node.shape, frequency: node.frequency, volume: node.volume }
 
-            def emit_wave(node)
-              emit_game_sound_on(Reference::Player::WAVE_CHANNEL)
-              emit_sound_entry([:wave, wave_params(node)])
-            end
+            def emit_wave(node) = emit_own_sound(node, channel: Reference::Player::WAVE_CHANNEL)
 
-            def emit_stop_wave(_node)
-              emit_game_sound_on(Reference::Player::WAVE_CHANNEL)
-              emit_sound_entry([:stop_wave])
-            end
+            def emit_stop_wave(node) = emit_own_sound(node, channel: Reference::Player::WAVE_CHANNEL)
 
             # Reference::Player#game_sound_on: a note of a song's wobbles no more on +channel+.
             def emit_game_sound_on(channel)
@@ -1021,19 +1064,45 @@ module VBlank
             # Reference#exec_enable_sound.
             def emit_enable_sound(_node) = emit_sound_entry([:enabled, *@program.main_volume])
 
-            # Reference#exec_beep: the beep resolved as the interpreter resolves it.
-            def emit_beep(node)
-              effect = VBlank::Audio::Sound.resolve_effect(node.tone, duty: node.duty, decay: node.decay,
-                                                                      volume: node.volume, defined: @defined_sounds)
-              emit_game_sound_on(Reference::Player::BEEP_CHANNEL)
-              emit_sound_entry([:beep, effect])
+            def emit_beep(node) = emit_own_sound(node, channel: Reference::Player::BEEP_CHANNEL)
+
+            # A noise hit stops no wobble, shape or swell (Reference#exec_noise), so it names no
+            # channel.
+            def emit_noise(node) = emit_own_sound(node)
+
+            # A sound of the game's own, on +channel+ where a song's note there wobbles, steps its
+            # shapes or swells no more once it sounds (#emit_game_sound_on). On the sound program it
+            # is asked for, and made at the end of the pass as the interpreter makes it
+            # (Runtime::SoundProgram, "The game's own sounds"); on the console's player it is
+            # written at once.
+            def emit_own_sound(node, channel: nil)
+              entry = own_sound_entry(node)
+              return emit_own_sound_asked(entry) if sound_program?
+
+              emit_game_sound_on(channel) if channel
+              emit_sound_entry(entry)
             end
 
-            # Reference#exec_noise: the hit resolved as the interpreter resolves it.
-            def emit_noise(node)
-              hit = VBlank::Audio::Sound.resolve_noise(node.preset, pitch: node.pitch, decay: node.decay,
-                                                                    volume: node.volume, metallic: node.metallic)
-              emit_sound_entry([:noise, hit])
+            def emit_own_sound_asked(entry)
+              number = own_sounds.index(entry) or raise LoweringError, "the sound #{entry.inspect} was not counted for the sound program"
+              named = number | (DSPWrites::OWN_SOUND_WRITE_SETS.index(DSPWrites.own_sound_write_set(entry)) << 8)
+              runtime_call("rt_spc_own_sound", [Build.int(named), Build.int(sound_entry_number(entry))])
+            end
+
+            # The sound log's entry for a `beep`, `noise`, `wave` or `stop_wave`, resolved as the
+            # interpreter resolves it (Reference#exec_beep, #exec_noise, #exec_wave,
+            # #exec_stop_wave).
+            def own_sound_entry(node)
+              case node.kind
+              when :beep
+                [:beep, VBlank::Audio::Sound.resolve_effect(node.tone, duty: node.duty, decay: node.decay,
+                                                                       volume: node.volume, defined: @defined_sounds)]
+              when :noise
+                [:noise, VBlank::Audio::Sound.resolve_noise(node.preset, pitch: node.pitch, decay: node.decay,
+                                                                         volume: node.volume, metallic: node.metallic)]
+              when :wave then [:wave, wave_params(node)]
+              when :stop_wave then [:stop_wave]
+              end
             end
 
             # The voice each kind of the game's own sound plays on, as against a song's or an effect's.

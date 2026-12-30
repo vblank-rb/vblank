@@ -102,6 +102,11 @@ module VBlank
           PITCH_MODULATION = 0x2D
           NOISE_ON = 0x3D
           ECHO_ON = 0x4D
+          # The ways a sound of the game's own writes its voice (DSPWrites.for_entry): each sound of
+          # one way writes the same registers, so of those a pass asks only the last can be told
+          # from the others once all are made.
+          OWN_SOUND_WRITE_SETS = %i[beep noise metallic_noise wave stop_wave].freeze
+
           KEY_ON = 0x4C
           KEY_OFF = 0x5C
           SAMPLE_TABLE = 0x5D
@@ -448,6 +453,33 @@ module VBlank
 
           # Voice +voice+ started from the top: its key-off bit cleared, then its key-on.
           def key_on(voice) = [[SET_BITS, KEY_OFF, 1 << voice, 0], [KEY_ON, 1 << voice]]
+
+          # Which of OWN_SOUND_WRITE_SETS the sound log's +entry+ is written by, nil for any other
+          # entry.
+          def own_sound_write_set(entry)
+            case entry.first
+            when :noise then (entry.last[:metallic] ? :metallic_noise : :noise) if entry.last
+            when :beep, :wave, :stop_wave then entry.first
+            end
+          end
+
+          # The voices +writes+ key on and the voices they let go, a bit each.
+          def keyed_and_let_go(writes)
+            writes.each_with_object([0, 0]) do |(register, *values), voices|
+              voices[0] |= values.first if register == KEY_ON
+              voices[1] |= values[1] & values[2] if register == SET_BITS && values.first == KEY_OFF
+            end
+          end
+
+          # The one value the game's own sounds +entries+, made at one blank, write to KON together:
+          # every voice one keys on that no later one lets go (Runtime::SoundProgram, "The game's
+          # own sounds").
+          def key_on_together(entries, voicing = NO_VOICING)
+            entries.reduce(0) do |keys, entry|
+              keyed, let_go = keyed_and_let_go(for_entry(entry, voicing))
+              (keys & ~let_go) | keyed
+            end
+          end
 
           # The voices whose bits +voices+ holds let go, every other voice's key-off as it is.
           def key_off(voices) = [[SET_BITS, KEY_OFF, voices, voices]]

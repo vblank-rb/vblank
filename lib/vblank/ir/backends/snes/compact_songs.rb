@@ -403,8 +403,9 @@ module VBlank
           # (### Recorded parts), as the build keeps its recordings; +recording_voices+ are the voices
           # recordings play on, the first lane's place's first (SNES::Music.recording_voices).
           def initialize(songs, waves: [], follows_level: false, effect_lists: [], recorded: nil, recording_voices: DSPWrites::RECORDING_VOICES,
-                         timer: nil, keeps_last: false, at_rows: false, calls: false, &sound_of)
+                         timer: nil, keeps_last: false, at_rows: false, calls: false, own_sounds: [], &sound_of)
             @songs = songs
+            @own_sounds = own_sounds.map { |entry| own_sound(entry, waves) }
             @at_rows = at_rows
             @timer = timer
             @keeps_last = keeps_last
@@ -429,6 +430,20 @@ module VBlank
           # Where the sound unit's program keeps each sound effect, and what it knows of each (EffectPlan).
           attr_reader :effects
 
+          # A sound of the game's own as the sound unit makes it (Runtime::SoundProgram, "The game's
+          # own sounds"): the S-DSP writes its entry of the sound log means (DSPWrites), and the
+          # voice a song's note there wobbles, steps its shapes or swells no more on, or nil for a
+          # noise, which stops none (Reference::Player#game_sound_on).
+          OwnSound = Data.define(:writes, :stopped_voice)
+
+          # The game's own sounds, in the order the console numbers them.
+          attr_reader :own_sounds
+
+          private def own_sound(entry, waves)
+            stopped = { beep: DSPWrites::BEEP_VOICE, wave: DSPWrites::WAVE_VOICE, stop_wave: DSPWrites::WAVE_VOICE }[entry.first]
+            OwnSound.new(writes: DSPWrites.for_entry(entry, DSPWrites::Voicing.new(waves: waves)), stopped_voice: stopped)
+          end
+
           # In a game where a song played with `play_song` plays once (IR::Tunes.plays_once?), the frames
           # each song walks before its end, by song number less one: at least one, as a song of no frames
           # still plays its first (Reference::Player#advance_song_frame); nought for a song that comes
@@ -446,9 +461,9 @@ module VBlank
           end
 
           # The songs of +program+, in the order IR::Tunes.declared_songs numbers them.
-          def self.of(program, waves: [], recorded: nil, &)
+          def self.of(program, waves: [], recorded: nil, own_sounds: [], &)
             lists = program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)
-            new(IR::Tunes.declared_songs(program), waves: waves, follows_level: SNES::Music.follows_level?(program),
+            new(IR::Tunes.declared_songs(program), own_sounds: own_sounds, waves: waves, follows_level: SNES::Music.follows_level?(program),
                                                    effect_lists: lists, recorded: recorded,
                                                    recording_voices: SNES::Music.recording_voices(program),
                                                    timer: Runtime::SoundProgram.timer_clock(program),

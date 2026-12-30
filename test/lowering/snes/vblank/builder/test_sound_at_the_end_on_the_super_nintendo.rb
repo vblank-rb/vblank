@@ -7,9 +7,6 @@ require "sound_at_the_end_tests"
 class TestSoundAtTheEndOnTheSuperNintendo < Minitest::Test
   include SoundAtTheEnd
 
-  # The sound program plays no beep beside a sound driver's timer.
-  remove_method :test_a_beep_beside_a_song_at_the_end_is_heard_with_sound_driver
-
   private def console = :snes
 
   # A beep and a song's note key on a few samples closer or further apart in the two builds, as

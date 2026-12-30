@@ -200,6 +200,8 @@ module VBlank
             difference ||= late_marks_difference
             difference ||= off_clock_ticks_difference(program)
             difference ||= dropped_writes_difference
+            @own_sound_writes = own_sound_writes
+            difference ||= @own_sound_writes&.difference
             difference ||= recorded_voices_difference(program)
             @shape_step = program.described_console.sound_shape_step(IR::SoundTimeline.of(program).wakes_a_second)
             difference ||= dsp_difference(strikes: !IR::Tunes.effect_clock_step(program, program.described_console).nil?)
@@ -292,7 +294,8 @@ module VBlank
             return "entry #{stop + 1} of the sound log: the cartridge stopped #{logged_entries[stop][1].inspect}, not the tune playing" if stop
 
             dsp_reads.each_with_index do |(logged, held), i|
-              expected = DSPWrites.after(logged_entries.take(logged), voicing)
+              made = places_made(logged_entries, i)
+              expected = DSPWrites.after(logged_entries.values_at(*made), voicing)
               expected = DSPWrites.console_voices_only(expected, console_bits) if recordings
               expected = expected.except(DSPWrites::KEY_ON) if strikes
               on_its_way = write_on_its_way(i, logged_entries.take(logged), voicing)
@@ -307,7 +310,8 @@ module VBlank
               # A game on the sound program has its notes keyed by that program, at its wakes.
               # Where it plays no recording, every key-on is a console voice's and in the log.
               if (strikes || recordings) && !(sound_program? && recordings)
-                keyed = key_on_difference(i, logged_entries, voicing, recording_voices)
+                before = i.zero? ? [] : places_made(logged_entries, i - 1)
+                keyed = key_on_difference(i, logged_entries, voicing, before: before, made: made, recording_voices: recording_voices)
                 wrong << keyed if keyed
               end
               wrong.concat(sliding_difference(logged_entries.take(logged), voicing, held, dsp_read_wakes.fetch(i)))
@@ -316,6 +320,46 @@ module VBlank
               return "the wait at the end of pass #{i + 1}: the sound unit's DSP registers: #{wrong.join(', ')}"
             end
             nil
+          end
+
+          # The writes the sound unit made for the game's own sounds, held to what each pass asked
+          # (OwnSoundWrites), or nil for a game that has none on the sound program.
+          def own_sound_writes
+            return unless stamps&.dsp_writes
+
+            last = @pass_reads[@last_pass_read]
+            OwnSoundWrites.new(asked: own_sounds_asked, writes: sound_unit_writes, turns: ->(blank) { own_sound_turns(blank) },
+                               write_sets: rom.built.own_sound_write_sets, voicing: rom.built.sound_voicing,
+                               last_blank: last&.marks || 0)
+          end
+
+          # The places in +logged_entries+ of the entries whose writes the registers at read +at+
+          # must hold: all the read's log counts, but for the game's own sounds the sound unit had
+          # yet to make then (HeadlessRun#own_sounds_unmade). A turn not made leaves every sound of
+          # its way asked that pass unmade, the ones it stands for with it. The console logs those
+          # as their pass ends, ahead of the wakes that come before the blank they are made at, so
+          # where one is unmade the entries are the wakes done and the console's own counted, rather
+          # than the first of the log. Only a sound of the pass just ended can be unmade, since its
+          # blank is yet to come; what the sound unit writes for each is held by its moment
+          # (#own_sound_writes).
+          def places_made(logged_entries, at)
+            logged = dsp_reads.fetch(at).first
+            unmade = own_sounds_unmade_each_read[at].to_a
+            return (0...[logged, logged_entries.size].min).to_a if unmade.empty?
+
+            woken, console = (0...logged_entries.size).partition { |place| logged_wakes[place] }
+            woken = woken.select { |place| logged_wakes[place] <= dsp_read_wakes.fetch(at) }
+            console = console.first(console_entries_read(at))
+            since = console.drop(console_logged_before_each_read.fetch(at))
+            own = since.select { |place| unmade.include?(DSPWrites.own_sound_write_set(logged_entries[place])) }
+            (woken + console - own).sort
+          end
+
+          # How many of the console's own entries read +at+ counts: all it counts, less the wakes'
+          # entries by then.
+          def console_entries_read(at)
+            done = dsp_read_wakes.fetch(at)
+            dsp_reads.fetch(at).first - logged_wakes.count { |wake| wake && wake <= done }
           end
 
           # [register, what it held before] for the write the sound unit had not taken at read +at+,
@@ -524,9 +568,12 @@ module VBlank
 
             before = @key_on_writes || KeyOnWrites.new(count: 0, logged: 0)
             @key_on_writes = KeyOnWrites.new(count: written.size, logged: logged)
-            since = written.drop(before.count)
+            # The game's own sounds are keyed by a write each blank, held by its moment
+            # (#own_sound_writes), so neither their writes nor their entries are counted here.
+            own = @own_sound_writes&.key_on_clocks.to_a.map { |clocks| stamps.key_ons_written_by(clocks) - 1 }
+            since = written.each_with_index.drop(before.count).reject { |_, at| own.include?(at) }.map(&:first)
             entries = audio_as_logged.take(@interpreter_sounds.size)
-            from_log = DSPWrites.key_on_values_between(entries, before.logged, logged, rom.built.sound_voicing)
+            from_log = key_on_values_of_wakes(entries, before.logged, logged)
             made = starts + from_log.size
             expected = from_log.reduce(keyed) { |bits, value| bits | value }
             got = since.reduce(0) { |bits, value| bits | value }
@@ -544,6 +591,16 @@ module VBlank
 
             format("the wake ending pass %<frame>d: $%<register>02X %<problem>s",
                    frame: frame, register: DSPWrites::KEY_ON, problem: problem)
+          end
+
+          # The values the wakes' entries, and the console's that are not a sound of the game's own,
+          # write to KON between the first +from+ entries of the log and the first +to+.
+          def key_on_values_of_wakes(entries, from, to)
+            kept = (from...[to, entries.size].min).reject do |place|
+              logged_wakes[place].nil? && DSPWrites.own_sound_write_set(entries[place])
+            end
+            before = entries.take(from)
+            DSPWrites.key_on_values_between(before + entries.values_at(*kept), before.size, before.size + kept.size, rom.built.sound_voicing)
           end
 
           def held_key_on_difference(frame, keyed, before, read, voices)
@@ -740,11 +797,11 @@ module VBlank
           #
           # Where nothing must show, KON may be what the read before held, since the register keeps the last
           # key-on written until another comes.
-          def key_on_difference(at, entries, voicing, recording_voices)
+          def key_on_difference(at, entries, voicing, before:, made:, recording_voices:)
             logged, registers = dsp_reads.fetch(at)
             before_logged, before_registers = at.zero? ? [0, nil] : dsp_reads.fetch(at - 1)
             held = registers.getbyte(DSPWrites::KEY_ON)
-            must = DSPWrites.key_on_values_between(entries, before_logged, logged, voicing) +
+            must = key_on_values_made(entries, voicing, before: before, made: made) +
                    interpreter_recording_voice_bits(before_logged...logged, recording_voices)
             may = []
             listed = at.positive? && !sound_program? ? listed_key_ons_each_read.fetch(at - 1) : []
@@ -754,6 +811,19 @@ module VBlank
 
             format("$%<register>02X holds $%<got>02X, which no key-on of the log or of a recording since the pass before made",
                    register: DSPWrites::KEY_ON, got: held)
+          end
+
+          # The values written to KON for the log entries at +made_places+ that were not yet at
+          # +before_places+: each entry's own, but that the game's own sounds made at one blank,
+          # which stand together in the log, key their voices on in one write
+          # (DSPWrites.key_on_together).
+          def key_on_values_made(entries, voicing, before:, made:)
+            since = made - before
+            own = since.select { |place| logged_wakes[place].nil? && Lowering::Sound::OWN_SOUND_KINDS.include?(entries[place].first) }
+            rest = entries.values_at(*before, *(since - own))
+            together = own.slice_when { |place, after| after != place + 1 }
+                          .map { |places| DSPWrites.key_on_together(entries.values_at(*places), voicing) }
+            DSPWrites.key_on_values_between(rest, before.size, rest.size, voicing) + together.reject(&:zero?)
           end
 
           # The voice bit of the place the interpreter put each recording on that log entries +entries+ (a range
