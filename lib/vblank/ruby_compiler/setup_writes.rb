@@ -629,7 +629,7 @@ module VBlank
       # not counted.
       private def names_written_in(nodes, names, starts)
         skip = starts.each_with_object({}.compare_by_identity) { |node, found| found[node] = true }
-        start_over = @program.children.select { |child| child.kind == :func && Messages::MadeNames.read(child.name)&.first == :start_over }
+        start_over = @program.children.select { |child| child.kind == :func && Messages::MadeNames.start_over_routine?(child.name) }
         start_over.each { |routine| routine.walk.each { |node| skip[node] = true } }
         wanted = names.to_set
         nodes.each_with_object(Set.new) do |node, found|

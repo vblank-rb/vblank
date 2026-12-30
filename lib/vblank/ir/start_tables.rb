@@ -30,7 +30,7 @@ module VBlank
 
       def start_over_routines
         @program.children.select do |node|
-          node.kind == :func && Messages::MadeNames.read(node.name)&.first == :start_over
+          node.kind == :func && Messages::MadeNames.start_over_routine?(node.name)
         end
       end
 

@@ -47,6 +47,11 @@ module VBlank
     # cursor, a `pulse` under way, a sprite's turn, size, colours and layer, and a hardware
     # `timer`, which starts again when its line runs.
     #
+    # A `start_over` that setup runs, on a line above the game loop or in a `func` setup calls,
+    # puts the part back as it is at that line: what the lines before it gave stays, what they put
+    # in an Array too, and the lines after it work from that. What came from a save goes back to
+    # its declared start, and the counts of timers, jobs and animations begin again.
+    #
     # A game that never calls `start_over` builds the same cartridge it always did.
     #--
     # A routine belongs where it is written. A `func`, a scene, a pool's `func` and an
@@ -64,10 +69,16 @@ module VBlank
     # bitmap screen) is moved there the way `move_to` moves it: the next repaint puts back what it
     # covered where it stood.
     #
-    # What it costs. The putting back is one routine of the game's, built once the whole game is
-    # read, and `start_over` is a call to it: it all happens on the pass that calls it, however
-    # many things the part has. On the console each variable is a store of a number the code
-    # carries, a couple of instructions (a number the build could not know, one drawn or worked
+    # A `start_over` line of setup has a routine of its own (#emit_setup_start_over), since it
+    # reads only the lines of setup that run before it. Were it to read them all, a later line
+    # worked out from what it put back would give a new number on every reading of the game.
+    # Where one routine serves setup and play, a variable tells it which is running it
+    # (#emit_start_over_for_both).
+    #
+    # What it costs. In play the putting back is one routine for each part, built once the whole
+    # game is read, and `start_over` is a call to it: it all happens on the pass that calls it,
+    # however many things the part has. On the console each variable is a store of a number the
+    # code carries, a couple of instructions (a number the build could not know, one drawn or worked
     # out from a draw, is kept in one more variable as setup ends, and only where the game
     # changes it); a list is its length set again (and a full one filled
     # by the copying engine); a pool is its free slots pushed back, one short loop.
@@ -103,8 +114,9 @@ module VBlank
       SetupLine = Data.define(:at, :statement, :node, :from_save)  # :nodoc:
 
       # The lines of setup that write each name, in the order setup runs them: +named+ holds them
-      # by the name, and +every+ holds those that can write any name (IR::ANY).
-      LinesByName = Data.define(:named, :every) do  # :nodoc:
+      # by the name, and +every+ holds those that can write any name (IR::ANY). Only the lines
+      # before the place +before+ in that order are given, or all of them where it is nil.
+      LinesByName = Data.define(:named, :every, :before) do  # :nodoc:
         # +lines+ under each name that the block gives for the node of a line.
         def self.group(lines)
           named = {}
@@ -115,21 +127,28 @@ module VBlank
 
             names.uniq.each { |name| (named[name] ||= []) << line }
           end
-          new(named: named, every: every)
+          new(named: named, every: every, before: nil)
         end
 
         def of(name)
           found = named.fetch(name, [])
-          every.empty? ? found : (found + every).sort_by(&:at)
+          found = (found + every).sort_by(&:at) unless every.empty?
+          before ? found.take_while { |line| line.at < before } : found
         end
       end
 
+      # Setup gathered once for the routines of the `start_over` lines of setup: its +lines+, those
+      # that write each name, the line that declares each list, and where in the order of the
+      # lines each routine is first called.
+      SetupGathered = Data.define(:lines, :variable_lines, :list_lines, :list_declarations,  # :nodoc:
+                                  :first_calls)
+
       # What the body of a `start_over` routine asks about the game's lines, all gathered in one
-      # pass (#index_lines_for_start_over): the lines of setup that write each variable and each
-      # list, the names a line that runs after setup writes, the line that declares each list, by
-      # its name, and whether setup runs a `start_over`.
+      # pass: the lines of setup that write each variable and each list, the names that can hold
+      # another number than setup gave when the routine runs, the line that declares each list, by
+      # its name, and the statements of setup that reach the routine, if any do.
       LineIndex = Data.define(:variable_lines, :list_lines, :played_variables, :played_lists,  # :nodoc:
-                              :list_declarations, :setup_runs_start_over) do
+                              :list_declarations, :setup_statements_calling) do
         # The lines setup runs that write the variable +name+. What a line writes from a save is
         # left out, whether a copy's load wrote it or a later line worked it out from what a load
         # wrote: a new game has what was declared.
@@ -138,6 +157,10 @@ module VBlank
         # Does a line that runs after setup change the variable +name+, or the list +name+?
         def variable_changed_in_play?(name) = played_variables.include?(name)
         def list_changed_in_play?(name) = played_lists.include?(name)
+
+        # Did a line of setup put what a save held into the variable +name+, or the list +name+?
+        def variable_loaded?(name) = variable_lines.of(name).any?(&:from_save)
+        def list_loaded?(name) = list_lines.of(name).any?(&:from_save)
       end
 
       # Sets which part the things the game declares belong to: from this line on, or, given a
@@ -176,12 +199,7 @@ module VBlank
         refuse_unnamed_start_over!(names)
         at = Messages::AuthorSource.at_author_line
         names.uniq.each do |name|
-          routine = Messages::MadeNames.make(:start_over, part: name)
-          unless @functions.key?(routine)
-            declare_func(routine) { emit_start_over(name, at) }
-            build_last(routine)
-          end
-          record(Build.call(routine))
+          record(Build.call(on_setup_line? ? setup_start_over_routine(name, at) : start_over_routine(name, at)))
         end
         nil
       end
@@ -297,18 +315,117 @@ module VBlank
 
       def scene_names = @functions.keys.filter_map { |name| name.to_s.delete_prefix("_scene_").to_sym if name.to_s.start_with?("_scene_") }
 
-      # The body of the routine `start_over :name` calls: each member put back as power-on set
-      # it up. Built last, once every line of the game is read, so every member is known.
-      def emit_start_over(name, at)
+      # Is the line running now one of setup's own, so it runs before the game starts? A `repeat`
+      # or an `if` of setup holds lines of setup too. A line of the game loop, of a timer's handler
+      # or of a routine's body is not one.
+      def on_setup_line?
+        @ruby_compiler_in_setup && !@building_routine && @container_stack.all? { |each| %i[program repeat if else].include?(each.kind) }
+      end
+
+      # The routine every other `start_over` of part +name+ calls, the same one for all of them,
+      # declared on the first. Setup runs it too where it calls a `func` that has such a line, or
+      # where the build cannot tell that a line is setup's (#emit_start_over_for_both).
+      def start_over_routine(name, at)
+        routine = Messages::MadeNames.make(:start_over, part: name)
+        unless @functions.key?(routine)
+          declare_func(routine) { emit_start_over(name, at, routine) }
+          build_last(routine)
+        end
+        routine
+      end
+
+      # The routine one `start_over` line of setup calls, its own: what it puts back depends on
+      # which lines of setup ran before it.
+      def setup_start_over_routine(name, at)
+        @setup_start_overs = @setup_start_overs.to_i + 1
+        routine = Messages::MadeNames.make(:setup_start_over, part: name, number: @setup_start_overs)
+        declare_func(routine) { emit_setup_start_over(name, at, routine) }
+        build_last(routine)
+        routine
+      end
+
+      # The body of the routine a `start_over` calls that is not a line of setup's own: each
+      # member put back as power-on set it up. Built last, once every line of the game is read, so
+      # every member is known.
+      def emit_start_over(name, at, routine)
         refuse_unknown_part!(name, at)
-        index = nil
-        part_members.fetch(name, []).each do |member|
-          # One pass over the game's lines does for the whole routine: nothing recorded here
-          # changes an answer of it. What goes into this body is no line of play, and the copies
-          # put into setup (#start_value_variable, #start_list_copy) write only names made for
-          # them. A `start_over` that setup runs is the one case where this body is setup too, and
-          # then the lines are gathered again for each member.
-          index = index_lines_for_start_over if index.nil? || index.setup_runs_start_over
+        members = part_members.fetch(name, [])
+        return if members.empty?
+
+        # One pass over the game's lines does for the whole routine: nothing recorded here
+        # changes an answer of it. What goes into this body is no line of play, and the copies
+        # put into setup (#start_value_variable, #start_list_copy) write only names made for them.
+        index = index_lines_for_start_over(routine)
+        return emit_members_back(members, index) if index.setup_statements_calling.empty?
+
+        emit_start_over_for_both(members, routine, index)
+      end
+
+      # The body where setup runs the routine as well as play: a `func` with a `start_over` in it is
+      # built once, and setup needs another putting back than play does. So each statement of setup
+      # that reaches the routine sets a variable before it and clears it after, and the body
+      # tests it. The variable exists only in a game that needs it.
+      #
+      # Every statement of setup has the same putting back, unless a save is loaded in setup: what
+      # a line before the load holds is not what a line after it holds, so each statement then
+      # takes a number of its own and a branch of its own.
+      def emit_start_over_for_both(members, routine, index)
+        gathered = gathered_setup
+        one_for_all = gathered.lines.none?(&:from_save)
+        branches = index.setup_statements_calling.group_by { |statement| setup_phase_number(statement, shared: one_for_all) }
+        phase = Build.var_ref(setup_phase_variable)
+        branches.each do |number, statements|
+          push_container(Build.if_(Build.binop(:==, phase, Build.int(number)))) do
+            at = gathered.lines.index { |line| line.statement.equal?(statements.first) && line.node.callees.include?(routine) }
+            emit_members_as_setup(members, index_before(gathered, at))
+          end
+        end
+        play = Build.if_(Build.binop(:==, phase, Build.int(0)))
+        push_container(play) { emit_members_back(members, index) }
+        note_lines_setup_never_runs(play)
+      end
+
+      # The number the variable of #setup_phase_variable holds while +statement+ of setup runs,
+      # given to the statement the first time it is asked for: 1 for all of them where +shared+.
+      def setup_phase_number(statement, shared:)
+        numbers = (@setup_phase_numbers ||= {}.compare_by_identity)
+        numbers[statement] ||= begin
+          number = shared ? 1 : numbers.size + 1
+          set_setup_phase_around(statement, number)
+          number
+        end
+      end
+
+      def set_setup_phase_around(statement, number)
+        phase = setup_phase_variable
+        before = statement_before(statement)
+        before = nil if before.equal?(statement)
+        record_at(Builder::StatementMark.new(container: @program, last: before)) { record(Build.set(phase, Build.int(number))) }
+        record_at(Builder::StatementMark.new(container: @program, last: statement)) { record(Build.set(phase, Build.int(0))) }
+      end
+
+      # The variable that is not 0 while a statement of setup runs that reaches a `start_over`
+      # routine. It is 0 from power-on, and again once setup ends.
+      def setup_phase_variable
+        @setup_phase_variable ||= begin
+          name = Messages::MadeNames.make(:setup_phase)
+          ensure_var(name)
+          note_hidden_variable(name, :setup_phase)
+          name
+        end
+      end
+
+      # The statements under +branch+ run while the game plays, so they are no lines of setup,
+      # though setup calls the routine that holds them.
+      def note_lines_setup_never_runs(branch)
+        branch.walk.each { |node| lines_setup_never_runs[node] = true }
+      end
+
+      def lines_setup_never_runs = @lines_setup_never_runs ||= {}.compare_by_identity
+
+      # Each of +members+ put back as setup left it, for a game in play.
+      def emit_members_back(members, index)
+        members.each do |member|
           case member.kind
           when :var
             # A new game leaves this one as it is: the sprite's line sets it again when it first
@@ -316,10 +433,7 @@ module VBlank
             next if places_set_on_first_run.include?(member.thing)
 
             emit_variable_start(member.thing, declared: member.as_declared, index: index)
-          when :list
-            written = last_setup_list_write_to_copy(member.thing, index)
-            made = index.list_declarations.fetch(member.thing)
-            written ? emit_list_copied_back(member.thing, written, made) : emit_list_start(member.thing, made)
+          when :list then emit_list_back(member.thing, index)
           when :pool then pool_refill_nodes(member.thing, index.list_declarations).each { |node| record(node) }
           when :shown then emit_shown_start(member.thing, index)
           when :viewer
@@ -328,23 +442,92 @@ module VBlank
         end
       end
 
-      # Gathers what LineIndex holds, going over setup once and over play once however many names
-      # are asked about after. A screen line asks the whole program which backgrounds and tiles it
-      # has, so each such question is answered once for the pass (IR::Node#answering_program_once).
-      def index_lines_for_start_over
+      # The body of the routine a `start_over` line of setup calls.
+      def emit_setup_start_over(name, at, routine)
+        refuse_unknown_part!(name, at)
+        gathered = gathered_setup
+        emit_members_as_setup(part_members.fetch(name, []), index_before(gathered, gathered.first_calls[routine]))
+      end
+
+      # Each of +members+ put back at a line of setup. At that line the part holds what setup has
+      # given it so far, which is what a new game gives it back, so most of it stays as it is.
+      # What changes is what a save put there, and what counts (a timer, a job).
+      def emit_members_as_setup(members, index)
+        members.each do |member|
+          case member.kind
+          when :var
+            next if places_set_on_first_run.include?(member.thing)
+            next unless member.as_declared || index.variable_loaded?(member.thing)
+
+            emit_variable_start(member.thing, declared: member.as_declared, index: index)
+          when :list then emit_list_back(member.thing, index) if index.list_loaded?(member.thing)
+          when :pool
+            next unless pool_loaded?(member.thing, index)
+
+            pool_refill_nodes(member.thing, index.list_declarations).each { |node| record(node) }
+          when :shown then emit_shown_start(member.thing, index) if index.variable_loaded?(member.thing.sprite.shown_variable)
+          end
+        end
+      end
+
+      def pool_loaded?(pool, index)
+        lists, vars = pool.saved_lists_and_vars
+        lists.any? { |list| index.list_loaded?(list) } || vars.any? { |var| index.variable_loaded?(var) }
+      end
+
+      # The list +name+ put back as setup left it.
+      def emit_list_back(name, index)
+        written = last_setup_list_write_to_copy(name, index)
+        made = index.list_declarations.fetch(name)
+        written ? emit_list_copied_back(name, written, made) : emit_list_start(name, made)
+      end
+
+      # Gathers what LineIndex holds for +routine+, going over setup once and over play once
+      # however many names are asked about after. A screen line's writes are answered from the
+      # whole program, which is walked once for all of them (IR::Node#answering_program_once).
+      def index_lines_for_start_over(routine)
         @program.answering_program_once do
           lines = setup_lines
           played = nodes_played
+          calling = lines.select { |line| line.node.callees.include?(routine) }.map(&:statement)
           LineIndex.new(
-            variable_lines: LinesByName.group(lines, &:own_variables_written),
-            list_lines: LinesByName.group(lines) { |node| node.kind == :list_new ? [] : node.own_lists_written },
+            variable_lines: variable_lines_of(lines),
+            list_lines: list_lines_of(lines),
             played_variables: names_as_set(played.map(&:own_variables_written)),
             played_lists: names_as_set(played.map(&:own_lists_written)),
             list_declarations: list_declarations_by_name,
-            setup_runs_start_over: lines.any? { |line| line.node.callees.any? { |target| start_over_routine?(target) } }
+            setup_statements_calling: calling.uniq(&:object_id)
           )
         end
       end
+
+      # Setup, gathered once for all the routines of its `start_over` lines: each of them reads the
+      # lines before its own call, so none needs what another adds. That does not hold where setup
+      # loads a save, since what a routine puts back then changes what came from the save, so setup
+      # is gathered again for each.
+      def gathered_setup
+        return @gathered_setup if @gathered_setup && @gathered_setup.lines.none?(&:from_save)
+
+        @gathered_setup = @program.answering_program_once do
+          lines = setup_lines
+          first_calls = {}
+          lines.each { |line| line.node.callees.each { |target| first_calls[target] ||= line.at } }
+          SetupGathered.new(lines: lines, variable_lines: variable_lines_of(lines), list_lines: list_lines_of(lines),
+                            list_declarations: list_declarations_by_name, first_calls: first_calls)
+        end
+      end
+
+      # The LineIndex of the lines of setup before the place +at+ in their order. Any name can hold
+      # another number than they gave it (IR::ANY): the rest of setup, or play, has not run yet.
+      def index_before(gathered, at)
+        LineIndex.new(variable_lines: gathered.variable_lines.with(before: at), list_lines: gathered.list_lines.with(before: at),
+                      played_variables: IR::ANY, played_lists: IR::ANY, list_declarations: gathered.list_declarations,
+                      setup_statements_calling: [])
+      end
+
+      def variable_lines_of(lines) = LinesByName.group(lines, &:own_variables_written)
+
+      def list_lines_of(lines) = LinesByName.group(lines) { |node| node.kind == :list_new ? [] : node.own_lists_written }
 
       # The names in +found+ (each as IR::Accesses.names takes them) as a set, or IR::ANY.
       def names_as_set(found)
@@ -373,8 +556,6 @@ module VBlank
           found[node.name] ||= node if node.kind == :list_new
         end
       end
-
-      def start_over_routine?(name) = Messages::MadeNames.read(name)&.first == :start_over
 
       # The list made again as power-on made it: as declared, or holding the items a build started in
       # a chosen state gave it (ChosenStarts).
@@ -527,6 +708,8 @@ module VBlank
       # them, each with whether it is inside a routine of a save's.
       def nodes_run_by(statement, called, loading: false)
         statement.walk.flat_map do |node|
+          next [] if lines_setup_never_runs.key?(node)
+
           routines = node.callees.filter_map do |target|
             next if called.key?(target)
 
@@ -542,7 +725,7 @@ module VBlank
       # The nodes of the lines that run after setup: in the game loop, a routine or a timer's
       # handler. Another `start_over`'s routine only puts things back.
       def nodes_played
-        statements = @program.children.reject { |child| child.kind == :func && start_over_routine?(child.name) }
+        statements = @program.children.reject { |child| child.kind == :func && Messages::MadeNames.start_over_routine?(child.name) }
         first_loop = statements.index { |statement| statement.kind == :loop } || statements.size
         played = statements.each_with_index.select { |child, at| at >= first_loop || ROUTINE_KINDS.include?(child.kind) }
         played.flat_map { |child, _at| child.walk.to_a }
@@ -551,7 +734,8 @@ module VBlank
       # The variable holding what setup gave +name+, set right after +written+, the last statement
       # of setup that writes it.
       def start_value_variable(name, written)
-        (@start_value_variables ||= {})[name] ||= begin
+        copies = (@start_value_variables ||= {}.compare_by_identity)
+        (copies[written] ||= {})[name] ||= begin
           copy = hidden_variable(:start_value, like: value_handle_for(name)).name
           above = @program.children.take_while { |statement| statement.kind != :loop }
           last = above.find { |statement| statement.equal?(written) } || above.last

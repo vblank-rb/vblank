@@ -71,6 +71,8 @@ class TestMadeNames < Minitest::Test
     saved_number: { variable: :depth },
     array_sort: { array: :scores, line: "12", order: "y_up_x_down" },
     start_over: { part: :play },
+    setup_start_over: { part: :play, number: 1 },
+    setup_phase: {},
     start_table: { number: 0 },
     held_tiles: {},
     held_tiles_drop: {},

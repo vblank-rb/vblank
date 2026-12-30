@@ -393,7 +393,9 @@ module RubyAnswers
     end
 
     private def owned_by_part(name)
-      @part_created&.key?(name) ? @owned.fetch(@part_created.fetch(name)) : []
+      # A `start_over` of setup comes before what setup left is kept. At that line the part holds
+      # what it is given back, so it puts nothing back.
+      @owned && @part_created&.key?(name) ? @owned.fetch(@part_created.fetch(name)) : []
     end
 
     # Every object of the game's own that +roots+ reach through instance variables, Struct members

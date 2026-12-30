@@ -187,6 +187,252 @@ class TestParts < Minitest::Test
     assert_equal 4, run[:back]
   end
 
+  # A `start_over` on a line of setup puts back what the part holds at that line, so the lines after
+  # it work from those numbers, as Ruby's order of lines has them.
+  def test_start_over_in_setup_puts_back_the_numbers_of_its_line
+    run = read_at_most(8) do |note_reading|
+      game_player.run(built do
+        note_reading.call
+        v1 = 3
+        part :p
+        v3 = 8
+        part :q
+        start_over :p
+        v0 = v3 + v1
+        v3 = v0 + 1
+        scene(:level) { v0 += 1; v3 = v1; start_over :q if pressed(:a) }
+        game_loop {}
+      end, frames: 8)
+    end
+
+    assert_equal [11, 12], [run[:v0], run[:v3]]
+  end
+
+  # The part holds a sprite and a viewer, and the game loop waits above itself with a block that
+  # also starts the part over.
+  def test_start_over_in_setup_of_a_part_with_a_sprite_and_a_viewer_ends_the_build
+    run = read_at_most(8) do |note_reading|
+      game_player.run(built do
+        note_reading.call
+        screen :bitmap
+        seen = 0
+        across = 0
+        part :p
+        image :dot, "#" => :red do
+          "##"
+        end
+        hero = sprite :dot, at: [10, 10]
+        hero.move_to 40, 20
+        viewer :eye, at: [1, 2, 3]
+        n = 8
+        start_over :p
+        n = n + 4
+        part :main
+        once_a_frame { start_over :p if pressed(:b) }
+        wait_vblank
+        game_loop do
+          hero.x += 1
+          seen = n
+          across = hero.x
+        end
+      end, frames: 4)
+    end
+
+    assert_equal 12, run[:seen]
+    assert_operator run[:across], :>, 40
+  end
+
+  # Two parts whose numbers feed each other, started over twice each, and one number that shrinks.
+  def test_start_overs_in_setup_of_parts_that_feed_each_other_end_the_build
+    run = read_at_most(8) do |note_reading|
+      game_player.run(built do
+        note_reading.call
+        a = 100
+        b = 0
+        c = 0
+        passes = 0
+        back_a = 0
+        back_b = 0
+        back_c = 0
+        part :p
+        x = 8
+        row = [1, 2]
+        part :q
+        y = 5
+        start_over :p
+        y = x + y
+        start_over :q
+        x = y + x
+        start_over :p
+        start_over :p
+        row[0] = x + row[1]
+        x -= 3
+        part :main
+        game_loop do
+          passes += 1
+          x += 1
+          y += 1
+          row[0] += 1
+          start_over :p, :q if passes == 3
+          if passes == 4
+            back_a = x
+            back_b = y
+            back_c = row[0]
+          end
+        end
+      end, frames: 8)
+    end
+
+    assert_equal [19, 14, 24], [run[:back_a], run[:back_b], run[:back_c]]
+  end
+
+  # A scene object's `initialize` is setup too.
+  def test_start_over_in_a_scene_class_initialize_is_a_line_of_setup
+    run = read_at_most(8) do |note_reading|
+      game_player.run(built do
+        note_reading.call
+        part :p
+        x = 8
+        starts = Class.new do
+          def initialize(game, x)
+            game.start_over :p
+          end
+        end
+        starts.new(self, x)
+        x = x + 4
+        game_loop { x += 1 if pressed(:a) }
+      end, frames: 8)
+    end
+
+    assert_equal 12, run[:x]
+  end
+
+  # A `func` with a `start_over` in it is one routine for setup and play, and a later line of
+  # setup works from what it put back.
+  def test_start_over_in_a_func_that_setup_calls_ends_the_build
+    run = read_at_most(8) do |note_reading|
+      game_player.run(built do
+        note_reading.call
+        passes = 0
+        seen = 0
+        part :play
+        x = 8
+        func(:again) { start_over :play }
+        call :again
+        x = x + 4
+        game_loop do
+          passes += 1
+          x += 1
+          call :again if passes == 3
+          seen = x if passes == 4
+        end
+      end, frames: 8)
+    end
+
+    assert_equal 13, run[:seen]
+  end
+
+  # A number that came from a save goes back to what setup gave it before the save did, at a
+  # line of setup too: 9 here, not the loaded number stepped to 10.
+  def test_start_over_in_setup_puts_a_saved_number_back_to_its_declared_start
+    run = game_player.run(built do
+      screen :tiled, backdrop: :black
+      direct = 0
+      before_the_load = 0
+      through_func = 0
+      part :play
+      x = 3
+      other = 5
+      part :saved
+      files = save_data(:f, copies: 1) { keep x, other }
+      func(:again) { start_over :play }
+      x = 9
+      call :again
+      before_the_load = x
+      files[0].save
+      files[0].load
+      x += 1
+      start_over :play
+      direct = x
+      files[0].load
+      x += 1
+      call :again
+      through_func = x + other
+      game_loop do
+        direct += 0
+        before_the_load += 0
+        through_func += 0
+      end
+    end, frames: 8)
+
+    assert_equal [9, 9, 14], [run[:before_the_load], run[:direct], run[:through_func]]
+  end
+
+  # A timer counts from nought again, and an Array of Structs keeps what setup put in it.
+  def test_start_over_in_setup_keeps_what_an_array_of_structs_holds_and_counts_a_timer_again
+    spark = Struct.new(:x)
+    run = game_player.run(built do
+      screen :tiled, backdrop: :black
+      size = 0
+      first = 0
+      fired = 0
+      passes = 0
+      part :play
+      sparks = Array.new(capacity: 4)
+      sparks << spark.new(3)
+      func(:again) { start_over :play }
+      start_over :play
+      call :again
+      sparks << spark.new(7)
+      part :main
+      game_loop do
+        passes += 1
+        size = sparks.size
+        first = sparks[0].x
+        fired += 1 if passes == 1
+      end
+    end, frames: 8)
+
+    assert_equal [2, 3], [run[:size], run[:first]]
+  end
+
+  # A viewer stands where setup put it, after a `start_over` of setup.
+  def test_start_over_in_setup_leaves_a_viewer_where_it_stands
+    run = game_player.run(built do
+      screen :tiled, backdrop: :black
+      part :play
+      eye = viewer :eye, at: [1.0, 2.0, 3.0]
+      func(:again) { start_over :play }
+      eye.at(4.0, 5.0, 6.0)
+      start_over :play
+      call :again
+      game_loop { eye.at(4.0, 5.0, 6.0) if pressed(:a) }
+    end, frames: 8)
+
+    assert_equal [4, 5, 6], viewer_numbers(run, :eye).first(3)
+  end
+
+  # Yields a proc for a game block to call once on each reading, which stops the build past
+  # `limit` readings, so a build that never ends fails. The count is kept in a file, since a build
+  # puts back what the game block changes outside itself before it reads the game again. The stop
+  # is a throw, which passes the build's own rescues.
+  private def read_at_most(limit)
+    Dir.mktmpdir do |dir|
+      count = File.join(dir, "readings")
+      note_reading = lambda do
+        File.write(count, "x", mode: "a")
+        throw :read_too_often if File.size(count) > limit
+      end
+      result = nil
+      ended = catch(:read_too_often) do
+        result = yield note_reading
+        true
+      end
+      assert ended, "the build read the game more than #{limit} times"
+      result
+    end
+  end
+
   # A record that keeps a part keeps a number setup drew, as it keeps one a line wrote: one a name
   # holds, one two names held, and an Array's item.
   def test_a_kept_part_keeps_a_number_setup_drew

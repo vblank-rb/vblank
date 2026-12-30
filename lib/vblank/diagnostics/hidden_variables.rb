@@ -19,6 +19,7 @@ module VBlank
         start_list: ["keeps the items setup gave an Array, for start_over to put back.",
                      "Unneeded if nothing changes the Array after setup."],
         start_list_place: ["keeps the place in an Array as its items are copied for start_over.", nil],
+        setup_phase: ["tells a start_over that setup is running it.", nil],
         handed_copy: ["keeps a number of its own, as Ruby does: this instance variable was handed another " \
                       "place's number, and game code gives it another.",
                       "Unneeded if you change the other place itself (`cursor.selection = 5`) where you mean " \

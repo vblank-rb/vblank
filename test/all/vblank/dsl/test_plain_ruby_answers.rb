@@ -9604,6 +9604,184 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_start_over_on_a_line_of_setup_puts_back_what_the_part_holds_at_that_line
+    agrees("start_over of a part in setup, then the part's number worked out from it", reads: %i[v0 v3], passes: 4) do
+      v0 = 0
+      v1 = 3
+      part :p
+      v3 = 8
+      part :q
+      start_over :p
+      v0 = v3 + v1
+      v3 = v0 + 1
+      repeat(2) { start_over :p, :q }
+      game_loop do
+        start_over :p if v0 > 100
+        v0 += 0
+        v3 += 0
+      end
+    end
+  end
+
+  def test_two_start_overs_in_setup_of_one_part_each_keep_its_numbers_and_play_puts_back_the_end
+    agrees("x and row changed between two start_overs of setup, start_over on the third pass", reads: %i[a b], passes: 8) do
+      a = 0
+      b = 0
+      passes = 0
+      part :play
+      x = 8
+      row = [3, 7]
+      start_over :play
+      x = x - 5
+      row[0] = x + row[1]
+      start_over :play
+      x = x * 1
+      row[1] = row[0] + x
+      game_loop do
+        passes += 1
+        x += 1
+        row[1] += 1
+        a = x
+        b = row[1]
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  def test_start_over_in_a_func_that_setup_and_the_game_loop_call
+    agrees("call :new_game in setup and on the third pass, with a number of the part set after", reads: %i[a b], passes: 8) do
+      a = 0
+      b = 0
+      passes = 0
+      part :play
+      lives = 0
+      part :other
+      func(:new_game) { start_over :play; lives = 3 }
+      call :new_game
+      game_loop do
+        passes += 1
+        lives += 1
+        a = lives
+        call :new_game if passes == 3
+        b = passes
+      end
+    end
+  end
+
+  def test_start_over_of_two_parts_in_funcs_that_call_funcs
+    agrees("func calls func that starts :p and :q, before and after the numbers are set", reads: %i[a b c], passes: 8) do
+      a = 0
+      b = 0
+      c = 0
+      passes = 0
+      part :p
+      x = 8
+      part :q
+      y = 5
+      func(:one) { start_over :p, :q }
+      func(:two) { call :one; x += 1 }
+      call :two
+      x = x + y
+      y = y + 2
+      call :two
+      y = y + x
+      part :main
+      game_loop do
+        passes += 1
+        x += 1
+        y += 1
+        call :two if passes == 3
+        a = x
+        b = y
+        c = passes
+      end
+    end
+  end
+
+  def test_start_over_in_a_func_leaves_the_numbers_setup_gave
+    agrees("call :new_game; y = x; x = 5 and func { x += 1; start_over }", reads: %i[a b c d], passes: 8) do
+      a = 0
+      b = 0
+      c = 0
+      d = 0
+      passes = 0
+      part :play
+      x = 8
+      z = 8
+      func(:new_game) { start_over :play }
+      func(:step) { z += 1; start_over :play }
+      call :new_game
+      y = x
+      x = 5
+      call :step
+      part :main
+      game_loop do
+        passes += 1
+        x += 1
+        y += 1
+        z += 1
+        a = x
+        b = y
+        c = z
+        call :new_game if passes == 3
+        d = passes
+      end
+    end
+  end
+
+  def test_start_over_of_a_scene_in_a_func_setup_calls
+    agrees("func { start_over :level } called in setup and play", reads: %i[a b], passes: 8) do
+      a = 0
+      b = 0
+      passes = 0
+      part :p
+      x = 8
+      mode = :level
+      scene(:level) { x += 1 }
+      func(:again) { start_over :level, :p; x += 2 }
+      call :again
+      x = x + 4
+      part :main
+      game_loop do
+        passes += 1
+        call mode
+        a = x
+        call :again if passes == 3
+        b = passes
+      end
+    end
+  end
+
+  def test_start_over_in_an_else_and_a_case_of_setup
+    agrees("repeat { if i == 0 ... else start_over } and case i when 1", reads: %i[a b], passes: 8) do
+      a = 0
+      b = 0
+      passes = 0
+      part :p
+      x = 3
+      y = 4
+      repeat(2) do |i|
+        if i == 0 then x = 9 else start_over :p end
+      end
+      repeat(2) do |i|
+        case i
+        when 1 then start_over :p
+        else y = y + x
+        end
+      end
+      y = y + 1
+      part :main
+      game_loop do
+        passes += 1
+        x += 1
+        y += 1
+        start_over :p if passes == 3
+        a = x
+        b = y
+      end
+    end
+  end
+
   def test_start_over_puts_back_an_array_a_repeat_wrote_in_setup
     agrees("repeat { row[1] = rand }, start_over on the third pass", reads: %i[a], passes: 8) do
       a = 0

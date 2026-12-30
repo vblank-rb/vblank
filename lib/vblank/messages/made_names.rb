@@ -306,6 +306,11 @@ module VBlank
         # The routine `start_over :play` calls: part :play's things back as declared.
         start_over: Kind.new(spelling: "__start_over_%{part}", parts: { part: ANY },
                              words: ->(parts) { "putting part :#{parts[:part]} back as declared, for a new game" }),
+        # Not 0 while a statement of setup runs that reaches a `start_over` routine.
+        setup_phase: Kind.new(spelling: "__setup_phase", parts: {}, words: nil),
+        # The routine one `start_over` line of setup calls, one for each such line.
+        setup_start_over: Kind.new(spelling: "__setup_start_over_%{number}_%{part}", parts: { number: "\\d+", part: ANY },
+                                   words: ->(parts) { "putting part :#{parts[:part]} back, for a start_over of setup" }),
         # Where the calls of a routine that calls itself keep one of its numbers, a place for each
         # call (IR::SelfCalls).
         saved_number: Kind.new(spelling: "__saved_%{variable}", parts: { variable: ANY }, words: nil),
@@ -324,6 +329,9 @@ module VBlank
       # Each kind's spelling as the pattern a name is read back with, worked out once: a
       # report or a guardrail reads every list and routine of a game back through these.
       PATTERNS = KINDS.transform_values(&:pattern).then { |patterns| Ractor.make_shareable(patterns) }
+
+      # Is +name+ a routine `start_over` calls, from play or from a line of setup?
+      def self.start_over_routine?(name) = %i[start_over setup_start_over].include?(read(name)&.first)
 
       def self.kinds = KINDS.keys
 
