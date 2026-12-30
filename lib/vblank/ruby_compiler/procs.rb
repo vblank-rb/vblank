@@ -23,12 +23,14 @@ module VBlank
       # Was +block+ made of a method (`part.method(:add).to_proc`), and not written as a block or
       # lambda? Such a Proc has no code of its own or, since Ruby 4.1, the method's. A
       # `def` opens no block where it is written, but a method made by `define_method` has a
-      # block's code, so that one is told by being the code of a method of the Proc's `self` while
-      # none of the locals around it is in the Proc's binding. A block or lambda the game wrote has
-      # those locals, and is no method's code.
+      # block's code, so that one is told by being written where a method of the Proc's `self` is,
+      # while none of the locals around it is in the Proc's binding. A block or lambda the game
+      # wrote has those locals, or is written where no method of its `self` is.
+      #
+      # Must not compare compiled code by dumping it (`InstructionSequence#to_a`): Ruby 4.1.0 can
+      # crash when Ractors dump the code of one method at once.
       def self.made_from_method?(block)
-        code = RubyVM::InstructionSequence.of(block)
-        return true if code.nil? || !Source.written_as_block?(block)
+        return true if RubyVM::InstructionSequence.of(block).nil? || !Source.written_as_block?(block)
         return false unless block.lambda?
 
         binding = binding_of(block)
@@ -38,8 +40,17 @@ module VBlank
         return false unless Object === receiver
 
         names = [*receiver.methods, *receiver.private_methods].uniq
-        names.any? { |name| RubyVM::InstructionSequence.of(receiver.method(name))&.to_a == code.to_a }
+        written = written_at(block)
+        names.any? { |name| written_at(receiver.method(name)) == written }
       end
+
+      # Where the code of +made+, a Proc or a Method, is written: its file, and where it starts and
+      # ends there. Nil where Ruby has no code of its own for it, as for a reader.
+      def self.written_at(made)
+        range = made.source_range or return nil
+        [range.path, range.absolute_path, range.start_line, range.start_column, range.end_line, range.end_column]
+      end
+      private_class_method :written_at
 
       # Is +name+ on +receiver+ a call of a Proc?
       def proc_call?(receiver, name) = (receiver.instance_of?(Proc) || receiver.instance_of?(Method)) && CALLS.include?(name)

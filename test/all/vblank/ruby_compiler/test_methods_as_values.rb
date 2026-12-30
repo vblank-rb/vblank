@@ -40,6 +40,13 @@ class MethodValueLines
   end
 end
 
+# A lambda made where there is no local, as one a game keeps in a constant is. Its `self` is this
+# class, which has a method with the same body, written elsewhere.
+class MethodValueKept
+  define_singleton_method(:same_body) { |v| v + 2 }
+  def self.add = ->(v) { v + 2 }
+end
+
 # A box that moves the holder on to the other box when it is called.
 class MethodValueBox
   attr_reader :total
@@ -206,6 +213,50 @@ class TestMethodsAsValues < Minitest::Test
       add = MethodValueLines.new.adder
       n = 0
       game_loop { n = add.call(n) }
+    end
+  end
+
+  def test_a_lambda_made_where_there_is_no_local_builds
+    agrees("MethodValueKept.add.call(n)", reads: %i[n], passes: 3) do
+      add = MethodValueKept.add
+      n = 0
+      game_loop { n = add.call(n) }
+    end
+  end
+
+  # Ruby 4.1.0 can crash when several Ractors dump the compiled code of one method at once, as
+  # games built in Ractors with a shared class would.
+  def test_no_compiled_code_is_dumped_to_tell_a_lambda_from_a_method
+    game = VBlank.game("NO DUMP", consoles: %i[gba gbc snes genesis ps1 dos]) do
+      add = MethodValueKept.add
+      n = 0
+      game_loop { n = add.call(n) }
+    end
+    dumps = 0
+    trace = TracePoint.new(:c_call) do |point|
+      dumps += 1 if point.method_id == :to_a && point.defined_class == RubyVM::InstructionSequence
+    end
+    trace.enable(target_thread: Thread.current) { game.program(console: game_console) }
+
+    assert_equal 0, dumps
+  end
+
+  # Two files of the same text give a lambda and a method that differ in their file alone: the
+  # lambda is not that method's, and the game calls it.
+  def test_a_lambda_is_not_taken_for_a_method_written_at_the_same_place_in_another_file
+    Dir.mktmpdir("twins") do |folder|
+      here, there = %w[here there].map do |name|
+        path = File.join(folder, "#{name}.rb")
+        File.write(path, "def adder = ->(v) { v + 2 }\n")
+        Object.new.tap { |holder| holder.instance_eval(File.read(path), path, 1) }
+      end
+      here.define_singleton_method(:add, &there.adder)
+
+      agrees("here.adder.call(n)", reads: %i[n], passes: 3) do
+        add = here.adder
+        n = 0
+        game_loop { n = add.call(n) }
+      end
     end
   end
 

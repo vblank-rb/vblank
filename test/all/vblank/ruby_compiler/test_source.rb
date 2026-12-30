@@ -103,9 +103,9 @@ class TestSource < Minitest::Test
     assert_empty locked.grep(/\.rb\z/), "a source file was locked while the game was compiled"
   end
 
-  # Each of several blocks and lambdas written on one line is found, and so is a lambda whose arrow
-  # is on the line above its body. Each adds its own amount, shown as the place of a dot on a row of
-  # its own.
+  # Each of several blocks and lambdas written on one line is found. The last lambda starts after
+  # another one on its line, and its body is on the line below. Each adds its own amount, shown as
+  # the place of a dot on a row of its own.
   def test_each_of_several_blocks_on_a_line_is_found
     game = VBlank.game("ONE LINE", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap
@@ -114,32 +114,36 @@ class TestSource < Minitest::Test
       c = 0
       d = 0
       e = 0
+      f = 0
       func(:first) { a += 10 }; func(:second) { b += 20 } # rubocop:disable Style/Semicolon -- two blocks on one line
       third, fourth = -> { c += 30 }, -> { d += 40 }
-      fifth = ->(left,
-                 right) { e += left + right }
+      sixth, fifth = -> { f += 60 }, ->(left,
+                                      right) { e += left + right }
       game_loop do
         a = 0
         b = 0
         c = 0
         d = 0
         e = 0
+        f = 0
         call :first
         call :second
         third.call
         fourth.call
         fifth.call(25, 25)
+        sixth.call
         fill_rect a, 0, 1, 1, :red
         fill_rect b, 8, 1, 1, :red
         fill_rect c, 16, 1, 1, :red
         fill_rect d, 24, 1, 1, :red
         fill_rect e, 32, 1, 1, :red
+        fill_rect f, 40, 1, 1, :red
       end
     end
     screen = game_player.run(game.program(console: game_console), frames: 3).screen
-    lit = [0, 8, 16, 24, 32].map { |row| (0..60).find { |x| screen.pixel(x, row) == shown(:red) } }
+    lit = [0, 8, 16, 24, 32, 40].map { |row| (0..70).find { |x| screen.pixel(x, row) == shown(:red) } }
 
-    assert_equal [10, 20, 30, 40, 50], lit
+    assert_equal [10, 20, 30, 40, 50, 60], lit
   end
 
   private
