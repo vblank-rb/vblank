@@ -57,6 +57,20 @@ class TestKeptFolder < Minitest::Test
 
   # --- where it is, and what limits it has ---
 
+  # A data pack's routine is kept with the files the process read (Original::FilesRead), and the
+  # files a kept folder keeps for itself, which another run may write or remove, are no input of it.
+  def test_keeping_a_folder_notes_no_file_as_read
+    FileUtils.mkdir_p(default_path("others"))
+    File.write(File.join(default_path("others"), KeptFolder::MARKER), JSON.generate("kind" => "others", "days" => 1))
+
+    read, = VBlank::Original::FilesRead.recording do
+      folder("things").path
+      folder("trees", entries: :folders).entry("one") { |building| File.write(File.join(building, "made"), "x") }
+    end
+
+    assert_empty read
+  end
+
   def test_a_kind_with_no_settings_is_a_folder_of_its_own_in_the_repository_cache
     assert_equal default_path, folder.path
     assert_path_exists default_path

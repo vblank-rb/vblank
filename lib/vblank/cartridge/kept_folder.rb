@@ -211,25 +211,27 @@ module VBlank
 
         target = File.join(path, name.to_s)
         FileUtils.mkdir_p(File.join(@path, LOCKS))
-        File.open(lock_path(name.to_s), File::RDWR | File::CREAT) do |lock|
+        lock = unrecorded { File.new(lock_path(name.to_s), File::RDWR | File::CREAT) }
+        begin
           # Finding holds the lock shared, so a prune cannot remove the entry between the check
           # and the touch. A build takes it exclusively, and checks again once it has it, since
           # another process may have built the entry while this one waited.
           lock.flock(File::LOCK_SH)
-          next touch_entry(target) if File.directory?(target)
+          return touch_entry(target) if File.directory?(target)
 
           FileLock.unlock_then_lock(lock, File::LOCK_EX)
-          next touch_entry(target) if File.directory?(target)
+          return touch_entry(target) if File.directory?(target)
 
           build_into_hidden_folder_and_rename(target, name.to_s) { |building| yield building }
+        ensure
+          lock.close
         end
       end
 
       private
 
-      # Runs the block, the work of keeping a folder, with none of it recorded as what a build read
-      # (Live::BuildInputs), where one is recording.
-      def unrecorded(&) = defined?(Live::BuildInputs) ? Live::BuildInputs.unrecorded(&) : yield
+      # Runs the block, the work of keeping a folder, with none of it recorded as what a build read.
+      def unrecorded(&) = Original::FilesRead.unrecorded_by_either_record(&)
 
       def build_into_hidden_folder_and_rename(target, name)
         building = File.join(@path, "#{BUILDING_PREFIX}#{Process.pid}-#{name}")

@@ -230,9 +230,9 @@ module VBlank
                                                   path: named, env: named ? {} : ENV).path
       end
 
-      # The block, run with nothing it reads recorded as the build's input (Live::BuildInputs): what
-      # is kept changes no cartridge, so it is no input of the game written out.
-      def unrecorded(&) = defined?(Live::BuildInputs) ? Live::BuildInputs.unrecorded(&) : yield
+      # The block, run with nothing it reads recorded as the build's input: what is kept changes no
+      # cartridge, so it is no input of the game written out, nor of a data pack's routine.
+      def unrecorded(&) = Original::FilesRead.unrecorded_by_either_record(&)
 
       # Named for the game (where its block is written) and how it is built: `vblank build` and
       # `vblank run` build one game with other options, so each keeps a reading of its own. What the

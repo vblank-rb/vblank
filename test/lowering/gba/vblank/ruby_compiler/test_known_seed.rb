@@ -4,6 +4,7 @@ require "test_helper"
 require "vblank/live"
 require "digest"
 require "fileutils"
+require "made_up_original"
 require "open3"
 require "ractor_workers"
 require "rbconfig"
@@ -54,10 +55,34 @@ module SeedTouchRefused
 end
 File.singleton_class.prepend(SeedTouchRefused)
 
+# A game with a data pack, written to a file so a test can edit a number in its loop. A number setup
+# makes and the loop changes needs a second round, so the build keeps its reading.
+SEEDED_PACK_GAME = <<~RUBY
+  ->(from, packs) do
+    VBlank.game("SEEDPACK", consoles: %i[gba]) do
+      screen :bitmap
+      pack = data_pack(from: from, version: "1", cache: packs) do |slots|
+        slots.numbers :out, count: 4, width: :byte, signed: false
+        slots.fill_from_copy { |copy, given| given[:out][0] = copy.byte(0) }
+      end
+      out = table :out, pack[:out]
+      ball = SeedBall.new(0)
+      func :show do
+        fill_rect ball.x, 10, 8, 8, :white
+      end
+      game_loop do
+        ball.x += out[0]
+        call :show
+      end
+    end
+  end
+RUBY
+
 # A game on the compiler is built again until a round finds no place it did not know was played. The
 # last round is kept with what the build read, and the next build of the game unchanged starts with
 # all it knew and takes one round. A game that changed is built from nothing.
 class TestKnownSeed < Minitest::Test
+  include MadeUpOriginal
   include RactorWorkers
 
   # What stands in for KnownSeed.worth_keeping?.
@@ -109,6 +134,44 @@ class TestKnownSeed < Minitest::Test
     VBlank::RubyCompiler::KnownSeed.with(folder: @folder, forced: true) do
       game.build_rom(console: :gba, settings: settings, from_cache: false, out: StringIO.new, err: StringIO.new)
     end
+  end
+
+  # The routine of a data pack is kept with the files the process read, and every build writes the
+  # kept reading again, so it must not be among them.
+  def test_a_data_pack_is_read_unbuilt_again_after_an_edit_and_a_build_with_nothing_changed
+    with_folder_outside_the_temporary_one do |folder|
+      file = File.join(folder, "game.rb")
+      File.write(file, SEEDED_PACK_GAME)
+      from = original(folder)
+      build = lambda do
+        VBlank::Original::RoutineBuild.forget_built
+        forget_what_was_logged
+        game = eval(File.read(file), TOPLEVEL_BINDING.dup, file, 1) # rubocop:disable Security/Eval -- a game file
+        VBlank::Live::BuildInputs.recording(game_folder: folder) do
+          VBlank::RubyCompiler::KnownSeed.with(folder: File.join(folder, "known"), forced: true) do
+            cartridge_digest(game.call(from, File.join(folder, "packs")))
+          end
+        end
+        @said.string[/\[data pack cache\] (.*)/, 1]
+      end
+
+      build.call
+      File.write(file, SEEDED_PACK_GAME.sub("ball.x, 10,", "ball.x, 12,"))
+      build.call
+
+      assert_equal 1, Dir[File.join(folder, "known", "*.known")].size, "no reading was kept"
+      assert_equal "hit", build.call
+    end
+  end
+
+  # A game's folder is not the machine's folder for temporary files, whose reads a pack's routine
+  # is not kept with.
+  private def with_folder_outside_the_temporary_one
+    base = VBlank.root.join(".cache", "vblank").tap(&:mkpath)
+    folder = Dir.mktmpdir("known-seed-test-", base.to_s)
+    yield folder
+  ensure
+    FileUtils.rm_rf(folder) if folder
   end
 
   private def forget_what_was_logged

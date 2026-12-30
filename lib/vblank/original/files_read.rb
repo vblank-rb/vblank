@@ -72,6 +72,14 @@ module VBlank
         Thread.current[UNRECORDED] = before
       end
 
+      # The block's value, its reads noted by neither record: not here, and not as an input of the
+      # build (Live::BuildInputs), where one is recording. For the files VBlank keeps for itself,
+      # which a later build writes or removes again: noted, one would have that build take the
+      # game for changed.
+      def self.unrecorded_by_either_record(&block)
+        unrecorded { defined?(Live::BuildInputs) ? Live::BuildInputs.unrecorded(&block) : yield }
+      end
+
       # Notes +name+, a file about to be read. A name that is no path (a file descriptor, a command
       # after "|") is not noted.
       def self.note(name)
