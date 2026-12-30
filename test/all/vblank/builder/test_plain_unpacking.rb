@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "securerandom"
 require "tmpdir"
 require "made_up_original"
 require "vblank/live"
@@ -81,8 +82,16 @@ module PlainUnpackingRoutines
   FILE_AT = __FILE__
   FIRST_BYTES = File.binread(__FILE__, 4).bytes.freeze
 
+  # Methods one inside another, so a stop raised in the inner one unwinds through both.
+  def self.inner_sum = 1 + 1
+  def self.outer_sum = inner_sum
+
   # A method of the game's that asks whether the build is a shell's.
   def self.shell? = VBlank::Original.copies_hidden?
+
+  # A generator of random numbers the game keeps, and a byte from it.
+  GENERATOR = Random.new(5)
+  def self.random_byte = GENERATOR.bytes(1).getbyte(0)
 
   # A number past 32 bits used where no operation's result shows it.
   PAST_32_BITS_ROUTINES = Ractor.make_shareable({
@@ -313,6 +322,10 @@ class TestPlainUnpacking < Minitest::Test
         lambda do |slots|
           slots.numbers :out, count: 1, width: :byte, signed: false
           slots.fill_from_copy { |_copy, pack| pack[:out][0] = PlainUnpackingRoutines.shell? ? 1 : 2 }
+        end,
+        lambda do |slots|
+          slots.numbers :out, count: 1, width: :byte, signed: false
+          slots.fill_from_copy { |_copy, pack| pack[:out][0] = PlainUnpackingRoutines.random_byte }
         end
       ]
 
@@ -339,6 +352,50 @@ class TestPlainUnpacking < Minitest::Test
       refusals = [true, false].map { |compiled| assert_raises(StandardError) { pack_bytes(folder, compiled: compiled, &declare) }.message }
 
       assert_equal refusals.first, refusals.last
+    end
+  end
+
+  # A list's item and a slot's byte keep the low bits of what they are written, at each side of
+  # where the plain way's quick path ends.
+  def test_a_list_and_a_slot_keep_the_low_bits_of_a_number_that_does_not_fit
+    in_folder do |folder|
+      assert_plain_way(folder) do |slots|
+        slots.numbers :kept, count: 12, width: :half, signed: true
+        slots.numbers :bytes, count: 4, width: :byte, signed: false
+        slots.fill_from_copy do |_copy, pack|
+          narrow = list(:narrow, capacity: 6, width: :byte, full_of: 0)
+          [127, 128, -128, -129, 200, -1].each_with_index { |number, i| narrow[i] = number }
+          repeat(6) { |i| pack[:kept][i] = narrow[i] }
+          wide = list(:wide, capacity: 6, width: :half, full_of: 0)
+          [32_767, 32_768, -32_768, -32_769, 70_000, -1].each_with_index { |number, i| wide[i] = number }
+          repeat(6) { |i| pack[:kept][i + 6] = wide[i] }
+          [-1, 255, 256, 511].each_with_index { |number, i| pack[:bytes][i] = number }
+          pack[:bytes][0] = pack[:bytes][3] + pack[:bytes][1]
+        end
+      end
+    end
+  end
+
+  # One place past each end of a list and of a slot, which only the compiled way words.
+  def test_a_place_outside_a_list_or_a_slot_stops_the_build_as_the_compiled_way_does
+    in_folder do |folder|
+      edges = [
+        ->(pack, list) { pack[:out][0] = list[4] },
+        ->(pack, list) { pack[:out][0] = list[-1] },
+        ->(_pack, list) { list[4] = 1 },
+        ->(_pack, list) { list[-1] = 1 },
+        ->(pack, _list) { pack[:out][4] = 1 },
+        ->(pack, _list) { pack[:out][-1] = 1 },
+        ->(pack, _list) { pack[:out][0] = pack[:out][4] },
+        ->(pack, _list) { pack[:out][0] = pack[:out][-1] }
+      ]
+
+      edges.each_with_index do |edge, number|
+        declare = one_edge(edge)
+        refusals = [true, false].map { |compiled| pack_or_refusal(folder, compiled: compiled, &declare) }
+
+        assert_equal refusals.first, refusals.last, "edge #{number}"
+      end
     end
   end
 
@@ -593,6 +650,21 @@ class TestPlainUnpacking < Minitest::Test
     end
   end
 
+  # The watch goes on seeing methods give back while its stop unwinds them, and each must leave
+  # the run marked as stopped for time: a run not so marked is kept against the routine.
+  def test_a_stop_for_time_stays_one_for_time_as_it_unwinds
+    stopped_for_time = VBlank::Original::ForkedRun.call(seconds: 60) do
+      watch = VBlank::Original::NumberWatch.new(seconds: -1)
+      begin
+        watch.watching { PlainUnpackingRoutines.outer_sum }
+      rescue VBlank::Original::PlainUnpacking::GiveUp
+        watch.out_of_time?
+      end
+    end
+
+    assert_equal true, stopped_for_time
+  end
+
   # The compiled way kept its pack, so while its files are as they were it is read, and a routine
   # too slow to run as Ruby does not spend its time again every build.
   def test_a_pack_a_compiled_build_kept_is_read_before_the_routine_is_run_again
@@ -758,6 +830,17 @@ class TestPlainUnpacking < Minitest::Test
     end
   end
 
+  # A routine of one reach for +edge+, with a slot and a list of four.
+  def one_edge(edge)
+    lambda do |slots|
+      slots.numbers :out, count: 4, width: :byte, signed: false
+      slots.fill_from_copy do |_copy, pack|
+        list = list(:four, capacity: 4, width: :byte, full_of: 0)
+        edge.call(pack, list)
+      end
+    end
+  end
+
   def machine_reads
     {
       "Kernel.rand" => ->(_) { Kernel.rand(50) }, "Kernel.srand" => ->(_) { Kernel.srand(3) && 1 },
@@ -773,7 +856,8 @@ class TestPlainUnpacking < Minitest::Test
       "shuffle" => ->(_) { [1, 2, 3].shuffle[0] }, "sample" => ->(_) { [1, 2, 3].sample },
       "ARGV" => ->(_) { ARGV.length }, "ObjectSpace" => ->(_) { ObjectSpace.count_objects[:TOTAL] & 7 },
       "Time.new" => ->(_) { Time.new.min }, "Time.at" => ->(copy) { Time.at(copy.byte(1)).year },
-      "Time.utc" => ->(_) { Time.utc(2000).year }, "Date.parse" => ->(_) { Date.parse("2000-01-02").day }
+      "Time.utc" => ->(_) { Time.utc(2000).year }, "Date.parse" => ->(_) { Date.parse("2000-01-02").day },
+      "SecureRandom" => ->(_) { SecureRandom.random_number(8) }
     }
   end
 

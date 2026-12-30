@@ -42,8 +42,9 @@ module VBlank
     # Method: our own. Nothing found runs a routine as Ruby and checks that another number model
     # would have agreed.
     class NumberWatch
-      # The clock is looked at where a count of results has none of these bits.
-      CLOCK_EVERY_MASK = 4095
+      # How often the time the run has taken is looked at, by a thread of its own: a look made by
+      # the watch would be calls of its own at every result.
+      LOOK_AT_CLOCK_EVERY_SECONDS = 0.5
 
       SHIFTS = %i[<< >>].freeze
       # The methods the compiled way works out from a division rounded down.
@@ -60,6 +61,15 @@ module VBlank
       # What asks an object about itself and reads nothing, on the objects below too.
       REFLECTION = %i[== != === equal? is_a? respond_to? class name].freeze
 
+      # Every method a generator of random numbers has of its own, so a call on one is looked at by
+      # its name and not by asking each receiver what it is. Read as a watch is made, after a game
+      # has loaded what it loads.
+      def self.generator_methods
+        Random.ancestors.take_while { |ancestor| ancestor != Object }
+              .flat_map { |ancestor| ancestor.instance_methods(false) + ancestor.private_instance_methods(false) }
+              .uniq
+      end
+
       # The objects every method of which reads the machine. The files, folders and clocks are among
       # them: the compiled way refuses a routine that names one at all (a time or a date it can
       # build is in the machine's time zone).
@@ -68,7 +78,7 @@ module VBlank
          (::Date if defined?(::Date)), (::DateTime if defined?(::DateTime)), (::Etc if defined?(::Etc))].compact
       end
 
-      CLOCK = defined?(Process::CLOCK_THREAD_CPUTIME_ID) ? Process::CLOCK_THREAD_CPUTIME_ID : Process::CLOCK_MONOTONIC
+      CLOCK = defined?(Process::CLOCK_PROCESS_CPUTIME_ID) ? Process::CLOCK_PROCESS_CPUTIME_ID : Process::CLOCK_MONOTONIC
 
       # +seconds+ is how much processor time the run may take; +division+ how the game rounds `/`
       # and `%` (:floor or :toward_zero); +library+ the folder of VBlank's own files, ending in "/".
@@ -80,13 +90,15 @@ module VBlank
         @library = library
         @reason = nil
         @out_of_time = false
+        @late = false
         # The objects whose methods read the machine, looked up by identity: a receiver may be a
         # BasicObject.
         @read_by_any = {}.compare_by_identity
         NumberWatch.read_by_any_method.each { |receiver| @read_by_any[receiver] = true }
         @machine_receivers = @read_by_any.dup
         [Ractor, Original, Kernel].each { |receiver| @machine_receivers[receiver] = true }
-        @machine_methods = (KERNEL_READS + SEEDED_METHODS + THREAD_READS + [:initialize]).to_h { |name| [name, true] }
+        machine_names = KERNEL_READS + SEEDED_METHODS + THREAD_READS + [:initialize] + NumberWatch.generator_methods
+        @machine_methods = (machine_names - REFLECTION).to_h { |name| [name, true] }
       end
 
       # Why the run was given up, or nil. Set even where the routine rescued the stop itself.
@@ -97,52 +109,67 @@ module VBlank
 
       # Runs the block with the watch on this thread.
       def watching(&)
-        @seen = 0
-        @started = Process.clock_gettime(CLOCK)
+        clock = watch_clock(Process.clock_gettime(CLOCK))
         TracePoint.new(:c_return, :return) { |point| look_at(point) }.enable(target_thread: Thread.current, &)
+      ensure
+        clock&.kill
       end
 
       private
 
+      # The thread that marks the run late, looking at once and then every so often.
+      def watch_clock(started)
+        look = -> { @late = Process.clock_gettime(CLOCK) - started > @seconds }
+        look.call
+        Thread.new do
+          loop do
+            sleep(LOOK_AT_CLOCK_EVERY_SECONDS)
+            look.call
+          end
+        end
+      rescue ThreadError
+        # The machine has no thread to spare now. Another build may have one, so it is not kept
+        # against the routine, as a run out of time is not.
+        give_up_for_time("the machine has no thread to spare for its clock")
+      end
+
       # Every operator of the routine comes through here, and every one the stand-ins work with,
-      # tens of millions of them in a big port's. So the stand-ins' own (most of them) are passed
-      # over early, and the common answer, a small whole number, is told in one method with little
-      # work.
+      # tens of millions of them in a big port's, and each call this makes costs as much as many of
+      # the routine's own. So it asks as little as it can: the stand-ins' own results are passed
+      # over early, and the common answers (a small whole number, true, false, nil) are told in one
+      # method with few calls.
       #
       # A call on an object that reads the machine is looked at wherever it gives back from: VBlank
       # wraps some of them in methods of its own (Live::BuildInputs, the environment's reads).
       # Every test of a value's kind puts the kind first (`Integer === value`): a value may be a
       # BasicObject, which answers no question.
       def look_at(point)
-        @seen += 1
-        give_up_for_time if (@seen & CLOCK_EVERY_MASK).zero? && over_time?
-        receiver = point.self
-        reads = @machine_receivers[receiver]
-        return if !reads && point.path.start_with?(@library)
+        give_up_for_time if @late
+        return if point.path.start_with?(@library) && !@machine_receivers[point.self]
 
         name = point.method_id
-        machine = reads || @machine_methods[name] || Random === receiver # rubocop:disable Style/CaseEquality -- as above
-        reason = "`#{name}` reads the machine the build runs on" if machine && machine_read?(point, receiver, name)
-        reason ||= answer_reason(point, name)
+        receiver = point.self
+        if @machine_receivers[receiver] || @machine_methods[name]
+          reason = "`#{name}` reads the machine the build runs on" if machine_read?(point, receiver, name)
+        end
+        value = point.return_value
+        reason ||=
+          if Integer === value # rubocop:disable Style/CaseEquality -- as above
+            if PlainUnpacking::WHOLE_NUMBERS === value # rubocop:disable Style/CaseEquality -- one call for both ends
+              operator_reason(point, name, value) if @checked_operators[name]
+            else
+              "`#{name}` gives a number past 32 bits"
+            end
+          elsif value
+            other_answer_reason(point, name, value) unless true.equal?(value)
+          end
         give_up(reason) if reason
       end
 
-      # Why what +name+ gave back gives the run up, or nil.
-      def answer_reason(point, name)
-        value = point.return_value
-        return other_answer_reason(point, name, value) unless Integer === value # rubocop:disable Style/CaseEquality -- as above
-        # `bit_length` is at most 31 for exactly the numbers a whole number of 32 bits holds.
-        return "`#{name}` gives a number past 32 bits" if value.bit_length > 31
-
-        operator_reason(point, name, value) if @checked_operators[name]
-      end
-
-      def over_time? = Process.clock_gettime(CLOCK) - @started > @seconds
-
       # Asked again at each method the stop unwinds, so the mark is set once and stays.
-      def give_up_for_time
+      def give_up_for_time(reason = "it ran for more than #{@seconds} seconds")
         @out_of_time ||= @reason.nil?
-        give_up("it ran for more than #{@seconds} seconds")
+        give_up(reason)
       end
 
       # Why an answer that is no whole number gives the run up, or nil.

@@ -10,6 +10,11 @@ module VBlank
     #
     # The ones a routine could ask anything of are BasicObjects, so a method they lack never falls
     # through to Ruby's own of that name.
+    #
+    # Every method a run calls is watched (NumberWatch), the stand-ins' own too, and each call
+    # watched costs about as much as a hundred that are not. So what a routine asks most (a byte of
+    # the copy, an item of a list, a byte of a slot) is answered first with as few calls as it can
+    # be, and everything out of the ordinary goes the long way, which gives the run up in words.
 
     # The builder, as a routine sees it: its lists, its tables and `repeat`.
     class PlainRoutineBuilder < BasicObject
@@ -70,6 +75,12 @@ module VBlank
         @capacity = capacity
         @width = width
         @items = []
+        # The numbers an item of this width keeps as they are given.
+        @fits = case width
+                when :byte then -0x80..0x7F
+                when :half then -0x8000..0x7FFF
+                else PlainUnpacking::WHOLE_NUMBERS
+                end
       end
 
       # The list as its declaration leaves it: empty, or full of +full_of+.
@@ -80,10 +91,18 @@ module VBlank
         @items.fill(kept(full_of), 0, @capacity) unless full_of.nil?
       end
 
-      def [](index) = @items.fetch(place(index))
+      def [](index)
+        # An item is a number, never nil, so an item found is one inside the list.
+        item = ::Integer === index && index >= 0 && @items[index]
+        item || @items.fetch(place(index))
+      end
 
       def []=(index, value)
-        @items[place(index)] = kept(value)
+        if ::Integer === index && index >= 0 && index < @items.length && ::Integer === value && @fits === value
+          @items[index] = value
+        else
+          @items[place(index)] = kept(value)
+        end
       end
 
       def push(value)
@@ -231,15 +250,25 @@ module VBlank
 
       def initialize(list, slot, start, number:)
         super(nil, list, slot, start, number: number, faults: NO_FAULT_VARIABLES)
+        @wide = slot.shape == :numbers && slot.item_bytes > 1
+        # A slot read and written a byte at a time: the pack's bytes, and how many are the slot's.
+        @pack_bytes = list.bytes
+        @size = @wide ? 0 : slot.byte_size
       end
 
       def [](index)
+        return @pack_bytes.getbyte(@start + index) if Integer === index && index >= 0 && index < @size # rubocop:disable Style/CaseEquality -- a value may be a BasicObject
+
         PlainUnpacking.check_number(index)
         number = super
         @slot.item_bytes == 4 && wide_numbers? ? ((number + 0x8000_0000) & 0xFFFF_FFFF) - 0x8000_0000 : number
       end
 
       def []=(index, value)
+        if Integer === index && index >= 0 && index < @size && Integer === value && PlainUnpacking::WHOLE_NUMBERS === value # rubocop:disable Style/CaseEquality -- as above
+          return @pack_bytes.setbyte(@start + index, value & 0xFF)
+        end
+
         PlainUnpacking.check_number(index)
         PlainUnpacking.check_number(value)
         super
@@ -258,6 +287,11 @@ module VBlank
 
       # +run+, bytes of the copy, written from byte +start+ of the slot.
       def splice(start, run) = @list.splice(place(start), run)
+
+      private
+
+      # SlotBytes works this out from the slot's shape at every read and write, in several calls.
+      def wide_numbers? = @wide
     end
 
     # The pack, as a routine sees it: each slot by name.
@@ -337,9 +371,18 @@ module VBlank
     class PlainCopyReader < BasicObject
       include ::VBlank::Original::PlainNumbers
 
-      def initialize(state) = @state = state
+      def initialize(state)
+        @state = state
+        @copy = state.copy
+        # The places of the copy's bytes, asked in one call.
+        @places = 0...@copy.bytesize
+      end
 
-      def byte(at) = @state.byte(at)
+      def byte(at)
+        return @copy.getbyte(at) if ::Integer === at && @places === at
+
+        @state.byte(at)
+      end
 
       def copy_bytes(at:, count:, into:, start: 0) = @state.copy_bytes(at: at, count: count, into: into, start: start)
 
