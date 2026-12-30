@@ -629,6 +629,18 @@ class TestSoundMatch < Minitest::Test
     Heard.new(samples, 44_100)
   end
 
+  # A note struck over a held voice 4 dB under it rises too little to start a note in one recording,
+  # and well over the limit where the voice is 10 dB under: that is no doubt, and no rise in the one
+  # answers the other's start.
+  def test_a_start_the_other_recording_does_not_nearly_have_is_a_difference_with_the_spectrum_read
+    struck = lambda do |under_db|
+      heard([Note.new(start: 0.1, length: 1.0, hertz: 247.0, volume: 12 * (10**(-under_db / 20.0))),
+             Note.new(start: 0.5, length: 0.3, volume: 12)])
+    end
+
+    assert_difference :extra_note, struck.call(4), struck.call(10), spectrum: true
+  end
+
   # A square wave from 0.1 s to 0.6 s that changes pitch at +change+, its phase unbroken.
   def changing(first_hertz, second_hertz, change)
     samples = Array.new(35_280, 0)

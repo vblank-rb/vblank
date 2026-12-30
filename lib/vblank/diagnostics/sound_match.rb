@@ -184,6 +184,12 @@ module VBlank
       # so those are differences; a step at the loud end (0.6 dB from 15 to 14) is under it.
       LOUDNESS_DB = 1.5
 
+      # With +spectrum:+, how far under ONSET_RISE_DB a rise in one recording still answers a note's
+      # start in the other: a rise is the difference of two levels, each of which two right
+      # recordings read LOUDNESS_DB apart. So two right recordings cannot fall on either side of
+      # the limit for a start, at whatever loudness a note is struck over another.
+      ONSET_RISE_DOUBT_DB = 2 * LOUDNESS_DB
+
       # The least a pitch of a whole window (46 ms) is read wrongly by, in cents, at any pitch: the
       # window holds a whole number of waves of a note only by chance, and a wave's edges fall on
       # whole samples. Found by reading square waves of every pitch from 98 Hz to 1.8 kHz at every
@@ -436,7 +442,8 @@ module VBlank
       # either has sound that is not quiet, the power in bands of a third of an octave is compared,
       # to TONE_DB: a quiet voice under a loud one moves neither the loudness nor the pitch read.
       # Two mixes also place a note's start and end less surely than two voices heard alone, so with
-      # it a block picked before a note has risen over a held sound is no start
+      # it a rise one recording has a little under the limit for a start answers the other's start
+      # (ONSET_RISE_DOUBT_DB), a block picked before a note has risen over a held sound is no start
       # (ONSET_OWN_RISE_DB), and two notes that die away are held to how they fall where they stop
       # apart. Without it none of these is done.
       #
@@ -603,6 +610,11 @@ module VBlank
         moved = @sides[1].note_spans.map { |span| NoteSpan.new(start: span.start - @lag, stop: span.stop && span.stop - @lag) }
         kept = moved.zip(@sides[1].note_spans).select { |span, _| span.start <= covered && span.start >= from }
         heard, own = kept.map(&:first), kept.map(&:last)
+        if @spectrum
+          clear = wanted.reject { |span| rise_in_doubt?(span.start, @sides[0], @sides[1], lag: @lag) }
+          answered = own.each_index.reject { |index| rise_in_doubt?(own[index].start, @sides[1], @sides[0], lag: -@lag) }
+          wanted, heard, own = clear, heard.values_at(*answered), own.values_at(*answered)
+        end
         taken = {}
         differences = []
         wanted.each do |span|
@@ -623,6 +635,15 @@ module VBlank
           differences << Difference.new(at: heard[index].start, kind: :extra_note, expected: nil, got: heard[index].start)
         end
         differences
+      end
+
+      # Whether the start at +at+ of side +mine+ is a rise that +other+, +lag+ seconds later on its
+      # own clock, has too but a little under the limit: +other+ has no start there, and does have a
+      # rise within ONSET_RISE_DOUBT_DB of one.
+      def rise_in_doubt?(at, mine, other, lag:)
+        there = at + lag
+        other.onsets.none? { |start| (start - there).abs <= ONSET_APART_SECONDS } &&
+          other.doubtful_onsets.any? { |start| (start - there).abs <= ONSET_APART_SECONDS }
       end
 
       # The ends of two matched notes: +second+ in its own recording's time, +heard+ the same note
@@ -1327,27 +1348,44 @@ module VBlank
           @note_spans ||= envelope.none?(&:positive?) ? [] : begin
             levels = envelope.map { |value| decibels(value) }
             floor = (levels.max || 0) - SILENCE_DB
-            started = levels.each_index.select do |at|
-              before = (levels[[at - QUIET_BLOCKS, 0].max...at].max if at.positive?) || floor
-              after = levels[at, QUIET_BLOCKS].max # the stretch of the envelope the note's first sound is spread over
-              # A hiss's steps rise and fall by themselves, so a note of a hiss starts only out of
-              # quiet.
-              # The rise is in the block itself: a block no louder than the ones before it only sees
-              # one coming, over the tail of the note before, which is still sinking.
-              rises = levels[at] > floor && levels[at] > before && (before <= floor || (!@about_zero && after - before >= ONSET_RISE_DB))
-              rises && (@about_zero || !pop?(levels, at))
-            end
-            started = without_blocks_before_their_rise(levels, started, floor) if @own_rise
-            # A note's first block is often half empty, so the next block is louder by as much
-            # again.
-            started = started.reject { |at| started.include?(at - 1) }
+            started = start_blocks(levels, floor, ONSET_RISE_DB)
             started.each_with_index.map do |at, index|
               quiet = quiet_from(levels, at, floor)
               stop = quiet if quiet && (started[index + 1].nil? || quiet < started[index + 1])
-              NoteSpan.new(start: refined_start(moment_of(at) + onset_offset), stop: stop && refined_stop((stop * @hop).fdiv(@rate)))
+              NoteSpan.new(start: start_of(at), stop: stop && refined_stop((stop * @hop).fdiv(@rate)))
             end
           end
         end
+
+        # Where a note starts in seconds where its rise is ONSET_RISE_DOUBT_DB under the limit for
+        # one, or over it (SoundMatch#rise_in_doubt?).
+        def doubtful_onsets
+          @doubtful_onsets ||= envelope.none?(&:positive?) ? [] : begin
+            levels = envelope.map { |value| decibels(value) }
+            floor = (levels.max || 0) - SILENCE_DB
+            start_blocks(levels, floor, ONSET_RISE_DB - ONSET_RISE_DOUBT_DB).map { |at| start_of(at) }
+          end
+        end
+
+        # The blocks of the envelope where a note starts, rising +rise_db+ over what was there.
+        def start_blocks(levels, floor, rise_db)
+          started = levels.each_index.select do |at|
+            before = (levels[[at - QUIET_BLOCKS, 0].max...at].max if at.positive?) || floor
+            after = levels[at, QUIET_BLOCKS].max # the stretch of the envelope the note's first sound is spread over
+            # A hiss's steps rise and fall by themselves, so a note of a hiss starts only out of
+            # quiet.
+            # The rise is in the block itself: a block no louder than the ones before it only sees
+            # one coming, over the tail of the note before, which is still sinking.
+            rises = levels[at] > floor && levels[at] > before && (before <= floor || (!@about_zero && after - before >= rise_db))
+            rises && (@about_zero || !pop?(levels, at))
+          end
+          started = without_blocks_before_their_rise(levels, started, floor) if @own_rise
+          # A note's first block is often half empty, so the next block is louder by as much
+          # again.
+          started.reject { |at| started.include?(at - 1) }
+        end
+
+        def start_of(at) = refined_start(moment_of(at) + onset_offset)
 
         # +started+ without each block over a held sound that has not risen itself
         # (ONSET_OWN_RISE_DB) where a later block of the same rise is picked too, so the note starts
@@ -1373,6 +1411,7 @@ module VBlank
         def pops_at(moments)
           @pops = moments
           @note_spans = nil
+          @doubtful_onsets = nil
         end
 
         # A pop: the click of a voice switched off with its volume run down (a DAC that falls to

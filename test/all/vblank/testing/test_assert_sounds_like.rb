@@ -141,6 +141,26 @@ class TestAssertSoundsLike < Minitest::Test
   def test_a_voice_18_decibels_under_the_tune_is_held_to_its_notes = assert_quiet_voice_held(18)
   def test_a_voice_24_decibels_under_the_tune_is_held_to_its_notes = assert_quiet_voice_held(24)
 
+  # Loud notes struck over a held voice raise the loudness by about as much as the voice is under
+  # them, which is where a note's start is taken to be. Two right recordings read that rise a part
+  # of a decibel apart, on either side of the limit for a start at one loudness or another.
+  def test_loud_notes_over_a_held_voice_are_heard_alike_whatever_its_loudness
+    (16..22).each do |half_db|
+      notes = loud_notes_over_a_held_voice(under_db: half_db / 2.0)
+      [8, 16].each { |bits| assert_sounds_like ours(notes, bits: bits), reference(notes), nil, "#{half_db / 2.0} dB, #{bits} bits" }
+    end
+  end
+
+  # ...and one of the loud notes missing, or a frame late, is still a difference there.
+  def test_a_loud_note_missing_or_late_over_a_held_voice_is_a_difference
+    (16..22).step(2).each do |half_db|
+      notes = loud_notes_over_a_held_voice(under_db: half_db / 2.0)
+      assert_heard_apart "the loudness is", ours(notes.reject { |note| note.start == 0.8 }), from: reference(notes)
+      late = notes.map { |note| note.start == 0.8 ? note.with(start: note.start + FRAME) : note }
+      assert_heard_apart(/a note starts|the loudness is/, ours(late), from: reference(notes))
+    end
+  end
+
   # --- a noise ---
 
   def test_a_noise_at_a_lower_rate_and_eight_bits_is_heard_alike
@@ -207,6 +227,12 @@ class TestAssertSoundsLike < Minitest::Test
 
     TUNE + [Note.new(start: late, length: 0.8, hertz: hertz, level: level),
             Note.new(start: 1.0 + late, length: 0.8, hertz: hertz * 1.335, level: level)]
+  end
+
+  # A voice held for 1.8 s, +under_db+ quieter than three short notes struck over it.
+  private def loud_notes_over_a_held_voice(under_db:)
+    [Note.new(start: 0.0, length: 1.8, hertz: 247.0, level: 10**(-under_db / 20.0)),
+     *[0.3, 0.8, 1.3].map { |start| Note.new(start: start, length: 0.25, hertz: 440.0) }]
   end
 
   private def reference(notes = TUNE) = recording(notes, rate: 44_100)
