@@ -307,7 +307,8 @@ module VBlank
                    "as the game plays. To compare it, name the voices that play recordings."
           when :no_pitch
             return "Not compared: the pitch at #{format('%.3f', at)} s, for #{format('%.0f', seconds * 1000)} ms. The sound there is a " \
-                   "noise, or a note too high or too short to read. To check it, listen to both sounds (`--wav`, or `wav:` in a test)."
+                   "noise, a pitch that moves, notes that sound together, or a note too high or too short to read. " \
+                   "To check it, listen to both sounds (`--wav`, or `wav:` in a test)."
           when :short_tone
             return "Not compared: the tone at #{format('%.3f', at)} s. The sound there is too short (#{format('%.0f', seconds * 1000)} ms). " \
                    "To check it, listen to both sounds (`--wav`, or `wav:` in a test)."
@@ -740,6 +741,12 @@ module VBlank
         return if @hiss
         return unless [first, second].all?(&:unpitched?) || [first, second].any?(&:wave_too_short?)
 
+        list_no_pitch(at, seconds)
+      end
+
+      # +seconds+ of sound at +at+ listed as compared by no pitch, joined to the line before where
+      # the two touch.
+      def list_no_pitch(at, seconds)
         last = @not_compared.last
         joined = last && last.why == :no_pitch && at.between?(last.at, last.at + last.seconds + ENVELOPE_SECONDS)
         @not_compared.pop if joined
@@ -848,13 +855,15 @@ module VBlank
       # point of one must be within pitch_track_limit_cents of a point of the other no further than
       # ONSET_APART_SECONDS from it in time, and the same from the other's side. A slide that has
       # another rate or a note that changes a frame early or late leaves a point that no point of
-      # the other is near enough to.
+      # the other is near enough to. A window where no point has a reading of the other to be held
+      # to is compared by no pitch, and is listed.
       #
       # The other side is read at the moment and at each end of that span. Where those do not hold
       # the pitch, it is read all through the span: a step can pass between two of the three, and a
       # window that holds a step can read no pitch at all.
       def compare_pitch_track(at, first, second)
         found = []
+        compared = false
         [[0, 1], [1, 0]].each do |one, other|
           sides = [@sides[0], @sides[1]]
           shifts = [0.0, @lag]
@@ -864,13 +873,17 @@ module VBlank
             readings = pitch_readings_near(sides[other], there, ENDS_AND_MIDDLE_OF_SPAN)
             near = readings.map(&:hertz)
             moved = [*readings.map(&:moving_cents), sides[one].pitch_reading_at(moment).moving_cents].max
-            next if near.empty? || pitch_within_span?(hertz, near, moved)
+            next if near.empty?
+
+            compared = true
+            next if pitch_within_span?(hertz, near, moved)
             next if pitch_within_span?(hertz, pitch_readings_near(sides[other], there, ALL_THROUGH_SPAN).map(&:hertz), moved)
 
             expected, got = one.zero? ? [hertz, near.first] : [near.first, hertz]
             found << Difference.new(at: moment - shifts[one], kind: :pitch, expected: expected, got: got)
           end
         end
+        list_no_pitch(at, WINDOW_SECONDS) unless compared || @hiss || note_ends_in_window?(at)
         found.sort_by(&:at).first(1)
       end
 
@@ -974,12 +987,12 @@ module VBlank
           decibels(Math.sqrt(first.sum { |sample| (sample - mean)**2 } / first.size)) > silence_level
         end
 
-        # Where the note +span+ starts ends: where it falls silent, or the next note starts, or the
-        # recording ends.
         # The note last started by +at+, or nil before the first. A start within
         # ONSET_APART_SECONDS after +at+ counts, as the two recordings can differ by that.
         def note_span_at(at) = note_spans.reverse_each.find { |note| note.start <= at + ONSET_APART_SECONDS }
 
+        # Where the note +span+ starts ends: where it falls silent, or the next note starts, or the
+        # recording ends.
         def note_end(span) = span.stop || note_spans.find { |other| other.start > span.start }&.start || seconds
 
         # How much of the note +span+ starts is read as one stretch, in seconds: all of it up to a

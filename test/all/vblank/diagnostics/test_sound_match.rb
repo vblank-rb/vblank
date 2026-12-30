@@ -750,6 +750,19 @@ class TestSoundMatch < Minitest::Test
     Heard.new(silence + wave + silence + silence, 48_000)
   end
 
+  # The pitch of a window that moves is followed by readings of half a window, which read nothing
+  # of a note this low: such a window is compared by no pitch at all, and says so.
+  def test_a_followed_window_that_compares_no_pitch_is_listed_as_not_compared
+    wobble = lambda do |hertz|
+      heard(Array.new(18) do |step|
+        Note.new(start: 0.10 + (step * 2 * FRAME), length: 2 * FRAME, eighths: 2, hertz: hertz * (2**((step.odd? ? 0.0 : 1.0) / 12.0)))
+      end)
+    end
+
+    assert_includes SoundMatch.compare(wobble.call(C2), wobble.call(C3)).not_compared.map(&:why), :no_pitch
+    assert_empty SoundMatch.compare(wobble.call(440.0), wobble.call(440.0)).not_compared
+  end
+
   def test_a_note_too_high_to_read_is_listed_as_not_compared
     [0.3, 0.04].each do |seconds|
       result = SoundMatch.compare(sine(12_000, seconds), sine(12_000 * (2**(1 / 12.0)), seconds))
