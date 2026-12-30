@@ -356,6 +356,15 @@ class TestAnswerCases < Minitest::Test
     assert_answer(:draw_text, needs: :iris_in, shows: DOT, without: bare, &square)
   end
 
+  # A part of such a verb does nothing without the needed one either.
+  def test_a_part_of_a_verb_with_a_need_is_held_to_that_refusal_too
+    @table = MadeUp
+    stopped = stop_at_check("`iris_in` is here, and a made-up console cannot: #{NO_LIGHTS}")
+    @stops = [stopped, stopped]
+
+    assert_answer(:draw_text, limit: :glides, needs: :iris_in, shows: DOT, without: bare, &square)
+  end
+
   def test_a_need_the_build_makes_fails
     @table = MadeUp
     @stops = [nil]

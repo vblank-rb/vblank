@@ -30,7 +30,8 @@ require "test_helper"
 # shows the case past it, and the build stops the case's game, and the same game without the verb,
 # in the needed verb's words. That the refusal is real is for the needed verb's own case to prove.
 # A console that has the needed verb plays the case as any other. `needs:` fails where the table
-# does not give the pair, where it names no verb, or a verb no console refuses.
+# does not give the pair, where it names no verb, or a verb no console refuses. A case of a part of
+# such a verb names it too, since the part does nothing without the needed verb either.
 #
 # A verb that changes what is heard and nothing on the screen has `hears: true` and no `shows:`.
 # The interpreter must hear the game unlike the game without it. A console where it works is held
@@ -147,7 +148,9 @@ module AnswerCases
   private def refused_need(answers, verb, needs, limit)
     return unless needs
 
-    flunk "`needs:` is for a whole verb. A part names what it needs in PART_NEEDS." if limit
+    if limit && verb_needs[verb] != needs
+      flunk "`needs:` is for what VERB_NEEDS gives a verb. A part names what else it needs in PART_NEEDS."
+    end
     unless verb_needs[verb] == needs
       flunk "VERB_NEEDS does not give `#{verb}` the need `#{needs}`. Add the pair there, or take `needs:` out."
     end

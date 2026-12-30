@@ -39,6 +39,42 @@ class TestPlaceAnswers < Minitest::Test
     end
   end
 
+  # A wall with a picture on it, past where the fog is full, shows the fog's color. Its line with
+  # `fog: false` shows the picture.
+  def test_fog_takes_a_far_face_that_shows_a_picture
+    clear = proc do
+      screen :bitmap, tear_free: true
+      fog from: 1.0, to: 2.0, color: :green
+      image :checks, width: 2, height: 2, data: %i[white red red white]
+      place :wall do
+        face point(-1.0, 1.0, 0.0), point(1.0, 1.0, 0.0), point(1.0, -1.0, 0.0), point(-1.0, -1.0, 0.0),
+             picture: :checks, on_picture: [[0, 0], [2, 0], [2, 2], [0, 2]]
+      end
+      eye = viewer :eye, at: [0.0, 0.0, -2.5]
+      drawing = 0
+      game_loop do
+        draw_place :wall, seen_by: eye, fog: false if drawing == 1
+        drawing = 1
+      end
+    end
+    assert_answer :fog, limit: :fog_over_pictures, needs: :draw_place, shows: { [100, 80] => :green }, without: clear,
+                  stops: { ps1: "is drawn into fog" } do
+      screen :bitmap, tear_free: true
+      fog from: 1.0, to: 2.0, color: :green
+      image :checks, width: 2, height: 2, data: %i[white red red white]
+      place :wall do
+        face point(-1.0, 1.0, 0.0), point(1.0, 1.0, 0.0), point(1.0, -1.0, 0.0), point(-1.0, -1.0, 0.0),
+             picture: :checks, on_picture: [[0, 0], [2, 0], [2, 2], [0, 2]]
+      end
+      eye = viewer :eye, at: [0.0, 0.0, -2.5]
+      drawing = 0
+      game_loop do
+        draw_place :wall, seen_by: eye if drawing == 1
+        drawing = 1
+      end
+    end
+  end
+
   # The same box under the light a game has without `sunlight`.
   private def unlit_wall
     proc do
