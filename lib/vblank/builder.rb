@@ -3802,7 +3802,11 @@ module VBlank
     # of its own (IR::Nodes::Program#verbs_written). Called by the verb itself, first thing.
     def note_verb_written(verb)
       @program.verbs_written = [*@program.verbs_written, verb] unless @program.verbs_written&.include?(verb)
+      note_verb_site(verb)
+    end
 
+    # Keeps the line being built, and the routine that holds it, as one that writes +verb+.
+    def note_verb_site(verb)
       site = IR::Nodes::Program::VerbSite.new(routine: open_routine_name, line: caller_source_location)
       sites = @program.verb_sites.fetch(verb, [])
       @program.verb_sites = @program.verb_sites.merge(verb => [*sites, site]) unless sites.include?(site)

@@ -1381,6 +1381,7 @@ module VBlank
       def spotlight(at: nil, radius: nil, dark: nil, outside: nil)
         refuse_verb_in_scene_setup!(:spotlight, :frames)
         refuse_unknown_light_outside!(outside)
+        note_verb_site(:spotlight)
         said = !(at.nil? && radius.nil? && dark.nil?)
         shuts_out = outside == :nothing
         if @spotlight && !said

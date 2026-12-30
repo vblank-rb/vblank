@@ -475,6 +475,25 @@ class TestConsoleAnswers < Minitest::Test
     assert_match(/`iris_in`/, said.string)
   end
 
+  # A light works from power-on wherever it is first written, so one that a running routine moves
+  # is refused though the routine that first wrote it is never called.
+  def test_a_light_first_written_in_a_routine_nothing_calls_is_refused_where_a_run_moves_it
+    %i[gbc snes genesis].each do |console|
+      said = StringIO.new
+      assert_raises(VBlank::StoppedByChecks, console.to_s) do
+        VBlank.build("LIGHT", consoles: [:gba, console], console: console, out: StringIO.new, err: said) do
+          screen :tiled
+          image(:dot, "#" => :white) { "########\n" * 8 }
+          sprite :dot, at: [40, 40]
+          func(:never) { spotlight at: [120, 80], radius: 90, dark: 100 }
+          func(:used) { spotlight.radius = 20 }
+          game_loop { call :used }
+        end
+      end
+      assert_match(/spotlight/, said.string, console.to_s)
+    end
+  end
+
   # A computer build that lacks a part says the cartridge build makes it only for a console whose
   # cartridge build does: the Color's alone changes a sound driver's clock.
   def test_a_computer_build_names_the_cartridge_build_only_where_it_makes_the_part

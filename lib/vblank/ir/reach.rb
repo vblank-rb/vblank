@@ -83,11 +83,24 @@ module VBlank
         statements_from(program, *called, *handlers)
       end
 
-      # The nodes of +program+ that #running reaches, each once, in the order they are walked.
+      # The nodes of +program+ that #running reaches, each once, in the order they are walked, with
+      # the light where a run reaches a line that names it: the light works from power-on wherever
+      # it is first written.
       def reachable_nodes(program)
         reached = {}.compare_by_identity
-        running(program, bends: Backends::RowBends.of(program).nodes).each { |node| reached[node] = true }
+        run = running(program, bends: Backends::RowBends.of(program).nodes)
+        run.concat(statements_under(LightScenes.light_of(program))) if light_named_in?(program, run)
+        run.each { |node| reached[node] = true }
         program.walk.select { |node| reached.key?(node) }
+      end
+
+      # Whether a `spotlight` line of +program+ is in one of the routines among +statements+, or in
+      # none. A program made with no verbs keeps no lines (IR::Nodes::Program#verb_sites).
+      def light_named_in?(program, statements)
+        return false unless LightScenes.light_of(program)
+
+        routines = statements.filter_map { |node| node.name if node.kind == :func }
+        program.verb_sites.fetch(:spotlight, []).any? { |site| !site.routine || routines.include?(site.routine) }
       end
 
       # Every variable +program+ names, the framework's own included, in the order they first

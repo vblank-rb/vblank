@@ -2155,9 +2155,10 @@ module VBlank
         # timer's handler or a bend).
         VerbSite = ::Data.define(:routine, :line)
 
-        # The VerbSites of each of +verbs_written+, by verb, in the order they were written. It
-        # says where to look, for a check and its message, and is no part of what the program does,
-        # so it is not an operand: a program's dump and fingerprint are the same from any folder.
+        # The VerbSites of each of +verbs_written+ and of `spotlight`, by verb, in the order they
+        # were written. It says where to look, for a check and its message, and is no part of what
+        # the program does, so it is not an operand: a program's dump and fingerprint are the same
+        # from any folder.
         attr_writer :verb_sites
 
         def verb_sites = @verb_sites || {}
