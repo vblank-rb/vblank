@@ -2,6 +2,8 @@
 
 require "test_helper"
 require "first_pass_presses"
+require "pack_place_games"
+require "tmpdir"
 
 # A new game: `part :play` says that what the game declares from that line on is its play, and
 # `start_over :play` puts all of it back as it was declared, on the pass the new game starts.
@@ -947,6 +949,67 @@ class TestParts < Minitest::Test
     end, :a, :a, :b)
 
     assert_equal 0, viewer_numbers(run, :eye)[2]
+  end
+
+  # A viewer started from the data pack, spot and facing, declared in the scene that turns and
+  # moves it on A. B starts the game over.
+  private def game_with_a_pack_viewer_in_a_scene
+    Dir.mktmpdir do |folder|
+      from = PackPlaceGames.original(folder)
+      built do
+        pack = PackPlaceGames.room_pack(self, from)
+        screen :tiled, backdrop: :black
+        mode = :level
+        ahead_then = 0.0
+        scene :level do
+          eye = viewer :eye, at: pack[:start].as_numbers(at: 0, count: 3, width: :word, signed: true),
+                             facing: pack[:start].as_numbers(at: 12, count: 9, width: :word, signed: true)
+          if pressed(:a)
+            eye.turn :left, by: 90
+            eye.move :ahead, by: 1.0
+          end
+          if pressed(:b)
+            start_over :level
+            ahead_then = eye.spot[2]
+          end
+        end
+        game_loop { call mode }
+      end
+    end
+  end
+
+  # The same game with the viewer declared above the game loop, which is the answer for it.
+  private def game_with_a_pack_viewer_above_the_loop
+    Dir.mktmpdir do |folder|
+      from = PackPlaceGames.original(folder)
+      built do
+        pack = PackPlaceGames.room_pack(self, from)
+        screen :tiled, backdrop: :black
+        eye = viewer :eye, at: pack[:start].as_numbers(at: 0, count: 3, width: :word, signed: true),
+                           facing: pack[:start].as_numbers(at: 12, count: 9, width: :word, signed: true)
+        game_loop do
+          if pressed(:a)
+            eye.turn :left, by: 90
+            eye.move :ahead, by: 1.0
+          end
+        end
+      end
+    end
+  end
+
+  def test_a_viewer_from_the_pack_a_scene_declares_stays_where_the_game_moves_it
+    above = played(game_with_a_pack_viewer_above_the_loop, :a)
+    in_a_scene = played(game_with_a_pack_viewer_in_a_scene, :a)
+
+    assert_equal viewer_numbers(above, :eye), viewer_numbers(in_a_scene, :eye)
+  end
+
+  def test_start_over_puts_back_a_viewer_from_the_pack_a_scene_declares
+    fresh = played(game_with_a_pack_viewer_in_a_scene)
+    again = played(game_with_a_pack_viewer_in_a_scene, :a, :b)
+
+    assert_equal(-0.5, again[:ahead_then], "back on the pass that starts over")
+    assert_equal viewer_numbers(fresh, :eye), viewer_numbers(again, :eye)
   end
 
   private def refused(&block)

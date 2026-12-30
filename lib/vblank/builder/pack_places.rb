@@ -226,14 +226,18 @@ module VBlank
       end
 
       # The viewer +seen+'s spot and arrows set from the tables its +start+ (a ViewerStart) reads,
-      # where the viewer is declared. Its variables are fractions of sixteen bits, as the numbers are.
+      # once, at power-on, as written numbers are. Its variables are fractions of sixteen bits, as
+      # the numbers are.
+      #
+      # Must not be a line where the viewer is declared: a scene's body runs on every pass, and the
+      # viewer would go back to its start each time.
       def emit_viewer_start_from_pack(seen, start)
         [[start.at, seen.variables.first(3), :start_at], [start.facing, seen.variables.drop(3), :start_facing]].each do |handle, variables, part|
           next unless handle
 
           numbers = Messages::MadeNames.make(:viewer_part, viewer: seen.name, part: part)
           table(numbers, handle)
-          variables.each_with_index { |variable, k| record(Build.set(variable, Build.table_get(numbers, k))) }
+          variables.each_with_index { |variable, k| at_boot(Build.set(variable, Build.table_get(numbers, k))) }
         end
       end
     end
