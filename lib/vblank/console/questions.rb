@@ -225,7 +225,7 @@ module VBlank
         # The same steps copy a sprite's picture, which each lowering refuses in words of its own.
         when :copy_tiles, :copy_owed_tiles
           if node.copies_background_tiles?
-            words = "This game paints tiles while it runs (`changed`)"
+            words = "This game has tiles painted from a list (`tiles from:` an Array)"
             Question.new(verb: :tiles, words: words, can: nil, part: :painted_array)
           end
         when :set_tile_block

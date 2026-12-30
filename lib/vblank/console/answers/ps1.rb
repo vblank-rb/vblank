@@ -222,9 +222,8 @@ module VBlank
           # --- backgrounds and layers ---
           tiles: works(limits: [
             refused_part(:painted_array,
-                         "this build does not make a game that paints a picture from a list yet, so " \
-                         "a tile the game paints as it runs (`changed`) is refused. To fix this, make each picture " \
-                         "with `image`.", because: :not_made)
+                         "this build does not make a game that paints a picture from a list yet. To fix this, make " \
+                         "each picture with `image`.", because: :not_made)
           ]),
           background: works("with `first_color_solid: true`, a tile's place 0 shows the first colour of its list, as on the Game Boy Color. " \
                             "A sprite behind such a background is refused: this build does not make it yet, nor `cells_in_front: true` " \

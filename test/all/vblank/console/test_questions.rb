@@ -60,6 +60,24 @@ class TestQuestions < Minitest::Test
     refute_match(/\ba DOS,/, said)
   end
 
+  # A set painted from an Array is refused whole where it is, whether or not the game ever
+  # repaints it, so the words name what was written and no repainting.
+  def test_tiles_painted_from_an_array_and_never_repainted_are_refused_for_what_they_are
+    printed = StringIO.new
+    assert_raises(VBlank::BuildError) do
+      VBlank.build("STILL", consoles: %i[ps1], console: :ps1, out: StringIO.new, err: printed) do
+        screen :tiled, backdrop: :blue
+        colors :ink, %i[transparent white red]
+        tag = tiles :tag, from: Array.new(32, 0x22, width: :byte), count: 1, colors: :ink
+        background :front, tiles: :tag, map: [[1]]
+        game_loop {}
+      end
+    end
+
+    assert_match(/`tiles from:` an Array/, printed.string)
+    refute_match(/as it runs|while it runs|changed/, printed.string)
+  end
+
   private def consoles_whose_table_says_no
     VBlank::Console.kits.select { |kit| yield(kit.answers) }.map(&:name)
   end
