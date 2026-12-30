@@ -31,7 +31,7 @@ module VBlank
           TOPIC = :effects
 
           def detect(program)
-            return [] unless program.described_console.name == :gba
+            return [] unless program.described_console.fogs_with_listed_colors
 
             fogged = program.walk.find { |node| node.kind == :draw_place && node.fog } or return []
             fit = fit_of(program) or return []

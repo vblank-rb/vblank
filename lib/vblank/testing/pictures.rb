@@ -223,7 +223,7 @@ module VBlank
       # Advance does, where +program+ is one of its own (GBA::FaceFogShades).
       def advance_oracle(program)
         interpreter = IR::Backends::Reference.new
-        return interpreter unless program.described_console.name == :gba
+        return interpreter unless program.described_console.fogs_with_listed_colors
 
         IR::Backends::GBA::FaceFogShades.tell(interpreter, program)
       end
