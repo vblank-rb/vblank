@@ -70,6 +70,12 @@ module RubyPS1Emulator
     # How many records the probe patch has allocated and not freed, for a test to ask of a closed
     # console.
     RECORDS_HELD = 0x800E
+    # One byte: 1 takes the card out of the first slot, 2 says a card was just put in.
+    CARD_SLOT = 0x800F
+
+    # What the core keeps a save folder's card as, beside the program's name: the 128K of the card,
+    # as RetroArch keeps it for this core.
+    CARD_FILE_EXTENSION = ".srm"
 
     RAM_SIZE = 0x20_0000
     SCRATCHPAD_SIZE = 0x400
@@ -443,17 +449,33 @@ module RubyPS1Emulator
     # in memory and writes no file of it: a frontend that wants it kept reads it here.
     def memory_card = memory(MEMORY_CARD)
 
-    # The memory card in the first slot, written over from its start (for a console that starts from a
-    # card a frontend kept).
+    # The memory card in the first slot, written over from its start (for a console that starts from
+    # a card a frontend kept). It is what is on the card, not a new card put in: the program is not
+    # told, as it is by #put_memory_card_in.
     def memory_card=(bytes)
       size = @frontend.memory_size(MEMORY_CARD)
       @frontend.memory_write(MEMORY_CARD, 0, bytes.byteslice(0, size)) if size.positive?
+    end
+
+    # Takes the card out of the first slot: nothing answers there until one is put in.
+    def take_memory_card_out
+      @frontend.memory_write(CARD_SLOT, 0, "\x01".b)
+      self
+    end
+
+    # Puts a card in the first slot, holding +bytes+ (or what it held before), and tells the program
+    # it is a card just put in, as the card's own flag does.
+    def put_memory_card_in(bytes = nil)
+      self.memory_card = bytes if bytes
+      @frontend.memory_write(CARD_SLOT, 0, "\x02".b)
+      self
     end
 
     # Unloads the program, shuts the core and lets go of its library.
     def destroy
       return unless @shutdown
 
+      write_card_file
       ObjectSpace.undefine_finalizer(self)
       @shutdown.call
       @shutdown = nil
@@ -522,6 +544,25 @@ module RubyPS1Emulator
       File.symlink(File.expand_path(@opened.bios), File.join(@dir, BIOS_NAME)) if @opened.bios
       start_frontend(@opened.save_dir || @dir, settings)
       load_program(@opened.exe_path)
+      read_card_file
+    end
+
+    # A core made with a save folder starts with the card the folder keeps for this program, if any
+    # (CARD_FILE_EXTENSION), and leaves the card there when it is destroyed, if the program changed
+    # it. One made without keeps the card in memory alone.
+    def read_card_file
+      return unless @opened.save_dir
+
+      @card_file = File.join(@opened.save_dir, "#{File.basename(@opened.exe_path, '.*')}#{CARD_FILE_EXTENSION}")
+      self.memory_card = File.binread(@card_file) if File.file?(@card_file)
+      @card_at_power_on = memory_card
+    end
+
+    def write_card_file
+      return unless @card_file
+
+      card = memory_card
+      File.binwrite(@card_file, card) unless card == @card_at_power_on
     end
 
     # Opens a copy of the core of this Core's own and starts it, with the system folder (where a BIOS
@@ -541,10 +582,10 @@ module RubyPS1Emulator
     end
 
     def refuse_unpatched_core!
-      return if @frontend.memory_size(GPU_STATE).positive?
+      return if @frontend.memory_size(GPU_STATE).positive? && @frontend.memory_size(CARD_SLOT).positive?
 
       destroy
-      raise LoadError, "#{CoreLibrary.path} is a Beetle PSX core built without this gem's probe patch, so it " \
+      raise LoadError, "#{CoreLibrary.path} is a Beetle PSX core built without this gem's probe patch or with an older one, so it " \
                        "cannot hand over the console's memories. Build it with `rake compile_core` in " \
                        "ruby-ps1-emulator/."
     end
