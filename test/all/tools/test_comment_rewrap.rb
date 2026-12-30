@@ -103,6 +103,71 @@ class TestCommentRewrap < Minitest::Test
     assert_untouched("x = 1 # one two three four five six seven eight nine ten eleven twelve\n")
   end
 
+  # Rows that read as one paragraph to a reflow are left on their own lines: only the long line is
+  # broken, and what carries over is indented under it.
+  def test_breaks_only_the_long_line_of_a_block_that_is_not_filled_prose
+    long = "one two three four five six seven eight nine"
+    { # the lines before the long one, its mark, what of it fits on its line, and the lines after
+      "tag" => [["# @param name the name"], "@param width", "one two three four five", ["# @return the table"]],
+      "label" => [[], "GBA:", "one two three four five six seven", ["# Color: two", "# SNES: three"]],
+      "dash" => [[], "left -", "one two three four five six", ["# right - two", "# up - three"]],
+      "ragged" => [["# Short one."], "Then", "one two three four five six seven", ["# And a last short line."]],
+    }.each do |name, (before, mark, fits, after)|
+      source = [*before, "# #{mark} #{long}", *after].join("\n")
+      expected = [*before, "# #{mark} #{fits}", "#   #{long.delete_prefix("#{fits} ")}", *after].join("\n")
+
+      assert_equal "#{expected}\n", rewrap("#{source}\n"), name
+    end
+  end
+
+  def test_breaks_the_long_line_of_a_row_alone_however_full_the_others_are
+    source = "# GBA: one two three four five six\n# Color: one two three four five six seven eight nine\n"
+
+    assert_equal "# GBA: one two three four five six\n# Color: one two three four five six\n#   seven eight nine\n",
+                 rewrap(source)
+  end
+
+  def test_leaves_commented_out_code_and_samples
+    assert_untouched("# total = first_number + second_number + third_number\n# show(total)\n")
+    assert_untouched("# screen :tiled\n# background :level, tiles: :dungeon, map: the_dungeon_map\n")
+    assert_untouched("# sprites.each_with_index { |sprite, place| sprite.show(place) }\n")
+    assert_untouched("# call-seq:\n# fill_rect x, y, width, height, color and the rest of it\n")
+  end
+
+  # Each is ordinary prose that the hook would otherwise refuse and leave to be wrapped by hand.
+  def test_takes_prose_that_only_looks_like_something_else
+    long = (["word"] * 30).join(" ")
+    [
+      "# +places+ #{long}",
+      "# #each_row #{long}",
+      "# Pass [x, y] #{long}",
+      "# Pass `a`/`b c` #{long} and `d e`",
+      "# ## Why\n# #{long}",
+      "# ```\n# x\n# ```\n# #{long}",
+    ].each do |source|
+      wrapped = rewrap("#{source}\n", width: 100)
+
+      assert(wrapped.lines(chomp: true).all? { |line| line.length <= 100 }, wrapped)
+      assert_equal source.scan(/[^\s#]+/), wrapped.scan(/[^\s#]+/)
+    end
+  end
+
+  def test_never_starts_a_line_with_what_reads_as_a_list
+    words = (["word"] * 19).join(" ")
+    wrapped = rewrap("# #{words} abc - and then more\n", width: 100) # "abc" ends at the width
+
+    assert_equal "# #{words}\n# abc - and then more\n", wrapped
+  end
+
+  def test_leaves_fenced_code_labels_and_a_link_alone_on_its_line
+    long = (["word"] * 12).join(" ")
+
+    assert_untouched("# ```ruby\n# draw #{long}\n# ```\n")
+    assert_untouched("# https://example.com/#{"a" * 60}\n")
+    assert_untouched("#   #{long}\n")
+    assert_untouched("# | #{long} |\n")
+  end
+
   def test_rewrap_files_writes_only_changed_files
     Dir.mktmpdir do |dir|
       long = File.join(dir, "long.rb")
