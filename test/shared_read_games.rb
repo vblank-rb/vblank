@@ -70,15 +70,15 @@ module SharedReadGames
     game_loop { x += 0 }
   end
 
-  # A game the Game Boy Color's build refuses, unless the refusal is lifted.
-  PIXELATED = VBlank.game("SHAREDPIXELS", consoles: %i[gba gbc]) do
+  # A game the Color's checks refuse for what its hardware lacks, on a computer's build too,
+  # unless the refusal is lifted.
+  PULSING = VBlank.game("SHAREDPULSE", consoles: %i[gba gbc]) do
     SharedReadGames.mark(setting(:run, 'none'))
-    screen :bitmap
-    game_loop do
-      clear_screen :black
-      fill_rect 10, 10, 8, 8, :green
-      pixelate 4
-    end
+    screen :tiled
+    image(:dot, "#" => :white) { "########\n" * 8 }
+    dot = sprite :dot, at: [10, 10]
+    pulse dot, to: 1.5
+    game_loop {}
   end
 
   # Two games of one title, which are two games.

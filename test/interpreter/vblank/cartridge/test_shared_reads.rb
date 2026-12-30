@@ -148,7 +148,7 @@ class TestSharedReads < Minitest::Test
   # Runs the block with the override named +override+ in force in this Ractor.
   def self.under(override)
     case override
-    when :refusals_lifted then VBlank::Console::Answers.lifting_refusals([[:pixelate, nil]]) { yield }
+    when :refusals_lifted then VBlank::Console::Answers.lifting_refusals([[:pulse, nil]]) { yield }
     when :image_adapter then VBlank::Graphics::Image.with_adapter(Object.new) { yield }
     when :pack_folder then VBlank::Original::PackCache.with_default_folder("0") { yield }
     when :known_seed then VBlank::RubyCompiler::KnownSeed.with(folder: VBlank.root.join("build", "test", "seed").to_s) { yield }
@@ -249,15 +249,15 @@ class TestSharedReads < Minitest::Test
 
   def test_a_refusal_lifted_for_one_check_still_stops_the_next
     load_color_build
-    game = SharedReadGames::PIXELATED.with_settings(run: @run)
+    game = SharedReadGames::PULSING.with_settings(run: @run)
 
     said = in_ractor(game) do |each|
       TestSharedReads.under(:refusals_lifted) { each.checked_program(err: nil, console: :gbc) }
       TestSharedReads.stopped(each)
     end
-    assert_match(/pixelate/, said, "in the Ractor that lifted it")
+    assert_match(/pulse/, said, "in the Ractor that lifted it")
 
-    assert_match(/pixelate/, in_ractor(game) { |each| TestSharedReads.stopped(each) }, "in another Ractor")
+    assert_match(/pulse/, in_ractor(game) { |each| TestSharedReads.stopped(each) }, "in another Ractor")
   end
 
   # What the Color's checks say as they stop +game+, or nil where they let it pass.
