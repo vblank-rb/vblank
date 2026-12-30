@@ -81,6 +81,25 @@ module SoundBeforeTheEndGames
     b.program
   end
 
+  # A game that asks for a song on its first pass (+asked+ :before) or on the third, and halts on
+  # the third. `ticks` counts its passes.
+  private def halting_in_its_loop(asked)
+    b = Builder.new
+    b.instance_eval do
+      screen :bitmap
+      tune = songs(:music, [TUNE])
+      ticks = 0
+      game_loop do
+        ticks += 1
+        fill_rect ticks * 16, 8, 8, 8, :red
+        tune.play 0 if ticks == (asked == :before ? 1 : 3)
+        halt if ticks == 3
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
   private def ends_after(name, games = GAMES)
     driver, waits, asks, halts = games.fetch(name).values_at(:driver, :waits, :asks, :halts)
     waits ||= 0
@@ -135,6 +154,15 @@ class TestSoundBeforeTheEnd < Minitest::Test
 
       assert_equal 1, i[:ticks]
       assert_equal Color.resolve(:red), i.screen.pixel(10, 10)
+    end
+  end
+
+  # A game that halts in its loop is over too: it counts no more passes, and its song plays on.
+  %i[as_it_halts before].each do |asked|
+    define_method(:"test_a_game_that_halts_in_its_loop_with_a_song_asked_for_#{asked}_is_over") do
+      i = game_player.run(halting_in_its_loop(asked), frames: 8)
+
+      assert_equal 3, i[:ticks]
     end
   end
 

@@ -653,7 +653,7 @@ module VBlank
           # shown, from what the program logged (#sounds_of_playing_on).
           def finish_after_halt
             plays_on = IR::Tunes.plays_past_end?(@rom.built.source_program)
-            read = read_at_halt if plays_on
+            read_at_halt if plays_on
             (1..passes).last(Runtime::Frame::STEPS_KEPT).each { |pass| note_frames_took(pass) unless @frames_took.key?(pass) }
             frames = 0
             until shown_pass == Runtime::Frame::END_SHOWN || frames > LONGEST_PASS_FRAMES
@@ -664,7 +664,7 @@ module VBlank
             # its halting pass placed (Reference#place_pass_end_before_halt).
             @sprites = read_sprites
             @halted = true
-            sounds = plays_on ? sounds_of_playing_on(read) : sounds_of_halting_pass
+            sounds = plays_on ? sounds_of_playing_on : sounds_of_halting_pass
             record_moment(:end, read_variables, read_lists, picture_now(nil), sounds)
           end
 
@@ -681,20 +681,23 @@ module VBlank
             sounds - drop_entries_of_halting_pass(sounds)
           end
 
+          # How many entries the log held as the game reached its halt, for a run with no clock.
+          def logged_at_halt = read32(runtime_place(Runtime::Sound::LOGGED_AT_HALT))
+
           # How many entries of the log belong to the run of a game that plays on, once its end is
-          # shown: those made before it reached its halt (+read+, the count as it was found halted,
-          # where no clock says), and the game's own sounds of its last pass, which are queued
+          # shown: those made before it reached its halt (the clock's record, or the count the
+          # program kept there), and the game's own sounds of its last pass, which are queued
           # then and made as the program goes on. An entry is the program's own where it was made
           # outside every wake of the sound, so a queued sound the program never made is missing
           # from the count, and the interpreter has it. What the chip holds of those is kept too,
           # for a checked run to hold to the log (#end_chip_read).
-          def sounds_of_playing_on(read)
+          def sounds_of_playing_on
             return 0 unless sound?
 
             total = read32(runtime_place(Runtime::Sound::LOGGED))
             read_sound_entries(total)
             clock = @sound_clock || @frame_clock
-            halted = clock ? clock.arrivals.take_while { |arrival| arrival.kind != :halt }.count { |arrival| arrival.kind == :entry } : read
+            halted = clock ? clock.arrivals.take_while { |arrival| arrival.kind != :halt }.count { |arrival| arrival.kind == :entry } : logged_at_halt
             own = (halted...total).to_a - wake_entry_numbers(halted, total)
             @end_chip_read = EndChipRead.new(own: own.map { |number| @logged_entries[number] }, registers: @core.spu_registers) unless own.empty?
             drop_unheard_entries((halted...total).to_a - own)

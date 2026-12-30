@@ -1058,12 +1058,12 @@ module VBlank
               4.times { asm.load([:hli], :a) }
             end
 
-            # The end of a program with songs or sound effects and no game loop
-            # (IR::Tunes.plays_past_end?). The screen's interrupt only counts the frames of music
-            # owed. They are played, and what the game asked for is handed to the player, by the
-            # wait that ends a pass. So a program that is over makes that wait for ever: the first
-            # shows its last picture and starts what it asked for, on the frame a game loop's first
-            # wait would, and the rest play it on.
+            # The end of a program with songs or sound effects that can be over: one with no game
+            # loop, or one that says `halt` (IR::Tunes.plays_past_end?). The screen's interrupt only
+            # counts the frames of music owed. They are played, and what the game asked for is
+            # handed to the player, by the wait that ends a pass. So a program that is over makes
+            # that wait for ever: the first shows its last picture and starts what it asked for, on
+            # the frame a game loop's first wait would, and the rest play it on.
             #
             # It comes in past the count of passes and the game's timers. No pass ends here, and the
             # program's own code has stopped.

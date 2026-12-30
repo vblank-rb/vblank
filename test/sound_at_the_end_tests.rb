@@ -30,6 +30,8 @@ module SoundAtTheEnd
   FRAMES_HEARD = 90
   # The last frames of the run, by which the tune is long over.
   QUIET_FRAMES = 20
+  # The same for a game that halts in its loop, which asks for its song some passes in.
+  QUIET_FRAMES_PAST_HALT = 10
   # The loudest sample a frame may have and still be quiet: an emulator's speaker hums a little.
   HEARD_ABOVE = 400
   # The frames an emulator's speaker can click on as it is switched on, sound or none.
@@ -49,6 +51,11 @@ module SoundAtTheEnd
         assert_heard_as_in_a_loop(sound, :song_and_beep, 0, :end)
       end
     end
+    SOUNDS.product(%i[asked_as_it_halts already_playing]).each do |sound, song|
+      test.define_method(:"test_a_game_that_halts_in_its_loop_plays_its_song_#{song}_with_#{sound}") do
+        assert_heard_past_a_halt(sound, song)
+      end
+    end
     WRONG_TUNES.each_key do |fault|
       test.define_method(:"test_a_#{fault}_is_told_apart") { assert_told_apart(fault) }
     end
@@ -64,17 +71,54 @@ module SoundAtTheEnd
     assert_operator first_heard(heard[0]), :<, FRAMES_HEARD / 2, "the game with a loop is heard"
     assert_equal first_heard(heard[0]) - frames_before_the_game(looped), first_heard(heard[1]) - frames_before_the_game(ended),
                  "the frame the first note is heard on"
-    assert_sounds_alike([looped, ended], heard, asks)
+    if asks == :song_and_beep
+      assert_beep_beside_song_alike([looped, ended], heard)
+    else
+      assert_sounds_alike([looped, ended], heard)
+    end
     assert_operator heard[1].loudest_by_frame.last(QUIET_FRAMES).max, :<=, HEARD_ABOVE, "it is played once"
   end
 
   # Every note's start, end, loudness, pitch and tone alike in what the two builds put out
   # (Diagnostics::SoundMatch), lined up no further apart than a note's start may be.
-  private def assert_sounds_alike(programs, readers, _asks)
+  private def assert_sounds_alike(programs, readers)
     match = VBlank::Diagnostics::SoundMatch.compare(*programs.zip(readers).map { |program, reader| recording(program, reader) },
                                                     max_lag_seconds: VBlank::Diagnostics::SoundMatch::ONSET_APART_SECONDS)
     assert match.match?, match.report
   end
+
+  # A game that says `halt` in its loop, held to the same game that goes on: the song plays on,
+  # whether it is asked for in the pass that halts or before it.
+  private def assert_heard_past_a_halt(sound, song)
+    going, halted = [false, true].map { |halts| program_halting_in_loop(sound, song, halts: halts) }
+    heard = [going, halted].map { |program| listened(program) }
+
+    assert_operator first_heard(heard[0]), :<, FRAMES_HEARD / 2, "the game that goes on is heard"
+    assert_equal first_heard(heard[0]) - frames_before_the_game(going), first_heard(heard[1]) - frames_before_the_game(halted),
+                 "the frame the first note is heard on"
+    assert_sounds_alike([going, halted], heard)
+    assert_operator heard[1].loudest_by_frame.last(QUIET_FRAMES_PAST_HALT).max, :<=, HEARD_ABOVE, "it is played once"
+  end
+
+  private def program_halting_in_loop(sound, song, halts:)
+    VBlank.build("ATTHEEND", console: console, out: StringIO.new, err: StringIO.new) do
+      screen :bitmap
+      case sound
+      when :sound_driver then sound_driver
+      when :legacy_sound then legacy_sound
+      end
+      asked = songs(:music, [SoundAtTheEnd::TUNE])
+      passes = 0
+      game_loop do
+        passes += 1
+        asked.play 0 if passes == (song == :already_playing ? 1 : 4)
+        halt if halts && passes == 4
+      end
+    end
+  end
+
+  # A console whose two builds sum two voices apart by a hair says so here.
+  private def assert_beep_beside_song_alike(programs, readers) = assert_sounds_alike(programs, readers)
 
   private def assert_told_apart(fault)
     assert_raises(Minitest::Assertion, "#{fault} is heard as the right tune is") do

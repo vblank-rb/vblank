@@ -17,6 +17,20 @@ class TestSoundAtTheEndOnTheGenesis < Minitest::Test
 
   private def console = :genesis
 
+  private def checked_run = Genesis::CheckedRun
+
+  # Every chip read the run holds the cartridge to, told wrong where the game is over.
+  private def cartridge_misreading_at_the_end
+    Class.new(Genesis::CheckedRun) do
+      private
+
+      define_method(:chips_now) do
+        psg, fm = super()
+        state == Genesis::Runtime::Frame::HALTED ? [psg.map { |value| value ^ 1 }, fm] : [psg, fm]
+      end
+    end
+  end
+
   # Forgets what waits in the queue of requests as soon as the game is over.
   private def cartridge_dropping_queue
     Class.new(Genesis::CheckedRun) do

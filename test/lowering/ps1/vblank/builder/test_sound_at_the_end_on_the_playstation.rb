@@ -22,6 +22,23 @@ class TestSoundAtTheEndOnThePlayStation < Minitest::Test
 
   private def console = :ps1
 
+  private def checked_run = PS1::CheckedRun
+
+  # The last chip reads the run holds the program to, told wrong.
+  private def cartridge_misreading_at_the_end
+    Class.new(PS1::CheckedRun) do
+      define_method(:spu_reads) do
+        *earlier, (logged, registers) = super()
+        earlier + [[logged, registers.transform_values { |value| value ^ 1 }]]
+      end
+
+      define_method(:end_chip_read) do
+        read = super()
+        read&.with(registers: read.registers.transform_values { |value| value ^ 1 })
+      end
+    end
+  end
+
   # Forgets what waits in the queue of requests as soon as the game is over.
   private def cartridge_dropping_queue
     Class.new(PS1::CheckedRun) do

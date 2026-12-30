@@ -53,12 +53,13 @@ module VBlank
                       sprites_over_picture: false, scene_tiles: false, counted: false, glides: false, recorded_sides: false,
                       second_pad: false, tap_plugs: 0, bends: false, effect_clock_step: nil, effect_tempo_step: nil,
                       effect_tempo_now: false, fm: false, exact_loop: false, takes_voices: false, falls: false, part_loops: false, short_notes: false, part_exact: false, note_ends: false, wakes: nil,
-                      blank_ticks: false, calls: false, chip_voices: 0, chip_borrows: false)
+                      blank_ticks: false, calls: false, chip_voices: 0, chip_borrows: false, plays_on: false)
             Frame.reserve(memory, counted: counted, second_pad: second_pad, tap_plugs: tap_plugs)
             Picture.reserve(memory, picture: picture, colors: colors, sprites: sprites_over_picture, scene_tiles: scene_tiles, bends: bends)
             if sound
               Sound.reserve(memory, falls: falls, exact_loop: exact_loop || part_exact, blank_ticks: blank_ticks,
                                     falls_on_wakes: !wakes.nil? && !Wakes.fall_count(wakes).nil?)
+              Sound.reserve_halt_count(memory) if plays_on
             end
             Wakes.reserve_held(memory) if blank_ticks
             Recordings.reserve(memory, glides: glides, sides: recorded_sides) if samples

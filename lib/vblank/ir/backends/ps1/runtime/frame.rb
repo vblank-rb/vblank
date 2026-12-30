@@ -671,6 +671,10 @@ module VBlank
             # is drawn.
             def emit_stopping(asm, at, tiles, shown_by, sound, crosses, plays_on)
               asm.label("rt_halt")
+              if plays_on && sound
+                asm.lw(:t0, at.call(Sound::LOGGED), :gp)
+                asm.sw(:t0, at.call(Sound::LOGGED_AT_HALT), :gp)
+              end
               if tiles
                 asm.jal("rt_tiles_draw")
                 asm.li(:t0, 1)
@@ -708,12 +712,13 @@ module VBlank
               asm.b("rt_stop_with_state") { asm.li(:t0, WENT_WRONG) }
             end
 
-            # The end of a program with songs or sound effects and no game loop
-            # (IR::Tunes.plays_past_end?). The sound chip hears what the game asked for only at the
-            # wait that ends a pass, and a song moves on only at a blank the game has said it is
-            # ready for. So a program that is over goes on waiting for blanks for ever, and does the
-            # sound's work of each: the first shows its last picture and starts what it asked for,
-            # on the frame a game loop's first wait would, and the rest play it on.
+            # The end of a program with songs or sound effects that can be over: one with no game
+            # loop, or one that says `halt` (IR::Tunes.plays_past_end?). The sound chip hears what
+            # the game asked for only at the wait that ends a pass, and a song moves on only at a
+            # blank the game has said it is ready for. So a program that is over goes on waiting for
+            # blanks for ever, and does the sound's work of each: the first shows its last picture
+            # and starts what it asked for, on the frame a game loop's first wait would, and the
+            # rest play it on.
             #
             # This is the part of #emit_wait that waits and moves the sound on, and no more of it.
             # The rest counts a pass, runs the game's timers and trades a painted screen's two

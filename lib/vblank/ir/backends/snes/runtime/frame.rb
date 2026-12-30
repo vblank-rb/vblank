@@ -1171,13 +1171,13 @@ module VBlank
               asm.sta(at.call(SHOWN, 2))
             end
 
-            # The end of a program with songs or sound effects and no game loop
-            # (IR::Tunes.plays_past_end?). The sound unit is a small computer of its own that plays
-            # on by itself, but it hears what the game asked for only as the wait that ends a pass
-            # hands it over, and a song played by the game's own processor moves on only there. So
-            # a program that is over makes that wait for ever: the first shows its last picture and
-            # starts what it asked for, on the frame a game loop's first wait would, and the rest
-            # play it on.
+            # The end of a program with songs or sound effects that can be over: one with no game
+            # loop, or one that says `halt` (IR::Tunes.plays_past_end?). The sound unit is a small
+            # computer of its own that plays on by itself, but it hears what the game asked for only
+            # as the wait that ends a pass hands it over, and a song played by the game's own
+            # processor moves on only there. So a program that is over makes that wait for ever: the
+            # first shows its last picture and starts what it asked for, on the frame a game loop's
+            # first wait would, and the rest play it on.
             #
             # It comes in past the count of passes and the game's timers. No pass ends here, and the
             # program's own code has stopped.

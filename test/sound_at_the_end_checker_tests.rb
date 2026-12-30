@@ -30,6 +30,14 @@ module SoundAtTheEndChecker
   # A sound driver's wakes go on after the program is over, and the game's own sound of its last
   # line waits for the end of its pass: a right cartridge ends with both, and is accepted.
   def self.included(test)
+    %i[halt_in_loop].product([false, true]).each do |game, driver|
+      with = driver ? "_on_a_sound_driver" : ""
+      test.define_method(:"test_a_sound_missing_from_a_#{game}#{with}_is_refused") { assert_missing_sound_refused(game, driver: driver) }
+      test.define_method(:"test_a_chip_wrong_at_the_end_of_a_#{game}#{with}_is_refused") do
+        assert_chip_read_wrong_at_the_end_refused(game, driver: driver)
+      end
+    end
+
     [[:effect, 1], [:song, 2]].product(%i[noise beep]).each do |(asks, waits), last|
       test.define_method(:"test_a_#{last}_after_#{waits}_waits_beside_#{asks == :song ? "a_song" : "an_effect"}_is_accepted") do
         run = game_player.run(own_sound_last(asks, waits, last), frames: 8)
@@ -67,6 +75,52 @@ module SoundAtTheEndChecker
     failure = assert_raises(Disagreement) { cartridge_dropping_queue.new.run(for_console(program), frames: 8) }
 
     assert_includes failure.message, "sound log"
+  end
+
+  # +game+ on the cartridge and in the interpreter, or without its last sound for +without_last+.
+  private def playing_on(game, driver:, without_last: false)
+    b = VBlank::Builder.new
+    b.instance_eval do
+      screen :bitmap
+      sound_driver interrupts_per_second: 100 if driver
+      define_sound :ping, frequency: 1500
+      tune = songs(:music, [TUNE])
+      passes = 0
+      game_loop do
+        passes += 1
+        tune.play 0 if passes == 1
+        beep :ping if passes == 3 && !without_last
+        halt if passes == 3
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  private def assert_missing_sound_refused(game, driver:)
+    cartridge = other_cartridge(for_console(playing_on(game, driver: driver, without_last: true)))
+    failure = assert_raises(Disagreement, game.to_s) { cartridge.run(for_console(playing_on(game, driver: driver)), frames: 8) }
+
+    assert_includes failure.message, "sound log"
+  end
+
+  private def assert_chip_read_wrong_at_the_end_refused(game, driver:)
+    failure = assert_raises(Disagreement, game.to_s) do
+      cartridge_misreading_at_the_end.new.run(for_console(playing_on(game, driver: driver)), frames: 8)
+    end
+
+    assert_includes failure.message, "the sound chip"
+  end
+
+  # A checked run that plays the cartridge of +other+ whatever program it is given.
+  private def other_cartridge(other)
+    Class.new(checked_run) do
+      define_method(:build) do |program|
+        super(other)
+        @built_for = program
+        @rom
+      end
+    end.new
   end
 
   private def assert_unwritten_register_refused(driver:)

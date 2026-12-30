@@ -67,7 +67,7 @@ module VBlank
                       over_picture: false, camera: false, pixelates: false, counted: false, pads: 1, timer: false,
                       effects_at_once: nil,
                       counts_shape_frames: false, stamps_calls: false,
-                      keeps_step: false, place_loop: false)
+                      keeps_step: false, place_loop: false, plays_on: false)
             Faces.reserve(memory) if faces
             Faces.reserve_fog(memory) if fogged
             PlaceLoop.reserve(memory, fog: fogged) if place_loop
@@ -78,6 +78,7 @@ module VBlank
             Tiles.reserve_sprites(memory) if over_picture
             Colors.reserve(memory) if colors
             Sound.reserve(memory) if sound
+            Sound.reserve_halt_count(memory) if sound && plays_on
             if sound
               SoundClock.reserve(memory, timer: timer, stamps_calls: stamps_calls, keeps_step: keeps_step,
                                          counts_shape_frames: counts_shape_frames)

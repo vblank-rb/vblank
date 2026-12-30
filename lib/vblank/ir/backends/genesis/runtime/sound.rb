@@ -79,6 +79,9 @@ module VBlank
             # music of the frames it took played, by the pass's number less its multiples of STEPS_KEPT:
             # the pass's number's low word, so a reader can tell the slot is this pass's, then the count.
             LOGGED_BY_PASS = "rt sound logged by pass"
+            # The count as a game that plays on reached its halt: what the run's end holds, since
+            # the log goes on growing while it plays on.
+            LOGGED_AT_HALT = "rt sound logged at halt"
             LOGGED_SLOT_BYTES = 4
             TICKS_LEFT = "rt sound ticks left" # Frames still to move the music on by, where a wait ends
             # In a game whose sound the blank interrupt moves on while a pass runs long
@@ -118,6 +121,9 @@ module VBlank
             # #emit_tick). Reserved only where nothing else shares the chips with the 68000: no recordings, and no
             # driver timer (whose wakes already keep time, Wakes).
             def blank_ticks?(memory) = memory.reserved?(TICKED_IN_BLANK)
+
+            # For a game that plays on once it is over (Lowering::Sound.plays_past_end?).
+            def reserve_halt_count(memory) = memory.reserve(LOGGED_AT_HALT, 2)
 
             def reserve(memory, falls: false, exact_loop: false, blank_ticks: false, falls_on_wakes: false)
               [ON, LOGGED, TICKS_LEFT].each { |name| memory.reserve(name, 2) }
@@ -683,6 +689,12 @@ module VBlank
                 asm.rts
                 asm.label(label)
               end
+              # A game that is over plays on through the same waits and counts no pass, so what was
+              # kept for its last pass stands.
+              if memory.reserved?(LOGGED_AT_HALT)
+                asm.tst(:w, at.call(Frame::STATE))
+                asm.branch(:ne, "rt_pass_logged_stopped")
+              end
               asm.jsr(asm.abs_l("rt_recordings_kept_for_pass")) if samples
               asm.jsr(asm.abs_l("rt_chip_kept_for_pass")) if ChipSounds.reserved?(memory)
               asm.move(:l, at.call(Frame::PASSES), asm.d(0))
@@ -691,6 +703,7 @@ module VBlank
               asm.lea(asm.abs_l(memory[LOGGED_BY_PASS]), asm.a(0))
               asm.move(:w, at.call(LOGGED), asm.idx(0, 2, 0, :w))
               asm.move(:w, at.call(Frame::PASSES, 2), asm.idx(0, 0, 0, :w))
+              asm.label("rt_pass_logged_stopped")
               asm.rts
             end
           end

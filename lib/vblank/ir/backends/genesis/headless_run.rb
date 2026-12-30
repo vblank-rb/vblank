@@ -1291,12 +1291,13 @@ module VBlank
           end
 
           # How many entries of the log belong to the run of a game that plays on, once its end is
-          # shown: those made before it reached its halt (+read+, the count as it was found halted,
-          # where no clock says), and the game's own sounds of its last pass, which are queued
-          # then and made as the program goes on. An entry is the program's own where it was made
-          # outside every wake and frame of the sound, so a queued sound the program never made is
-          # missing from the count, and the interpreter has it. What the chips hold of those is
-          # kept too, for a checked run to hold to the log (#end_chip_read).
+          # shown: those made before it reached its halt (the clock's record, or the count the
+          # program kept there), and the game's own sounds of its last pass, which are queued then
+          # and made as the program goes on. An entry is the program's own where it was made outside
+          # every wake and frame of the sound, so a queued sound the program never made is missing
+          # from the count, and the interpreter has it. What the chips hold of those is kept too,
+          # for a checked run to hold to the log (#end_chip_read). +read+, the count as the game was
+          # found halted, is the answer itself where the Z80 plays the sound or there is none.
           def sounds_of_playing_on(read)
             return read if z80_plays? || !sound?
 
@@ -1304,13 +1305,16 @@ module VBlank
             total = half(runtime_place(Runtime::Sound::LOGGED))
             read_sound_entries(total)
             clock = @sound_clock || @frame_clock
-            halted = clock ? clock.arrivals.take_while { |arrival| arrival.kind != :halt }.count { |arrival| arrival.kind == :entry } : read
+            halted = clock ? clock.arrivals.take_while { |arrival| arrival.kind != :halt }.count { |arrival| arrival.kind == :entry } : logged_at_halt
             own = clock ? own_entry_numbers_after_halt(halted, total, clock.arrivals) : []
             @end_chip_read = EndChipRead.new(own: own.map { |number| @logged_entries[number] }, chips: chips_now) unless own.empty?
             drop_unheard_entries((halted...total).to_a - own)
             drop_entries_of_halting_pass(halted, wakes_until: halted)
             @logged_entries.size
           end
+
+          # How many entries the log held as the game reached its halt, for a run with no clock.
+          def logged_at_halt = half(runtime_place(Runtime::Sound::LOGGED_AT_HALT))
 
           # The entries from +halted+ up to +total+ that the program made itself, not a wake of the
           # sound driver's timer, and with no driver those made before the sound next moved on.

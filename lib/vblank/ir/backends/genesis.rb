@@ -286,6 +286,7 @@ module VBlank
           chip_plays = IR::ChipSounds.of(program, Console::GENESIS)
           chip_voices = chip_plays&.channels&.size || 0
           Runtime.reserve(memory, picture: picture, colors: colors, sprites_over_picture: over, sound: sound, songs: songs, counted: counted,
+                                  plays_on: IR::Tunes.plays_past_end?(program),
                                   music_follows_level: follows_level,
                                   effects: effects, holds_music: Lowering::Sound.holds_music?(program),
                                   wobbles: Music.wobbles?(program), steps_shapes: Music.steps_shapes?(program),

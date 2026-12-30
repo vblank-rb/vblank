@@ -933,6 +933,9 @@ module VBlank
             # FAULT). With +plays_on+ a game that is over goes on to #emit_playing_on instead.
             def emit_stopping(asm, at, memory, samples: false, plays_on: false)
               asm.label("rt_halt")
+              if plays_on && memory.reserved?(Sound::LOGGED_AT_HALT)
+                asm.move(:w, at.call(Sound::LOGGED), at.call(Sound::LOGGED_AT_HALT))
+              end
               asm.moveq(HALTED, asm.d(0))
               asm.label("rt_stop_with_state")
               asm.move(:w, asm.d(0), at.call(STATE))
@@ -968,12 +971,12 @@ module VBlank
               asm.bra("rt_fault")
             end
 
-            # The end of a program with songs or sound effects and no game loop
-            # (IR::Tunes.plays_past_end?). The sound chips hold a note until they are told of the
-            # next, and the wait that ends a pass is what tells them, and what starts the clock of a
-            # sound driver that keeps its own. So a program that is over makes that wait for ever:
-            # the first shows its last picture and starts what it asked for, on the frame a game
-            # loop's first wait would, and the rest play it on.
+            # The end of a program with songs or sound effects that can be over: one with no game
+            # loop, or one that says `halt` (IR::Tunes.plays_past_end?). The sound chips hold a note
+            # until they are told of the next, and the wait that ends a pass is what tells them, and
+            # what starts the clock of a sound driver that keeps its own. So a program that is over
+            # makes that wait for ever: the first shows its last picture and starts what it asked
+            # for, on the frame a game loop's first wait would, and the rest play it on.
             #
             # It comes in past the count of passes and the game's timers. No pass ends here, and the
             # program's own code has stopped. What it asked for last is taken from the queue first

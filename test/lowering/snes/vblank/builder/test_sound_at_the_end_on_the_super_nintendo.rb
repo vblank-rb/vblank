@@ -16,9 +16,7 @@ class TestSoundAtTheEndOnTheSuperNintendo < Minitest::Test
   # the sound unit takes each from the console at its own moment (each voice alone is the same
   # sound). The sum of the two waves then differs in tone by that much alone, so here each voice
   # is held to itself.
-  private def assert_sounds_alike(programs, readers, asks)
-    return super unless asks == :song_and_beep
-
+  private def assert_beep_beside_song_alike(programs, readers)
     listen = VBlank.playthrough("listen") { wait frames: SoundAtTheEnd::FRAMES_HEARD }
     sounded = readers.first.channels.count do |voice|
       compared = VBlank::Playthroughs::HeardComparison.play(listen, *programs, hearing: [[voice], [voice]])

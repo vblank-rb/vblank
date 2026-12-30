@@ -50,6 +50,9 @@ module VBlank
             # pass's number less its multiples of STEPS_KEPT: the pass's number's low half, so a reader can
             # tell the slot is this pass's, then the count's.
             LOGGED_BY_PASS = "rt sound logged by pass"
+            # The count as a game that plays on reached its halt: what the run's end holds, since
+            # the log goes on growing while it plays on.
+            LOGGED_AT_HALT = "rt sound logged at halt"
             LOGGED_SLOT_BYTES = 4
 
             # The envelope every game voice is given (Beetle PSX, spu.c SPU_CacheEnvelope and
@@ -100,6 +103,9 @@ module VBlank
               second -= 0x10000 if second >= 0x8000
               [ROUTINES.fetch(command), [first, second]]
             end
+
+            # For a game that plays on once it is over (Lowering::Sound.plays_past_end?).
+            def reserve_halt_count(memory) = memory.reserve(LOGGED_AT_HALT, 4)
 
             def reserve(memory)
               [ON, LOGGED, TICKS_LEFT, KEYS_ON, KEYS_OFF].each { |name| memory.reserve(name, 4) }

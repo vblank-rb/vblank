@@ -74,16 +74,17 @@ module VBlank
 
             def emit(asm, memory, songs:, samples:, effects:, level_from: nil, timer: nil)
               at = ->(name) { Runtime.at(memory, name) }
+              plays_on = memory.reserved?(Sound::LOGGED_AT_HALT)
               emit_stubs(asm, songs, effects, memory.reserved?(Music::TUNE_HELD))
               if timer
                 DriverTimer.emit(asm, memory, timer, songs: songs, effects: effects, level_from: level_from)
                 emit_timer_blank(asm, at)
-                emit_timer_frame(asm, at, samples)
+                emit_timer_frame(asm, at, samples, plays_on: plays_on)
               else
                 emit_send(asm, at)
                 emit_apply(asm, at, level_from)
                 emit_blank(asm, at)
-                emit_frame(asm, at, samples)
+                emit_frame(asm, at, samples, plays_on: plays_on)
               end
               emit_play_here(asm, at, songs, effects) unless timer
               emit_unbroken(asm, samples)
@@ -314,7 +315,7 @@ module VBlank
             # pass the interrupt did not serve, the last of them with what the pass asked for
             # applied first; then, kept for the pass, how many entries the sound log holds, with the
             # pass's number.
-            def emit_frame(asm, at, samples)
+            def emit_frame(asm, at, samples, plays_on:)
               wake = -> { asm.jal("rt_sound_wake") }
               asm.label("rt_sound_frame")
               Music.enter(asm)
@@ -332,7 +333,7 @@ module VBlank
               asm.label("rt_sound_frame_last")
               asm.jal("rt_sound_apply")
               wake.call
-              emit_pass_kept(asm, at, samples)
+              emit_pass_kept(asm, at, samples, plays_on: plays_on)
               asm.sw(:zero, at.call(DONE), :gp)
               asm.li(:t0, 1)
               asm.sw(:t0, at.call(STARTED), :gp)
@@ -342,7 +343,13 @@ module VBlank
 
             # What is kept for the pass whose end is served: how many entries the sound log holds,
             # with the pass's number.
-            def emit_pass_kept(asm, at, samples)
+            def emit_pass_kept(asm, at, samples, plays_on:)
+              # A game that is over plays on through the same waits and counts no pass, so what was
+              # kept for its last pass stands.
+              if plays_on
+                asm.lw(:t0, at.call(Frame::STATE), :gp)
+                asm.bne(:t0, :zero, "rt_pass_kept_stopped")
+              end
               asm.jal("rt_recordings_kept_for_pass") if samples
               asm.lw(:t0, at.call(Frame::PASSES), :gp)
               asm.andi(:t1, :t0, Frame::STEPS_KEPT - 1)
@@ -351,6 +358,7 @@ module VBlank
               asm.lw(:t2, at.call(Sound::LOGGED), :gp)
               asm.sh(:t2, at.call(Sound::LOGGED_BY_PASS) + 2, :t1)
               asm.sh(:t0, at.call(Sound::LOGGED_BY_PASS), :t1)
+              asm.label("rt_pass_kept_stopped") if plays_on # a label costs an instruction here
             end
 
             # rt_sound_blank for a game on a timer, from the blank's interrupt and the timer's: each
@@ -406,7 +414,7 @@ module VBlank
             # frames before each blank played ahead of it. What the pass asked for is given its
             # moment, the blank that ended the pass, and the wakes after that blank come once the
             # pass's sound log is kept.
-            def emit_timer_frame(asm, at, samples)
+            def emit_timer_frame(asm, at, samples, plays_on:)
               asm.label("rt_sound_frame")
               Music.enter(asm, %i[s0])
               asm.label("rt_sound_frame_earlier")
@@ -449,7 +457,7 @@ module VBlank
               # interrupt does.
               emit_wake_on_blank(asm, at)
               asm.jal("rt_sound_wake")
-              emit_pass_kept(asm, at, samples)
+              emit_pass_kept(asm, at, samples, plays_on: plays_on)
               asm.jal("rt_timer_song_kept")
               asm.sw(:zero, at.call(DONE), :gp)
               asm.li(:t0, 1)
