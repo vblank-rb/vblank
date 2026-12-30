@@ -77,16 +77,17 @@ module VBlank
       # how a reader of a running game turns the number a player keeps back into the song's name.
       def declared_songs(program) = program.walk.select { |node| node.kind == :song }.uniq(&:name)
 
-      # Whether +program+ can be over with its sound still to be heard: it has songs or sound
-      # effects (each effect is declared as a song) and it can end, having no game loop to keep it
-      # going or saying `halt` somewhere. A console whose player is worked by the wait at the end of
-      # a pass must go on working it then.
       # Whether +program+ makes any sound at all. A console spends nothing on sound in one that does
       # not.
       def sounds?(program) = program.walk.any? { |node| node.category == :sound }
 
-      def plays_past_end?(program)
-        return false if declared_songs(program).empty?
+      # Whether +program+ can be over with its sound still to be heard: it has songs or sound
+      # effects (each effect is declared as a song) and it can end, having no game loop to keep it
+      # going or saying `halt` somewhere. A console whose player is worked by the wait at the end of
+      # a pass must go on working it then. +also_kinds+ are a console's other statements whose sound
+      # only that wait goes on to stop.
+      def plays_past_end?(program, also_kinds: [])
+        return false if declared_songs(program).empty? && program.walk.none? { |node| also_kinds.include?(node.kind) }
 
         program.walk.none? { |node| node.kind == :loop } || program.walk.any? { |node| node.kind == :halt }
       end

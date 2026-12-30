@@ -51,6 +51,9 @@ module SoundAtTheEnd
         assert_heard_as_in_a_loop(sound, :song_and_beep, 0, :end)
       end
     end
+    SOUNDS.product(%i[lone_beep lone_noise]).each do |sound, asks|
+      test.define_method(:"test_a_#{asks}_at_the_end_stops_with_#{sound}") { assert_stops_as_in_a_loop(sound, asks) }
+    end
     SOUNDS.product(%i[asked_as_it_halts already_playing]).each do |sound, song|
       test.define_method(:"test_a_game_that_halts_in_its_loop_plays_its_song_#{song}_with_#{sound}") do
         assert_heard_past_a_halt(sound, song)
@@ -85,6 +88,17 @@ module SoundAtTheEnd
     match = VBlank::Diagnostics::SoundMatch.compare(*programs.zip(readers).map { |program, reader| recording(program, reader) },
                                                     max_lag_seconds: VBlank::Diagnostics::SoundMatch::ONSET_APART_SECONDS)
     assert match.match?, match.report
+  end
+
+  # A beep or a noise with no song beside it, on the last line: it is heard, and it stops as it
+  # does in the game with a loop.
+  private def assert_stops_as_in_a_loop(sound, asks)
+    programs = %i[loop end].map { |ending| program_asking(sound, asks, 0, ending, TUNE) }
+    heard = programs.map { |program| listened(program) }
+
+    assert_operator first_heard(heard[0]), :<, FRAMES_HEARD / 2, "the game with a loop is heard"
+    assert_sounds_alike(programs, heard)
+    assert_operator heard[1].loudest_by_frame.last(QUIET_FRAMES).max, :<=, HEARD_ABOVE, "it stops"
   end
 
   # A game that says `halt` in its loop, held to the same game that goes on: the song plays on,
@@ -152,11 +166,16 @@ module SoundAtTheEnd
       when :sound_driver then sound_driver
       when :legacy_sound then legacy_sound
       end
-      define_sound :ping, frequency: 1500, decay: :fast if asks == :song_and_beep
-      asked = asks == :effect ? sound_effects(:sfx, { hit: tune }) : songs(:music, [tune])
-      waits.times { wait_vblank }
-      asked.play(asks == :effect ? :hit : 0)
-      beep :ping if asks == :song_and_beep
+      define_sound :ping, frequency: 1500, decay: :fast if %i[song_and_beep lone_beep].include?(asks)
+      case asks
+      when :lone_beep then beep :ping
+      when :lone_noise then noise :hit
+      else
+        asked = asks == :effect ? sound_effects(:sfx, { hit: tune }) : songs(:music, [tune])
+        waits.times { wait_vblank }
+        asked.play(asks == :effect ? :hit : 0)
+        beep :ping if asks == :song_and_beep
+      end
       halt if ending == :halt
       game_loop {} if ending == :loop
     end

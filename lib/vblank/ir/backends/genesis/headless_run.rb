@@ -1263,7 +1263,7 @@ module VBlank
           # halted is the end of the run (#read_at_halt), and its sounds are counted once the end is
           # shown, from what the program logged (#sounds_of_playing_on).
           def finish_after_halt
-            plays_on = IR::Tunes.plays_past_end?(@rom.built.source_program)
+            plays_on = Lowering::Sound.plays_past_end?(@rom.built.source_program)
             read = read_at_halt if plays_on
             (1..passes).last(Runtime::Frame::STEPS_KEPT).each { |pass| note_frames_took(pass) unless @frames_took.key?(pass) }
             frames = 0

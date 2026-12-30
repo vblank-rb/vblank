@@ -65,6 +65,11 @@ module VBlank
             # Whether +program+ makes any sound.
             def self.sounds?(program) = program.walk.any? { |node| STATEMENT_KINDS.include?(node.kind) }
 
+            # Whether +program+'s sound goes on once it is over (IR::Tunes.plays_past_end?). A beep
+            # or a noise counts with a song here: the chip sounds its note until the wait at the end
+            # of a pass stops it.
+            def self.plays_past_end?(program) = IR::Tunes.plays_past_end?(program, also_kinds: %i[beep noise])
+
             # Whether +program+ plays songs, and so carries their player (Runtime::Music).
             def self.songs?(program)
               program.walk.any? { |node| %i[song play_song stop_music hold_music play_from_list play_sound_effect].include?(node.kind) }

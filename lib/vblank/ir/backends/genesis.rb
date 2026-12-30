@@ -286,7 +286,7 @@ module VBlank
           chip_plays = IR::ChipSounds.of(program, Console::GENESIS)
           chip_voices = chip_plays&.channels&.size || 0
           Runtime.reserve(memory, picture: picture, colors: colors, sprites_over_picture: over, sound: sound, songs: songs, counted: counted,
-                                  plays_on: IR::Tunes.plays_past_end?(program),
+                                  plays_on: Lowering::Sound.plays_past_end?(program),
                                   music_follows_level: follows_level,
                                   effects: effects, holds_music: Lowering::Sound.holds_music?(program),
                                   wobbles: Music.wobbles?(program), steps_shapes: Music.steps_shapes?(program),
@@ -342,7 +342,7 @@ module VBlank
                                              count_at: (lowering.variables.fetch(IR::Frames::COUNT) if counted),
                                              saves: SaveLayout.named_by?(program), list_moves: SaveListMoves.moved_in?(program),
                                              six_buttons: Runtime::Frame.reads_six_buttons?(program),
-                                             plays_on: IR::Tunes.plays_past_end?(program),
+                                             plays_on: Lowering::Sound.plays_past_end?(program),
                                              tick_handlers: program.walk.any? { |node| node.kind == :on_timer },
                                              packs_lists: lowering.packs_lists?, narrow_song_notes: (lowering.narrow_song_notes? if songs))
           z80_songs = Runtime::ClockDriver.wanted? && Runtime::ClockDriver.reads_rom? && songs ? [lowering.z80_song_section] : []

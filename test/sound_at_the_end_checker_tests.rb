@@ -30,7 +30,7 @@ module SoundAtTheEndChecker
   # A sound driver's wakes go on after the program is over, and the game's own sound of its last
   # line waits for the end of its pass: a right cartridge ends with both, and is accepted.
   def self.included(test)
-    %i[halt_in_loop].product([false, true]).each do |game, driver|
+    %i[halt_in_loop lone_beep lone_noise].product([false, true]).each do |game, driver|
       with = driver ? "_on_a_sound_driver" : ""
       test.define_method(:"test_a_sound_missing_from_a_#{game}#{with}_is_refused") { assert_missing_sound_refused(game, driver: driver) }
       test.define_method(:"test_a_chip_wrong_at_the_end_of_a_#{game}#{with}_is_refused") do
@@ -77,20 +77,30 @@ module SoundAtTheEndChecker
     assert_includes failure.message, "sound log"
   end
 
-  # +game+ on the cartridge and in the interpreter, or without its last sound for +without_last+.
+  # +game+ is one that halts in its loop, or one whose only sounds are a beep and a noise on its
+  # last lines. It is built whole, or without its last sound for +without_last+.
   private def playing_on(game, driver:, without_last: false)
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
       sound_driver interrupts_per_second: 100 if driver
       define_sound :ping, frequency: 1500
-      tune = songs(:music, [TUNE])
-      passes = 0
-      game_loop do
-        passes += 1
-        tune.play 0 if passes == 1
-        beep :ping if passes == 3 && !without_last
-        halt if passes == 3
+      case game
+      when :halt_in_loop
+        tune = songs(:music, [TUNE])
+        passes = 0
+        game_loop do
+          passes += 1
+          tune.play 0 if passes == 1
+          beep :ping if passes == 3 && !without_last
+          halt if passes == 3
+        end
+      when :lone_beep
+        noise :hit
+        beep :ping unless without_last
+      when :lone_noise
+        beep :ping
+        noise :hit unless without_last
       end
     end
     b.finalize_program

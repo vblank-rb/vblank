@@ -173,7 +173,7 @@ module VBlank
           place_faces = PlaceFaces.new(program)
           fogged = program.walk.any? { |node| node.kind == :fill_face && node.fog }
           Runtime.reserve(memory, faces: program.walk.any? { |node| node.kind == :fill_face }, fogged: fogged, sound: sound, counted: counted,
-                                  plays_on: IR::Tunes.plays_past_end?(program),
+                                  plays_on: Lowering::Sound.plays_past_end?(program),
                                   songs: songs, follows_level: follows_level, effects: effects, timer: !timer.nil?,
                                   effects_at_once: timer&.effects_at_once,
                                   stamps_calls: !timer.nil? && Lowering::Sound.asks_at_call?(program),
@@ -205,7 +205,7 @@ module VBlank
                                              sound: sound, songs: songs, effects: effects,
                                              timer: timer, effects_cut_notes: IR::Tunes.effects_cut_notes?(program),
                                              music_level_at: (lowering.variables[IR::Tunes::LEVEL] if follows_level), samples: samples,
-                                             plays_on: IR::Tunes.plays_past_end?(program),
+                                             plays_on: Lowering::Sound.plays_past_end?(program),
                                              tiled: lowering.tiled_screen, colors: colors,
                                              channel_fades: PaletteWalk.channel_fades?(program),
                                              collides: lowering.collides?, by_number: by_number, over_picture: over_picture,
