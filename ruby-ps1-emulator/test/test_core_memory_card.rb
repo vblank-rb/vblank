@@ -63,7 +63,10 @@ class TestCoreMemoryCard < Minitest::Test
     with_console do |core|
       core.take_memory_card_out
 
-      assert_equal [SILENT] * (READ.size - 1), ask(core, READ).drop(1) # the first is heard before any device is picked
+      # psx-spx gives the first byte of an answer no value. This console reads nought for the first
+      # byte after power-on, card in or not, since it receives only once the program has read the
+      # data register.
+      assert_equal [SILENT] * (READ.size - 1), ask(core, READ).drop(1)
       assert_equal [0x41, 0x5A], ask(core, PAD)[1, 2]
     end
   end
@@ -87,6 +90,25 @@ class TestCoreMemoryCard < Minitest::Test
       core.put_memory_card_in
 
       assert_equal [SILENT] * (READ.size - 1), CardAskingProgram.answers(core, READ.size).drop(1)
+      assert_equal NEW_CARD, ask(core, READ)[1]
+    end
+  end
+
+  def test_a_card_swapped_in_the_middle_of_a_command_is_silent_for_the_rest_of_it
+    with_console do |core|
+      CardAskingProgram.start(core, READ, pause: CardAskingProgram::LONG_PAUSE)
+      frames = 0
+      until core.ram_read32(CardAskingProgram::GOT_AT + 8) == 0x5A
+        core.run_frame
+        assert_operator frames += 1, :<, 60, "the card did not answer"
+      end
+      core.take_memory_card_out
+      core.put_memory_card_in("\xAA".b * (128 * 1024))
+      refute_equal 0, core.ram_read32(CardAskingProgram::COUNT_AT), "the command is still under way"
+      got = CardAskingProgram.answers(core, READ.size)
+
+      assert_equal [NEW_CARD, 0x5A], got[1, 2]
+      assert_equal [SILENT] * (READ.size - 3), got.drop(3)
       assert_equal NEW_CARD, ask(core, READ)[1]
     end
   end
