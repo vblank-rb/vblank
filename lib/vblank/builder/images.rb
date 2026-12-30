@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "did_you_mean" # DidYouMean::SpellChecker, which finds the option a mistyped name is close to
+
 module VBlank
   class Builder
     # Pictures and colours
@@ -56,19 +58,52 @@ module VBlank
       # real color is 0x0000..0x7FFF, so this can never collide with one.
       TRANSPARENT_PIXEL = 0x8000  # :nodoc:
 
-      # The kinds of picture `image` checks for options it does not know: what an error calls each
-      # one, and the options the code that makes it reads. Each kind has a list of its own, since an
-      # option of one kind can be a mistake in another. The kinds made from a set of tiles or from
-      # the data pack check their own options (SpriteTiles, PackPoses, DataPacks).
+      # A kind of picture that `image` makes: what an error calls it, the options the code that
+      # makes it reads, and the words an error about an option adds after the list of them. Where
+      # +note_for+ names an option, the words are added only for a mistyped name close to it.
+      PictureKind = Data.define(:words, :options, :note, :note_for) do  # :nodoc:
+        def initialize(words:, options:, note: "", note_for: nil) = super
+      end
+
+      # Every kind of picture, each with a list of its own, since an option of one kind can be a
+      # mistake in another. SpriteTiles, PackPoses and DataPacks make some of them and check them
+      # here too.
       PICTURE_KINDS = Ractor.make_shareable({  # :nodoc:
-                                              painted: ["a picture the game paints", %i[from width height colors console_format]],
-                                              art: ["a picture drawn in text", %i[colors]],
-                                              pieces: ["a picture given pieces:", %i[pieces colors size]],
-                                              shading: ["a picture given shading:", %i[shading places width height]],
-                                              places: ["a picture given places:", %i[places colors width height first_color_solid]],
-                                              file: ["a picture from an image file", %i[from width height transparent colors]],
-                                              data: ["a picture given data:", %i[data width height transparent colors]]
-                                            })
+        painted: PictureKind.new(words: "a picture the game paints", options: %i[from width height colors console_format]),
+        art: PictureKind.new(words: "a picture drawn in text", options: %i[colors],
+                             note: ', and a color for each character, like "#" => :cyan'),
+        pieces: PictureKind.new(words: "a picture given pieces:", options: %i[pieces colors size],
+                                note: ". To take the pieces from a set of sprite_tiles, give tiles_from: and no colors:",
+                                note_for: :tiles_from),
+        shading: PictureKind.new(words: "a picture given shading:", options: %i[shading places width height]),
+        places: PictureKind.new(words: "a picture given places:",
+                                options: %i[places colors width height first_color_solid],
+                                note: ". To light the picture with a shading, give shading: instead of colors:",
+                                note_for: :shading),
+        file: PictureKind.new(words: "a picture from an image file", options: %i[from width height transparent colors]),
+        data: PictureKind.new(words: "a picture given data:", options: %i[data width height transparent colors]),
+        tile_pose: PictureKind.new(words: "a pose of a set of sprite_tiles", options: %i[tiles_from pieces],
+                                   note: ". Its pixels and colors are the set's"),
+        tile_pose_of_frame: PictureKind.new(words: "a pose of a set with a frame of the data pack",
+                                            options: %i[tiles_from frame first_tile origin size]),
+        pack_pose: PictureKind.new(words: "a frame from the data pack",
+                                   options: %i[tiles frame origin colors size bank banks]),
+        pack_pixels: PictureKind.new(words: "a picture from a slot of pixels",
+                                     options: %i[width height colors places see_through]),
+        start_file: PictureKind.new(words: "a picture read from the pack as the game starts",
+                                    options: %i[colors places width height first_color_solid],
+                                    note: ". To give it other options, build the game all-in-one")
+      })
+
+      # The options that give a picture its pixels. A String that names one is a mistake that is
+      # put right by the colon, in a picture of any kind.
+      PIXEL_OPTIONS = %i[data from places pieces shading tiles_from frame].freeze  # :nodoc:
+
+      # The pairs of PIXEL_OPTIONS that one picture takes. Any other two are refused.
+      PIXEL_OPTION_PAIRS = Ractor.make_shareable([%i[places shading], %i[pieces tiles_from], %i[frame tiles_from]])  # :nodoc:
+
+      # The options whose default is false, so that false is the same as leaving one out.
+      OPTIONS_OFF_BY_DEFAULT = %i[transparent first_color_solid console_format].freeze  # :nodoc:
 
       # Defines a picture, and gives it a name for `blit`, `sprite` and the other verbs to draw
       # it by.
@@ -160,6 +195,12 @@ module VBlank
       #++
       def image(name, opts = {}, &block)
         solid = refuse_bad_image_first_color_solid!(name, opts)
+        set_left_nil = opts.key?(:tiles_from) && opts[:tiles_from].nil?
+        opts = options_given(opts)
+        return refuse_tile_pose_without_set!(name, opts) if set_left_nil && !block && needs_tile_set?(opts)
+
+        refuse_false_pixel_option!(name, opts)
+        refuse_from_beside_data!(name, opts)
         # A picture the game paints itself, kept in a list of its own (see TileRuns).
         return define_picture_run(name, opts) if opts[:from].is_a?(DSL::List) || opts[:from].is_a?(Array)
 
@@ -167,14 +208,31 @@ module VBlank
         name
       end
 
+      # +opts+ without the options that are as if left out: one given as nil, or as false where the
+      # picture does without it anyway (OPTIONS_OFF_BY_DEFAULT). A String key is kept, since it is
+      # a character of art drawn in text or a mistake (#refuse_unknown_picture_options!).
+      private def options_given(opts)
+        opts.reject do |key, value|
+          key.is_a?(Symbol) && (value.nil? || (value == false && OPTIONS_OFF_BY_DEFAULT.include?(key)))
+        end
+      end
+
       # #image for every picture but one the game paints.
       private def declare_image(name, opts, solid, &block)
         # A pose drawn from tiles of a set the game loads (see SpriteTiles).
         return define_tile_pose(name, opts) if opts.key?(:tiles_from)
         # A pose that is one of the original's own frames, from the data pack (see PackPoses).
-        return define_pack_pose(name, opts) if opts.key?(:frame)
+        # first_tile: is for a frame on a set of tiles, so without tiles: nothing here has pixels.
+        return define_pack_pose(name, opts) if opts.key?(:frame) && (opts.key?(:tiles) || !opts.key?(:first_tile))
         # A picture of up to 256 colours from a slot of pixels of the data pack (DataPacks).
         return define_picture_of_pack_pixels(name, opts) if opts[:places].is_a?(DSL::PackSlot) && opts[:places].shape == :pixels
+
+        # Asked before a pack left out is read, since a pose or a picture with no pixels can name
+        # a slot of colors too.
+        kind = picture_kind(opts, block)
+        return refuse_pack_pose_options!(name, opts) if kind == :pack_pose
+
+        refuse_picture_without_pixels!(name, opts) if kind == :data && !opts.key?(:data)
 
         # Kept so a font can cut the picture by its tiles (PictureFonts#declare_strip_piece).
         @pack_picture_options[name] = opts if opts[:places].is_a?(DSL::PackSlot) && opts[:places].one_tile?
@@ -187,7 +245,6 @@ module VBlank
         places_from_pack = opts[:places].is_a?(DSL::PackSlot)
         opts = opts_with_pack_slots_read(name, opts)
         one_source_of_pixels!(name, opts, block)
-        kind = picture_kind(opts, block)
         # colors: beside shading: has an error of its own (#define_shaded_image).
         refuse_unknown_picture_options!(name, kind, kind == :shading ? opts.except(:colors) : opts)
         # A list given by name keeps its name with the picture (IR::Assets::Image#colors_name).
@@ -218,42 +275,137 @@ module VBlank
       end
 
       # Which of PICTURE_KINDS a picture is, from what gives its pixels. The one the game paints is
-      # told apart before this (#image). A picture that nothing gives pixels is taken for one of
+      # told apart before this (#image). A pose from the pack that lacks its `frame:` is still
+      # one, by the options only such a pose takes. A picture that nothing else claims is one of
       # `data:`.
       private def picture_kind(opts, block)
         return :art if block
         return :pieces if opts[:pieces]
         return :shading if opts.key?(:shading)
         return :places if opts[:places]
+        return :file if opts[:from]
 
-        opts[:from] ? :file : :data
+        pose = !opts.key?(:data) && !opts.key?(:first_tile) &&
+               opts.keys.any? { |key| %w[tiles origin bank banks].include?(key.to_s) }
+        pose ? :pack_pose : :data
+      end
+
+      # Whether +opts+, of a picture whose `tiles_from:` was written as nil, leave it with no way
+      # to its pixels but a set of tiles. A border is a whole picture, so never one of a set.
+      private def needs_tile_set?(opts)
+        !@reading_picture_aside && !opts.keys.intersect?(%i[data from places shading colors tiles])
+      end
+
+      private def refuse_tile_pose_without_set!(name, opts)
+        refuse_unknown_picture_options!(name, opts.key?(:first_tile) ? :tile_pose_of_frame : :tile_pose, opts)
+        rest = if opts.key?(:first_tile)
+                 "frame: pack[:frames].frame(0, layout: FRAME), first_tile: 0x40, origin: [8, 16]"
+               else
+                 "pieces: [[0, 0, 0]]"
+               end
+        raise ArgumentError, "image :#{name} takes its tiles from a set of sprite_tiles, and has no tiles_from:. To " \
+                             "fix this, name the set, like `image :#{name}, tiles_from: :ball_tiles, #{rest}`."
       end
 
       # Refuses an option that a picture of +kind+ (PICTURE_KINDS) does not take, which would else
-      # be ignored and the picture drawn wrong. Only a Symbol key is an option: a String is a
-      # character of the map of art drawn in text. An option given as nil is left out.
-      private def refuse_unknown_picture_options!(name, kind, opts)
-        kind_words, known = PICTURE_KINDS.fetch(kind)
-        unknown = opts.compact.keys.grep(Symbol) - known
+      # be ignored and the picture drawn wrong. In art drawn in text a String key of one character
+      # is in its map; every other String is a mistake. The options left out are gone already
+      # (#options_given). +example+ shows the call, where the list of options is not enough.
+      private def refuse_unknown_picture_options!(name, kind, opts, example: nil)
+        picture = PICTURE_KINDS.fetch(kind)
+        unknown = opts.keys.reject do |key|
+          picture.options.include?(key) || (kind == :art && key.is_a?(String) && key.length == 1)
+        end
         return if unknown.empty?
 
-        # A border is a picture with no name of the game's (#border).
-        verb = @reading_picture_aside ? "border" : "image :#{name}"
-        # The mistyped option can be the one that gives the pixels.
-        if kind == :data && opts[:data].nil?
-          no_pixels = "Nothing gives the picture its pixels. To give them, use data:, from:, places: or pieces:, or " \
-                      "draw the picture in text. "
+        raise ArgumentError, "image :#{name} was given #{option_names(unknown)}. #{picture.words.capitalize} does " \
+                             "not take #{unknown.one? ? 'that option' : 'those options'}. It takes " \
+                             "#{options_taken_words(picture, unknown, opts)}. " \
+                             "#{option_fix_words(unknown, picture.options, opts)}#{" For example, #{example}." if example}"
+      end
+
+      # Nothing gives the picture its pixels, so no list of the options one kind takes can help,
+      # and an option that another such kind takes (size:, of a picture of pieces) is not at fault.
+      private def refuse_picture_without_pixels!(name, opts)
+        takes = PICTURE_KINDS.values_at(:painted, :art, :pieces, :shading, :places, :file, :data).flat_map(&:options)
+        unknown = opts.keys - PICTURE_KINDS.fetch(:data).options
+        of_no_kind = unknown - takes - PIXEL_OPTIONS
+        named = of_no_kind.empty? ? unknown - PIXEL_OPTIONS : of_no_kind
+        start = named.empty? ? "image :#{name} has no pixels." : "image :#{name} was given #{option_names(named)}."
+        if named.any? && strings_of_options?(named, PIXEL_OPTIONS)
+          raise ArgumentError, "#{start} #{option_fix_words(named, PIXEL_OPTIONS, opts)}"
         end
-        *others, last = known.map { |option| "#{option}:" }
+
+        # A border is a whole picture, so it cannot be a pose of a set of tiles.
+        ways = "data:, from:, places:, pieces:#{@reading_picture_aside ? ' or frame:' : ', tiles_from: or frame:'}"
+        raise ArgumentError, "#{start}#{' Nothing gives the picture its pixels.' if named.any?} To give them, " \
+                             "use #{ways}, or draw the picture in text."
+      end
+
+      # Options as the author wrote them: a Symbol key as `name:`, a String key in its quotes.
+      private def option_names(keys) = keys.map { |key| key.is_a?(Symbol) ? "#{key}:" : key.inspect }.join(", ")
+
+      private def options_taken_words(picture, unknown, opts)
+        *others, last = picture.options.map { |option| "#{option}:" }
         takes = others.empty? ? last : "#{others.join(', ')} and #{last}"
-        takes += ", and a color for each character, like \"#\" => :cyan" if kind == :art
-        which, fix = if unknown.one?
-                       ["that option", "correct the name of the option, or remove it"]
-                     else
-                       ["those options", "correct the names of the options, or remove them"]
-                     end
-        raise ArgumentError, "#{verb} was given #{unknown.map { |option| "#{option}:" }.join(', ')}. #{no_pixels}" \
-                             "#{kind_words.capitalize} does not take #{which}. It takes #{takes}. To fix this, #{fix}."
+        # A picture told first_color_solid: true takes no shading.
+        return "#{takes}#{picture.note}" if picture.note_for.nil?
+
+        slip = unknown.any? { |key| close_to_option?(key, picture.note_for) }
+        slip && note_usable?(picture.note_for, opts) ? "#{takes}#{picture.note}" : takes
+      end
+
+      # Whether the option a note names can be taken here: a picture told first_color_solid: true
+      # takes no shading, and a border is no pose of a set of tiles.
+      private def note_usable?(option, opts)
+        option == :tiles_from ? !@reading_picture_aside : !opts[:first_color_solid]
+      end
+
+      # Whether +key+ is +option+, or a slip in typing it.
+      private def close_to_option?(key, option)
+        key.to_s == option.to_s || DidYouMean::SpellChecker.new(dictionary: [option.to_s]).correct(key.to_s).any?
+      end
+
+      private def strings_of_options?(keys, options) = keys.all? { |key| key.is_a?(String) && options.include?(key.to_sym) }
+
+      private def option_fix_words(unknown, known, opts)
+        if strings_of_options?(unknown, known | PIXEL_OPTIONS)
+          # With the colon, one that cannot go beside the others would only be refused again.
+          return "To fix this, remove #{option_names(unknown)}." if unknown.any? { |key| cannot_join?(key.to_sym, opts) }
+
+          return "To fix this, write #{option_names(unknown.map(&:to_sym))} and not #{option_names(unknown)}."
+        end
+
+        fix = if unknown.one?
+                "To fix this, correct the name of the option, or remove it."
+              else
+                "To fix this, correct the names of the options, or remove them."
+              end
+        return fix if unknown.grep(String).empty?
+
+        "A String key is only for the characters of a picture drawn in text. #{fix}"
+      end
+
+      private def cannot_join?(option, opts)
+        return false unless PIXEL_OPTIONS.include?(option)
+
+        (PIXEL_OPTIONS & opts.keys).any? do |given|
+          !PIXEL_OPTION_PAIRS.include?([option, given]) && !PIXEL_OPTION_PAIRS.include?([given, option])
+        end
+      end
+
+      private def refuse_false_pixel_option!(name, opts)
+        option = PIXEL_OPTIONS.find { |pixel_option| opts[pixel_option] == false } or return
+
+        raise ArgumentError, "image :#{name} was given #{option}: false. To fix this, give #{option}: a value, " \
+                             "or leave it out."
+      end
+
+      private def refuse_from_beside_data!(name, opts)
+        return unless opts[:from] && opts.key?(:data)
+
+        raise ArgumentError, "image :#{name} was given both from: and data:. A picture is drawn from one of " \
+                             "them. To fix this, remove one of the two."
       end
 
       # `data:` given as rows of pixels, an Array of Arrays, as code that draws a picture makes
@@ -368,7 +520,8 @@ module VBlank
         end
 
         @border_said = true
-        node = read_picture_aside { image(:__border, opts, &block) }
+        refuse_border_of_no_whole_picture!(opts)
+        node = read_border_picture { image(:__border, opts, &block) }
         whole = @console.whole_screen_size
         Graphics::Border.refuse_unusable!(width: node.width, height: node.height, pixels: node.pixels,
                                           transparent: node.transparent, whole: whole)
@@ -377,6 +530,28 @@ module VBlank
         @program.border = node.pixels
         @program.border_size = [node.width, node.height]
         nil
+      end
+
+      private def refuse_border_of_no_whole_picture!(opts)
+        if opts[:from].is_a?(Array) || opts[:from].is_a?(DSL::List)
+          raise ArgumentError, "border was given from: an Array. That is a picture the game paints, and a border " \
+                               "does not change. To fix this, give from: an image file, or give data:, or draw the " \
+                               "border in text."
+        end
+        return if opts[:tiles_from].nil?
+
+        raise ArgumentError, "border was given tiles_from:. That makes a pose of a set of sprite_tiles, and a border " \
+                             "is a whole picture. To fix this, give from: an image file, or give data:, or draw the " \
+                             "border in text."
+      end
+
+      # A border is a picture with no name of the game's, so an error about it says `border`.
+      private def read_border_picture(&block)
+        read_picture_aside(&block)
+      rescue ArgumentError => error
+        # `image :__border, from: ...` in an example is written `border from: ...`.
+        message = error.message.gsub("`image :__border, ", "`border ").gsub(/(?:image )?:__border\b/, "border")
+        raise error.exception(message), cause: error.cause
       end
 
       # Draws a picture, made with `image`, at a place on the screen.

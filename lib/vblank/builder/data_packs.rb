@@ -331,7 +331,10 @@ module VBlank
       # drawn from one list and two from different slots from two, as they are when the lists hold
       # what the slots hold.
       def define_picture_from_start_file(name, opts)
-        refuse_picture_with_other_options!(name, opts)
+        # The build knows nothing of a slot's bytes, so it can take no option that depends on them.
+        refuse_unknown_picture_options!(name, :start_file, opts,
+                                         example: "`image :#{name}, width: 8, height: 8, colors: pack[:palette], " \
+                                                  "places: pack[:walls].tile(0)`")
         colors = opts[:colors]
         places = opts[:places]
         width = opts[:width]
@@ -392,11 +395,10 @@ module VBlank
       # `colors: :writes` names a list declared with `colors` instead. Such a list is see-through at
       # place 0, so the picture must say `see_through: 0`, and it is built as a picture given its
       # places, which another list swaps by place (`draw_with`).
-      PIXELS_PICTURE_OPTIONS = %i[width height colors places see_through].freeze  # :nodoc:
       MOST_PIXEL_PLACES = 256  # :nodoc:
 
       def define_picture_of_pack_pixels(name, opts)
-        refuse_pixels_picture_options!(name, opts)
+        refuse_unknown_picture_options!(name, :pack_pixels, opts)
         places = opts[:places]
         width = opts[:width]
         height = opts[:height]
@@ -482,15 +484,6 @@ module VBlank
         pack_colors_read_at_start(slot)
       end
 
-      def refuse_pixels_picture_options!(name, opts)
-        others = opts.keys - PIXELS_PICTURE_OPTIONS
-        return if others.empty?
-
-        raise ArgumentError, "image :#{name} takes its pixels from a slot of pixels. It was given " \
-                             "#{others.map(&:inspect).join(', ')}, which such a picture does not take. It takes width:, " \
-                             "height:, colors:, places: and see_through:. To fix this, leave the others out."
-      end
-
       def refuse_pixels_not_its_size!(name, width, height, places)
         return if width * height == places.count
 
@@ -570,19 +563,6 @@ module VBlank
         piece
       end
 
-      # With the pack left out, a picture reads from the pack only as a slot of colours or tiles of
-      # places, or both, and nothing else: the build knows nothing else of it that does not depend on
-      # the bytes.
-      def refuse_picture_with_other_options!(name, opts)
-        others = opts.keys - %i[colors places width height first_color_solid]
-        return if others.empty?
-
-        raise ArgumentError, "image :#{name} reads a slot of the data pack, and this build reads its pack as the game " \
-                             "starts. Such a picture takes colors:, places:, width:, height: and first_color_solid:, and nothing else, " \
-                             "but it was given #{others.map(&:inspect).join(', ')}: " \
-                             "`image :#{name}, width: 8, height: 8, colors: pack[:palette], places: pack[:walls].tile(0)`. " \
-                             "Or build the game all-in-one."
-      end
       # The name of the list of colours a picture read from the pack is drawn from: the colour
       # slot's, written so no list a game declares (`colors :sea`) can have it.
       def pack_colors_name(handle) = :"data pack slot :#{handle.layout.name}#{" bank from #{handle.first_color}" if handle.bank?}"

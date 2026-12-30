@@ -141,14 +141,11 @@ module VBlank
                                "sprite_tiles has that name. Declare the set first with " \
                                "`sprite_tiles :#{set_name}, count: ..., colors: ...`."
         end
-        return define_tile_pose_of_frame(name, set_name, set, opts) if opts.key?(:frame)
-
-        extra = opts.keys - %i[tiles_from pieces]
-        unless extra.empty?
-          raise ArgumentError, "image :#{name} gets its tiles from :#{set_name}, so its pixels and its colours are " \
-                               "the set's. It was also given #{extra.map { |key| "#{key}:" }.join(', ')}. Give " \
-                               "tiles_from: and pieces: alone."
+        if opts.key?(:frame) || opts.key?(:first_tile) || opts.key?(:origin)
+          return define_tile_pose_of_frame(name, set_name, set, opts)
         end
+
+        refuse_unknown_picture_options!(name, :tile_pose, opts)
         pieces = opts[:pieces]
         refuse_bad_tile_pose_pieces!(name, set_name, set[:count], pieces)
         record_tile_pose(name, set_name, set, pieces, tile_pose_reach(pieces))
@@ -169,8 +166,6 @@ module VBlank
         record(node)
         name
       end
-
-      TILE_POSE_OF_FRAME_OPTIONS = %i[tiles_from frame first_tile origin size].freeze  # :nodoc:
 
       # `image :spin0, tiles_from: :ball_tiles, frame: pack[:frames].frame(at, layout: frame),
       # first_tile: 0x40, origin: [8, 16]`: a pose of the set whose pieces are one of the original's
@@ -227,12 +222,12 @@ module VBlank
       end
 
       def refuse_tile_pose_of_frame_options!(name, set_name, opts)
-        others = opts.keys - TILE_POSE_OF_FRAME_OPTIONS
-        unless others.empty? && opts[:frame].is_a?(DSL::PackFrame)
-          raise ArgumentError, "image :#{name} gets its tiles from :#{set_name} and its pieces from a frame of the data " \
-                               "pack. It takes tiles_from:, frame:, first_tile:, origin: and size:, like `image :#{name}, " \
-                               "tiles_from: :#{set_name}, frame: pack[:frames].frame(0, layout: FRAME), first_tile: 0x40, " \
-                               "origin: [8, 16]`."
+        example = "`image :#{name}, tiles_from: :#{set_name}, frame: pack[:frames].frame(0, layout: FRAME), " \
+                  "first_tile: 0x40, origin: [8, 16]`"
+        refuse_unknown_picture_options!(name, :tile_pose_of_frame, opts, example: example)
+        unless opts[:frame].is_a?(DSL::PackFrame)
+          raise ArgumentError, "image :#{name} gets its tiles from :#{set_name} and its pieces from a frame of the " \
+                               "data pack. It needs frame:, a frame of the pack. For example, #{example}."
         end
         return if opts[:first_tile].is_a?(Integer) && !opts[:first_tile].negative?
 

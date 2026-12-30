@@ -507,15 +507,20 @@ module VBlank
         end
       end
 
-      POSE_FROM_PACK_OPTIONS = %i[tiles frame origin colors size bank banks].freeze  # :nodoc:
-
       def refuse_pack_pose_options!(name, opts)
-        others = opts.keys - POSE_FROM_PACK_OPTIONS
-        return if others.empty? && opts[:frame].is_a?(DSL::PackFrame) && opts[:colors]
+        example = "`image :#{name}, tiles: pack[:sprites], frame: pack[:frames].frame(0, layout: FRAME), " \
+                  "origin: [16, 16], colors: :hero, size: [32, 32]`"
+        refuse_unknown_picture_options!(name, :pack_pose, opts, example: example)
+        missing = %i[frame colors].reject { |option| opts[option] }
+        return if missing.empty? && opts[:frame].is_a?(DSL::PackFrame)
 
-        raise ArgumentError, "image :#{name} reads a frame from the data pack. It takes tiles:, frame:, origin:, " \
-                             "colors: and size:, like `image :#{name}, tiles: pack[:sprites], frame: " \
-                             "pack[:frames].frame(0, layout: FRAME), origin: [16, 16], colors: :hero, size: [32, 32]`."
+        wrong = if missing.empty?
+                  "To fix this, give frame: a frame of the pack"
+                else
+                  "It has no #{missing.map { |option| "#{option}:" }.join(' and no ')}. To fix this, add " \
+                    "#{missing.one? ? 'it' : 'them'}"
+                end
+        raise ArgumentError, "image :#{name} reads a frame from the data pack. #{wrong}. For example, #{example}."
       end
 
       def refuse_pose_without_size!(name)
@@ -524,7 +529,6 @@ module VBlank
                              "[width, height], the size of the picture, like `size: [32, 32]`. Give every pose of one " \
                              "sprite the same size, large enough for the largest."
       end
-
 
       # The origin need not be inside the picture. A frame whose pieces all sit below the object's
       # place (the Minish Cap's anvil stars sit a row under theirs) puts the place above the

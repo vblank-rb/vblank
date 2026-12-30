@@ -251,6 +251,31 @@ class TestDataPacks < Minitest::Test
   # computer: built here only, never played, so on every run.
   READS_PACK_AT_START = VBlank::Cartridge::Options.new(for_computer: true, pack_at_start: true)
 
+  # The colors slot is read as the game starts, and a pose that lacks its frame is still a pose.
+  def test_a_pose_missing_its_frame_is_asked_for_it_in_a_game_that_reads_its_pack_at_start
+    { { frame: nil } => "It has no frame:", { frme: 1 } => "was given frme:. A frame from the data pack" }.each do |options, words|
+      Dir.mktmpdir do |folder|
+        builder = Builder.new(options: READS_PACK_AT_START)
+        pack = made_up_pack(builder, folder)
+        refused = assert_raises(ArgumentError) do
+          builder.image(:pose, tiles: pack[:walls], origin: [8, 8], colors: pack[:palette], size: [16, 8], **options)
+        end
+
+        assert_includes refused.message, words
+      end
+    end
+  end
+
+  def test_colors_from_the_pack_with_nothing_to_give_pixels_are_refused_at_start_too
+    Dir.mktmpdir do |folder|
+      builder = Builder.new(options: READS_PACK_AT_START)
+      pack = made_up_pack(builder, folder)
+      refused = assert_raises(ArgumentError) { builder.image(:wall, width: 8, height: 8, colors: pack[:palette]) }
+
+      assert_includes refused.message, "image :wall has no pixels."
+    end
+  end
+
   # What the build works out from a picture's pixels is not known for a picture read from the pack as
   # the game starts, so a picture takes colors:, places:, width: and height: from it and nothing else.
   def test_a_picture_read_from_the_pack_as_the_game_starts_is_refused_any_other_option
@@ -261,7 +286,7 @@ class TestDataPacks < Minitest::Test
         builder.image(:wall, width: 8, height: 8, colors: pack[:palette], places: pack[:walls].tile(0), shading: :fade)
       end
 
-      assert_match ":shading", refused.message
+      assert_match "was given shading:", refused.message
       assert_match "all-in-one", refused.message
     end
   end
