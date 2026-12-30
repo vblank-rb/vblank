@@ -944,10 +944,6 @@ module VBlank
         list(IR::PlaceDrawing.name_of(shape.name, :codes), capacity: shape.point_count, full_of: 0)
       end
 
-      # The drawing of +shape+, its variables declared the first time the game draws it or asks
-      # where one of its points lands. With +keep+, the routine its faces are handed to instead of
-      # being filled, and with +held+, the lists read in place of its slots and lights
-      # (IR::PlaceDrawing).
       # Takes the fog out of the faces of a place that every `draw_place` line draws with
       # `fog: false`, so that the screen keeps no shades of its colors. Its routines are made at
       # the first line, when the later ones are not known yet.
@@ -962,6 +958,10 @@ module VBlank
         end
       end
 
+      # The drawing of +shape+, its variables declared the first time the game draws it or asks
+      # where one of its points lands. With +keep+, the routine its faces are handed to instead of
+      # being filled, and with +held+, the lists read in place of its slots and lights
+      # (IR::PlaceDrawing).
       def place_drawing(shape, keep: nil, held: nil)
         drawing = IR::PlaceDrawing.new(shape.name, faces: shape.face_count, points: shape.point_count,
                                                    pictures: shape.drawn_pictures, shading: shape.shading,

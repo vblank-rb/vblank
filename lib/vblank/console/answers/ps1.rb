@@ -96,7 +96,8 @@ module VBlank
           sunlight: works("the build works out the colours of each lit side, so a colour of the light costs " \
                           "nothing as the game runs."),
           fog: works("the maths chip mixes each corner's colour toward the fog's, and the graphics chip " \
-                     "blends the corners across the face. A line with fog takes much more time to draw than a " \
+                     "blends the corners across the face. To make a long floor fade smoothly, " \
+                     "make it of shorter faces. A line with fog takes much more time to draw than a " \
                      "line with `fog: false`. If a game runs slowly, give `fog: false` to each line that does " \
                      "not need fog.", limits: [
             refused_part(:fog_over_pictures,
