@@ -2,7 +2,6 @@
 
 require "test_helper"
 require "stringio"
-require "tmpdir"
 
 # What one more `blit` of a picture already drawn costs on the Advance's cartridge.
 #
@@ -68,20 +67,6 @@ class TestBlitCost < Minitest::Test
       end
       frame_cycles(game.build_rom(console: :gba, out: StringIO.new, err: StringIO.new, profile: false))
     end.inject(:-)
-  end
-
-  private def frame_cycles(rom)
-    Dir.mktmpdir do |dir|
-      path = File.join(dir, "blit.gba")
-      rom.write(path)
-      probe = VBlank::Diagnostics::Emulator.probe(path)
-      begin
-        cost = probe.frame_cost(settle: 10, keys: nil)
-        [cost.busy_cycles, cost.active_cycles].max
-      ensure
-        probe.close
-      end
-    end
   end
 
   # A column reads a see-through picture's pixels where they are, and the blit reads the same ones.

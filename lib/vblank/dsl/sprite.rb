@@ -154,6 +154,11 @@ module VBlank
         @show_nodes = [] # every `show` written so far, so #wait_to_paint can reach them
         @hide_nodes = [] # ...and every `hide`
         @leave_nodes = [] # ...and every rub-out as another scene takes over (#leave_with_scene_node)
+        @line_node = nil # what the line of a sprite made in the game loop paints (#paint_where_made)
+        @line_rub_out = nil # ...and what rubs it out for the game to paint there
+        @cleared_var = nil # the variable a clear sets, for a sprite made in the loop
+        @drawn_on_top = false # whether its line draws over painting further out
+        @drawn_while = [] # what the repaint waits for, and not a `show` (#gate_repaint_on_made_flag)
         @shows_only_off_picture = false # whether a `show` leaves a sprite on the picture to the repaint
         @drawn_pose = nil # the variable of the pose last drawn, for a sprite that keeps it (#keep_drawn_pose)
         @layer = layer             # the layer it was declared in, or nil if the game names none
@@ -303,6 +308,7 @@ module VBlank
       def wait_to_paint(name, value) # :nodoc:
         @painted_while = [*@painted_while, [name, value]]
         write_shows_again
+        @line_node&.set_operand(:cond, line_test)
       end
 
       # Make each `show` paint only where the sprite is off the picture, and leave the rest to the
@@ -351,7 +357,7 @@ module VBlank
       # Pass two: draw this sprite where it is now, remembering what's freshly under it
       # so the next frame's erase can put it back. A no-op while hidden.
       def draw_node # :nodoc:
-        Build.if_(all_hold(@painted_while, active_is(1)), *paint_nodes).default_source!(@source)
+        Build.if_(all_hold(@painted_while + @drawn_while, active_is(1)), *paint_nodes).default_source!(@source)
       end
 
       # Mark this sprite as not on the picture any more, without putting back what it covered.
@@ -362,12 +368,127 @@ module VBlank
         Build.set(@painted, Build.int(0)).default_source!(@source)
       end
 
+      # What a clear of the screen leaves of the sprite: off the picture, and, for one made in the
+      # game loop, marked as cleared until its line or a `show` runs.
+      def forget_after_clear_nodes # :nodoc:
+        mark = Build.set(@cleared_var, Build.int(1)).default_source!(@source) if @cleared_var
+        [forget_painting_node, *mark]
+      end
+
       # Draw the sprite for the first time at its start (used by the sprite verb when
       # the sprite begins shown): capture what's under it and draw it there.
       def draw_initial # :nodoc:
         @first_paint = paint_nodes.each { |node| record(node) }
         self
       end
+
+      # What the line of a sprite made in the game loop does: paint the sprite where it is, if it is
+      # shown and is not on the picture (Builder::SpritesInLoop).
+      def paint_where_made # :nodoc:
+        @line_node = record(Build.if_(line_test, *paint_nodes))
+        self
+      end
+
+      # The statement #paint_where_made recorded, or nil for a sprite not made in the game loop.
+      attr_reader :line_node # :nodoc:
+
+      # The variable that is 1 once the line of a sprite has run.
+      def made_variable = :"#{@active}_made" # :nodoc:
+
+      # Have the repaint leave the sprite alone until its line has run.
+      def gate_repaint_on_made_flag # :nodoc:
+        @drawn_while = [[made_variable, 1]]
+      end
+
+      # The variable that is 1 from a clear of the screen until the sprite's line or a `show` runs.
+      def cleared_variable = :"#{@active}_cleared" # :nodoc:
+
+      # Have a clear take the sprite off until its line runs, or a `show`, which puts it back even
+      # where no `hide` came between. Only a game with a whole-screen clear asks for this.
+      def gate_repaint_on_cleared_flag # :nodoc:
+        @cleared_var = cleared_variable
+        @drawn_while += [[@cleared_var, 0]]
+        write_shows_again
+      end
+
+      # Can a `show` paint this sprite where no `hide` came before, a clear having taken it off?
+      def shows_after_clear? = !@cleared_var.nil? # :nodoc:
+
+      # Mark the sprite as off the picture where +covered+ holds, so no saved square of it is put
+      # back (Builder::SpritesInLoop).
+      def forget_drawn_node(covered) # :nodoc:
+        forget = Build.set(@painted, Build.int(0))
+        Build.if_(Build.binop(:and, on_picture, covered), forget).default_source!(@source)
+      end
+
+      # Rub the sprite out for the game to paint the picture there (Builder::SpritesInLoop).
+      def rub_out_node_beside_painting # :nodoc:
+        @line_rub_out = erase_node
+      end
+
+      # Have the line paint the sprite over what the game has painted, for painting outside the
+      # line's own body (Builder::SpritesInLoop). One that has not moved or changed since it was
+      # last drawn is drawn on top, with nothing put back under it.
+      def draw_on_top_where_made # :nodoc:
+        move = Build.if_(Build.binop(:and, on_picture, changed_since_drawn), put_back_covered,
+                         Build.set(@painted, Build.int(0)))
+        paint = Build.if_(Build.binop(:==, ref(@painted), Build.int(0)), *paint_nodes)
+        paint.else = Build.else_(Build.if_(on_picture, blit_op(ref(@x_var), ref(@y_var))))
+        @line_node.set_operand(:cond, all_hold(@painted_while, active_is(1)))
+        @line_node.children.clear
+        [move, paint].each { |node| @line_node.add_child(node.default_source!(@source)) }
+        @drawn_on_top = true
+      end
+
+      # Does the line draw over painting further out, on some pass (#draw_on_top_where_made)?
+      def drawn_on_top? = @drawn_on_top # :nodoc:
+
+      # The rub-out before painting in the line's own body, or nil.
+      attr_reader :line_rub_out # :nodoc:
+
+      # Run +nodes+ where the line is about to save what is under the sprite: it is off the
+      # picture, or has moved or changed (#draw_on_top_where_made).
+      def build_when_line_saves_node(nodes) # :nodoc:
+        off = Build.binop(:==, ref(@painted), Build.int(0))
+        saves = drawn_on_top? ? Build.binop(:or, off, changed_since_drawn) : off
+        Build.if_(Build.binop(:and, active_is(1), saves), *nodes).default_source!(@source)
+      end
+
+      # The variable that says whether painting has covered the sprite on this pass
+      # (Builder::SpritesInLoop).
+      def cover_variable = :"#{@active}_cover" # :nodoc:
+
+      # Take this sprite off for a line that paints one behind it, and mark it as taken off. With
+      # +covered+, only where it is +near+ that one, or else not covered. Where painting follows,
+      # not covered is not yet known, so away from that one only one whose line has run comes off.
+      def take_off_for_line_node(covered:, near:, painting_follows:) # :nodoc:
+        taken = on_picture
+        if covered
+          kept = painting_follows ? Build.binop(:==, ref(covered), Build.int(2)) : uncovered(covered)
+          taken = Build.binop(:and, taken, Build.binop(:or, kept, near))
+        end
+        Build.if_(taken, put_back_covered, mark_node).default_source!(@source)
+      end
+
+      # Put it back where it was taken off so, as it was last drawn, saving what is under it now.
+      # One the game has hidden since stays off. With +draw_again+, one still on the picture is
+      # drawn again on top, with nothing saved. With +covered+, one that painting has covered since
+      # it was taken off stays off too.
+      def put_back_after_line_node(draw_again:, covered:) # :nodoc:
+        shown = covered ? Build.binop(:and, active_is(1), uncovered(covered)) : active_is(1)
+        back = Build.if_(shown, *cover_as_drawn_nodes, Build.set(@painted, Build.int(1)))
+        back.else = Build.else_(Build.set(@painted, Build.int(0)))
+        node = Build.if_(marked, back)
+        node.else = Build.else_(Build.if_(on_picture_to_lift(covered), drawn_blit_op)) if draw_again
+        node.default_source!(@source)
+      end
+
+      # The test that this sprite is on the picture and may be lifted over another. With +covered+,
+      # not one that painting has covered and whose line has not run: it must not be put back over
+      # the painting.
+      def on_picture_to_lift(covered) = covered ? Build.binop(:and, on_picture, uncovered(covered)) : on_picture
+
+      def uncovered(covered) = Build.binop(:!=, ref(covered), Build.int(1))
 
       # The statement of every `hide` and `show` written so far that puts back or saves what is
       # under the sprite; the rest of the work stands beside it (Builder::SpritesInTurn).
@@ -382,14 +503,18 @@ module VBlank
       # The place the sprite was last drawn at, across and down.
       def drawn_at = [ref(@old_x), ref(@old_y)] # :nodoc:
 
+      # Where the sprite is now, so where it is painted next.
+      def placed_at = [ref(@x_var), ref(@y_var)] # :nodoc:
+
       # Keep which picture the sprite is drawn with, each time it is drawn, for a sprite that is put
       # back as it was. The `show`s already written did not know to. Returns the variable, or nil
       # for a sprite of one picture.
       def keep_drawn_pose # :nodoc:
         return unless faceted?
+        return @drawn_pose if @drawn_pose
 
         @drawn_pose = :"#{@painted}_pose"
-        @show_nodes.each { |shown| shown.walk.find { |node| node.kind == :save_region }.parent.add_child(drawn_pose_node) }
+        [*@show_nodes, @line_node].compact.each { |shown| shown.walk.find { |node| node.kind == :save_region }.parent.add_child(drawn_pose_node) }
         @drawn_pose
       end
 
@@ -515,7 +640,7 @@ module VBlank
       # sprite shown while its scene may not paint yet is only marked as shown, and the repaint
       # before a later frame draws it (see Builder::Sprites#sprite_painting_state).
       def put_on_screen
-        @show_nodes << record(Build.if_(active_is(0), *show_nodes))
+        @show_nodes << record(Build.if_(show_test, *show_nodes))
       end
 
       # Capture what's under the current spot, draw the sprite there, and record that
@@ -555,8 +680,11 @@ module VBlank
       end
 
       def cover_as_drawn_nodes
-        [Build.save_region(@buffer, *drawn_at), blit_op(*drawn_at, pose: @drawn_pose && ref(@drawn_pose))]
+        [Build.save_region(@buffer, *drawn_at), drawn_blit_op]
       end
+
+      # The blit of the sprite where and as it was last drawn.
+      def drawn_blit_op = blit_op(*drawn_at, pose: @drawn_pose && ref(@drawn_pose))
 
       # The test that this sprite is taken off while one behind it changes.
       def marked
@@ -576,16 +704,32 @@ module VBlank
               .reduce { |either, other| Build.binop(:or, either, other) }
       end
 
+      # The test that the sprite is not where, or not the picture, it was last drawn as.
+      def changed_since_drawn
+        moved = Build.binop(:or, Build.binop(:!=, ref(@old_x), ref(@x_var)), Build.binop(:!=, ref(@old_y), ref(@y_var)))
+        @drawn_pose ? Build.binop(:or, moved, Build.binop(:!=, ref(@drawn_pose), pose_index_node)) : moved
+      end
+
+      # The test that the sprite is shown, may be painted and is not on the picture.
+      def line_test = all_hold([*@painted_while, [@painted, 0]], active_is(1))
+
       # What `show` does to a hidden sprite: mark it shown, and paint it now if it may be.
       def show_nodes
         waits_for = @shows_only_off_picture ? [*@painted_while, [@painted, 0]] : @painted_while
         painting = waits_for.empty? ? paint_nodes : [Build.if_(all_hold(waits_for), *paint_nodes)]
-        [Build.set(@active, Build.int(1)), *painting]
+        uncleared = Build.set(@cleared_var, Build.int(0)) if @cleared_var
+        [Build.set(@active, Build.int(1)), *uncleared, *painting]
+      end
+
+      # The test that a `show` has something to do: the sprite is hidden, or a clear took it off.
+      def show_test
+        @cleared_var ? Build.binop(:or, active_is(0), Build.binop(:==, ref(@cleared_var), Build.int(1))) : active_is(0)
       end
 
       # Give each `show` written so far its statements again.
       def write_shows_again
         @show_nodes.each do |shown|
+          shown.set_operand(:cond, show_test)
           shown.children.clear
           show_nodes.each { |node| shown.add_child(node) }
         end

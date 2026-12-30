@@ -24,6 +24,7 @@ require_relative "builder/shared_colors"
 require_relative "builder/picture_groups"
 require_relative "builder/table_groups"
 require_relative "builder/sprites"
+require_relative "builder/sprites_in_loop" # A sprite made in the game loop, on a painted screen
 require_relative "builder/sprites_in_turn" # A sprite hidden or shown behind others, on a painted screen
 require_relative "builder/sprites_on_two_pages" # A sprite on a tear-free screen, which keeps two pictures
 require_relative "builder/sprite_import"
@@ -111,6 +112,7 @@ module VBlank
     include PictureGroups # picture_groups (a scene's sprite pictures by room, only some of them up at a time)
     include TableGroups # table_groups (a level's tables, one group of them loaded at a time)
     include Sprites    # sprite (software + hardware, facing/frames/clip animation, hitboxes)
+    include SpritesInLoop # a sprite made in the game loop, on a painted screen
     include SpritesInTurn # a sprite hidden or shown among those in front of it, on a painted screen
     include SpritesOnTwoPages # what a sprite notes of each page of a tear-free screen
     include SpriteImport # sprite art adapters (sheets, Aseprite) feeding the sprite builder
@@ -887,8 +889,10 @@ module VBlank
       drop_waits_in_handler_funcs # before the finalize passes that fill in what follows each boundary
       finalize_scene_sprite_handover # first: it settles what each sprite waits for before it is painted
       finalize_shows_on_two_pages
-      # Must run after the two passes above, and before any pass that paints a sprite.
+      finalize_loop_sprites
+      # Must run after the hand over and the two-page pass, and before any pass that paints a sprite.
       finalize_sprite_changes
+      finalize_loop_sprite_lifts
       finalize_first_paints
       finalize_sprite_repaints
       finalize_sprite_clears
@@ -1415,8 +1419,18 @@ module VBlank
 
       # Where the line sets the sprite's start again (#record_sprite_start_again), it shows it too.
       again = @sprite_start_again&.reverse_each&.find { |each| each.var == shown }
-      shows = again || record_statement(IR::Build.set(shown, IR::Build.int(1)))
+      shows = again || record_sprite_shown(sprite, IR::Build.set(shown, IR::Build.int(1)))
       (@late_sprite_lines ||= []) << LateSpriteLine.new(shown: shown, shows: shows, added: again.nil?, scene: @current_scene_gate && @building_routine)
+    end
+
+    # Records +shows+, the statement that marks +sprite+ as on the screen. Where a line of the game
+    # loop paints the sprite (SpritesInLoop), it goes before that, which paints a shown sprite only.
+    private def record_sprite_shown(sprite, shows)
+      line = sprite.line_node
+      return record_statement(shows) unless line
+
+      insert_beside(line, 0, [shows])
+      shows
     end
 
     # Is what is recorded now anything but a line straight in setup, in the game loop or in the body

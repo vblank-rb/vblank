@@ -3,6 +3,7 @@
 require "test_helper"
 require "all/vblank/builder/test_sprite"
 require "all/vblank/builder/test_sprites_in_turn"
+require "all/vblank/builder/test_sprites_made_in_the_loop"
 
 # A sprite on the Advance's cartridge, read back in the emulator: it restores the scenery it
 # passes and moves when the test holds a button. What every run is held to is in
@@ -12,6 +13,7 @@ class TestSpriteCartridge < Minitest::Test
   include SpriteGames
   include SceneSpriteInTurnGames
   include ScreenKindInTurnGames
+  include LoopSpriteGames
 
   def test_it_restores_patterned_scenery_on_the_console
     rom = ROM.assemble(GBA.new.lower(scenery_program(frames: 25)), title: "SPRSCEN", code: "BSPS", maker: "01")
@@ -80,5 +82,40 @@ class TestSpriteCartridge < Minitest::Test
     gone = { green: 0, red: WHOLE, white: WHOLE - 15 }
     assert_equal [up, up, gone, gone, gone], (CHANGE..(CHANGE + 4)).map(&shown), "round the change"
     assert_equal({ green: 0, red: WHOLE, white: WHOLE }, shown.call(PARTED + 7), "parted")
+  end
+
+  # Red pixels on the Advance's screen after each of +frames+.
+  private def red_on_the_console(program, frames)
+    rom = ROM.assemble(GBA.new.lower(program), title: "SPRLOOP", code: "BSPO", maker: "01")
+    frames.map do |frame|
+      v = assert_emulator_loads_rom(rom, frames: frame)
+      240.times.sum { |x| 160.times.count { |y| v.pixel_is?(x, y, :red) } }
+    end
+  end
+
+  def test_a_sprite_made_in_the_loop_leaves_no_trail_on_the_console
+    assert_equal [LoopSpriteGames::SIDE**2] * 14, red_on_the_console(moved_until_pass_ten, 4..17)
+  end
+
+  # A red sprite stops as a see-through one appears over it, after a field is painted over both.
+  def test_one_the_field_covered_stays_gone_under_a_see_through_one_on_the_console
+    program = VBlank.game("COVERED", consoles: [:gba]) do
+      screen :bitmap
+      image(:red, "#" => :red) { LoopSpriteGames::SQUARE }
+      image(:dot, "#" => :red, "." => :transparent) { "#.......\n" + ("........\n" * 7) }
+      pass = 0
+      game_loop do
+        pass += 1
+        fill_rect 0, 0, 120, 50, :blue
+        if pass < 4
+          sprite :red, at: [20, 20]
+        else
+          draw_text "HI", 0, 100, :green
+          sprite :dot, at: [20, 20]
+        end
+      end
+    end.program(console: :gba)
+
+    assert_equal [1] * 6, red_on_the_console(program, 8..13)
   end
 end

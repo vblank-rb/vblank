@@ -82,7 +82,8 @@ module VBlank
 
       # The changes to a sprite with another in front. A line that can never do anything is left
       # out: `start_over` writes one for each sprite, and a sprite no line hides is never shown
-      # again, nor one that never shows hidden.
+      # again, nor one that never shows hidden. A sprite a clear takes off until a `show`
+      # (#shows_after_clear?) is shown again with no hide.
       #
       # As another scene takes over, only the sprites of no scene can be in front: the rest of the
       # scene that goes are taken off front first, and the new scene's are not painted yet.
@@ -90,7 +91,8 @@ module VBlank
         states = shown_states
         order.each_with_index.flat_map do |sprite, paint_rank|
           in_front = order.drop(paint_rank + 1).select { |other| states[other.shown_variable].include?(1) }
-          hidden_and_shown = states[sprite.shown_variable] == [0, 1] ? sprite.change_regions : []
+          changes = states[sprite.shown_variable] == [0, 1] || sprite.shows_after_clear?
+          hidden_and_shown = changes ? sprite.change_regions : []
           leaving = states[sprite.shown_variable].include?(1) ? sprite.leave_regions : []
           changes_among(sprite, hidden_and_shown, in_front.select { |other| up_together?(sprite, other) }) +
             changes_among(sprite, leaving, in_front.reject(&:scene))

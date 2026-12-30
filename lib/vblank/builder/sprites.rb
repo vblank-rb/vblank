@@ -1025,12 +1025,16 @@ module VBlank
       end
 
       # Remember a software sprite, and paint it where it is declared when that is a place
-      # that runs one time (see #sprite_painting_state for the sprite that is not).
+      # that runs one time (see #sprite_painting_state for the sprite that is not). One declared in
+      # the game loop is painted there only while it is off the picture (SpritesInLoop).
       def declare_software_sprite(handle, shown)
         refuse_sprite_behind_shared_level!("A sprite", handle.layer) if handle.layer
         @sprites << handle
         if @building_routine || @scene_setup
           @routine_sprites << handle
+        elsif recording_in_game_loop?
+          loop_sprites << handle
+          handle.paint_where_made
         elsif shown
           handle.draw_initial
         end
@@ -1080,9 +1084,9 @@ module VBlank
       # ControlFlow#emit_frame_boundary for why two passes and why in opposite orders).
       #
       # It is done here rather than as the boundary is written because the sprites declared
-      # inside routines are only known now, and a sprite in a scene has to take its place in
-      # the same two passes as one declared above the loop — two sprites rubbed out at
-      # different moments would each put back pixels of the other where they overlap.
+      # in the loop's body and inside routines are only known now, and a sprite in a scene has to
+      # take its place in the same two passes as one declared above the loop — two sprites rubbed
+      # out at different moments would each put back pixels of the other where they overlap.
       #
       # Called first of the passes that put work at the boundary: each of those inserts
       # straight after the wait, so they land in front of this, as they did when the repaint
@@ -1094,7 +1098,7 @@ module VBlank
           at = container&.children&.index(wait_node)
           next unless at
 
-          painted = order.select { |sprite| declared.include?(sprite) || @routine_sprites.include?(sprite) }
+          painted = order & (declared + @routine_sprites + loop_sprites)
           # Only these statements are marked as the repaint: a scene's own that rub sprites out
           # are statements of their own. A boundary written before some sprite is declared draws
           # fewer of them and leaves another picture than the rest, so it goes unmarked.
@@ -1233,15 +1237,15 @@ module VBlank
       # still on the picture, so that clear is left alone. A sprite inside it is the same
       # mistake as painting over a sprite by hand, and is not caught here.
       #
-      # It costs a store per sprite at each clear, and nothing on a frame without one.
+      # It costs a store per sprite at each clear, two for one made in the game loop, and nothing on
+      # a frame without one.
       def finalize_sprite_clears
         return if @sprites.empty?
 
         whole_screen_clears.each do |clear|
           container = clear.parent
           at = container.children.index(clear)
-          @sprites.each_with_index do |sprite, offset|
-            node = sprite.forget_painting_node
+          @sprites.flat_map(&:forget_after_clear_nodes).each_with_index do |node, offset|
             container.children.insert(at + 1 + offset, node)
             node.parent = container
           end

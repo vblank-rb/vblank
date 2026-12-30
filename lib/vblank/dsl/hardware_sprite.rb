@@ -59,6 +59,9 @@ module VBlank
       # on its drawn pixels at all.
       def pixel_perfect? = @pixel_perfect # :nodoc:
 
+      # The console draws this sprite, so no line of the game loop paints it (Sprite#line_node).
+      def line_node = nil # :nodoc:
+
       # What the names of this sprite's own variables begin with, for a build that sets them again
       # (Builder#record_sprite_start_again).
       def state_variable_prefix = "#{@object_name}_" # :nodoc:

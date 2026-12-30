@@ -162,6 +162,22 @@ module EmulatorSupport
     VBlank::Cartridge::AdvanceBuild.cartridge_for(program, title: name)
   end
 
+  # The processor cycles one frame of +rom+ takes, once the game is under way.
+  def frame_cycles(rom)
+    require_emulator!
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "frame_cycles.gba")
+      rom.write(path)
+      probe = VBlank::Diagnostics::Emulator.probe(path)
+      begin
+        cost = probe.frame_cost(settle: 10, keys: nil)
+        [cost.busy_cycles, cost.active_cycles].max
+      ensure
+        probe.close
+      end
+    end
+  end
+
   # Load +rom+ into the emulator and run it headless for +frames+ frames,
   # asserting it loads and runs without raising. Fails loudly if the emulator isn't
   # built (it's required). Returns a VBlank::Diagnostics::Verifier so callers can make pixel

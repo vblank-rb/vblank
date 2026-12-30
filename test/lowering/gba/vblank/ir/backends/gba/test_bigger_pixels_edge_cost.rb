@@ -2,7 +2,6 @@
 
 require "test_helper"
 require "stringio"
-require "tmpdir"
 
 # What a picture drawn past the edge of a game of big pixels costs (`screen :bitmap, pixel_size: 2`),
 # measured in the emulator over a frame. The display shows only the left 120 columns of the top 80
@@ -34,20 +33,6 @@ class TestBiggerPixelsEdgeCost < Minitest::Test
       end
       frame_cycles(game.build_rom(console: :gba, out: StringIO.new, err: StringIO.new, profile: false))
     end.inject(:-)
-  end
-
-  private def frame_cycles(rom)
-    Dir.mktmpdir do |dir|
-      path = File.join(dir, "edge.gba")
-      rom.write(path)
-      probe = VBlank::Diagnostics::Emulator.probe(path)
-      begin
-        cost = probe.frame_cost(settle: 10, keys: nil)
-        [cost.busy_cycles, cost.active_cycles].max
-      ensure
-        probe.close
-      end
-    end
   end
 
   def test_a_picture_past_the_edge_of_the_plain_painted_screen_costs_nothing_to_draw
