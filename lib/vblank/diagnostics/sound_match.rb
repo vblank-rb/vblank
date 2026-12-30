@@ -257,6 +257,17 @@ module VBlank
       # Bands more than this under a hiss's loudest are not read.
       HISS_BAND_FLOOR_DB = 30.0
 
+      # The bands +spectrum:+ reads, a third of an octave each from HISS_LOW_HZ up.
+      SPECTRUM_BAND_EDGES = Array.new(25) { |at| HISS_LOW_HZ * (2**(at / 3.0)) }.freeze
+
+      # The bands are read up to this share of the lower of the two sample rates: under half of it,
+      # which is all that rate carries.
+      SPECTRUM_TOP_SHARE = 0.45
+
+      # A window is read by its bands where either recording is within this of its loudest there,
+      # and no band is read further than this under the window's loudest band.
+      SPECTRUM_FLOOR_DB = HISS_BAND_FLOOR_DB
+
       # How far the recordings may be from lined up, in seconds, unless a caller says: four of the
       # Advance's frames, three that the console spends in starting up and the desktop build does
       # not, and one for where in the frame the first note of each lands.
@@ -386,13 +397,21 @@ module VBlank
       # and two right builds find it at different places in its course, so a note that sounds in
       # such a stretch has no pitch read and is listed as not compared.
       #
+      # +spectrum:+ says the two recordings are whole mixes with no voice to hear alone, as a
+      # cartridge beside a .wav file of its original. Every window where neither has a note start or
+      # end is then read twice more. A window one of them has sound all through and the other none
+      # is a difference of loudness: a voice held through the other's rest, or hiss in it. And where
+      # either has sound that is not quiet, the power in bands of a third of an octave is compared,
+      # to TONE_DB: a quiet voice under a loud one moves neither the loudness nor the pitch read.
+      #
       # +power_on_click:+ says both recordings start as a console switches its sound on. Where each
       # has a click at its very start, no louder than CLICK_LEVEL_DB, the two are that click: it is
       # a pop at moment 0, and is listed as not compared.
       def self.compare(expected, got, max_lag_seconds: MAX_LAG_SECONDS, gain_db: 0.0, hiss: false,
                       pops: [], harmonics_to_hz: nil, silent_below_db: nil, recorded: false, generated: [[], []],
-                      power_on_click: false)
-        allowances = Allowances.new(gain_db, hiss, pops, harmonics_to_hz, silent_below_db, recorded, generated, power_on_click)
+                      power_on_click: false, spectrum: false)
+        allowances = Allowances.new(gain_db, hiss, pops, harmonics_to_hz, silent_below_db, recorded, generated, power_on_click,
+                                    spectrum)
         new(expected, got, max_lag_seconds, allowances).result
       end
 
@@ -458,6 +477,7 @@ module VBlank
         differences.concat(compare_windows)
         differences.concat(compare_notes_without_window)
         differences.concat(compare_recorded_pitch) if allowances.recorded
+        differences.concat(compare_spectrum) if allowances.spectrum
         differences << never_heard if @sides[0].onsets.empty? && differences.none? { |found| found.kind == :extra_note }
         @result = Result.new(lag_seconds: @lag, differences: differences.sort_by(&:at), notes: @sides[0].onsets.size,
                              windows: @windows, judged: @judged, not_compared: @not_compared)
@@ -655,6 +675,33 @@ module VBlank
         end
         differences.concat(compare_hisses_together(hisses))
         differences
+      end
+
+      # Each window read as part of a whole mix (+spectrum:+): sound that only one of the two has,
+      # and the bands of each window where either has sound. A window where a note starts or ends is
+      # passed over, since the two place it a little apart, and the start or end is compared by
+      # itself.
+      def compare_spectrum
+        top = @sides.map(&:rate).min * SPECTRUM_TOP_SHARE
+        edges = SPECTRUM_BAND_EDGES.take_while { |hertz| hertz <= top }
+        stop = [@sides[0].seconds, @sides[1].seconds - @lag].min - WINDOW_SECONDS
+        (0..(stop / WINDOW_SECONDS).floor).filter_map do |index|
+          at = index * WINDOW_SECONDS
+          next if (at + @lag).negative? # the second has not started
+
+          windows = [@sides[0].window(at), @sides[1].window(at + @lag)]
+          next if windows.any?(&:note_starts?) || windows.any?(&:note_stops?)
+          next Difference.new(at: at, kind: :loudness, expected: windows[0].level_db, got: windows[1].level_db) if sound_in_one_alone?(*windows)
+          next if windows.none?(&:loud?)
+
+          distance = windows[0].spectrum_distance(windows[1], edges, @gain_db)
+          Difference.new(at: at, kind: :tone, expected: TONE_DB, got: distance) if distance > TONE_DB
+        end
+      end
+
+      # Whether one window has sound all through it and the other none at all.
+      def sound_in_one_alone?(first, second)
+        (first.sounding? && second.silent?) || (second.sounding? && first.silent?)
       end
 
       # A window is compared only where its whole length is sounding, which the tail a note leaves
@@ -956,7 +1003,7 @@ module VBlank
       # what played them and not by the sound (SoundMatch.compare says each). Nothing here is
       # assumed.
       Allowances = Data.define(:gain_db, :hiss, :pops, :harmonics_to_hz, :silent_below_db, :recorded, :generated,
-                               :power_on_click)
+                               :power_on_click, :spectrum)
       private_constant :Allowances
 
       # One recording, read: its envelope, its note starts and the windows of it.
@@ -1186,6 +1233,14 @@ module VBlank
           PitchReading.new(hertz: whole, moving_cents: (1200 * Math.log2(halves[1] / halves[0])).abs)
         end
 
+        # The loudest point of the envelope, in decibels.
+        def loudest_db = @loudest_db ||= decibels(envelope.max || 0.0)
+
+        # Whether a note ends in the window, or within ONSET_APART_SECONDS either side of it.
+        def has_stop_between?(from, to)
+          note_spans.any? { |note| note.stop&.between?(from - ONSET_APART_SECONDS, to + ONSET_APART_SECONDS) }
+        end
+
         def samples_between(from, to) = @samples[(from * @rate).round...(to * @rate).round] || []
         attr_reader :rate
 
@@ -1239,9 +1294,21 @@ module VBlank
           levels.empty? ? 0.0 : levels.max - levels.min
         end
 
+        # Whether a note ends in the window or beside it.
+        def note_stops? = @side.has_stop_between?(@at, @to)
+
+        # Whether the window has sound that is not far under its recording's loudest.
+        def loud? = level_db > @side.loudest_db - SPECTRUM_FLOOR_DB
+
         def sounding?
           levels = @side.block_levels(@at, @to)
           !levels.empty? && levels.min > @side.silence_level
+        end
+
+        # Whether no part of the window has sound.
+        def silent?
+          levels = @side.block_levels(@at, @to)
+          !levels.empty? && levels.max <= @side.silence_level
         end
 
         def samples = (@samples ||= centred(@side.samples_between(@at, @to)))
@@ -1418,21 +1485,44 @@ module VBlank
           end
         end
 
+        def hiss_band_distance(other, offsets) = band_distance(hiss_band_powers, other.hiss_band_powers, offsets)
+
+        # How far apart the two windows' power is in the bands between +edges+ (+gain_db+ is what
+        # the second is expected to be over the first), as band_distance reads it.
+        def spectrum_distance(other, edges, gain_db)
+          band_distance(band_powers(edges), other.band_powers(edges), Array.new(edges.size - 1, gain_db))
+        end
+
+        # The power in each band between +edges+. The window is padded to four times the next power
+        # of two over it, so a low band holds several of the transform's bins at either of two
+        # sample rates and reads the same at both.
+        def band_powers(edges)
+          padded = size * 4
+          weighted = Array.new(padded, 0.0)
+          samples.each_index { |at| weighted[at] = samples[at] * hann[at] }
+          real, imaginary = FastFourier.transform(weighted, FastFourier.order(padded))
+          scale = 2.0 / (padded * hann.sum { |weight| weight * weight })
+          edges.each_cons(2).map do |low, high|
+            bins = (low * padded / @side.rate).ceil...(high * padded / @side.rate).ceil
+            bins.sum { |bin| (real[bin]**2) + (imaginary[bin]**2) } * scale
+          end
+        end
+
+        private
+
         # The root mean square, over the bands either has within HISS_BAND_FLOOR_DB of its loudest,
         # of how far the second's band is from the first's less +offsets+ (what the second is
-        # expected to be over the first in each), in decibels.
-        def hiss_band_distance(other, offsets)
+        # expected to be over the first in each), in decibels. A band under that is held at it.
+        def band_distance(first_powers, second_powers, offsets)
           decibels = ->(power) { power.positive? ? 10 * Math.log10(power) : -200.0 }
-          ours = hiss_band_powers.map(&decibels)
-          theirs = other.hiss_band_powers.each_with_index.map { |power, band| decibels.call(power) - offsets[band] }
+          ours = first_powers.map(&decibels)
+          theirs = second_powers.each_with_index.map { |power, band| decibels.call(power) - offsets[band] }
           top = [ours.max, theirs.max].max - HISS_BAND_FLOOR_DB
           read = ours.each_index.select { |at| ours[at] > top || theirs[at] > top }
           return 0.0 if read.empty?
 
           Math.sqrt(read.sum { |at| ([ours[at], top].max - [theirs[at], top].max)**2 } / read.size)
         end
-
-        private
 
         # The pitch of +part+ (FramePitch), read from every sample: reading from every other one
         # (each
@@ -1487,18 +1577,6 @@ module VBlank
         end
 
         def bin_of(hz) = (hz * size / @side.rate).round
-
-        def band_edges
-          edges = []
-          hz = 100.0
-          top = @side.rate / 2.0
-          while hz < top
-            edges << [bin_of(hz), size / 2].min
-            hz *= 2**(1.0 / 3)
-          end
-          edges << (size / 2)
-          edges.uniq
-        end
 
         # The power in each bin, as a share of the window's mean square: the same for a recording
         # whatever its rate, so the bands of two recordings' windows are comparable.

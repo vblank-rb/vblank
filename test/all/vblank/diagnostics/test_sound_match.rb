@@ -435,6 +435,72 @@ class TestSoundMatch < Minitest::Test
     end
   end
 
+  # --- Two voices added into one recording ---
+  #
+  # A quiet voice under a loud one hardly moves the loudness, and the pitch read is the loud one's.
+  # A caller with no way to hear one voice alone asks for +spectrum:+.
+
+  # A loud note twice with a rest between, and a second voice 12 dB under it held all through.
+  def under_a_loud_note(hertz: 247.0, volume: 3)
+    [Note.new(start: 0.10, length: 0.35, hertz: 440.0), Note.new(start: 0.60, length: 0.35, hertz: 440.0),
+     Note.new(start: 0.10, length: 0.85, hertz: hertz, volume: volume)].compact
+  end
+
+  def test_a_quiet_voice_missing_under_a_loud_one_does_not_match_with_the_spectrum_read
+    assert_match_of(heard(under_a_loud_note), heard(under_a_loud_note.first(2)))
+    assert_difference :tone, heard(under_a_loud_note), heard(under_a_loud_note.first(2)), spectrum: true
+    assert_difference :tone, heard(under_a_loud_note.first(2)), heard(under_a_loud_note), spectrum: true
+  end
+
+  def test_a_quiet_voice_a_semitone_off_under_a_loud_one_does_not_match_with_the_spectrum_read
+    off = under_a_loud_note(hertz: 247.0 * (2**(1 / 12.0)))
+
+    assert_difference :tone, heard(under_a_loud_note), heard(off), spectrum: true
+  end
+
+  def test_a_quiet_voice_6_decibels_too_quiet_under_a_loud_one_does_not_match_with_the_spectrum_read
+    quieter = under_a_loud_note(volume: 1.5)
+
+    assert_difference :tone, heard(under_a_loud_note), heard(quieter), spectrum: true
+  end
+
+  def test_two_voices_at_another_sample_rate_match_with_the_spectrum_read
+    assert_match_of(heard(under_a_loud_note), heard(under_a_loud_note, rate: 48_000), spectrum: true, harmonics_to_hz: 3500.0)
+  end
+
+  def test_the_spectrum_is_read_where_the_second_starts_before_the_first
+    assert_match_of(heard(under_a_loud_note, shift: FRAME), heard(under_a_loud_note), spectrum: true)
+  end
+
+  # A hum some 40 dB under the notes, from the first of them on: sound by the measure of silence, so
+  # no note ends in the recording that has it, and the rest is a window only one of the two sounds
+  # in, which the loudness of two windows is never compared over.
+  def test_a_quiet_sound_in_the_other_recordings_rest_does_not_match_with_the_spectrum_read
+    notes = [Note.new(start: 0.10, length: 0.3, hertz: 440.0), Note.new(start: 0.80, length: 0.3, hertz: 440.0)]
+    hummed = heard(notes)
+    random = Random.new(3)
+    (4_410...hummed.samples.size).each { |at| hummed.samples[at] += random.rand(-80..80) }
+
+    assert_difference :loudness, heard(notes), hummed, spectrum: true
+    assert_difference :loudness, hummed, heard(notes), spectrum: true
+  end
+
+  def test_the_spectrum_is_read_after_the_known_gain
+    louder = under_a_loud_note.map { |note| note.with(volume: note.volume * 2) }
+
+    assert_match_of(heard(under_a_loud_note), heard(louder), spectrum: true, gain_db: 6.02)
+  end
+
+  # A noise has no pitch, and its bands are otherwise read only where a caller says the recordings
+  # are of a noise alone (+hiss:+).
+  def test_a_noise_at_another_rate_does_not_match_with_the_spectrum_read
+    silence = Array.new(4_410, 0)
+    noise = ->(step_hz) { Heard.new(silence + hiss_samples(step_hz, 44_100) + silence, 44_100) }
+
+    [3_000, 8_000].each { |other| assert_difference :tone, noise.call(4_000), noise.call(other), spectrum: true }
+    assert_match_of(noise.call(4_000), noise.call(4_000), spectrum: true)
+  end
+
   # A square wave from 0.1 s to 0.6 s that changes pitch at +change+, its phase unbroken.
   def changing(first_hertz, second_hertz, change)
     samples = Array.new(35_280, 0)
