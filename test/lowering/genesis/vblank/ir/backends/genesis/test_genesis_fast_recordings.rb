@@ -10,34 +10,30 @@ require "stringio"
 # the whole heard as the game built as Ruby is heard (that build mixes as the interpreter does, and
 # is held to it on every frame by its own run).
 class TestGenesisFastRecordings < Minitest::Test
-  include VBlank::Testing::HeardAlike
-
   # The emulator's sound runs at this many samples a second.
   SAMPLE_RATE = 44_100
   FRAMES = 90
 
-  # How close the cartridge is held to the game built as Ruby. Measured on a recording read at its
-  # own rate, which both play cleanly: the cartridge's DAC holds each sample where the Ruby build's
-  # mix smooths it, which moves the tone and the rolloff a little, and the two keep the same
-  # loudness from moment to moment.
-  #
-  # The whole sound is held too, to one level gap. The Ruby build (like the native one) mixes a
-  # recording's 8-bit sample at 128 a step (MIX_STEP in native/runtime/rg_sound.c). The Genesis
-  # lowering stores the recording's samples unscaled (genesis/lowering/sound.rb, sample + 128), so
-  # its DAC steps half as far a sample, and the cartridge sits 6 dB under the Ruby build: the DAC's
-  # own level, not a fault. The emulator's output filter moves it a little either way, so the gap is
-  # held to 6.02 dB (gain_db_expected) within half a decibel. A cartridge at the same level as the
-  # Ruby build, or a decibel from this, fails the gain check. The other consoles' cartridges sit at
-  # their own distances from that mix, so the mix is a common scale and not a level a cartridge must
-  # match.
-  HEARD_AS_RUBY = { quiet_below_db: 40, loudness_db_apart: 3, noise_floor_db_apart: 12,
-                    gain_db_expected: 6.02, gain_db_apart: 0.5 }.freeze
+  # How far the Ruby build is over the cartridge, in decibels. The level of a sample on each comes
+  # from the mixing: the Ruby build mixes a recording's 8-bit sample at 128 a step (MIX_STEP in
+  # native/runtime/rg_sound.c). The Genesis lowering stores the recording's samples unscaled
+  # (genesis/lowering/sound.rb, sample + 128), so its DAC steps half as far a sample, and the
+  # cartridge sits 6 dB under the Ruby build: the DAC's own level, not a fault. The emulator's
+  # output filter moves it a little either way, so the gap is held to 6.02 dB within
+  # DAC_GAIN_SLACK_DB. A cartridge at the same level as the Ruby build, or a decibel from this,
+  # fails. The other consoles' cartridges sit at their own distances from that mix, so the mix is a
+  # common scale and not a level a cartridge must match.
+  DAC_GAIN_DB = 6.02
+  DAC_GAIN_SLACK_DB = 0.5
 
-  # The tone and the high sounds are not held: a cartridge's DAC holds each sample where the Ruby
-  # build's mix smooths it, and how far that moves them depends on where in the sound processor's
-  # ticks the recording's start falls, which any change to what a game does before the play moves.
-  # What those two caught is held byte by byte and write by write below, with a test of each.
-  TONE_AND_ROLLOFF_NOT_HELD = { mel_db_apart: Float::INFINITY, rolloff_hz_apart: Float::INFINITY }.freeze
+  # What the comparison reads of each 46 ms window that a cartridge's DAC moves: it holds each
+  # sample where the Ruby build's mix smooths it, and writes it when the sound processor's loop
+  # comes round, so one wave is longer than the next. A window's pitch and tone follow that, and how
+  # far depends on where in the sound processor's ticks the recording's start falls, which any
+  # change to what a game does before the play moves. So neither is held window by window. The
+  # pitch is held over each stretch of the recording (SoundMatch's +recorded:+), and the waves byte
+  # by byte and write by write below, with a test of each.
+  READ_OFF_THE_DAC_STEPS = %i[pitch tone].freeze
 
   Recordings = VBlank::IR::Backends::Genesis::Runtime::Recordings
   # The sound processor's cycle and the main processor's, in cycles of the console's master clock.
@@ -104,6 +100,19 @@ class TestGenesisFastRecordings < Minitest::Test
     assert_operator step, :>, 0xFF00, "the play's step is near the highest"
     assert_operator step, :<, 0xFFFF, "and not held at it"
     assert_plays_as_the_interpreter(half: 15_000, rate: 3_400_000)
+  end
+
+  # The comparison with the Ruby build, shown to fail: that build playing the recording some 35
+  # cents slow, and playing it a decibel quieter, which no window's loudness is far enough off to
+  # say.
+  def test_a_recording_at_another_pitch_or_level_than_the_ruby_builds_is_caught
+    rom = fast_game(half: 15, rate: 39_000).build_rom(console: :genesis, out: StringIO.new, err: StringIO.new, profile: false)
+
+    slow = assert_raises(Minitest::Assertion) { assert_heard_as_the_ruby_build(rom, fast_game(half: 15, rate: 38_200)) }
+    quiet = assert_raises(Minitest::Assertion) { assert_heard_as_the_ruby_build(rom, fast_game(half: 15, rate: 39_000, level: 89)) }
+
+    assert_match "cents", slow.message
+    assert_match "the Ruby build over the cartridge", quiet.message
   end
 
   RATES = [[15, 39_000], [15_000, 3_400_000]].freeze
@@ -242,8 +251,8 @@ class TestGenesisFastRecordings < Minitest::Test
   Write = Data.define(:byte, :clock)
 
   # A recording of +half+ samples up and +half+ down, looped from the game's start at +rate+.
-  def fast_game(half:, rate:)
-    clip = ([100] * half) + ([-100] * half)
+  def fast_game(half:, rate:, level: 100)
+    clip = ([level] * half) + ([-level] * half)
     VBlank.game("FAST #{rate}", consoles: %i[genesis]) do
       sample(:clip, pcm: clip, rate: rate).play(loop: true)
       game_loop { nil }
@@ -400,9 +409,29 @@ class TestGenesisFastRecordings < Minitest::Test
     assert_in_delta wave, gaps.sum / gaps.size, wave / 100, "waves #{gaps.minmax.map { |gap| gap.round(1) }}, one is #{wave.round(1)}"
     assert_operator gaps.max, :<, wave * 1.25, "no wave is held long"
     assert_operator gaps.min, :>, wave * 0.75, "and none cut short"
-    assert_sounds_like rom, heard_as_ruby(game), VBlank.playthrough("listen") { wait frames: FRAMES - SETTLING },
-                       lead_in: VBlank.playthrough("settling") { wait frames: SETTLING },
-                       **HEARD_AS_RUBY, **TONE_AND_ROLLOFF_NOT_HELD
+    assert_heard_as_the_ruby_build(rom, game)
+  end
+
+  # The cartridge's sound held to the game built as Ruby, by the one comparison of two recordings,
+  # and its level to DAC_GAIN_DB.
+  private def assert_heard_as_the_ruby_build(rom, game)
+    cartridge, ruby = heard_on(rom), heard_as_ruby(game)
+    match = VBlank::Diagnostics::SoundMatch.compare(cartridge, ruby, gain_db: DAC_GAIN_DB, recorded: true)
+
+    assert_operator match.judged, :>, 0, "the pitch of the recording is read"
+    assert_empty match.differences.reject { |found| READ_OFF_THE_DAC_STEPS.include?(found.kind) }, match.report
+    seconds = [cartridge, ruby].map { |heard| heard.samples.size.fdiv(heard.rate) }.min
+    levels = [ruby, cartridge].map { |heard| VBlank::Diagnostics::SoundMatch.loudness_db(heard, from: 0.0, to: seconds) }
+
+    assert_in_delta DAC_GAIN_DB, levels[0] - levels[1], DAC_GAIN_SLACK_DB, "the Ruby build over the cartridge, in decibels"
+  end
+
+  # The cartridge's speakers heard as one, from SETTLING frames on.
+  private def heard_on(rom)
+    played = VBlank.playthrough("listen") { wait frames: FRAMES - SETTLING }
+                     .play(rom, lead_in: VBlank.playthrough("settling") { wait frames: SETTLING })
+
+    VBlank::Diagnostics::SoundRecording.heard_in(played.game, frames: played.frames)
   end
 
   # Genesis Plus GX's output is heard settling for a few frames after power-on, on any cartridge, so

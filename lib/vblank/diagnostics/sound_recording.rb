@@ -47,6 +47,10 @@ module VBlank
       # Neither takes any sound away: the frames are shorter, or the sound is not handed over yet.
       MOST_SHORT_AT_START_SAMPLES = Ractor.make_shareable({ gba: 634, gbc: 91, snes: 114, genesis: 1, ps1: 0, dos: 0 })
 
+      # The quiet #from_first_sound keeps before a recording's first sound, in seconds, so its first
+      # note has a start to be found at.
+      LEAD_SECONDS = 0.1
+
       # The quiet between the two recordings of a pair written one after the other (#write_pair).
       PAIR_GAP_SECONDS = 0.5
 
@@ -59,6 +63,20 @@ module VBlank
         @samples = samples
         @rate = rate
         @frame_seconds = frame_seconds.to_r
+      end
+
+      # This recording from LEAD_SECONDS of quiet before its first sound, so a cartridge's silent
+      # start-up and another recording's lead-in drop away and the two begin alike. The first sound
+      # is the first sample that is not silence beside the loudest (SoundMatch::SILENCE_DB). A
+      # recording with no sound is itself.
+      def from_first_sound
+        loudest = samples.map(&:abs).max.to_i
+        return self if loudest.zero?
+
+        quiet = loudest * (10**(-SoundMatch::SILENCE_DB / 20.0))
+        start = samples.index { |sample| sample.abs > quiet }
+        lead = Array.new((LEAD_SECONDS * rate).round, 0)
+        self.class.new(samples: lead + samples.drop(start), rate: rate, frame_seconds: frame_seconds)
       end
 
       # +program+ played for +frames+ frames on +on+ — :cartridge, the cartridge of the console it is

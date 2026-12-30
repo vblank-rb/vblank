@@ -35,7 +35,6 @@ require_relative "diagnostics/film_shell"        # A port's shell filmed from it
 require_relative "diagnostics/film_sound"        # The sound a film asks for, each side's in step with its frames
 require_relative "diagnostics/sound_recording"   # What a game sounds like on the cartridge, the desktop build or as Ruby
 require_relative "diagnostics/sound_phase"       # Where the Advance's sound sequencer falls against a game's first pass
-require_relative "diagnostics/recording_comparison" # Two recordings held to each other as a person hears them
 require_relative "diagnostics/sound_match"      # Whether one build sounds like another: lined up, then note by note
 require_relative "diagnostics/counted_passes"    # The passes of a console whose runtime counts them
 require_relative "diagnostics/snes_memory"       # Super Nintendo memory, work RAM and the Super FX chip's, by address

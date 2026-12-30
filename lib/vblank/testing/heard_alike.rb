@@ -65,30 +65,28 @@ module VBlank
       end
 
       # Ours held to a recording, for a game whose original is not a cartridge: the original's music
-      # rendered to a .wav file by an accurate emulator of its sound chip, say. Compared as a person
-      # hears it, not sample for sample (Diagnostics::RecordingComparison):
+      # rendered to a .wav file by an accurate emulator of its sound chip, say. Compared as
+      # #assert_heard_alike compares two cartridges, by Diagnostics::SoundMatch, and by the bands of
+      # the whole mix as well, since no voice of a recording can be heard alone:
       #
       #   assert_sounds_like ours, "reference/title.wav", to_the_end_of_the_song,
-      #                      quiet_below_db: 40,          # 40 dB down is near silence
-      #                      loudness_db_apart: 3,        # the ear hears 3 dB as a small step
-      #                      mel_db_apart: 6,             # the 8-bit mix rounds every band a little
-      #                      noise_floor_db_apart: 24,    # 8 bits with dither hiss that much over 16
-      #                      rolloff_hz_apart: 2000       # 22,050 a second carries less of the top
+      #                      gain_db: 6.0   # the reference is rendered that much louder than ours
       #
       # +ours+ and +reference+ are each a cartridge (built, or a file by its path) played on +presses+
       # from power-on, a .wav file by its path, or a Diagnostics::SoundRecording. Each is heard from its
-      # first sound. Every tolerance is the game's to give, with its reason (RecordingTolerances).
-      # +lead_in+ is a playthrough a cartridge plays first, not heard; +wav:+ and +wav_layout:+ write
-      # both, as #assert_heard_alike's do. A failure names every measure out at once, where each first
-      # is out in seconds and frames from the first sound, and what was measured of both.
+      # first sound (SoundRecording#from_first_sound), at any sample rate. +gain_db:+ is how much
+      # louder the reference is than ours by its make, the one thing a game gives. +lead_in:+ is a
+      # playthrough a cartridge plays first, not heard; +wav:+ and +wav_layout:+ write both, as
+      # #assert_heard_alike's do. A failure says each kind of difference where it is first, in
+      # seconds from the first sound.
       def assert_sounds_like(ours, reference, presses = nil, message = nil, lead_in: nil, wav: nil, wav_layout: :in_turn,
-                             **tolerances)
+                             gain_db: 0.0, **others)
+        HeardAlike.refuse_recording_tolerances!(others)
         heard = HeardAlike.recording_of(ours, presses, lead_in: lead_in)
         expected = HeardAlike.recording_of(reference, presses, lead_in: lead_in, frame_seconds: heard.frame_seconds)
-        compared = Diagnostics::RecordingComparison.between(heard, expected, **tolerances)
         Diagnostics::SoundRecording.write_pair(wav, heard, expected, layout: wav_layout) if wav
-        assert compared.alike?,
-               (compared.alike? ? nil : [message, HeardAlike.recording_difference_message(compared)].compact.join("\n"))
+        match = Diagnostics::SoundMatch.compare(heard.from_first_sound, expected.from_first_sound, gain_db: gain_db, spectrum: true)
+        assert match.match?, (match.match? ? nil : [message, HeardAlike.recording_difference_message(match)].compact.join("\n"))
       end
 
       # +given+ as a SoundRecording: one already, a .wav file read, or a cartridge played on +presses+.
@@ -106,55 +104,44 @@ module VBlank
         Diagnostics::SoundRecording.heard_in(played.game, frames: played.frames)
       end
 
-      # The words of a failure of #assert_sounds_like: a line for each measure out, then what was
-      # measured of both.
-      def self.recording_difference_message(compared)
-        lines = compared.differences.map { |difference| recording_measure_words(difference) }
-        lines << recording_measures_words(compared.measures) if compared.measures
-        lines.join("\n")
+      # A setting #assert_sounds_like does not take, refused. The tolerances it once took are each a
+      # number of SoundMatch's now.
+      def self.refuse_recording_tolerances!(others)
+        return if others.empty?
+
+        names = others.keys.map { |setting| "`#{setting}:`" }.join(", ")
+        raise ArgumentError, "`assert_sounds_like` was given #{names}, which it does not take. The two sounds are compared " \
+                             "one standard way (Diagnostics::SoundMatch), and no setting makes it allow more difference. " \
+                             "To fix this, remove them. Where the reference is louder than yours by its make, say how much " \
+                             "with `gain_db:`."
       end
 
-      def self.recording_measure_words(difference)
-        one, other = difference.measured
-        where = difference.seconds && "It is first out #{format('%.2f', difference.seconds)} s from the first sound, " \
-                                      "on frame #{difference.frame}#{over_words(difference)}."
-        words = case difference.what
-                when :never_heard
-                  "#{one ? 'The reference' : 'Ours'} is never heard, so there is nothing to compare."
-                when :gain
-                  "The whole sound is #{decibel_words(one.abs)} #{one.positive? ? 'quieter' : 'louder'} than the reference."
-                when :loudness
-                  "The loudness differs: #{decibel_words(one)} on ours and #{decibel_words(other)} on the reference, once their loud " \
-                    "moments are matched."
-                when :tone
-                  "The tone differs: the mel-spectrum distance is #{format('%.1f', one)} dB."
-                when :noise_floor
-                  "Ours has more noise in the quiet: #{decibel_words(one)} on ours and #{decibel_words(other)} on the reference."
-                when :muffled
-                  "Ours is muffled: its high sounds stop at #{one.round} Hz and the reference's at #{other.round} Hz, " \
-                    "on average."
-                end
-        [words, where].compact.join(" ")
+      # The words of a failure of #assert_sounds_like: for each kind of difference, where it is
+      # first and how many there are, then what was not compared.
+      def self.recording_difference_message(match)
+        kinds = match.differences.group_by(&:kind).values.map do |found|
+          first = from_first_sound_times(found.first)
+          "At #{format('%.3f', first.at)} s from the first sound, #{Diagnostics::SoundMatch.describe(first)}. " \
+            "#{found.size} #{found.size == 1 ? 'difference is' : 'differences are'} of this kind."
+        end
+        unread = match.not_compared.map { |stretch| stretch.with(at: since_first_sound(stretch.at)).words }
+        ["Ours is the first and the reference the second.", *kinds, *unread].join("\n")
       end
 
-      def self.over_words(difference) = difference.moments_over ? ", one of #{difference.moments_over} moments out" : ""
+      # +difference+ with its moments counted from each recording's first sound.
+      def self.from_first_sound_times(difference)
+        moved = difference.with(at: since_first_sound(difference.at))
+        return moved unless %i[onset offset].include?(difference.kind)
 
-      def self.recording_measures_words(measures)
-        floors = measures.noise_floors_db&.map { |level| decibel_words(level) }&.join(" and ") || "not measured, no quiet moment"
-        rolloffs = measures.rolloffs_hz&.map(&:round)&.join(" Hz and ")
-        "Measured, ours then the reference: #{format('%.1f', measures.seconds[0])} s and " \
-          "#{format('%.1f', measures.seconds[1])} s long from the first sound; the reference #{decibel_words(measures.gain_db)} " \
-          "louder; noise floors #{floors}; high sounds stop at #{rolloffs || '-'} Hz; dynamic ranges " \
-          "#{measures.dynamic_ranges_db.map { |range| format('%.1f dB', range) }.join(' and ')}; the worst tone " \
-          "distance #{format('%.1f', measures.worst_mel_db || 0)} dB over #{measures.moments_compared} moments."
+        moved.with(expected: since_first_sound(difference.expected), got: since_first_sound(difference.got))
       end
 
-      def self.decibel_words(level) = format("%.1f dB", level)
+      def self.since_first_sound(seconds) = [seconds - Diagnostics::SoundRecording::LEAD_SECONDS, 0.0].max
 
       # The words of a failure of #assert_heard_alike (Playthroughs::HeardReport).
       def self.difference_message(compared) = Playthroughs::HeardReport.difference_message(compared)
 
-      private_class_method :recording_measure_words, :over_words, :recording_measures_words, :decibel_words
+      private_class_method :from_first_sound_times, :since_first_sound
     end
   end
 end

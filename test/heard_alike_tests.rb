@@ -284,11 +284,6 @@ module HeardAlikeTests
     end
   end
 
-  # What a cartridge held to a .wav made from the same cartridge is allowed: the two are one sound, so
-  # nothing but a hair of rounding.
-  RECORDING_STRICT = { quiet_below_db: 40, loudness_db_apart: 0.5, mel_db_apart: 0.5, noise_floor_db_apart: 0.5,
-                       rolloff_hz_apart: 50 }.freeze
-
   # The tune's sound as an original's recording would come: a .wav file on disk, written from the
   # cartridge's own sound at its emulator's rate, after a lead of silence of its own.
   private def tune_wav(folder, cartridge)
@@ -302,19 +297,18 @@ module HeardAlikeTests
 
   def test_a_cartridge_sounds_like_a_wav_made_from_it
     Dir.mktmpdir("reference") do |folder|
-      assert_sounds_like tune_game, tune_wav(folder, tune_game), listen, **RECORDING_STRICT
+      assert_sounds_like tune_game, tune_wav(folder, tune_game), listen
     end
   end
 
-  def test_a_wrong_note_against_a_wav_fails_naming_the_tone_and_where
+  def test_a_wrong_note_against_a_wav_fails_naming_the_pitch_and_where
     Dir.mktmpdir("reference") do |folder|
       reference = tune_wav(folder, tune_game)
       failure = assert_raises(Minitest::Assertion) do
-        assert_sounds_like tune_game(second_note: :E5), reference, listen, **RECORDING_STRICT
+        assert_sounds_like tune_game(second_note: :E5), reference, listen
       end
 
-      assert_match "The tone differs", failure.message
-      assert_match(/first out \d+\.\d+ s from the first sound, on frame \d+/, failure.message)
+      assert_match(/At \d+\.\d+ s from the first sound, the pitch is/, failure.message)
     end
   end
 
