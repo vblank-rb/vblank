@@ -24,14 +24,31 @@ module VBlank
           (0...half).each do |turn|
             cos = cosines[turn * stride]
             sin = sine_sign * sines[turn * stride]
-            (turn...size).step(span) do |at|
+            at = turn
+            while at < size
               other = at + half
-              re = (real[other] * cos) - (imaginary[other] * sin)
-              im = (real[other] * sin) + (imaginary[other] * cos)
+              a = real[other]
+              b = imaginary[other]
+              # A nought is not multiplied: a product of nought can be minus nought, which Ruby
+              # keeps as an object of its own, and a padded transform is mostly noughts.
+              if turn.zero?
+                re = a
+                im = b
+              elsif b == 0.0
+                re = a == 0.0 ? 0.0 : a * cos
+                im = a == 0.0 ? 0.0 : a * sin
+              elsif a == 0.0
+                re = -(b * sin)
+                im = b * cos
+              else
+                re = (a * cos) - (b * sin)
+                im = (a * sin) + (b * cos)
+              end
               real[other] = real[at] - re
               imaginary[other] = imaginary[at] - im
               real[at] += re
               imaginary[at] += im
+              at += span
             end
           end
           span *= 2

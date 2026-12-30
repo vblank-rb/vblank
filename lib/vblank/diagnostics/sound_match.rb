@@ -1153,6 +1153,10 @@ module VBlank
 
         def seconds = @samples.size.fdiv(@rate)
 
+        # The stretches of this recording matched for a pitch, so that each is matched once
+        # (FramePitch.hertz_of).
+        def matches = @matches ||= {}
+
         # The mean square of what rounding the samples to their step leaves out, spread evenly over
         # the recording's frequencies: a twelfth of the step's square.
         def rounding_power
@@ -1403,7 +1407,7 @@ module VBlank
         def one_pitch_of(part)
           read = ->(stretch) do
             mean = stretch.sum / stretch.size
-            FramePitch.hertz_of(stretch.map { |sample| sample - mean }, rate: @rate.to_f)
+            FramePitch.hertz_of(stretch.map { |sample| sample - mean }, rate: @rate.to_f, matches: matches)
           end
           whole = read.call(part)
           return nil if whole.nil?
@@ -1422,7 +1426,7 @@ module VBlank
 
         # Never under the figure decibels gives a silent block, so that no window of a silent
         # recording is sounding.
-        def silence_level = [(envelope.map { |value| decibels(value) }.max || 0) - SILENCE_DB, decibels(0.0)].max
+        def silence_level = @silence_level ||= [(envelope.map { |value| decibels(value) }.max || 0) - SILENCE_DB, decibels(0.0)].max
 
         # Whether a note starts in the window, or within ONSET_APART_SECONDS before it: the other
         # recording's note may start that much later, and its window is then still a note settling
@@ -1520,7 +1524,7 @@ module VBlank
 
         # Whether the window matches itself a wave of +pitch+ later, to +limit+.
         def repeats_at?(pitch, limit = FramePitch::PITCHED_FIGURE_LIMIT)
-          figure = FramePitch.figure_at(samples, pitch, rate: @side.rate.to_f, before: room_before)
+          figure = FramePitch.figure_at(samples, pitch, rate: @side.rate.to_f, before: room_before, matches: @side.matches)
           !figure.nil? && figure <= limit
         end
 
@@ -1712,7 +1716,7 @@ module VBlank
         # (each
         # the average of two) halves the work and doubles the error in cents at a high note.
         def pitch_of(part, before, limit: FramePitch::PITCHED_FIGURE_LIMIT)
-          FramePitch.hertz_of(part, rate: @side.rate.to_f, before: before, limit: limit)
+          FramePitch.hertz_of(part, rate: @side.rate.to_f, before: before, limit: limit, matches: @side.matches)
         end
 
         def read_alike_beside?

@@ -45,9 +45,10 @@ module VBlank
       MOST_WAVES_IN_LAG = 8
 
       # +limit:+ is the highest figure a lag may have and be taken for a wave; a caller that must not
-      # take a noise's chance likeness for a note gives YIN_THRESHOLD.
-      def self.hertz_of(samples, rate:, before: [], limit: PITCHED_FIGURE_LIMIT)
-        matched = match(samples, before)
+      # take a noise's chance likeness for a note gives YIN_THRESHOLD. +matches:+ is a Hash the
+      # caller keeps to match each stretch once, where it reads the same stretch again.
+      def self.hertz_of(samples, rate:, before: [], limit: PITCHED_FIGURE_LIMIT, matches: nil)
+        matched = match(samples, before, matches)
         return unless matched
 
         lag = wave_lag(*matched, limit)
@@ -57,17 +58,24 @@ module VBlank
       # How nearly +samples+ match themselves a wave of +hertz+ later: the YIN figure at that lag,
       # near nought for a sound that repeats so and near one for one that does not. Nil where there
       # is silence, or too few samples to hold that wave.
-      def self.figure_at(samples, hertz, rate:, before: [])
-        centred, half, differences = match(samples, before)
+      def self.figure_at(samples, hertz, rate:, before: [], matches: nil)
+        centred, half, differences = match(samples, before, matches)
         lag = rate / hertz
         return unless differences && lag >= 1 && lag < differences.size - 1
 
         figure_between_samples(centred, half, differences, lag)
       end
 
+      # #match_of, from +matches+ where the caller has matched the same stretch before.
+      def self.match(samples, before, matches)
+        return match_of(samples, before) unless matches
+
+        matches.fetch([samples, before]) { |stretch| matches[stretch] = match_of(samples, before) }
+      end
+
       # The samples newest first and about their mean, how many of them are matched, and how far
       # they are from the samples each lag earlier; nil where there is nothing to match.
-      def self.match(samples, before)
+      def self.match_of(samples, before)
         half = samples.size / 2
         newest_first = (before + samples).reverse
         lags = newest_first.size - half
@@ -196,7 +204,7 @@ module VBlank
 
         lag + ((before - after) / (2 * bend)).clamp(-0.5, 0.5)
       end
-      private_class_method :match, :squared_differences, :correlation_with_first_half, :normalized, :wave_lag, :whole_wave,
+      private_class_method :match, :match_of, :squared_differences, :correlation_with_first_half, :normalized, :wave_lag, :whole_wave,
                            :figure_between_samples, :lowest_near, :between
     end
   end
