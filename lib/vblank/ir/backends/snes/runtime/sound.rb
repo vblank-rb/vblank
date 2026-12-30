@@ -113,6 +113,9 @@ module VBlank
             # How many times rt_sound_write reads mailbox 0 for the answer to the write before.
             PATIENCE = 256
 
+            # FLG's bit 6: everything the sound unit plays is muted (fullsnes).
+            FLAG_MUTE = 0x40
+
             # ...and where the sound program wakes on its own timer (SoundProgram::TimerClock): it may be part way through
             # a wake when the console asks, so the console waits up to a whole wake. Each look is about 136 master clock
             # cycles (a load, a compare, a decrement and two branches), so 3200 looks are 435,000 cycles: more than a

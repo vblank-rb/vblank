@@ -174,7 +174,7 @@ module VBlank
             # is then played after the blank's copies (#emit_wait_with_songs), with the display's
             # interrupt let in where +rows_bent+ means it bends a background's rows.
             # +plays_on+ means its songs and sound effects play on once it is over (#emit_playing_on).
-            def emit(asm, memory, together: false, count_at: nil, songs: false, rows_bent: false, plays_on: false)
+            def emit(asm, memory, together: false, count_at: nil, songs: false, rows_bent: false, plays_on: false, sounds: false)
               raise ArgumentError, "a game that counts its dark frames needs count_at:" if dark?(memory) && count_at.nil?
 
               clips = Clips.any?(memory)
@@ -474,7 +474,7 @@ module VBlank
               emit_timer_tick(asm, memory) if dark?(memory) && timer_after_dark(memory)
               emit_increment(asm)
               emit_buttons(asm, memory)
-              emit_stopping(asm, memory, plays_on)
+              emit_stopping(asm, memory, plays_on, sounds: sounds)
               emit_groups_together(asm, memory) if together
               emit_music_owed(asm, memory, rows_bent) if songs
             end
@@ -985,7 +985,7 @@ module VBlank
             # down first.
             #
             # With +plays_on+ a game that is over goes on to #emit_playing_on instead.
-            def emit_stopping(asm, memory, plays_on)
+            def emit_stopping(asm, memory, plays_on, sounds:)
               h = Console::GBCHardware
               asm.label("rt_halt")
               asm.load(:a, HALTED)
@@ -1018,6 +1018,12 @@ module VBlank
               # rt_fault: A = what went wrong, and the list and the two numbers already in FAULT.
               asm.label("rt_fault")
               asm.load([memory[FAULT]], :a)
+              # A game that went wrong is silent: the sound hardware is switched off, or its notes
+              # would ring and its song would play on.
+              if sounds
+                asm.load(:a, 0)
+                asm.load_high(h::NR52, :a)
+              end
               asm.load(:a, WENT_WRONG)
               asm.jump("rt_stop_with_state")
 

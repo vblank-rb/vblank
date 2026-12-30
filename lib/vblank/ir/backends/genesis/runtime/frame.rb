@@ -291,7 +291,7 @@ module VBlank
                                                                      timers: memory.reserved?(TIMERS_MOVED), plays_on: plays_on)
               emit_show_pass(asm, at, count_at && asm.disp(5, Memory.displacement(count_at)), wakes: Wakes.queued?(memory), samples: samples)
               emit_buttons(asm, memory, at, six_buttons, samples: samples)
-              emit_stopping(asm, at, memory, samples: samples, plays_on: plays_on)
+              emit_stopping(asm, at, memory, samples: samples, plays_on: plays_on, sound: sound)
             end
 
             # The routine the interrupt reads the controllers with: the asking of a game whose blank
@@ -931,7 +931,7 @@ module VBlank
             # processor sleeps from then on. Going wrong is the same, with what went wrong written
             # down first (rt_fault, D0 = what went wrong, the list and the numbers already in
             # FAULT). With +plays_on+ a game that is over goes on to #emit_playing_on instead.
-            def emit_stopping(asm, at, memory, samples: false, plays_on: false)
+            def emit_stopping(asm, at, memory, samples: false, plays_on: false, sound: false)
               asm.label("rt_halt")
               if plays_on && memory.reserved?(Sound::LOGGED_AT_HALT)
                 asm.move(:w, at.call(Sound::LOGGED), at.call(Sound::LOGGED_AT_HALT))
@@ -953,6 +953,7 @@ module VBlank
               # The stopped game never sleeps for a blank again, so a read left pending by the one
               # just slept for is made now.
               ControllerRead.emit_settle(asm, at) if samples
+              emit_silence_if_went_wrong(asm, at) if sound
               asm.move(:l, asm.imm(END_SHOWN), at.call(SHOWN))
               asm.label("rt_stopped")
               asm.stop(INTERRUPTS_ON)
@@ -969,6 +970,18 @@ module VBlank
               asm.label("rt_exception")
               asm.moveq(CPU_EXCEPTION, asm.d(0))
               asm.bra("rt_fault")
+            end
+
+            # A game that went wrong is silent. The sound chips hold each note until told otherwise,
+            # so the four square and noise voices are turned off, and the reset line of the sound
+            # processor is pulled, which stops its program and resets the FM chip with it.
+            def emit_silence_if_went_wrong(asm, at)
+              h = Console::GenesisHardware
+              asm.cmp(:w, asm.imm(WENT_WRONG), at.call(STATE))
+              asm.branch(:ne, "rt_stop_not_wrong")
+              asm.clr(:w, asm.abs_l(h::Z80_RESET))
+              h::PSG_SILENCE.each { |command| asm.move(:b, asm.imm(command), asm.abs_l(h::PSG)) }
+              asm.label("rt_stop_not_wrong")
             end
 
             # The end of a program with songs or sound effects that can be over: one with no game

@@ -1333,7 +1333,7 @@ module VBlank
             @sprite_drawing.emit_game_rows_back_at_stop(wait: false)
           end
           # Where a push onto a full list stops the game, from any memory.
-          @fault_stops.emit_fault_routine(before: -> { @audio.emit_own_sounds_pass_ended }) do
+          @fault_stops.emit_fault_routine(before: -> { @audio.emit_own_sounds_pass_ended }, mutes: IR::Tunes.sounds?(program)) do
             @palette_shadow.emit_pass_ended_for_stop
             @rumble.emit_stop
             @drawing.emit_flip_writes_at_stop

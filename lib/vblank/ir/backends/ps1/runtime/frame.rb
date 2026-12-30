@@ -689,6 +689,7 @@ module VBlank
               end
               asm.jal("rt_sound_stopping") if sound
               asm.label("rt_stop_sound_plays_on") if plays_on
+              emit_silence_if_went_wrong(asm, at) if sound
               asm.jal("rt_draw_list_finish") # what the stopping pass drew, drawn before it is shown
               if shown_by
                 emit_stopping_page_shown(asm, at, shown_by, tiles && crosses)
@@ -710,6 +711,20 @@ module VBlank
               asm.label("rt_fault")
               asm.sw(:a0, at.call(FAULT), :gp)
               asm.b("rt_stop_with_state") { asm.li(:t0, WENT_WRONG) }
+            end
+
+            # A game that went wrong is silent. The sound chip holds each note until told otherwise,
+            # so its main volume goes to nothing and the chip is switched off.
+            def emit_silence_if_went_wrong(asm, at)
+              h = Console::PS1Hardware
+              asm.lw(:t0, at.call(STATE), :gp)
+              asm.li(:t1, WENT_WRONG)
+              asm.bne(:t0, :t1, "rt_stop_not_wrong")
+              asm.lui(:t1, h::IO >> 16)
+              asm.sh(:zero, h::SPU_MAIN_VOLUME & 0xFFFF, :t1)
+              asm.sh(:zero, (h::SPU_MAIN_VOLUME + 2) & 0xFFFF, :t1)
+              asm.sh(:zero, h::SPU_CONTROL & 0xFFFF, :t1)
+              asm.label("rt_stop_not_wrong")
             end
 
             # The end of a program with songs or sound effects that can be over: one with no game

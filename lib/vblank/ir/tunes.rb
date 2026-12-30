@@ -81,6 +81,10 @@ module VBlank
       # effects (each effect is declared as a song) and it can end, having no game loop to keep it
       # going or saying `halt` somewhere. A console whose player is worked by the wait at the end of
       # a pass must go on working it then.
+      # Whether +program+ makes any sound at all. A console spends nothing on sound in one that does
+      # not.
+      def sounds?(program) = program.walk.any? { |node| node.category == :sound }
+
       def plays_past_end?(program)
         return false if declared_songs(program).empty?
 

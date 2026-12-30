@@ -1161,6 +1161,14 @@ module VBlank
               asm.label("rt_fault")
               asm.rep(0x30)
               asm.sta(at.call(FAULT))
+              # A game that went wrong is silent: the sound unit plays on by itself, so it is told
+              # to mute all it plays (bit 6 of its FLG register, fullsnes).
+              if memory.reserved?(Sound::LIVE)
+                asm.lda(Sound::FLAG_MUTE)
+                asm.sta(asm.direct(Memory.register(0)))
+                asm.sta(asm.direct(Memory.register(1)))
+                asm.jsl(asm.long("rt_sound_flag_bits"))
+              end
               asm.lda(WENT_WRONG)
               asm.bra("rt_stop_with_state")
             end
