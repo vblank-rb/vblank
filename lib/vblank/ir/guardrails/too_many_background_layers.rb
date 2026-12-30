@@ -32,6 +32,12 @@ module VBlank
         # with scenes can also move a background into a scene that has room. A game drawn only on
         # a bitmap screen has no layers to run out of.
         #
+        # `screen :rotozoom` has one layer. A background declared outside the scenes is put up one
+        # time, so there is a warning where a scene puts up its own and nothing brings it back:
+        #
+        # > On the <console>, `screen :rotozoom` has one layer. Background :<name> is declared
+        # > outside the scenes, and the scene :<name> declares background :<name>.
+        #
         #--
         # More background layers than the console can stack.
         #
@@ -83,11 +89,12 @@ module VBlank
             # two cannot disagree about which programs fit.
             modes = Modes.resolve(program)
             console = program.described_console
-            Stacking.screenfuls(program).each do |screenful|
+            screenfuls = Stacking.screenfuls(program)
+            screenfuls.each do |screenful|
               found = screenful_finding(screenful, modes, console)
               return [found] if found
             end
-            []
+            Array(hidden_outside_finding(screenfuls, modes, console))
           rescue Modes::Conflict
             # One drawing routine reached from two screens. That error names it, and
             # until it is fixed there is no telling which screen a background is on.
@@ -130,6 +137,40 @@ module VBlank
             # a line that really is past the end rather than to the stack's first layer,
             # which fits.
             error_finding(scrolling[room], too_many_scrolling_message(scrolling, sharing, held, screenful.scene, console))
+          end
+
+          # A background outside the scenes that a scene on the turning screen covers for good, or
+          # nil. A background a routine puts up is left alone, since the next call puts it up
+          # again. So is one that a change of screen puts back: the way out of the only scene on
+          # the turning screen is such a change. A warning, since a game that shows the outside one
+          # first and never goes back to it plays right.
+          def hidden_outside_finding(screenfuls, modes, console)
+            return nil unless console.turning_backgrounds == 1
+
+            turning_screens = screenfuls.select { |each| each.scene && modes.mode_of(each.scene) == Modes::AFFINE }
+            return nil unless turning_screens.size > 1 || !modes.crosses_display_systems?
+
+            turning_screens.each do |screenful|
+              outside = screenful.turning.find { |bg| declared_once_on_turning_screen?(bg, modes) }
+              own = screenful.turning.find { |bg| bg.scene && bg.name != outside&.name }
+              next unless outside && own
+
+              message = hidden_outside_message(outside, own, console)
+              return Finding.new(check: NAME, severity: :warning, node: outside, message: message)
+            end
+            nil
+          end
+
+          def declared_once_on_turning_screen?(background, modes)
+            background.scene.nil? && background.parent&.kind == :program && modes.mode_at(background) == Modes::AFFINE
+          end
+
+          def hidden_outside_message(outside, own, console)
+            "On the #{console.title}, `screen :rotozoom` has one layer. Background :#{outside.name} is " \
+              "declared outside the scenes, and the scene :#{Modes.strip_scene_prefix(own.scene)} declares " \
+              "background :#{own.name}. Each of them needs that layer. After :#{own.name} goes up, " \
+              ":#{outside.name} does not come back. If the game must show :#{outside.name} again, declare it " \
+              "in each scene that shows it."
           end
 
           # The one background of the screen that goes on a layer beyond the count, or nil. A

@@ -270,6 +270,92 @@ class TestIRGuardrailBackgroundLayers < Minitest::Test
     assert_match(/turns or resizes 2/, messages(report))
   end
 
+  # `screen :rotozoom` has one layer, and every background on it takes that layer. One declared
+  # outside the scenes is put up one time, so it does not come back after a scene puts up its own.
+  # +screens+ adds a second scene: :turning, on the same kind of screen, or :painted. +put_up+ is
+  # where the first background is declared: :outside every scene, by a :routine that :town calls,
+  # or in each :scene that shows it.
+  private def turning_screen_game(put_up: :outside, screens: [])
+    b = Builder.new
+    square = filled_map(32, 32)
+    b.instance_eval do
+      screen :rotozoom
+      image(:i_blue, "#" => :blue) { "########\n" * 8 }
+      tiles :t, "#" => :i_blue
+      state = 0
+      background :sky, tiles: :t, map: square if put_up == :outside
+      func(:put_up) { background :sky, tiles: :t, map: square } if put_up == :routine
+      scene(:town) do
+        call :put_up if put_up == :routine
+        background :sky, tiles: :t, map: square if put_up == :scene
+      end
+      scene(:cave) { background :rocks, tiles: :t, map: square }
+      scene(:title) { screen :bitmap } if screens.include?(:painted)
+      game_loop do
+        calls = { 0 => :town, 1 => :cave }
+        calls[2] = :title if screens.include?(:painted)
+        call(calls, number: state)
+        state += 1 if pressed(:start) # a write, since scenes are picked by a number the game changes
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  # A warning and no error: a game that never goes back to :town plays right.
+  def test_a_background_outside_the_scenes_that_would_not_come_back_is_warned_about
+    [[], [:painted]].each do |screens|
+      report = validator.run(turning_screen_game(screens: screens), autofix: false)
+
+      assert report.ok?, "screens #{screens}: the game still builds"
+      assert_equal 1, report.warnings.size
+      message = report.warnings.first.message
+      assert_match(/:sky is declared outside the scenes/, message)
+      assert_match(/the scene :cave declares background :rocks/, message)
+      assert_match(/show :sky again, declare it in each scene/, message)
+      assert_equal :sky, report.warnings.first.node.name
+    end
+  end
+
+  def test_backgrounds_that_each_scene_declares_on_the_turning_screen_fit
+    assert_empty hidden_warnings(turning_screen_game(put_up: :scene))
+  end
+
+  # A routine puts its background up again each time it is called.
+  def test_a_background_a_routine_puts_up_on_the_turning_screen_fits
+    assert_empty hidden_warnings(turning_screen_game(put_up: :routine))
+  end
+
+  # The one scene on the turning screen is left only for a screen of another kind, and the way
+  # back puts the background outside the scenes up again.
+  def test_a_background_outside_the_scenes_that_a_change_of_screen_puts_back_fits
+    b = Builder.new
+    square = filled_map(32, 32)
+    b.instance_eval do
+      image(:i_blue, "#" => :blue) { "########\n" * 8 }
+      screen :tiled
+      tiles :t, "#" => :i_blue
+      state = 0
+      background :sky, tiles: :t, map: square
+      scene(:town) { screen :tiled }
+      scene(:cave) do
+        screen :rotozoom
+        background :rocks, tiles: :t, map: square
+      end
+      game_loop do
+        call({ 0 => :town, 1 => :cave }, number: state)
+        state = 1 - state
+      end
+    end
+    b.finalize_program
+
+    assert_empty hidden_warnings(b.program)
+  end
+
+  private def hidden_warnings(program)
+    validator.run(program, autofix: false).findings.select { |found| found.message.include?("does not come back") }
+  end
+
   private def messages(report) = report.findings.map(&:message).join(" | ")
 
   # No false alarm: a program drawn entirely on a bitmap screen stamps each background
