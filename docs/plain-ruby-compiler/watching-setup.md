@@ -256,7 +256,7 @@ and a small one needs a high number. `BuildYJIT::CALL_THRESHOLD` is 30,000: the 
 bottom.
 
 A game that builds itself from a Rakefile or a script calls
-`VBlank::Cartridge::BuildYJIT.enable` before `build_rom`. Ruby takes the number from inside the
+`VBlank::Cartridge::BuildYJIT.enable` before `build_rom` (`write_if_main` does it). Ruby takes the number from inside the
 process (`RubyVM::YJIT.enable(call_threshold:)`) as long as YJIT is still off. Test processes are
 given it on their command line.
 

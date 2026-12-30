@@ -4,10 +4,10 @@ module VBlank
   module Cartridge
     # YJIT, Ruby's compiler of hot methods to machine code, for a process that builds a game.
     #
-    # `vblank build` turns it on, and so does the process that builds a game for `vblank run`. A
-    # game that builds itself from a Rakefile or a script calls VBlank::Cartridge::BuildYJIT.enable
-    # before `build_rom`. That does nothing where YJIT is on already, as it is where the shell sets
-    # RUBY_YJIT_ENABLE=1: start such a script with `ruby --disable-yjit`.
+    # `vblank build` turns it on, and so do the process that builds a game for `vblank run` and a
+    # game file run by itself (Game#write_if_main). A script that calls `build_rom` calls
+    # VBlank::Cartridge::BuildYJIT.enable before it. That does nothing where YJIT is on already, as
+    # it is where the shell sets RUBY_YJIT_ENABLE=1: start such a script with `ruby --disable-yjit`.
     module BuildYJIT
       # How often a method is called before YJIT compiles it. Ruby's own number is 30, for a program
       # that runs for hours. A build runs for seconds, and compiling a method takes as long as

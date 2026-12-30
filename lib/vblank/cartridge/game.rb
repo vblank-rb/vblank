@@ -562,6 +562,7 @@ module VBlank
         # library call — stays silent, which is what the default does.
         folder = File.dirname(caller_path)
         BuildFolder.refuse_unusable!(folder)
+        BuildYJIT.enable # This process is a build, as `vblank build`'s is
         @consoles.each do |console|
           Messages::BuildStats.recording_in(folder, console, made_by: "ruby #{File.basename(caller_path)}") do
             rom = build_rom(progress: Messages::Progress.to($stderr), settings: settings, console: console)

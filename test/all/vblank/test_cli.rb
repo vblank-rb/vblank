@@ -245,6 +245,27 @@ class TestCLI < Minitest::Test
     end
   end
 
+  # A game file run by itself is a build too, so `ruby demo.rb` has YJIT as `vblank build` has.
+  def test_a_game_file_run_by_itself_builds_with_yjit_unless_told_not_to
+    skip_for_machine("this Ruby is built without YJIT") unless defined?(RubyVM::YJIT)
+
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "demo.rb"), <<~RUBY)
+        require "vblank"
+        VBlank.game("DEMO", consoles: %i[gba]) do
+          n = 0
+          game_loop { n += 1 }
+        end.write_if_main
+        puts "yjit \#{RubyVM::YJIT.enabled?}"
+      RUBY
+      { {} => true, { "RUBY_YJIT_ENABLE" => "0" } => false }.each do |asked, on|
+        out, status = Open3.capture2e({ "RUBY_YJIT_ENABLE" => nil, **asked }, RUBY, "-I", VBlank.root.join("lib").to_s, "demo.rb", chdir: dir)
+        assert status.success?, out
+        assert_includes out, "yjit #{on}", "with #{asked}"
+      end
+    end
+  end
+
   # A command that builds compiles only what runs very often (Cartridge::BuildYJIT): a method the
   # game's file calls a few hundred times is left alone, in a build and in a play with nobody at the
   # controls, which builds and then plays in a process of its own. A person's own
