@@ -66,9 +66,8 @@ module VBlank
           # The three corners of a triangle that came as four, one given twice; nil for a face
           # with four of its own.
           def triangle(corners)
-            return corners.values_at(0, 1, 2) if corners[2][0, 2] == corners[3][0, 2]
-
-            corners.values_at(0, 1, 3) if corners[1][0, 2] == corners[2][0, 2]
+            twice = [3, 2, 1, 0].find { |k| corners[k][0, 2] == corners[k - 1][0, 2] }
+            corners.reject.with_index { |_, k| k == twice } if twice
           end
 
           # The shade nearest the fog at +distance+ ahead, 0 to the number of shades.

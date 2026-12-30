@@ -577,15 +577,15 @@ module VBlank
           # halfway between its first and third, a rectangle's middle. A triangle, or a face the
           # near limit cut to five or more, takes the average of its corners', since halfway
           # between two of them can be the middle of one of its edges. A triangle can come as four
-          # corners with one given twice: a place keeps it with the last repeated, and the near
-          # limit can leave the repeat in second and third place. Each w is moved down before it
-          # is added, since a face very near has w too big to add as they are.
+          # corners with one given twice, in any two neighbouring places: a place keeps it with
+          # the last repeated, the near limit can move the repeat along, and a game can write its
+          # own. Each w is moved down before it is added, since a face very near has w too big to
+          # add as they are.
           def emit_fog_middle
             average = @emitter.gensym
             summed = @emitter.gensym
             made = @emitter.gensym
             last_apart = @emitter.gensym
-            quad = @emitter.gensym
             @primitives.load_var(SPARE, :_face_corners)
             @emitter.emit(ASM.cmp_imm(SPARE, 4))
             @emitter.emit_branch(:bcond, average, cond: :ne)
@@ -593,13 +593,7 @@ module VBlank
             @emitter.emit_number(SPARE, 3)
             @emitter.emit_branch(:b, average)
             @emitter.place_label(last_apart)
-            emit_branch_unless_corners_meet(1, 2, quad)
-            @primitives.load_var(ACC, corner_word(:w, 0))
-            @emitter.emit(ASM.lsr_imm(ACC, ACC, FOG_AVERAGE_SHIFT))
-            [1, 3].each { |k| emit_fog_corner_added(k) }
-            @emitter.emit_number(SPARE, 3)
-            @emitter.emit_branch(:b, summed)
-            @emitter.place_label(quad)
+            FOG_REPEATS_ELSEWHERE.each { |one, other, kept| emit_fog_triangle_summed(one, other, kept, summed) }
             @primitives.load_var(ACC, corner_word(:w, 0))
             @primitives.load_var(TMP, corner_word(:w, 2))
             @emitter.emit(ASM.lsr_imm(ACC, ACC, 1))
@@ -608,6 +602,24 @@ module VBlank
             @emitter.place_label(average)
             emit_fog_average(summed)
             @emitter.place_label(made)
+          end
+
+          # The places a triangle's repeat can be besides third and fourth, and the three corners
+          # that are its own then.
+          FOG_REPEATS_ELSEWHERE = Ractor.make_shareable([[1, 2, [0, 1, 3]], [0, 1, [0, 2, 3]], [3, 0, [1, 2, 3]]])
+
+          # Where corners +one+ and +other+ are at one spot: the three corners +kept+ added, and
+          # on to +summed+ to be averaged.
+          def emit_fog_triangle_summed(one, other, kept, summed)
+            apart = @emitter.gensym
+            emit_branch_unless_corners_meet(one, other, apart)
+            first, *others = kept
+            @primitives.load_var(ACC, corner_word(:w, first))
+            @emitter.emit(ASM.lsr_imm(ACC, ACC, FOG_AVERAGE_SHIFT))
+            others.each { |k| emit_fog_corner_added(k) }
+            @emitter.emit_number(SPARE, 3)
+            @emitter.emit_branch(:b, summed)
+            @emitter.place_label(apart)
           end
 
           def emit_branch_unless_corners_meet(one, other, target)

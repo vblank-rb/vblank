@@ -93,6 +93,19 @@ class TestFogCartridge < Minitest::Test
     end
   end
 
+  # The same floor triangle written as four corners, one of them twice: the repeat can be in any
+  # two neighbouring places, the last and first among them.
+  def test_a_triangle_with_a_corner_twice_takes_the_fog_of_its_middle_wherever_the_repeat_is
+    corners = [[3.0, -1.0, 12.0], [3.0, -1.0, 12.0], [0.0, -1.0, 2.0], [-3.0, -1.0, 12.0]]
+    4.times do |turn|
+      program = one_shape(corners.rotate(turn), near: 0.25, from: 1.0, to: 12.0)
+      console = cartridge_screen(program)
+      meant = Reference.new.run(program, frames: 3).screen
+
+      assert_within_a_shade program, console[(106 * 240) + 120], meant.pixel(120, 106), "from corner #{turn}"
+    end
+  end
+
   # A floor triangle whose two near corners are behind the near limit is still a triangle once it
   # is cut there, and takes the fog of its middle, which here is nearer than the fog.
   def test_a_triangle_cut_at_the_near_limit_takes_the_fog_of_its_middle
