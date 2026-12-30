@@ -19,6 +19,9 @@ module VBlank
     # a game whose setup uses Ruby's own chance (`shuffle`, `sample`, `Random.rand`), which each
     # process draws anew until the game gives it a seed.
     #
+    # A game can keep the PNG files out of its repository (ApprovedPictures, "Pictures kept
+    # somewhere else"). The list's checksum then answers for a picture that is not on this computer.
+    #
     # A name with a picture for another console and none for the play's fails: the game's first
     # console changed, and the check would else only wait while the approved picture is checked
     # by nothing.
@@ -57,6 +60,7 @@ module VBlank
           return record_new_picture(playing, name, screen) unless above
 
           refuse_picture_above!(playing, name, screen, above, msg)
+        when :missing then compare_with_checksum(playing, name, screen, store, msg)
         else refuse_unapproved_picture!(playing, name, screen, kept.state, msg)
         end
       end
@@ -156,6 +160,26 @@ module VBlank
           ["The screen is not the approved picture #{picture_name.inspect} (#{playing.console}).", what, *files,
            "If the change is right, a person runs: #{approve_command}", *other_test_lines(kept),
            *(CHANCE_ADVICE unless drawn_before?(playing, picture_name, screen))].join("\n")
+        end)
+      end
+
+      # A picture the list names and that is not there. A game that keeps its pictures somewhere
+      # else can be on a computer without them, where the list's checksum still says right or wrong.
+      def compare_with_checksum(playing, picture_name, screen, store, msg)
+        return refuse_unapproved_picture!(playing, picture_name, screen, :missing, msg) unless store.custom_pictures_folder
+
+        bytes = Graphics::PNG.encode(width: game.screen_width, height: game.screen_height, pixels: screen)
+        return pass if store.approved_screen?(playing.console, picture_name, bytes)
+
+        path = write_waiting_picture(playing, picture_name, screen)
+        looked_for = File.expand_path(store.path(playing.console, picture_name))
+        flunk(message(msg, "") do
+          ["The screen is not the approved picture #{picture_name.inspect} (#{playing.console}).",
+           "The approved picture is not on this computer, so the difference cannot be shown. It was looked " \
+           "for at #{looked_for}.",
+           "The screen now: #{path}",
+           "Get the approved pictures to see the difference. If the change is right, a person runs: " \
+           "#{approve_command}"].join("\n")
         end)
       end
 

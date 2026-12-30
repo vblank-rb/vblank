@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "pathname"
 require_relative "../testing/approved_pictures"
 require_relative "../testing/project_folder"
 require_relative "../testing/waiting_picture"
@@ -58,7 +59,10 @@ module VBlank
       end
 
       # +root+ is the project's folder, or a folder inside it.
-      def initialize(root: ".", input: $stdin, out: $stdout, env: ENV, viewer: nil)
+      # +keep_pictures_in+, a folder as a person wrote it, sets where the project keeps its
+      # approved pictures, and then nothing is asked.
+      def initialize(root: ".", input: $stdin, out: $stdout, env: ENV, viewer: nil, keep_pictures_in: nil)
+        @keep_pictures_in = keep_pictures_in
         project = Testing::ProjectFolder.holding(root) if File.directory?(root)
         # Where it moved up to the project, the paths it prints are whole.
         @moved_to_project = !project.nil? && !File.identical?(project, root)
@@ -73,10 +77,12 @@ module VBlank
 
       def run
         refuse_ai_shell!
-        refuse_no_terminal!
+        refuse_no_terminal! unless @keep_pictures_in
         raise Thor::Error, "There is no folder #{@root}." unless File.directory?(@root)
 
         refuse_file_for_pictures_folder!
+        return set_pictures_folder if @keep_pictures_in
+
         approved, refused = ask_about_each(waiting_by_picture)
         @out.puts "Approved #{approved}, not approved #{refused}." if approved + refused > 0
         report_unnamed_pictures
@@ -87,6 +93,77 @@ module VBlank
       end
 
       private
+
+      def set_pictures_folder
+        setting = pictures_folder_setting(@keep_pictures_in)
+        copied = @store.keep_pictures_in(setting)
+        print_where_pictures_are(setting)
+        @out.puts "They were copied: the ones in the old folder are still there." if copied
+      rescue Testing::ApprovedPictures::OtherPictureThere => e
+        raise Thor::Error, "#{visible(shown_path(e.path))} already holds a different picture. Nothing changed. " \
+                           "Give another folder, or remove that file if it is old."
+      rescue Testing::ApprovedPictures::PictureNotHere => e
+        raise Thor::Error, "The approved picture #{visible(shown_path(e.path))} is not on this computer, or it " \
+                           "is not the one a person approved. Nothing changed. Run this on a computer that has " \
+                           "the approved pictures."
+      end
+
+      def print_where_pictures_are(setting)
+        own = "#{Testing::ApprovedPictures::FOLDER}/"
+        unless setting
+          return @out.puts("The approved pictures are now kept in #{own}. Commit #{own}, the pictures too.")
+        end
+
+        @out.puts "The approved pictures are now kept in #{visible(setting)}. Commit " \
+                  "#{own}#{Testing::ApprovedPictures::LIST_FILE}, which names it."
+        return if Testing::ApprovedPictures.whole_path?(setting)
+
+        @out.puts "That folder is in the project. If the pictures must not be committed, add it to .gitignore."
+      end
+
+      # The folder as the list keeps it, so that it means the same in every clone: from the
+      # project where it is inside it, and from the home folder where it is in that. A folder
+      # outside the project holds more than one game, so this one's goes in a folder of the
+      # project's name below it. Nil for test/pictures/.
+      def pictures_folder_setting(given)
+        project = File.expand_path(@root)
+        folder = expand_pictures_folder(given, project)
+        pictures = File.join(project, Testing::ApprovedPictures::FOLDER)
+        return if folder == pictures || File.identical?(folder, pictures)
+
+        inside = path_below(folder, project)
+        if inside
+          refuse_project_for_pictures!(given) if inside.empty?
+          return inside == Testing::ApprovedPictures::FOLDER ? nil : inside
+        end
+
+        own = File.basename(project)
+        folder = File.join(folder, own) unless File.basename(folder) == own
+        refuse_project_for_pictures!(given) if path_below(folder, project)
+        from_home = path_below(folder, @env["HOME"] || Dir.home)
+        from_home ? "~/#{from_home}" : folder
+      end
+
+      def expand_pictures_folder(given, project)
+        File.expand_path(given, project)
+      rescue ArgumentError # `~name` of a user this computer does not have
+        raise Thor::Error, "There is no home folder for #{visible(given)}. Give a path from the project's folder, " \
+                           "a whole path, or one that starts with ~."
+      end
+
+      def refuse_project_for_pictures!(given)
+        raise Thor::Error, "#{visible(given)} would put the pictures in the project's own folder, or make the " \
+                           "project's folder their folder. Give another folder."
+      end
+
+      # +path+ from the folder +base+ ("" for +base+ itself), or nil where it is not in it. The
+      # folders are compared as files, so that a link or other capitals name the same one.
+      def path_below(path, base)
+        existing = Pathname.new(path).ascend.find(&:exist?) or return
+        real = existing.realpath.join(Pathname.new(path).relative_path_from(existing))
+        above = real.ascend.find { |at| File.identical?(at.to_s, base) } or return
+        real == above ? "" : real.relative_path_from(above).to_s
+      end
 
       def refuse_ai_shell!
         return unless AI_SHELL_MARKS.any? { |mark| !@env[mark].to_s.empty? }
@@ -168,6 +245,7 @@ module VBlank
           picture = bytes && decode_picture(bytes)
           next print_unreadable(waiting) unless picture
           next waiting.remove if approved == picture
+          next waiting.remove if kept.state == :missing && @store.approved_screen?(console, name, bytes)
 
           source = Source.new(waiting: waiting, bytes: bytes)
           same = choices.index { |choice| choice.picture == picture }
@@ -201,10 +279,9 @@ module VBlank
         @out.puts
         approved = decode_picture(kept.bytes) if kept.state == :approved
         elsewhere = kept.state == :none ? @store.consoles(name) - [console] : []
-        @out.puts "#{count}: #{name} (#{console}), #{change_description(console, approved, elsewhere, choices)}"
+        @out.puts "#{count}: #{name} (#{console}), #{change_description(console, kept, approved, elsewhere, choices)}"
         if %i[unapproved missing].include?(kept.state)
-          state = kept.state == :missing ? "is not there" : "is a picture that no person approved"
-          @out.puts "  #{shown_path(@store.path(console, name))} #{state}."
+          @out.puts "  #{unapproved_line(kept, shown_path(@store.path(console, name)))}"
         end
         if choices.size > 1
           @out.puts "  #{choices.size} tests took this picture, and their screens differ. Each needs a name of its own."
@@ -220,6 +297,14 @@ module VBlank
         print_what_is_shown(approved, choices) if approved
       end
 
+      def unapproved_line(kept, path)
+        return "#{path} is a picture that no person approved." unless kept.state == :missing
+        return "#{path} is not there." unless @store.custom_pictures_folder
+
+        "The approved picture is not on this computer, so the difference cannot be shown. It was looked for " \
+          "at #{path}."
+      end
+
       def print_what_is_shown(approved, choices)
         what = if choices.all? { |choice| same_size?(approved, choice.picture) }
                  "the approved one, the new one and the difference"
@@ -231,7 +316,10 @@ module VBlank
 
       def same_size?(one, other) = one.width == other.width && one.height == other.height
 
-      def change_description(console, approved, elsewhere, choices)
+      def change_description(console, kept, approved, elsewhere, choices)
+        # A picture kept somewhere else and not on this computer is still the approved one.
+        return "changed" if kept.state == :missing && @store.custom_pictures_folder
+
         unless approved
           return "new" if elsewhere.empty?
 
@@ -285,7 +373,11 @@ module VBlank
 
       # The newest of the game's files where it is newer than +time+, or nil.
       def game_file_newer_than(time)
-        newest = @project.files(SOURCE_ENDINGS).max_by { |file| File.mtime(File.join(@root, file)) }
+        # A game's own pictures folder in the project holds screens, not the game.
+        set = @store.custom_pictures_folder
+        files = @project.files(SOURCE_ENDINGS)
+        files = files.reject { |file| file.start_with?("#{set}/") } if set
+        newest = files.max_by { |file| File.mtime(File.join(@root, file)) }
         newest if newest && File.mtime(File.join(@root, newest)) > time
       end
 
@@ -371,7 +463,7 @@ module VBlank
           @store.approve(console, name, choice.bytes, date: Time.now.strftime("%Y-%m-%d"), tests: choice.tests)
         rescue SystemCallError => e
           raise Thor::Error, "The picture could not be saved: #{visible(e.message)}. Nothing changed. Make sure " \
-                             "that #{Testing::ApprovedPictures::FOLDER}/ and the files in it can be written, then " \
+                             "that #{pictures_folders} and the files in it can be written, then " \
                              "run `vblank approve` again."
         end
         choices.each { |one| one.sources.each { |source| source.waiting.remove } }
@@ -379,6 +471,12 @@ module VBlank
         (choices - [choice]).flat_map(&:tests).each do |test|
           @out.puts "#{visible(test)} takes another screen under this name, and fails until it has a name of its own."
         end
+      end
+
+      def pictures_folders
+        folder = "#{Testing::ApprovedPictures::FOLDER}/"
+        set = @store.custom_pictures_folder
+        set ? "#{folder}, #{visible(set)}" : folder
       end
 
       # Approved pictures no test file writes the name of, as after a check was renamed or

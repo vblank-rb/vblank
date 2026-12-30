@@ -107,8 +107,9 @@ the person approved. A new picture makes the test wait for the person, and the r
 says so. That is a finished state for you: do not try to make it pass.
 
 - Never run `<%= bundle %>vblank approve`. It is for the person alone.
-- Never write, copy, move, change or delete a file in `test/pictures/`. Only the
-  person removes an approved picture, or its line in `approved.txt`.
+- Never write, copy, move, change or delete a file in `test/pictures/`, or in the folder that
+  `test/pictures/approved.txt` names. Only the person removes an approved picture, or its line
+  in `approved.txt`.
 - Do not remove or rename an `assert_looks_like` to stop a failure.
 - When a picture waits or differs, open the picture that the message names and
   look at it. If it shows a fault, fix the game. If it is right, tell the person

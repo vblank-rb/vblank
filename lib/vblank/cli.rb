@@ -1623,23 +1623,36 @@ module VBlank
       say project.next_steps(folder, single_file: options[:single_file])
     end
 
+    option :keep_pictures_in, banner: "FOLDER"
     desc "approve [FOLDER]", "See each new or changed picture of your tests, and approve it"
     help_page "approve", <<~TEXT
-      Usage: vblank approve [FOLDER]
+      Usage: vblank approve [FOLDER] [--keep-pictures-in FOLDER]
 
       A test that says `assert_looks_like :title` holds the screen to a picture that
       a person approved. Run the tests, then run this in the project's folder. It
       shows each new or changed picture, and asks yes or no for each one. Yes keeps
-      the picture in test/pictures/, which you commit with the game.
+      the picture in test/pictures/, which you commit with the game, or in the
+      folder that --keep-pictures-in set.
 
       A person runs it, at a terminal. It has no option that answers for you, and it
       does not run in the shell of an AI tool.
 
       FOLDER is the project's folder. Default: this folder.
+
+      Options:
+        --keep-pictures-in FOLDER   Keep the approved pictures in this folder from
+                                    now on, and move them there. Use it when they
+                                    must not be committed. Give a path from the
+                                    project's folder, a whole path, or one that
+                                    starts with ~.
+                                    Outside the project, the game gets a folder of
+                                    its own below it. test/pictures/approved.txt
+                                    stays, and names it: commit it. To go back,
+                                    give test/pictures.
     TEXT
     def approve(folder = ".")
       require_relative "cli/approve"
-      Approve.new(root: folder).run
+      Approve.new(root: folder, keep_pictures_in: options[:keep_pictures_in]).run
     end
 
     refuse_undocumented_options!
