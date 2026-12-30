@@ -416,6 +416,70 @@ class TestAffineBackgroundCartridge < Minitest::Test
     assert_equal [0] * 3, each_frame[9, 3], each_frame.inspect
   end
 
+  # --- scenes of one kind of screen that each turn a background of their own ---
+  #
+  # The display has one turning layer, and each scene's background takes it over. A turn that has
+  # not changed since its scene was last up is told again, or the scene before's stays on it.
+
+  def test_a_scene_comes_back_with_its_own_turn_and_scroll
+    %i[tiled rotozoom].each do |kind|
+      [true, false].each do |scrolled|
+        assert_scenes_take_turns(scenes_that_turn(kind, scrolled: scrolled), "#{kind}, scrolled: #{scrolled}")
+      end
+    end
+  end
+
+  def test_a_turn_a_size_and_a_scroll_that_change_take_turns
+    [true, false].each do |scrolled|
+      assert_scenes_take_turns(scenes_that_turn(scrolled: scrolled, moving: true), "moving, scrolled: #{scrolled}")
+    end
+  end
+
+  def test_three_scenes_each_show_their_own_turn
+    assert_scenes_take_turns(scenes_that_turn(third: :turned), "three turned")
+  end
+
+  # On the turning screen the third background has the turning layer, and is upright on it.
+  def test_a_scene_nothing_turns_shows_no_turn_of_another
+    %i[tiled rotozoom].each { |kind| assert_scenes_take_turns(scenes_that_turn(kind, third: :still), "#{kind}, third still") }
+  end
+
+  # The tiled screen refuses this one: a background a routine puts up is up in every scene.
+  def test_a_background_a_routine_puts_up_comes_back_turned
+    [true, false].each do |scrolled|
+      assert_scenes_take_turns(scenes_that_turn(:rotozoom, scrolled: scrolled, by_routine: true), "routine, scrolled: #{scrolled}")
+    end
+  end
+
+  # A screen of another kind puts the turn back upright, and between two such screens the routine's
+  # background still follows :second's straight.
+  def test_a_routine_background_comes_back_turned_in_a_game_with_a_painted_screen
+    assert_scenes_take_turns(scenes_that_turn(:rotozoom, by_routine: true, third: :painted), "routine, painted")
+  end
+
+  def test_two_scenes_turn_the_background_they_share
+    assert_scenes_take_turns(scenes_that_turn(shared: true), "shared")
+  end
+
+  # A turn that stays the same is told as its scene takes over, and on neither frame after. Each
+  # scene's first visit is left out: the turn is set in its first pass, and told in the gap after.
+  def test_a_turn_is_told_once_a_visit
+    { "scenes" => scenes_that_turn, "routine" => scenes_that_turn(:rotozoom, by_routine: true),
+      "still" => scenes_that_turn(:rotozoom, third: :still) }.each do |game, program|
+      each_frame = turn_writes_each_frame(program, name: "AFFTURNS", frames: 22)
+
+      each_frame.drop(10).each_slice(3) do |arrival, *rest|
+        assert_operator arrival, :>, 0, "#{game}: a scene took over and the display was not told its turn"
+        assert_equal [0, 0], rest, "#{game}: the turn stayed and the writes carried on"
+      end
+    end
+  end
+
+  # Every frame of three visits of the first scene and more, so each scene comes back twice.
+  private def assert_scenes_take_turns(program, game)
+    assert_every_frame_agrees(program, game, frames: 1..22)
+  end
+
   # The cartridge's picture on each of +frames+, a frame after its start, and the interpreter's.
   private def assert_every_frame_agrees(program, game, frames: 1..((2 * BACK_AGAIN) + 1))
     v = assert_emulator_loads_rom(assemble_rom(program, name: "AFFOVER"), frames: 1)

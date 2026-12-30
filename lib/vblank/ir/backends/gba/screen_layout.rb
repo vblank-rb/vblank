@@ -136,10 +136,22 @@ module VBlank
 
           # The first line that turns or resizes the background +name+, or nil. Every such line
           # names the same pivot and the same point of the map.
-          def turn_of(name) = @program.walk.find { |node| node.kind == :affine_background && node.name == name }
+          def turn_of(name) = turns_by_background[name]
 
           # Whether a line of the program sets the variable +var+.
-          def sets_variable?(var) = @program.walk.any? { |node| node.kind == :set && node.var == var }
+          def sets_variable?(var) = set_variables.include?(var)
+
+          # Each background that is turned or resized, to the first line that does it. Read from the
+          # program once: it is asked for each background and at each line that puts one up.
+          private def turns_by_background
+            @turns_by_background ||= @program.walk.each_with_object({}) do |node, turns|
+              turns[node.name] ||= node if node.kind == :affine_background
+            end
+          end
+
+          private def set_variables
+            @set_variables ||= @program.walk.filter_map { |node| node.var if node.kind == :set }.to_set
+          end
 
           # Whether the program scrolls a background that turns.
           def scrolls_turning_layer?

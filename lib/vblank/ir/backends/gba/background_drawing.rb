@@ -197,16 +197,14 @@ module VBlank
           # its scroll: where the game has it, or the top-left. Drawn once — after that the
           # hardware repaints the whole layer every frame for free, and composites the layers by
           # priority so nearer ones sit in front.
-          #
-          # +turn+ is false where the display has the turn already (Drawing#emit_background).
-          def emit_background_hardware(node, turn: true)
+          def emit_background_hardware(node)
             bg = @layout.screen.declared_background(node)
             emit_forget_held_tiles(node, bg)
             map_up = @layout.screen.handover.line_can_follow_change?(node) # sent with the tile pictures
             emit_declared_map(node, bg) unless map_up
             if bg.affine
               emit_layer_control(bg)
-              emit_turn_put_up(node) if turn
+              emit_turn_where_written(node)
               return
             end
 
@@ -1828,6 +1826,7 @@ module VBlank
           # it was last shown with (#emit_turn_put_up).
           def reset_bg2_affine_matrix
             emit_upright_matrix
+            emit_turn_on_layer_cleared # the picture upright now is no background's
             forget_told_turns
           end
 
@@ -1856,11 +1855,11 @@ module VBlank
           # never nought — makes the next frame tell it the turn the game has now. Without this a
           # background turned before a screen of another kind came back upright after it.
           #
-          # A turn that goes up with its background (#turn_on_put_up) is kept instead: it is what
+          # A turn that goes up with its background (#turns_on_put_up?) is kept instead: it is what
           # the background is put up with, and the display has it again before anything is shown.
           def forget_told_turns
             @layout.screen.backgrounds.each do |name, background|
-              next if !background.affine || turn_on_put_up(name)
+              next if !background.affine || turns_on_put_up?(name)
 
               told = @primitives.var_addr(BackgroundDrawing.told_size_var(name))
               @primitives.store_word_immediate(0, told)
@@ -1870,22 +1869,38 @@ module VBlank
           # Show the turn a background goes up with, and then where the game has it scrolled
           # (IR::SceneHandover#writes_on_put_up).
           #
-          # In a game with one kind of screen there is nothing to write. The matrix starts upright
-          # (Drawing#emit_screen), and from then on the write at the frame boundary has it
-          # (Builder#finalize_background_affine), which runs before the scene's own routine puts the
-          # background up. So its turn is on the display already.
+          # In a game with one kind of screen, and one background ever on the turning layer, there
+          # is nothing to write. The matrix starts upright (Drawing#emit_screen), and from then on
+          # the write at the frame boundary has it (Builder#finalize_background_affine), which runs
+          # before the scene's own routine puts the background up. So its turn is on the display
+          # already.
           #
-          # In a game with more kinds, the arriving scene changes the kind of screen after that
-          # write, and the change puts the matrix back upright (#reset_bg2_affine_matrix). Left
-          # so, the first picture of the scene was upright and unscrolled, and the next gap turned
-          # it. So there the turn goes up with the background.
+          # Where scenes take turns with the turning layer, each with a background of its own, that
+          # write tells a turn only when it changes. The turn of a scene coming back may not have
+          # changed, and the display has the last scene's. Left so, the scene showed the other's
+          # turn, size and scroll until its own changed. So its own go up with its background.
+          #
+          # In a game with more kinds of screen, the arriving scene changes the kind of screen
+          # after that write, and the change puts the matrix back upright
+          # (#reset_bg2_affine_matrix). Left so, the first picture of the scene was upright and
+          # unscrolled, and the next gap turned it. So there the turn goes up with the background
+          # too.
+          #
+          # A routine that puts a background up runs on every pass, so there the turn is written
+          # only when the layer does not have it already (#emit_turn_where_written). Written on
+          # every pass, it would be told to a picture that has stopped, and moving the place a
+          # layer is read from while the picture is drawn moves the rest of that picture.
           def emit_turn_put_up(node)
             turn = turn_on_put_up(node.name)
             unless turn
               # One nothing turns has the same registers, which another's turn can be in.
-              emit_upright_matrix if @layout.screen.backgrounds.any? { |name, bg| bg.affine && turn_on_put_up(name) }
-              return
+              return if turning_layer_names.none? { |name| turns_on_put_up?(name) }
+
+              emit_note_turn_on_layer(node)
+              return emit_upright_matrix
             end
+
+            emit_note_turn_on_layer(node)
 
             scroll = @layout.screen.handover.writes_on_put_up(node).find { |write| write.kind == :scroll_background }
             emit_last_turn(turn, scrolled: !scroll.nil?)
@@ -1895,17 +1910,67 @@ module VBlank
           # The turn the background +name+ goes up with: the one the display was last told for it,
           # which is the one the interpreter still has (Reference#exec_affine_background). Not the
           # one the game has now, which is told in the next gap. Nil where the background goes up
-          # with none: nothing turns it, the game has one kind of screen, or it has no gap between
-          # frames, so each turn is written on its own line, after this.
+          # with none: nothing turns it, the display has its turn already (#emit_turn_put_up), or
+          # the game has no gap between frames, so each turn is written on its own line, after this.
           def turn_on_put_up(name)
-            return unless @layout.modes.crosses_display_systems?
+            return unless turns_on_put_up?(name)
 
             turn = @layout.screen.turn_of(name)
             angle, size = %i[angle size].map { |part| BackgroundDrawing.told_turn_var(name, part) }
-            return unless turn && @layout.screen.sets_variable?(size)
-
             Build.affine_background(name, angle: Build.var_ref(angle), scale: Build.var_ref(size),
                                           around: [turn.around_x, turn.around_y], map_point: [turn.map_x, turn.map_y])
+          end
+
+          # Whether the background +name+ has a turn to go up with (#turn_on_put_up).
+          def turns_on_put_up?(name)
+            return false unless @layout.modes.crosses_display_systems? || turning_layer_names.size > 1
+
+            !@layout.screen.turn_of(name).nil? &&
+              @layout.screen.sets_variable?(BackgroundDrawing.told_turn_var(name, :size))
+          end
+
+          # The backgrounds that are on the turning layer, each while it is up.
+          def turning_layer_names
+            @turning_layer_names ||= @layout.screen.backgrounds.select { |_name, bg| bg.affine }.keys
+          end
+
+          # Which background's turn went up last on the turning layer, by its number (#turn_number),
+          # or nought where the matrix has been put upright since. A routine that puts a background
+          # up runs its line on every pass, and the turn is to be written on the first of them
+          # alone: when the layer does not have it. Kept only in a game with such a line and a turn
+          # that goes up with its background.
+          TURN_ON_LAYER = :_turn_on_layer
+
+          def notes_turn_on_layer?
+            return @notes_turn_on_layer unless @notes_turn_on_layer.nil?
+
+            @notes_turn_on_layer = turning_layer_names.any? { |name| turns_on_put_up?(name) } &&
+                                   @layout.screen.picture.scenery.any? { |node| line_can_run_many_passes?(node) }
+          end
+
+          # Whether +node+ is on the turning layer and is put up where it is written, by a line that
+          # can run on many passes, and not as its scene takes over.
+          def line_can_run_many_passes?(node)
+            handover = @layout.screen.handover
+            turning_layer_names.include?(node.name) && !handover.on_arrival?(node) && handover.line_can_run_late?(node)
+          end
+
+          def turn_number(node) = turning_layer_names.index(node.name) + 1
+
+          def emit_note_turn_on_layer(node)
+            @primitives.store_word_immediate(turn_number(node), @primitives.var_addr(TURN_ON_LAYER)) if notes_turn_on_layer?
+          end
+
+          # No background's turn is on the layer.
+          def emit_turn_on_layer_cleared
+            @primitives.store_word_immediate(0, @primitives.var_addr(TURN_ON_LAYER)) if notes_turn_on_layer?
+          end
+
+          # The turn of a background as it goes up.
+          def emit_turn_where_written(node)
+            return emit_turn_put_up(node) unless notes_turn_on_layer? && line_can_run_many_passes?(node)
+
+            @scene_entry.emit_unless_holds(TURN_ON_LAYER, turn_number(node)) { emit_turn_put_up(node) }
           end
 
           # Write +turn+ (#turn_on_put_up), or no turn where none has been told yet, which a size of

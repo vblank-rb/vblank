@@ -114,6 +114,81 @@ module AffineBackgroundGames
     end
   end
 
+  # A game of one kind of screen whose scenes take turns, three frames each: :first turns :one,
+  # :second resizes :two, and with +third+ a scene more shows :three, turned (:turned) or not
+  # (:still), or a painted screen (:painted) is up one time after :second's second visit, so that
+  # :first follows :second both straight and by way of another kind of screen. +scrolled+ scrolls
+  # :one and :two too. +moving+ has all of it change while a scene is up. +by_routine+ has :one put
+  # up by a routine the scene calls on every pass, and +shared+ has every scene show :one, declared
+  # outside them.
+  private def scenes_that_turn(kind = :tiled, scrolled: true, moving: false, third: nil, by_routine: false, shared: false)
+    patchwork_program do
+      screen kind
+      COLORS.each_with_index { |color, i| image(:"patch_#{i}", "#" => color) { "########\n" * 8 } }
+      tiles :patches, COLORS.each_index.to_h { |i| [i.to_s, :"patch_#{i}"] }
+      last = third ? 2 : 1
+      state = 0
+      waiting = 3
+      one = nil
+      visits = 0
+      one = background :one, tiles: :patches, map: PATCHWORK if shared
+      if by_routine
+        func(:put_up) do
+          one = background :one, tiles: :patches, map: PATCHWORK
+          one.rotate! 30
+          one.scroll_to 33, 11 if scrolled
+        end
+      end
+
+      scene :first do
+        call :put_up if by_routine
+        one = background :one, tiles: :patches, map: PATCHWORK unless shared || by_routine
+        one.rotate!(moving ? one.angle + 5 : 30) unless by_routine
+        one.scroll_to 33, 11 if scrolled && !moving && !by_routine
+        one.scroll_by 3, 1 if scrolled && moving
+        waiting -= 1
+        state = 1 if waiting == 0
+        waiting = 3 if state == 1
+      end
+
+      scene :second do
+        two = shared ? one : background(:two, tiles: :patches, map: PATCHWORK.map(&:reverse))
+        two.scale 2.0 unless moving
+        two.scale = two.scale.approach(2.0, 0.125) if moving
+        two.scroll_to 5, 99 if scrolled && !moving
+        two.scroll_by 1, 7 if scrolled && moving
+        waiting -= 1
+        visits += 1 if waiting == 0
+        state = last == 2 && (third != :painted || visits == 2) ? 2 : 0 if waiting == 0
+        waiting = 3 if state != 1
+      end
+
+      if third == :painted
+        scene :third do
+          screen :bitmap
+          clear_screen :green
+          waiting -= 1
+          state = 0 if waiting == 0
+          waiting = 3 if state == 0
+        end
+      elsif third
+        scene :third do
+          three = background :three, tiles: :patches, map: PATCHWORK.reverse
+          three.rotate! 75 if third == :turned
+          waiting -= 1
+          state = 0 if waiting == 0
+          waiting = 3 if state == 0
+        end
+      end
+
+      if third
+        game_loop { call({ 0 => :first, 1 => :second, 2 => :third }, number: state) }
+      else
+        game_loop { call({ 0 => :first, 1 => :second }, number: state) }
+      end
+    end
+  end
+
   BACK_AGAIN = 6 # the frame :turned first shows on when it has taken over from :away
   KINDS_OF_SCREEN = [%i[tiled bitmap], %i[rotozoom bitmap], %i[tiled rotozoom], %i[rotozoom tiled]].freeze
 
@@ -251,6 +326,48 @@ class TestAffineBackground < Minitest::Test
   # Two screens that turn a background of their own by the same angle.
   def test_two_kinds_of_screen_with_the_same_turn_take_turns
     assert_takeover_agrees(takeover_game(:tiled, :rotozoom, move: :same, away_turn: 30), stays: true)
+  end
+
+  # --- scenes of one kind of screen that each turn a background of their own ---
+
+  def test_a_scene_shows_its_own_turn_when_it_comes_back
+    [true, false].each { |scrolled| assert_scenes_take_turns(scenes_that_turn(scrolled: scrolled), stays: true) }
+  end
+
+  def test_scenes_that_go_on_turning_take_turns
+    assert_scenes_take_turns(scenes_that_turn(moving: true))
+  end
+
+  def test_three_scenes_take_turns
+    assert_scenes_take_turns(scenes_that_turn(third: :turned), stays: true, scenes: 3)
+  end
+
+  def test_a_scene_nothing_turns_takes_turns_with_two_that_turn
+    assert_scenes_take_turns(scenes_that_turn(third: :still), stays: true, scenes: 3)
+  end
+
+  def test_a_background_a_routine_puts_up_takes_turns_with_a_scene_that_turns
+    assert_scenes_take_turns(scenes_that_turn(:rotozoom, by_routine: true)) if console_turns_backgrounds?
+  end
+
+  def test_a_routine_background_comes_back_turned_in_a_game_with_a_painted_screen
+    assert_scenes_take_turns(scenes_that_turn(:rotozoom, by_routine: true, third: :painted)) if console_turns_backgrounds?
+  end
+
+  def test_two_scenes_turn_one_background_declared_outside_them
+    assert_scenes_take_turns(scenes_that_turn(shared: true))
+  end
+
+  # Three visits of the first scene, of three frames each. +stays+ where the game never changes
+  # the turn, so the scene comes back as it left.
+  private def assert_scenes_take_turns(program, stays: false, scenes: 2)
+    return assert_refused_for_turning(program) unless console_turns_backgrounds?
+
+    away = 3 * (scenes - 1)
+    left, back = [3, 3 + away + 1].map { |frame| game_player.run(program, frames: frame).screen.shown }
+    assert_operator left.uniq.size, :>=, COLORS.size
+    assert_equal left, back if stays
+    game_player.run(program, frames: (3 * 3) + (2 * away))
   end
 
   # Played for two visits on a build checked against the interpreter, which is every picture on
