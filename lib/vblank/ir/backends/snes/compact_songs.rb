@@ -1376,9 +1376,9 @@ module VBlank
               if index == back_to
                 loop_at = bytes.size
                 last = last.with(level: :unknown, sides: (:unknown if sides), pan: CompactSongs.part_pans?(part) ? :unknown : 0)
-                # A square part's envelope at the way back is its last note's, which may not be the
-                # one its first time through had there.
-                last = last.with(envelope: :unknown) if IR::Tunes.part_kind(part) == :square && says_envelope?(part)
+                # The envelope at the way back is the part's last note's, which may not be the one
+                # its first time through had there.
+                last = last.with(envelope: :unknown) if names_envelopes?(part)
               end
               written, last = event_bytes(song, part, event, last, channel, loud: loud)
               bytes.concat(written)
@@ -1393,6 +1393,13 @@ module VBlank
             end
             bytes.push(STOP) if timeline.empty?
             Part.new(channel: channel, stream: bytes, loop_at: loop_at, **part_loudness(part))
+          end
+
+          # Whether +part+'s stream names an envelope before its notes: a noise part's fades, and a
+          # square part's in a game where a note can fade or swell (#says_envelope?).
+          private def names_envelopes?(part)
+            kind = IR::Tunes.part_kind(part)
+            kind == :noise || (kind == :square && says_envelope?(part))
           end
 
           # A part's own volume and loudness table's number, where the game sets the music volume. A recorded

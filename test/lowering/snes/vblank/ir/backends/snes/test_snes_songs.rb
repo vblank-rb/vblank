@@ -551,5 +551,26 @@ class TestSNESSongs < Minitest::Test
     end
   end
 
+  # A noise part names its fade where it differs from the note's before. At the way back the note
+  # before is the part's last, not the one the first time through had, so the note there names it
+  # again: the last note here, at volume 1, fades far slower than the one the loop comes back to.
+  def test_a_noise_note_the_song_comes_back_to_fades_at_its_own_rate
+    run = SNES::CheckedRun.new.run(coming_back_to_a_noise_note.program(console: :snes), frames: 130) # raises where the two part
+
+    assert_operator run.audio.count { |entry| entry.first == :noise }, :>=, 6, "the part came round"
+  end
+
+  private def coming_back_to_a_noise_note
+    score = VBlank::Audio::Score
+    notes = [score::Note.new(at: 4, key: :C5, length: 2, volume: 3), score::Note.new(at: 16, key: :C4, length: 2),
+             score::Note.new(at: 24, key: :C4, length: 8, volume: 1)]
+    tune = score.new(tempo: 125, length: 32, loop_from: 16, parts: [score::Part.new(plays: :noise, notes: notes)])
+    VBlank.game("COMING BACK", consoles: %i[snes]) do
+      sound_driver interrupts_per_second: 100
+      music = songs :music, [tune]
+      game_loop { music.play 0 }
+    end
+  end
+
   private def played(frames:) = SNES::CheckedRun.new.run(TUNE.program(console: :snes), frames: frames).dsp_registers
 end
