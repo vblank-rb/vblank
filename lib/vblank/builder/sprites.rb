@@ -164,6 +164,7 @@ module VBlank
         DSL::Condition.refuse_as_option!(:sprite, :in_front, in_front)
         DSL::Condition.refuse_as_option!(:sprite, :fixed, fixed)
         refuse_image_beside_poses!(name, settings) if image
+        refuse_fraction_place!(name, settings[:at])
         handle = sprite_handle(image || name, **settings)
         put_sprite_in_front!(name, handle) if refuse_bad_in_front!(name, in_front)
         keep_sprite_out_of_camera!(name, handle) if refuse_bad_fixed!(name, fixed)
@@ -196,6 +197,19 @@ module VBlank
         return in_front if [true, false].include?(in_front)
 
         raise ArgumentError, "Sprite :#{name} was given `in_front: #{in_front.inspect}`. It must be true or false."
+      end
+
+      # A sprite's place is a whole number of pixels, and the bits of a number that holds a fraction
+      # count parts of one: taken as they are, they put the sprite far off the screen.
+      def refuse_fraction_place!(name, at)
+        across, down = Array(at).map { |number| number.is_a?(DSL::Value) && number.fraction? }
+        return unless across || down
+
+        example = "[#{across ? 'across.to_i' : 16}, #{down ? 'down.to_i' : 16}]"
+
+        raise ArgumentError, "Sprite :#{name} was given a number that holds a fraction in `at:`. A sprite's place is " \
+                             "a whole number of pixels. To fix this, drop the fraction with `.to_i`, as in " \
+                             "`sprite :#{name}, at: #{example}`."
       end
 
       # A sprite that is `fixed: true` stays where the game put it on the screen while `camera` and
@@ -263,7 +277,7 @@ module VBlank
         end
       end
       private :declared_sprites, :refuse_image_beside_poses!, :draw_sprite_with_from_power_on!, :finalize_sprite_readings, :refuse_bad_in_front!,
-              :put_sprite_in_front!, :refuse_bad_fixed!, :keep_sprite_out_of_camera!
+              :put_sprite_in_front!, :refuse_bad_fixed!, :keep_sprite_out_of_camera!, :refuse_fraction_place!
 
       # Where a walk in plain Ruby game code that the game runs declares a sprite, the compiler
       # stops the walk here (RubyCompiler::PerFrameVerbs).

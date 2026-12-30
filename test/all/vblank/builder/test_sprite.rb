@@ -427,6 +427,26 @@ class TestSprite < Minitest::Test
     assert_match "image: :dot", error.message
   end
 
+  # Its bits were taken as a count of pixels, which put the sprite off the screen.
+  def test_a_place_that_holds_a_fraction_is_refused
+    %i[bitmap tiled].product([0, 1]).each do |kind, coordinate|
+      error = assert_raises(VBlank::BuildError, ArgumentError, "coordinate #{coordinate} on #{kind}") do
+        VBlank.game("FRACT", consoles: [game_console]) do
+          screen kind
+          image(:dot, "#" => :white) { "##" }
+          across = 0.5
+          game_loop do
+            across += 0.25
+            coordinate.zero? ? sprite(:dot, at: [across, 16]) : sprite(:dot, at: [16, across])
+          end
+        end.program(console: game_console)
+      end
+
+      assert_match "Sprite :dot was given a number that holds a fraction in `at:`", error.message
+      assert_match ["at: [across.to_i, 16]", "at: [16, down.to_i]"][coordinate], error.message
+    end
+  end
+
   def test_an_image_beside_facing_is_refused
     error = assert_raises(ArgumentError) do
       Builder.new.instance_eval do
