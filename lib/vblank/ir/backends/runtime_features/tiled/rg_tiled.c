@@ -600,7 +600,7 @@ void rg_background_follow(const int32_t *rules, int32_t set) {
  * which is on the screen, mixed and faded as whatever is in force sets. */
 static void lay_scenery(int64_t px, int64_t py, uint16_t color) {
   uint16_t *into = &pixels[py * RG_SCREEN_WIDTH + px];
-  *into = into_cell(color, *into, pixels, py * RG_SCREEN_WIDTH + px);
+  *into = into_cell(color, *into, pixels, py * RG_SCREEN_WIDTH + px, NULL);
   if (sprites_seen_through()) picture_without_sprites[py * RG_SCREEN_WIDTH + px] = *into;
 }
 
