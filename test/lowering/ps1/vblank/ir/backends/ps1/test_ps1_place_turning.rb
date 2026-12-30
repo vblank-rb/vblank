@@ -3,9 +3,10 @@
 require "test_helper"
 
 # The PlayStation's own loops for a turned shape (PS1::Lowering::PlaceTurning) leave the numbers
-# the statements leave (IR::PlaceDrawing#stance_statements, IR::ShapeLight#slot_statements). The
-# checked run compares the variables, the lists and every pixel with the interpreter's after each
-# pass.
+# the statements leave (IR::PlaceDrawing#stance_statements, IR::ShapeLight#slot_statements and
+# #point_statements), and the faces of a lit shape are coloured again where that light changes.
+# The checked run compares the variables, the lists and every pixel with the interpreter's after
+# each pass.
 class TestPS1PlaceTurning < Minitest::Test
   PS1 = VBlank::IR::Backends::PS1
 
@@ -54,5 +55,50 @@ class TestPS1PlaceTurning < Minitest::Test
     end
 
     PS1::CheckedRun.new.run(game.program(console: :ps1), frames: FRAMES)
+  end
+
+  # Grays from white down to nearly black, and for each of thirty-two levels of light where each
+  # of them goes.
+  GRAYS = Ractor.make_shareable([31, 23, 15, 7].map { |gray| gray * 0x421 })
+  GRAY_LEVELS = Ractor.make_shareable((0...32).map { |level| (0..3).map { |place| [place + ((31 - level) / 8), 3].min } })
+  private_constant :GRAYS, :GRAY_LEVELS
+
+  # Under a shading each corner is lit by itself. The ball looks 62 ways and the box six, one a
+  # whole number of the threes the chip lights at a time and one not. Grays for the sunlight set
+  # how bright the brightest and the darkest side are, and arrows longer than one reach past both.
+  def test_shaded_shapes_turned_by_odd_angles_are_lit_as_the_statements_say
+    game = VBlank.game("TURNING SHADED", consoles: %i[ps1]) do
+      screen :bitmap, tear_free: true
+      sunlight from: [2, 5, -3], color: rgb(27, 27, 27), everywhere: rgb(5, 5, 5)
+      shading :fade, colors: GRAYS, levels: GRAY_LEVELS
+      place(:ball, shading: :fade) { ball radius: 0.7, color: :white }
+      place(:crate, shading: :fade) do
+        box size: 0.9, color: :white
+        disc radius: 0.35, height: 0.3, at: [0.0, 0.6, 0.0], color: :white
+      end
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      spin = viewer :spin, at: [0.0, 0.0, 0.0]
+      long = 0.5
+      game_loop do
+        long += 0.04
+        spin.turn :left, by: 11
+        spin.turn :up, by: 7
+        clear_screen :black
+        draw_place :ball, seen_by: eye, at: [-1.1, 0.4, 0.0], facing: spin.facing
+        draw_place :crate, seen_by: eye, at: [1.1, -0.3, 0.0], facing: spin.facing
+        draw_place :crate, seen_by: eye, at: [0.0, -1.0, 0.5], sorted: false,
+                           facing: { right: [long, 0, 0], up: [0, long, 0], ahead: [0, 0, long] }
+      end
+    end
+
+    checked_run_of_loop_lines(game, frames: 40)
+  end
+
+  private def checked_run_of_loop_lines(game, frames:)
+    program = game.program(console: :ps1)
+    faces = PS1::PlaceFaces.new(program)
+
+    assert_empty faces.lines.reject { |line| faces.takes?(line) }, "the maths chip's loop draws every line"
+    PS1::CheckedRun.new.run(program, frames: frames)
   end
 end

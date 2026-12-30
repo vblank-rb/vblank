@@ -34,9 +34,45 @@ module VBlank
             def turned_sums_of(name)
               @turned_sums ||= @program.walk.select { _1.kind == :draw_place }.map(&:place).uniq.flat_map do |place|
                 [[PlaceDrawing.stance_routine_of(place), -> { emit_place_stance(place) }],
-                 ([PlaceDrawing.light_sides_routine_of(place), -> { emit_light_sides(place) }] if light_by_slots?(place))]
+                 light_sides_way(place)]
               end.compact.to_h
               @turned_sums[name]
+            end
+
+            # The routine that lights the sides of +place+ and the body that stands in for its
+            # statements, or nil where the statements are kept.
+            def light_sides_way(place)
+              body = if light_by_slots?(place) then -> { emit_light_sides(place) }
+                     elsif light_by_points?(place) then -> { emit_light_points(place) }
+                     end
+              [PlaceDrawing.light_sides_routine_of(place), body] if body
+            end
+
+            # Is +place+ a turned copy lit by writing light on its points, in lists of whole words,
+            # as long as they were made, from a table of ways in halves and one of points in words?
+            def light_by_points?(place)
+              ways, table = %i[light_ways light_table].map { @tables[PlaceDrawing.name_of(place, _1)] }
+              lists = light_point_lists(place)
+              return false unless ways && table && lists.all? { whole_words_as_made?(_1) }
+
+              @plan.table_keeping(ways).first == 2 && @plan.table_keeping(table).first == 4
+            end
+
+            # The lists a lit copy's points are lit with: the level of each way, the copy's light
+            # for each point, and the light the game adds to each point of the place.
+            def light_point_lists(place)
+              declared = place.to_s.delete_suffix(Messages::MadeNames::SPLIT_PLACE_END)
+              [PlaceDrawing.name_of(place, :light_levels), PlaceDrawing.name_of(place, :point_lights),
+               PlaceDrawing.name_of(declared, :point_lights)]
+            end
+
+            # Is +name+ a list of words one after another, always as long as it was made?
+            def whole_words_as_made?(name)
+              list = @lists[name]
+              return false unless list && @lists_of_fixed_length.include?(name) && !@lists_dropped_from_front.include?(name)
+
+              slot = slot_place(list)
+              slot.width == 4 && slot.stride == 4 && slot.scale == 1
             end
 
             # Is +place+ a turned copy lit by pointing its picture slots, in a list of whole
@@ -153,6 +189,151 @@ module VBlank
               emit_store(PlaceDrawing.name_of(place, :light_steps), :t5)
               emit_store(PlaceDrawing.name_of(place, :light_level), :t0) if sides_routine_number(place, :light_level)
               @asm.li(:t6, ShapeLight::FULL / 2)
+            end
+
+            # Each point's light written from the light of the way its side looks
+            # (IR::ShapeLight#point_statements), the ways lit by the maths chip three at a time:
+            # they are the three rows of its light matrix, the way to the light the vector it
+            # multiplies, and the light of a side level with it the background colour, which is
+            # added before the sum is shifted (psx-spx, "GTE Coordinate Calculation Commands",
+            # MVMVA). So each answer is the statements' to the bit.
+            def emit_light_points(place)
+              part = ->(name) { PlaceDrawing.name_of(place, name) }
+              ways = @tables.fetch(part.call(:light_ways)).values.length / ShapeLight::WAY_ROW
+              points = @tables.fetch(part.call(:light_table)).values.length / ShapeLight::POINT_ROW
+              emit_ways_lit(place, ways)
+              emit_points_lit(place, points)
+              @asm.li(:v0, points - 1)
+              emit_store(part.call(:light_index), :v0)
+              @asm.li(:v0, (points - 1) * ShapeLight::POINT_ROW)
+              emit_store(part.call(:light_at), :v0)
+            end
+
+            # The registers three ways are loaded into, as their nine halves lie.
+            WAY_HALF_REGISTERS = %i[t0 t1 t2 t3 t4 t7 t8 t9 s0].freeze
+
+            # The light of each of +ways+ ways into the levels list: the sum held to the least
+            # and most a side gets, as a corner holds it, sixteen times that and no more than
+            # the lightest.
+            def emit_ways_lit(place, ways)
+              level, least, most = ShapeLight.point_level_numbers(@funcs.fetch(PlaceDrawing.light_sides_routine_of(place)).children)
+              brightest = [most * 16, Nodes::FillFace::LIGHTEST].min
+              darkest = (least * 16).clamp(0, brightest)
+              emit_way_to_light(place)
+              %i[rbk gbk bbk].each do |register|
+                @asm.li(:t0, level)
+                @asm.ctc2(:t0, register)
+              end
+              emit_table_address(:a0, PlaceDrawing.name_of(place, :light_ways))
+              @asm.li(:a1, first_slot_at(@lists.fetch(PlaceDrawing.name_of(place, :light_levels))))
+              @asm.li(:t5, darkest)
+              @asm.li(:t6, brightest)
+              emit_each_three_ways(ways / 3) if ways >= 3
+              emit_three_ways(ways % 3) unless (ways % 3).zero?
+            end
+
+            # The way to the light along the shape's arrows made the chip's vector V0.
+            def emit_way_to_light(place)
+              right, up, ahead = %i[light_right light_up light_ahead].map { PlaceDrawing.name_of(place, _1) }
+              emit_load_variable(right, :t0)
+              emit_load_variable(up, :t1)
+              emit_load_variable(ahead, :t2)
+              @asm.andi(:t0, :t0, 0xFFFF)
+              @asm.sll(:t1, :t1, 16)
+              @asm.or(:t0, :t0, :t1)
+              @asm.mtc2(:t0, :vxy0)
+              @asm.mtc2(:t2, :vz0)
+            end
+
+            def emit_each_three_ways(threes)
+              top = fresh_label("light ways")
+              @asm.li(:a2, threes)
+              @asm.label(top)
+              emit_three_ways(3)
+              @asm.addiu(:a2, :a2, -1)
+              @asm.bgtz(:a2, top)
+            end
+
+            # The light of the three ways at a0, or of the first +count+ of them where the table
+            # ends among the three, into the levels at a1. Each is moved past.
+            def emit_three_ways(count)
+              halves = WAY_HALF_REGISTERS.each_with_index.map { |register, i| i < count * 3 ? register : :zero }
+              halves.each_with_index { |register, i| @asm.lhu(register, i * 2, :a0) unless register == :zero }
+              emit_light_matrix(halves)
+              @asm.addiu(:a0, :a0, count * ShapeLight::WAY_ROW * 2)
+              @asm.nop
+              @asm.gte(GTE.command_word(:mvmva, matrix: :light, translation: :background))
+              %i[v0 v1 s1].first(count).zip(%i[mac1 mac2 mac3]).each { |register, mac| @asm.mfc2(register, mac) }
+              %i[v0 v1 s1].first(count).each_with_index { |register, i| emit_corner_level(register, i * 4) }
+              @asm.addiu(:a1, :a1, count * 4)
+            end
+
+            # The nine halves in +halves+ made the light matrix, two to a register and the last
+            # alone.
+            def emit_light_matrix(halves)
+              halves.first(8).each_slice(2).zip(%i[l11_12 l13_21 l22_23 l31_32]).each do |(low, high), register|
+                @asm.sll(:s2, high, 16)
+                @asm.or(:s2, :s2, low)
+                @asm.ctc2(:s2, register)
+              end
+              @asm.ctc2(halves.last, :l33)
+            end
+
+            # A way's sum in +register+ made the light a corner holds, between t5 and t6, and put
+            # +offset+ bytes past a1.
+            def emit_corner_level(register, offset)
+              not_below = fresh_label("light level not below")
+              not_above = fresh_label("light level not above")
+              @asm.sll(register, register, 4)
+              @asm.slt(:s2, register, :t5)
+              @asm.beq(:s2, :zero, not_below)
+              @asm.move(register, :t5)
+              @asm.label(not_below)
+              @asm.slt(:s2, :t6, register)
+              @asm.beq(:s2, :zero, not_above)
+              @asm.move(register, :t6)
+              @asm.label(not_above)
+              @asm.sw(register, offset, :a1)
+            end
+
+            # Each of +points+ points given the light of its side's way less the light its faces
+            # hold, and the light the game adds to the point it was made from; a point of no
+            # shape's lit side only the last.
+            def emit_points_lit(place, points)
+              levels, lights, added = light_point_lists(place).map { first_slot_at(@lists.fetch(_1)) }
+              emit_table_address(:a0, PlaceDrawing.name_of(place, :light_table))
+              @asm.li(:a1, lights)
+              @asm.li(:a2, added)
+              @asm.li(:a3, levels)
+              @asm.li(:t9, points)
+              emit_each_point
+            end
+
+            # a0 the point's row (its way, the point it was made from, the light its faces hold),
+            # a1 its light's slot, a2 the game's lights, a3 the ways' levels, t9 the points left.
+            def emit_each_point
+              top = fresh_label("light point")
+              unlit = fresh_label("light point unlit")
+              @asm.label(top)
+              @asm.lw(:t0, 0, :a0)
+              @asm.lw(:t1, 4, :a0)
+              @asm.lw(:t2, 8, :a0)
+              @asm.sll(:t1, :t1, 2)
+              @asm.addu(:t1, :t1, :a2)
+              @asm.lw(:t1, 0, :t1)
+              @asm.bltz(:t0, unlit)
+              @asm.sll(:t0, :t0, 2)
+              @asm.addu(:t0, :t0, :a3)
+              @asm.lw(:t0, 0, :t0)
+              @asm.nop
+              @asm.subu(:t0, :t0, :t2)
+              @asm.addu(:t1, :t1, :t0)
+              @asm.label(unlit)
+              @asm.sw(:t1, 0, :a1)
+              @asm.addiu(:a0, :a0, ShapeLight::POINT_ROW * 4)
+              @asm.addiu(:a1, :a1, 4)
+              @asm.addiu(:t9, :t9, -1)
+              @asm.bgtz(:t9, top)
             end
 
             def emit_table_address(register, table)

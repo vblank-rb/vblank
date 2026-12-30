@@ -186,6 +186,14 @@ module VBlank
          Build.repeat(points, index, Build.set(at, Build.binop(:*, number, POINT_ROW)), relit)]
       end
 
+      # The light of a side level with the way to it, and the least and most a side gets, as
+      # #point_statements wrote them into +statements+: for a lowering that works those sums its
+      # own way.
+      def point_level_numbers(statements)
+        level = statements.first.children.last.value.operand.lhs
+        [level.operand.rhs.value, level.min.value, level.max.value]
+      end
+
       SLOT_ROW = 4  # numbers a way in #slot_statements' table
       WAY_ROW = 3   # numbers a way in #point_statements' table of ways
       POINT_ROW = 3 # numbers a point in #point_statements' table of points

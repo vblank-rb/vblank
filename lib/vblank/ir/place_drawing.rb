@@ -149,10 +149,10 @@ module VBlank
                      "screen_spot read these numbers, which match the interpreter's to the bit."
           },
           light_sides: {
-            "PS1" => "Written for the processor (PS1::Lowering::PlaceTurning), each side's sum worked by the " \
-                     "maths chip and the numbers held in registers. The shared statements load every number " \
-                     "of every side from main RAM and check each index, and lighting a shape then takes " \
-                     "several times the cycles."
+            "PS1" => "Written for the processor (PS1::Lowering::PlaceTurning), each side's sum, or under a " \
+                     "shading each way's, worked by the maths chip and the numbers held in registers. The " \
+                     "shared statements load every number of every side from main RAM and check each index, " \
+                     "and lighting a shape then takes several times the cycles."
           }
         }
       )
