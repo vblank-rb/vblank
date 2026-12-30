@@ -55,6 +55,7 @@ module VBlank
         @builder = builder
         @name = name
         @motion = IR::ViewerMotion.new(->(part) { variable(part) })
+        @kept_variables = [] # What its circles and glides keep, of those the game asks for
       end
 
       # The viewer's name, as given to `viewer`.
@@ -66,6 +67,10 @@ module VBlank
 
       # Every variable, in PARTS order.
       def variables = PARTS.map { |part| variable(part) } # :nodoc:
+
+      # Every variable that holds where the viewer is and where it is going, which `start_over`
+      # puts back.
+      def state_variables = variables | @kept_variables # :nodoc:
 
       # The scratch variables a turn works in.
       def scratch_variables = IR::ViewerMotion::SCRATCH.map { |part| variable(part) } # :nodoc:
@@ -259,7 +264,7 @@ module VBlank
         refuse_unknown_direction!("orbit", direction, IR::ViewerViews::CIRCLE_SIGNS.keys)
         degrees = circle_degrees(direction, by)
         record_spot("orbit around:", [around])
-        @builder.declare_viewer_variables(parts_named(IR::ViewerViews::CIRCLE_STATE))
+        declare_kept(IR::ViewerViews::CIRCLE_STATE)
         store_node(:circle_by, degrees)
         @builder.record_statement(IR::Build.call(circle_routine))
         self
@@ -398,7 +403,14 @@ module VBlank
 
       def parts_named(parts) = parts.map { |part| variable(part) }
 
-      def declare_glide = @builder.declare_viewer_variables(parts_named(IR::ViewerViews::GLIDE_STATE))
+      def declare_glide = declare_kept(IR::ViewerViews::GLIDE_STATE)
+
+      # The variables of +parts+, which hold their numbers from one time to the next.
+      def declare_kept(parts)
+        names = parts_named(parts)
+        @kept_variables |= names
+        @builder.declare_viewer_variables(names)
+      end
 
       # The routine made from +statements+ and named for the viewer's +part+, made the first time it
       # is asked for. Returns its name.

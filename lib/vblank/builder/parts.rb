@@ -40,6 +40,7 @@ module VBlank
     # * An `each_pass` job is stopped.
     # * A sprite goes back where setup left it, with that pose, shown or hidden: at its `at:`,
     #   unless a line of setup moved, turned or hid it. Its animation starts again.
+    # * A viewer goes back to the spot and facing setup left it with, its circle or glide with it.
     #
     # A `save_var`, the random numbers and the game's own `_` scratch names are left out. So is the
     # framework's own state other than the above, which keeps going across a new game: a menu's
@@ -57,9 +58,11 @@ module VBlank
     # start worked out from a variable declared before it reads that variable's start. A list is
     # made again as declared: empty, or full of its `full_of:` value, or holding the items a build
     # started in a chosen state gave it (Game#starting_with). One that setup changed past that is
-    # given the items copied as setup ended (#emit_list_copied_back). A sprite painted into the
-    # picture (a bitmap screen) is moved there the way `move_to` moves it: the next repaint puts
-    # back what it covered where it stood.
+    # given the items copied as setup ended (#emit_list_copied_back). A viewer is numbers too, its
+    # spot, its three arrows and what a circle or a glide keeps, so each goes back as the game's
+    # own numbers do, and a glide asked for in play stops. A sprite painted into the picture (a
+    # bitmap screen) is moved there the way `move_to` moves it: the next repaint puts back what it
+    # covered where it stood.
     #
     # What it costs. The putting back is one routine of the game's, built once the whole game is
     # read, and `start_over` is a call to it: it all happens on the pass that calls it, however
@@ -77,9 +80,10 @@ module VBlank
     #++
     module Parts
       # One thing a part puts back: +kind+ is :var (a variable's name), :list (a list's name),
-      # :pool (the pool) or :shown (a SpriteShown). +framework+ is true for state the framework made
-      # and named for itself (a timer's count, a sprite's place), and +saved+ false for state a
-      # save_data record keeping the part leaves out (SaveRecords#expand_kept_parts!). +drawn+ is
+      # :pool (the pool), :viewer (the DSL::Viewer) or :shown (a SpriteShown). +framework+ is true
+      # for state the framework made and named for itself (a timer's count, a sprite's place), and
+      # +saved+ false for state a save_data record keeping the part leaves out
+      # (SaveRecords#expand_kept_parts!). +drawn+ is
       # true for a number `rand` drew while setting up: named by the build, but the game's. Where
       # the member is asked for (#members_of_part) it is the name the game has for it.
       # +as_declared+ is true where a new game gives back what the thing's own line gave, not what
@@ -238,6 +242,12 @@ module VBlank
         end
       end
 
+      # A viewer just declared, put back as setup left it. Which variables that is waits until the
+      # whole game is read, since its first glide or circle names more of them.
+      def add_viewer_to_part(viewer)
+        add_part_member(:viewer, viewer, framework: true, saved: false, as_declared: false)
+      end
+
       # A sprite just declared: the variables that hold its place, its pose, its clip and whether it
       # shows (+placed+), put back as setup left them; those that count its animation (+counted+),
       # which count again; and for a sprite painted into the picture whether it shows, put back by
@@ -304,6 +314,8 @@ module VBlank
             written ? emit_list_copied_back(member.thing, written, made) : emit_list_start(member.thing, made)
           when :pool then pool_refill_nodes(member.thing, index.list_declarations).each { |node| record(node) }
           when :shown then emit_shown_start(member.thing, index)
+          when :viewer
+            member.thing.state_variables.each { |var| emit_variable_start(var, declared: false, index: index) }
           end
         end
       end

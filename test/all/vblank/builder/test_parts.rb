@@ -13,6 +13,13 @@ require "first_pass_presses"
 
 DrawnSpot = Struct.new(:x)
 
+# An object that makes a viewer as it is made, and moves it.
+class ViewerRig
+  def initialize(game) = @eye = game.viewer(:eye, at: [0.0, 0.0, 0.0])
+
+  def forward = @eye.move(:ahead, by: 1.0)
+end
+
 # The game both files play, and how they play it.
 module PartGames
   include FirstPassPresses
@@ -818,6 +825,128 @@ class TestParts < Minitest::Test
         at_y = moved.y
       end
     end
+  end
+
+  private def viewer_numbers(run, viewer)
+    VBlank::IR::PlaceDrawing::VIEWER_PARTS.map do |part|
+      run[VBlank::Messages::MadeNames.make(:viewer_part, viewer: viewer, part: part)]
+    end
+  end
+
+  # The game that puts a viewer back: setup turns it, A moves and tips it, and B starts over.
+  # The viewer declared above the part is kept between games.
+  private def game_with_viewers
+    built do
+      screen :tiled, backdrop: :black
+      kept = viewer :kept, at: [0.0, 0.0, 0.0]
+      part :play
+      eye = viewer :eye, at: [1.0, 2.0, 3.0]
+      eye.turn :left, by: 90
+      game_loop do
+        if pressed(:a)
+          eye.move :ahead, by: 0.5
+          eye.turn :up, by: 30
+          kept.move :ahead, by: 0.5
+        end
+        start_over :play if pressed(:b)
+      end
+    end
+  end
+
+  def test_start_over_puts_a_viewer_back_where_setup_left_it
+    as_setup = played(game_with_viewers)
+    again = played(game_with_viewers, :a, :b)
+
+    assert_equal viewer_numbers(as_setup, :eye), viewer_numbers(again, :eye)
+    assert_equal 0.5, viewer_numbers(again, :kept)[2], "outside the part, it stays where the game left it"
+  end
+
+  def test_start_over_stops_a_viewers_glide
+    run = played(built do
+      screen :tiled, backdrop: :black
+      under_way = 0
+      part :play
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      game_loop do
+        eye.glide_to [4.0, 0.0, 0.0], looking_at: [0.0, 0.0, 0.0], frames: 30 if pressed(:a)
+        if pressed(:b)
+          start_over :play
+          under_way = 1 if eye.gliding?
+        end
+      end
+    end, :a, :b)
+
+    assert_equal 0, run[:under_way]
+    assert_equal [0, 0, -4], viewer_numbers(run, :eye).first(3)
+  end
+
+  def test_start_over_starts_a_glide_setup_asked_for_again
+    run = played(built do
+      screen :tiled, backdrop: :black
+      from = 0.0
+      under_way = 0
+      part :play
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      eye.glide_to [0.0, 0.0, -8.0], looking_at: [0.0, 0.0, 0.0], frames: 2
+      game_loop do
+        if pressed(:b)
+          start_over :play
+          from = eye.spot[2]
+          under_way = 1 if eye.gliding?
+        end
+      end
+    end, :a, :a, :b)
+
+    assert_equal [-4, 1], [run[:from], run[:under_way]]
+    assert_equal(-8, viewer_numbers(run, :eye)[2], "and it arrives again")
+  end
+
+  # A circle keeps its angle from one step to the next. The new game's circle begins where the
+  # viewer was declared.
+  def test_start_over_begins_a_viewers_circle_again
+    circling = lambda do
+      built do
+        screen :tiled, backdrop: :black
+        part :play
+        eye = viewer :eye, at: [0.0, 0.0, -4.0]
+        game_loop do
+          eye.orbit :left, around: [0.0, 0.0, 0.0], by: 10 if pressed(:a)
+          start_over :play if pressed(:b)
+        end
+      end
+    end
+
+    assert_equal viewer_numbers(played(circling.call, :a), :eye),
+                 viewer_numbers(played(circling.call, :a, :a, :b, :a), :eye)
+  end
+
+  def test_start_over_puts_back_a_viewer_a_scene_declares
+    run = played(built do
+      screen :tiled, backdrop: :black
+      mode = :level
+      scene :level do
+        eye = viewer :eye, at: [0.0, 0.0, 0.0]
+        eye.move :ahead, by: 1.0 if pressed(:a)
+        start_over :level if pressed(:b)
+      end
+      game_loop { call mode }
+    end, :a, :a, :b)
+
+    assert_equal 0, viewer_numbers(run, :eye)[2]
+  end
+
+  def test_start_over_puts_back_a_viewer_an_object_makes
+    run = played(built do
+      screen :tiled, backdrop: :black
+      part :play
+      rig = ViewerRig.new(self)
+      game_loop do
+        rig.forward if pressed(:a)
+        start_over :play if pressed(:b)
+      end
+    end, :a, :a, :b)
+
+    assert_equal 0, viewer_numbers(run, :eye)[2]
   end
 
   private def refused(&block)

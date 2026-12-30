@@ -338,6 +338,7 @@ module VBlank
         written.zip(seen.variables).each { |number, variable| var(variable, number) }
         seen.scratch_variables.each { |variable| var(variable, 0) }
         emit_viewer_start_from_pack(seen, from_pack)
+        add_viewer_to_part(seen)
         @viewers[name] = seen
       end
 
