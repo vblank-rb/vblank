@@ -100,11 +100,11 @@ class TestSaveDataKeepPart < Minitest::Test
     built_on_compiler do
       screen :tiled, backdrop: :black
       ticks = 0
-      timers_before.times { every(40) { ticks += 1 } }
+      timers_before.times { repeat(1) { every(40) { ticks += 1 } } }
       game = save_data(:game) { keep part: :play }
       part :play
       score = 0
-      every(50) { score += 1 }
+      repeat(1) { every(50) { score += 1 } }
       game[0].load
       game_loop do
         if pressed(:a)
@@ -128,7 +128,7 @@ class TestSaveDataKeepPart < Minitest::Test
     built_on_compiler do
       screen :tiled, backdrop: :black
       ticks = 0
-      every(1) { ticks += 1 }
+      repeat(1) { every(1) { ticks += 1 } }
       game = save_data(:game) { keep part: :play }
       part :play
       score = 0

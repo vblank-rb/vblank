@@ -501,15 +501,16 @@ class TestWalkedAheadLines < Minitest::Test
     assert_equal [shown(:black), shown(:white)], [before, after].map { |picture| picture.pixel(21, 11) }
   end
 
-  # Written above the loop, `after` and `every` are reached once, and count one step of their beat:
-  # neither block runs.
-  def test_a_sprite_of_an_after_or_every_above_the_loop_is_not_shown
+  # Reached once, `after` and `every` count one step of their beat: neither block runs.
+  def test_a_sprite_of_an_after_or_every_reached_once_is_not_shown
     picture = played do
       screen :tiled
       image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
       pass = 0
-      after(3) { sprite :dot, at: [20, 10] }
-      every(3) { sprite :dot, at: [40, 10] }
+      repeat(1) do
+        after(3) { sprite :dot, at: [20, 10] }
+        every(3) { sprite :dot, at: [40, 10] }
+      end
       game_loop { pass += 1 }
     end.screen
 
@@ -728,7 +729,7 @@ class TestWalkedAheadLines < Minitest::Test
         once { sprite :dot, at: [60, 10] if pass == 5 }
         mode = :over if pass == 100
       end
-      scene(:over) { clear_screen :black }
+      scene(:over) { pass += 1 }
       game_loop { call mode }
     end
   end
