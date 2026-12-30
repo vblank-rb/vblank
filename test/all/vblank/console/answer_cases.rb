@@ -132,6 +132,7 @@ module AnswerCases
     when :works
       next_step = hears ? -> { assert_console_sounds(made, frames, what: what) } : -> { assert_console_shows(made, shows, frames, what: what) }
       next_step.call
+      assert_console_hears_apart(made, plain, what: what) if hears
     when :refused
       prove = !(limit && !shortfall)
       assert_console_refuses(made, plain, frames, lifted: lifted, says: says || words[0, 60], names: (verb unless limit),
@@ -293,11 +294,26 @@ module AnswerCases
           "or refused. #{e.message}"
   end
 
+  # The console's build of +game+ is heard at its speakers unlike its build of the game without
+  # the part, so a build that did not make it would not pass. A computer's run has no such build.
+  private def assert_console_hears_apart(game, plain, what:)
+    return if VBlank::Testing.computer_run?
+    return unless heard_alike(plain, game).alike?
+
+    flunk "the console is heard the same with and without #{what}, so the case cannot fail there. " \
+          "Give the game a sound that #{what} changes."
+  end
+
+  # The two builds, +plain+'s and +game+'s, played with nothing pressed and compared by ear.
+  private def heard_alike(plain, game)
+    tape = VBlank.playthrough("answer case: heard") { wait frames: HEARD_FRAMES }
+    VBlank::Playthroughs::HeardComparison.play(tape, plain.build.call, game.build.call)
+  end
+
   # With its refusal lifted the build of +game+ is heard at its speakers as the game without the
   # part is, so the build does not make it.
   private def assert_build_does_not_hear(game, plain, what:)
-    tape = VBlank.playthrough("answer case: heard") { wait frames: HEARD_FRAMES }
-    compared = VBlank::Playthroughs::HeardComparison.play(tape, plain.build.call, game.build.call)
+    compared = heard_alike(plain, game)
     assert compared.alike?, (compared.alike? ? nil : "with #{what} lifted, the build is heard unlike the game without it, " \
                                                     "so it makes something of it. Change the answer. " \
                                                     "#{VBlank::Testing::HeardAlike.difference_message(compared)}")

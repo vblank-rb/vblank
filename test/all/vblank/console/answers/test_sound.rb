@@ -13,10 +13,13 @@ class TestSoundAnswers < Minitest::Test
   # Nintendo's sound unit makes no timer slower than 50 a second.
   WAKES = 64
 
-  # A note on every tick, coming round at 8.
+  # A note on every tick, each unlike the one before it, coming round at 8. A tune of one note
+  # sounds the same on either clock.
   TUNE = VBlank::Audio::Score.new(
     tempo: 125, ticks_per_beat: 24, length: 8,
-    parts: [VBlank::Audio::Score::Part.new(notes: (0...8).map { |at| VBlank::Audio::Score::Note.new(at: at, key: :C4, length: 1) })]
+    parts: [VBlank::Audio::Score::Part.new(
+      notes: %i[C4 E4 G4 C5 D4 F4 A4 B4].each_with_index.map { |key, at| VBlank::Audio::Score::Note.new(at: at, key: key, length: 1) }
+    )]
   )
 
   NO_CLOCK = { gba: "a sound driver clock that changes", snes: "a sound driver clock that changes",
