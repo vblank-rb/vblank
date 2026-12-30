@@ -50,6 +50,129 @@ module SceneSpriteInTurnGames
   end
 end
 
+# Games whose two scenes draw on screens of different kinds, with a sprite behind another one:
+# one game hides and shows sprites in both scenes, and one gives each scene a sprite of its own to
+# leave with. For the tests below and the Advance's cartridge
+# (test/lowering/gba/vblank/builder/test_sprite_cartridge.rb).
+module ScreenKindInTurnGames
+  KINDS = { plain: [:bitmap, {}], tear_free: [:bitmap, { tear_free: true }], tiled: [:tiled, {}] }.freeze
+
+  # The passes the second scene takes over and gives back on.
+  SECOND_SCENE_FROM = 6
+  SECOND_SCENE_TO = 12
+
+  GREEN_RED = %i[green red].freeze
+  GREEN_WHITE_RED = %i[green white red].freeze
+
+  private def square_art = (["#" * 8] * 8).join("\n")
+
+  # A green sprite behind a red one, both shown by every scene. The first scene shows the red one
+  # again, and the second hides it. With +back_in+ :scenes the first scene hides the green one and
+  # the second shows it. With :loop the game loop hides it, so that only the front one has lines
+  # in both modes, and nothing is in front of it.
+  private def hide_show_across_screens(first, second, back_in: :scenes)
+    kinds = KINDS.values_at(first, second)
+    art = square_art
+    VBlank.game("KINDHIDE", consoles: [game_console]) do
+      screen :bitmap
+      GREEN_RED.each { |color| image(:"blob_#{color}", "#" => color) { art } }
+      back = sprite :blob_green, at: [10, 10]
+      front = sprite :blob_red, at: [14, 14]
+      pass = 0
+      mode = 0
+      scene(:one) do
+        screen kinds[0][0], **kinds[0][1]
+        back.hide if pass == 3 && back_in == :scenes
+        front.show if pass == 16
+      end
+      scene(:two) do
+        screen kinds[1][0], **kinds[1][1]
+        front.hide if pass == 8
+        back.show if pass == 9 && back_in == :scenes
+      end
+      game_loop do
+        pass += 1
+        mode = 1 if pass == SECOND_SCENE_FROM
+        mode = 0 if pass == SECOND_SCENE_TO
+        back.hide if pass == 3 && back_in == :loop
+        case mode
+        when 0 then call :one
+        when 1 then call :two
+        end
+      end
+    end.program(console: game_console, variant: VBlank::Testing.variant)
+  end
+
+  # A red sprite every scene shows, in front, and behind it a green one of scene :one's own and a
+  # white one of scene :two's. The red one leaves them both on pass 18.
+  private def leave_across_screens(first, second)
+    kinds = KINDS.values_at(first, second)
+    art = square_art
+    VBlank.game("KINDLEAVE", consoles: [game_console]) do
+      screen :bitmap
+      layers :back, :front
+      GREEN_WHITE_RED.each { |color| image(:"blob_#{color}", "#" => color) { art } }
+      front = layer(:front) { sprite :blob_red, at: [14, 14] }
+      pass = 0
+      mode = 0
+      scene(:one) do
+        screen kinds[0][0], **kinds[0][1]
+        layer(:back) { sprite :blob_green, at: [10, 10] }
+        pass += 0
+      end
+      scene(:two) do
+        screen kinds[1][0], **kinds[1][1]
+        layer(:back) { sprite :blob_white, at: [18, 10] }
+        pass += 0
+      end
+      game_loop do
+        pass += 1
+        mode = 1 if pass == SECOND_SCENE_FROM
+        mode = 0 if pass == SECOND_SCENE_TO
+        front.move_to(30, 30) if pass == 18
+        case mode
+        when 0 then call :one
+        when 1 then call :two
+        end
+      end
+    end.program(console: game_console, variant: VBlank::Testing.variant)
+  end
+
+  # The pixels of each colour after each of +passes+, against what +wanted+ gives for the pass.
+  private def assert_pixels_by_pass(program, passes, colors, told)
+    shown = passes.map do |pass|
+      screen = game_player.run(program, frames: pass).screen
+      [pass, *colors.map { |color| count(screen, color) }]
+    end
+    assert_equal passes.map { |pass| [pass, *yield(pass)] }, shown, "pass, #{colors.join(', ')}: #{told}"
+  end
+
+  private def count(screen, color)
+    want = VBlank::Graphics::Color.resolve(color)
+    240.times.sum { |x| 160.times.count { |y| screen.pixel(x, y) == want } }
+  end
+
+  # The green and red pixels of #hide_show_across_screens, where both scenes are painted.
+  private def hide_show_painted_pixels(pass)
+    case pass
+    when 1..2, 16.. then [48, 64]
+    when 3..7 then [0, 64]
+    when 8 then [0, 0]
+    else [64, 0]
+    end
+  end
+
+  # ...and the green, red and white of #leave_across_screens.
+  private def leave_painted_pixels(pass)
+    case pass
+    when 1, SECOND_SCENE_FROM, SECOND_SCENE_TO then [0, 64, 0]
+    when 2..5, 13..18 then [48, 64, 0]
+    when 7..11 then [0, 64, 48]
+    else [64, 64, 0]
+    end
+  end
+end
+
 # Sprites hidden and shown behind others that overlap them, on a painted screen. Each remembers the
 # pixels of those behind it, so one hidden or shown by itself would leave a piece of one sprite in
 # what another remembers, and on the picture for good once they part.
@@ -59,6 +182,7 @@ end
 class TestSpritesInTurn < Minitest::Test
   include SharedConstants
   include SceneSpriteInTurnGames
+  include ScreenKindInTurnGames
 
   # Where green and red overlap and white is not, and where green alone is.
   OVERLAP = [56, 54].freeze
@@ -98,17 +222,130 @@ class TestSpritesInTurn < Minitest::Test
     end
   end
 
-  private def count(screen, color)
-    want = Color.resolve(color)
-    240.times.sum { |x| 160.times.count { |y| screen.pixel(x, y) == want } }
-  end
-
   private def assert_shown(screen, wanted, told)
     wanted.each { |color, pixels| assert_equal pixels, count(screen, color), "pixels of #{color}, #{told}" }
   end
 
   private def assert_color(color, screen, at, told)
     assert_equal Color.resolve(color), screen.pixel(*at), told
+  end
+
+  # A sprite painted into the picture is not on a screen of tiles.
+  def test_a_sprite_hidden_and_shown_in_a_painted_and_a_tiled_scene_stays_whole
+    assert_pixels_by_pass(hide_show_across_screens(:plain, :tiled), 1..18, %i[green red], "painted then tiles") do |pass|
+      case pass
+      when 1..2, 16.. then [48, 64]
+      when 3..5 then [0, 64]
+      when 6..12 then [0, 0]
+      else [64, 0]
+      end
+    end
+    assert_pixels_by_pass(hide_show_across_screens(:tiled, :plain), 1..18, %i[green red], "tiles then painted") do |pass|
+      case pass
+      when 7 then [0, 64]
+      when 9..11 then [64, 0]
+      else [0, 0]
+      end
+    end
+  end
+
+  def test_a_front_sprite_hidden_in_one_of_a_painted_and_a_tiled_scene_stays_whole
+    assert_pixels_by_pass(hide_show_across_screens(:plain, :tiled, back_in: :loop), 1..18, %i[green red], "painted then tiles") do |pass|
+      case pass
+      when 1..2 then [48, 64]
+      when 3..5, 16.. then [0, 64]
+      else [0, 0]
+      end
+    end
+  end
+
+  # A scene's sprite on a screen of tiles is one the console draws, so it is on the picture as far
+  # behind as the console draws (Testing#framework_drawing_lag).
+  def test_a_scenes_sprite_leaves_whole_between_a_painted_and_a_tiled_scene
+    lag = framework_drawing_lag
+    assert_pixels_by_pass(leave_across_screens(:plain, :tiled), 1..19, %i[green red white], "painted then tiles") do |pass|
+      case pass
+      when SECOND_SCENE_FROM...SECOND_SCENE_TO then [0, 0, pass - lag >= SECOND_SCENE_FROM ? 64 : 0]
+      when SECOND_SCENE_TO then [0, 0, 0]
+      else leave_painted_pixels(pass)
+      end
+    end
+    assert_pixels_by_pass(leave_across_screens(:tiled, :plain), 1..19, %i[green red white], "tiles then painted") do |pass|
+      case pass
+      when 1...SECOND_SCENE_FROM then [pass - lag >= 1 ? 64 : 0, 0, 0]
+      when SECOND_SCENE_FROM then [0, 0, 0]
+      when SECOND_SCENE_FROM...SECOND_SCENE_TO then [0, 64, 48]
+      else [pass - lag >= SECOND_SCENE_TO ? 64 : 0, 0, 0]
+      end
+    end
+  end
+
+  # The Advance's cartridge refuses a painted sprite on a tear-free screen, so the pairs with one
+  # have no test on it (test/lowering/gba/).
+  def test_a_sprite_hidden_and_shown_in_a_plain_and_a_tear_free_scene_stays_whole
+    [%i[plain tear_free], %i[tear_free plain]].each do |first, second|
+      assert_pixels_by_pass(hide_show_across_screens(first, second), 1..18, %i[green red], "#{first} then #{second}") do |pass|
+        hide_show_painted_pixels(pass)
+      end
+    end
+  end
+
+  def test_a_front_sprite_hidden_in_one_of_a_plain_and_a_tear_free_scene_stays_whole
+    [%i[plain tear_free], %i[tear_free plain]].each do |first, second|
+      assert_pixels_by_pass(hide_show_across_screens(first, second, back_in: :loop), 1..18, %i[green red], "#{first} then #{second}") do |pass|
+        case pass
+        when 1..2 then [48, 64]
+        when 3..7, 16.. then [0, 64]
+        else [0, 0]
+        end
+      end
+    end
+  end
+
+  def test_a_scenes_sprite_leaves_whole_between_a_plain_and_a_tear_free_scene
+    [%i[plain tear_free], %i[tear_free plain]].each do |first, second|
+      assert_pixels_by_pass(leave_across_screens(first, second), 1..19, %i[green red white], "#{first} then #{second}") do |pass|
+        leave_painted_pixels(pass)
+      end
+    end
+  end
+
+  def test_a_sprite_hidden_and_shown_in_a_tear_free_and_a_tiled_scene_stays_whole
+    assert_pixels_by_pass(hide_show_across_screens(:tear_free, :tiled), 1..18, %i[green red], "tear-free then tiles") do |pass|
+      case pass
+      when 1..2, 16.. then [48, 64]
+      when 3..5 then [0, 64]
+      when 6..12 then [0, 0]
+      else [64, 0]
+      end
+    end
+    assert_pixels_by_pass(hide_show_across_screens(:tiled, :tear_free), 1..18, %i[green red], "tiles then tear-free") do |pass|
+      case pass
+      when 7 then [0, 64]
+      when 9..11 then [64, 0]
+      else [0, 0]
+      end
+    end
+  end
+
+  # The console draws the scene's sprite on a screen of tiles as far behind as it draws.
+  def test_a_scenes_sprite_leaves_whole_between_a_tear_free_and_a_tiled_scene
+    lag = framework_drawing_lag
+    assert_pixels_by_pass(leave_across_screens(:tear_free, :tiled), 1..19, %i[green red white], "tear-free then tiles") do |pass|
+      case pass
+      when SECOND_SCENE_FROM...SECOND_SCENE_TO then [0, 0, pass - lag >= SECOND_SCENE_FROM ? 64 : 0]
+      when SECOND_SCENE_TO then [0, 0, 0]
+      else leave_painted_pixels(pass)
+      end
+    end
+    assert_pixels_by_pass(leave_across_screens(:tiled, :tear_free), 1..19, %i[green red white], "tiles then tear-free") do |pass|
+      case pass
+      when 1...SECOND_SCENE_FROM then [pass - lag >= 1 ? 64 : 0, 0, 0]
+      when SECOND_SCENE_FROM then [0, 0, 0]
+      when SECOND_SCENE_FROM...SECOND_SCENE_TO then [0, 64, 48]
+      else [pass - lag >= SECOND_SCENE_TO ? 64 : 0, 0, 0]
+      end
+    end
   end
 
   def test_the_back_sprite_hidden_for_good_leaves_nothing_behind

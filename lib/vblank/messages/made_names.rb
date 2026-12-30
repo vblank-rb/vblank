@@ -129,9 +129,9 @@ module VBlank
         sprites_in_turn: Kind.new(spelling: "__sprites_in_turn_%{part}", parts: { part: PLAIN },
                                   words: lambda do |parts|
                                     case parts[:part]
-                                    when "take_off" then "taking sprites off to hide or show one behind them"
-                                    when "put_back" then "putting sprites back in front of one hidden or shown"
-                                    when "touch" then "finding the sprites in front of one hidden or shown"
+                                    when /\Atake_off/ then "taking sprites off to hide or show one behind them"
+                                    when /\Aput_back/ then "putting sprites back in front of one hidden or shown"
+                                    when /\Atouch(_|\z)/ then "finding the sprites in front of one hidden or shown"
                                     when /\Auncover_/ then "taking one sprite off the picture"
                                     when /\Acover_/ then "painting one sprite"
                                     end

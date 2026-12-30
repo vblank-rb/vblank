@@ -108,6 +108,7 @@ class TestMadeNames < Minitest::Test
       MadeNames.make(:buffered_digit_routine, font: :tiny) => "drawing a draw_number's digits (:tiny)",
       MadeNames.make(:scene_sprites, scene: :playing) => "moving the sprites of scene :playing",
       MadeNames.make(:sprites_in_turn, part: :take_off) => "taking sprites off to hide or show one behind them",
+      MadeNames.make(:sprites_in_turn, part: :take_off_tiled) => "taking sprites off to hide or show one behind them",
       MadeNames.make(:sprites_in_turn, part: :cover_spr2_drawn) => "painting one sprite",
       MadeNames.make(:still_sprites) => "writing the sprites nothing moves",
       MadeNames.make(:scene_sprite_colors) => "sending the sprite colors of the scene that takes over",

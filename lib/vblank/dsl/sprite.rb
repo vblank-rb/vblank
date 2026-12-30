@@ -400,28 +400,30 @@ module VBlank
       # that is 1 while the sprite is on the picture.
       def mark_node = Build.set(@painted, Build.int(TAKEN_OFF)) # :nodoc:
 
-      def take_off_marked_node # :nodoc:
-        work = @paints_by_routine ? Build.call(uncover_name) : put_back_covered
+      def take_off_marked_node(mode) # :nodoc:
+        work = painted_by_routine?(mode) ? Build.call(uncover_name(mode)) : put_back_covered
         Build.if_(marked, work).default_source!(@source)
       end
 
-      def put_back_marked_node # :nodoc:
-        work = @paints_by_routine ? [Build.call(cover_name)] : cover_as_drawn_nodes
+      def put_back_marked_node(mode) # :nodoc:
+        work = painted_by_routine?(mode) ? [Build.call(cover_name(mode))] : cover_as_drawn_nodes
         Build.if_(marked, *work, Build.set(@painted, Build.int(1))).default_source!(@source)
       end
 
       # The names and bodies of the two routines that paint this sprite where and as it was last
       # drawn: one puts back what is under it, the other saves that and draws it.
-      def uncover_routine = [uncover_name, [put_back_covered.default_source!(@source)]] # :nodoc:
-      def cover_routine = [cover_name, cover_as_drawn_nodes.each { |node| node.default_source!(@source) }] # :nodoc:
+      # There is a pair for each screen +mode+ whose lines call them (Builder::SpritesInTurn), and
+      # nil stands for the one pair of a sprite whose lines are all on one kind of mode.
+      def uncover_routine(mode) = [uncover_name(mode), [put_back_covered.default_source!(@source)]] # :nodoc:
+      def cover_routine(mode) = [cover_name(mode), cover_as_drawn_nodes.each { |node| node.default_source!(@source) }] # :nodoc:
 
       # Have the `hide` or `show` that +region+ is a statement of call those routines for its
       # painting. A `show` notes where and as what it draws the sprite before it calls one.
-      def call_painting_beside(region) # :nodoc:
-        @paints_by_routine = true
+      def call_painting_beside(region, mode) # :nodoc:
+        (@routine_modes ||= Set.new) << mode
         holder = region.parent
         shows = region.kind == :save_region
-        call = Build.call(shows ? cover_name : uncover_name).default_source!(@source)
+        call = Build.call(shows ? cover_name(mode) : uncover_name(mode)).default_source!(@source)
         call.parent = holder
         at = holder.children.index { |node| node.equal?(region) }
         return holder.children[at] = call unless shows
@@ -543,8 +545,14 @@ module VBlank
         Build.binop(:==, ref(@active), Build.int(value))
       end
 
-      def uncover_name = Messages::MadeNames.make(:sprites_in_turn, part: "uncover_#{@painted.to_s.delete_prefix("__")}")
-      def cover_name = Messages::MadeNames.make(:sprites_in_turn, part: "cover_#{@painted.to_s.delete_prefix("__")}")
+      def painted_by_routine?(mode) = @routine_modes&.include?(mode)
+
+      def uncover_name(mode) = painting_routine_name("uncover", mode)
+      def cover_name(mode) = painting_routine_name("cover", mode)
+
+      def painting_routine_name(verb, mode)
+        Messages::MadeNames.make(:sprites_in_turn, part: [verb, @painted.to_s.delete_prefix("__"), mode].compact.join("_"))
+      end
 
       def cover_as_drawn_nodes
         [Build.save_region(@buffer, *drawn_at), blit_op(*drawn_at, pose: @drawn_pose && ref(@drawn_pose))]

@@ -11,6 +11,7 @@ class TestSpriteCartridge < Minitest::Test
   include VBlank::Console::Hardware
   include SpriteGames
   include SceneSpriteInTurnGames
+  include ScreenKindInTurnGames
 
   def test_it_restores_patterned_scenery_on_the_console
     rom = ROM.assemble(GBA.new.lower(scenery_program(frames: 25)), title: "SPRSCEN", code: "BSPS", maker: "01")
@@ -52,6 +53,18 @@ class TestSpriteCartridge < Minitest::Test
       shown = 240.times.sum { |x| 160.times.count { |y| v.pixel_is?(x, y, color) } }
       assert_equal WHOLE_BLOB, shown, "pixels of #{color} on hardware"
     end
+  end
+
+  # The scenes draw on screens of different kinds, and each hides and shows the sprites. The
+  # picture of pass N is on the screen at frame N + 1.
+  def test_sprites_hidden_and_shown_in_a_painted_and_a_tiled_scene_are_whole_on_the_console
+    rom = ROM.assemble(GBA.new.lower(hide_show_across_screens(:plain, :tiled)), title: "KINDHIDE", code: "BKND", maker: "01")
+    shown = (1..18).map do |pass|
+      v = assert_emulator_loads_rom(rom, frames: pass + 1)
+      [pass, *GREEN_RED.map { |color| 240.times.sum { |x| 160.times.count { |y| v.pixel_is?(x, y, color) } } }]
+    end
+    wanted = { 1..2 => [48, 64], 3..5 => [0, 64], 6..12 => [0, 0], 13..15 => [64, 0], 16..18 => [48, 64] }
+    assert_equal wanted.flat_map { |passes, pixels| passes.map { |pass| [pass, *pixels] } }, shown, "pass, green, red"
   end
 
   # The scene's own is the green one, between two that every scene shows. The red one in front is
