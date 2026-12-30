@@ -188,6 +188,7 @@ module VBlank
       # * `name` - the variable's name, as a symbol.
       # * `default` - a whole number: the value on a new cartridge.
       def save_var(name, default)
+        note_verb_written(:save_var)
         unless default.is_a?(Integer)
           raise ArgumentError,
                 "save_var's default must be a whole number. This is the value on a " \

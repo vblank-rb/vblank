@@ -11,7 +11,7 @@ class TestEveryAnswerHasACase < Minitest::Test
   Answers = VBlank::Console::Answers
 
   # How many verbs have no case. The list only shrinks: a group that gains its cases lowers this.
-  MOST_VERBS_WITHOUT_CASE = 126
+  MOST_VERBS_WITHOUT_CASE = 113
 
   # The files whose methods the cases' games are made by, beside the cases' own.
   GAME_FILES = %w[pack_cells_in_front_tests pack_first_color_solid_tests pack_pose_bank_color_games].freeze

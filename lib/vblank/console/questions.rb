@@ -66,7 +66,13 @@ module VBlank
         pixelate_out: WrittenVerb.new("This game breaks the picture into blocks over time (`pixelate_out`)", :pixelate),
         pixelate_in: WrittenVerb.new("This game brings the picture back from blocks over time (`pixelate_in`)", :pixelate),
         instrument: WrittenVerb.new("This game has an instrument (`instrument`)", :sample),
-        fog: WrittenVerb.new("This game fades a place into fog (`fog`)", :draw_place)
+        fog: WrittenVerb.new("This game fades a place into fog (`fog`)", :draw_place),
+        canvas: WrittenVerb.new("This game has a picture it paints as it runs (`canvas`)", :tiles),
+        tile_pictures: WrittenVerb.new("This game has tiles that take turns through pictures (`tile_pictures`)", :tiles),
+        save_var: WrittenVerb.new("This game saves a number (`save_var`)", nil),
+        save_data: WrittenVerb.new("This game saves a record (`save_data`)", nil),
+        save_list: WrittenVerb.new("This game has a list of things to save (`save_list`)", nil),
+        saves_keep_everything: WrittenVerb.new("This game checks that its saves keep everything (`saves_keep_everything`)", nil)
       })
 
       module_function
@@ -107,6 +113,10 @@ module VBlank
         (fogged_picture_line(program) if question.part == :fog_over_pictures) || program
       end
 
+      # Why a console that writes its video memory between frames cannot show a cell at once.
+      CELL_WAITS_FOR_THE_BLANK = "it writes its video memory only between frames, so the cell shows on the frame after " \
+                                 "the pass. To fix this, take away `now: true`."
+
       # A cell written on the frame being drawn: a bar's is asked under the status bar's answer, a
       # plain background's under its own words, which say why the console cannot. +bars+ keeps the
       # names of each program's bars (#bar_names) for a caller asking of many cells.
@@ -115,13 +125,11 @@ module VBlank
         names = bars ? (bars[root] ||= bar_names(root)) : bar_names(root)
         if names.include?(node.name)
           return Question.new(verb: :status_bar, words: "This line shows a bar's cell on the frame being drawn (`now: true`)",
-                              can: console.changes_cells_while_drawing, part: :written_now)
+                              can: console.changes_cells_while_drawing, part: :written_now, reason: CELL_WAITS_FOR_THE_BLANK)
         end
 
         Question.new(verb: :background, words: "This line shows a cell of background :#{node.name} on the frame being drawn (`now: true`)",
-                     can: console.changes_cells_while_drawing, part: :written_now,
-                     reason: "it writes its video memory only between frames, so the cell shows on the frame after the pass. " \
-                             "To fix this, take away `now: true`.")
+                     can: console.changes_cells_while_drawing, part: :written_now, reason: CELL_WAITS_FOR_THE_BLANK)
       end
 
       # The names of the status bars of the program +root+.
@@ -201,7 +209,18 @@ module VBlank
                        can: console.blends || (console.mixes_by_half && node.added == true), part: :changing_amount)
         when :set_tile
           cell_written_now_question(node, console, bars) if node.now
-        when :held, :pressed, :pulled then button_question(node, console)
+        when :held, :pressed then button_question(node, console)
+        # A missing button, or a second controller, is asked first: that is the bigger wall.
+        when :pulled
+          words = "This line reads how far a button is pulled (`pulled`)"
+          button_question(node, console) || Question.new(:pulled, words, nil)
+        when :rumble then Question.new(:rumble, "This line rumbles the controller (`rumble`)", nil)
+        when :copy_tiles, :copy_owed_tiles
+          words = "This game paints tiles while it runs (`changed`)"
+          Question.new(verb: :tiles, words: words, can: nil, part: :painted_array)
+        when :set_tile_block
+          Question.new(verb: :background, can: nil, part: :cell_block,
+                       words: "This line writes a block of cells at once (`fill_tiles`, `fill_cells`, `restore_cells`)")
         when :players_connected
           Question.new(:players_connected, "This line asks how many players are connected (`players_connected`)", nil)
         when :program then program_question(node, console)
@@ -284,6 +303,7 @@ module VBlank
       # pack's is named before the row.
       def background_settings_question(node, console)
         questions = []
+        questions << Question.new(:status_bar, "This game has a status bar (`status_bar`)", nil) if node.bar?
         if node.cells_in_front?
           questions << Question.new(verb: :background, words: "Background :#{node.name} draws some of its cells in front of the sprites " \
                                                               "(`cells_in_front: true`)",

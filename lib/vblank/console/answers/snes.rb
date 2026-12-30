@@ -117,8 +117,8 @@ module VBlank
                              "Use `fade` to darken the whole screen. For a light that the game draws itself, " \
                              "use a layer that takes what is behind it away: " \
                              "`layer :light, shows: 100, shows_behind: 100, subtract: true`.", because: :not_made),
-          iris_in: refused("the iris is the game's light closing (see `spotlight`), which this build does not " \
-                           "make on a Super Nintendo yet. Use `fade_out` and `fade_in`.", because: :not_made),
+          iris_in: refused("the iris is the game's light closing, and this build does not make a light on a " \
+                           "Super Nintendo yet. Use `fade_out` and `fade_in`.", because: :not_made),
           iris_out: refused("see `iris_in`.", because: :not_made),
           iris_shut?: refused("see `iris_in`.", because: :not_made),
           pulse: refused("a Super Nintendo cannot resize a sprite. Draw the sprite's sizes as poses and " \
@@ -371,7 +371,7 @@ module VBlank
                               "too, with `effects_start: :on_next_tick` as well. A game that names none gets the most the " \
                               "program can work in one wake, where its effects asked at once do not fit one. Where even so, or with " \
                               "a number the game names, a wake can run past its tick, the build warns that the sound can fall behind."),
-          sound_driver_clock: works("a game that changes its sound driver's clock is refused: this build does not make it yet."),
+          sound_driver_clock: refused(Answers::CLOCK_NOT_MADE, because: :not_made),
           songs: works("see `song`. #{Answers::GLIDES_CARRY_ON} #{Answers::NOTE_VOICES_NOT_UNDER_VOLUME} The songs " \
                        "stay in the cartridge, and the console reads their notes from there. They do not go into the " \
                        "sound chip's memory. A song can be longer than a bank of the cartridge: the notes go into " \
@@ -402,6 +402,14 @@ module VBlank
           instrument: works("see `sample`."),
           chip_song: works("it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card."),
           chip_effect: works("see `chip_song`.")
+        })
+
+        # The verbs, or [verb, part]s, that each part of Backends::SNES::Lowering::NOT_LOWERED_YET
+        # keeps a game from using: each is answered as not made yet.
+        VERBS_NOT_MADE_YET = Ractor.make_shareable({
+          "the picture" => %i[picture_groups],
+          "sprite tiles the game loads" => %i[sprite_tiles],
+          "a sound driver clock that changes" => %i[sound_driver_clock]
         })
 
         # What .claude/dsl/super-nintendo.md says: every answer, in the order ANSWERS gives them,

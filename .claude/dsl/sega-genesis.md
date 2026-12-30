@@ -63,7 +63,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `pixelate_out` — **refused**: see `pixelate`.
 - `pixelate_size` — works: the same as on the Advance.
 - `spotlight` — **refused**: this build does not darken the screen outside a light on a Genesis yet. Use `fade` to darken the whole screen.
-- `iris_in` — **refused**: the iris is the game's light closing (see `spotlight`), which this build does not make on a Genesis yet. Use `fade_out` and `fade_in`.
+- `iris_in` — **refused**: the iris is the game's light closing, and this build does not make a light on a Genesis yet. Use `fade_out` and `fade_in`.
 - `iris_out` — **refused**: see `iris_in`.
 - `iris_shut?` — **refused**: see `iris_in`.
 - `pulse` — **refused**: a Genesis cannot resize a sprite. Draw the sprite's sizes as poses and `face` them in turn.
@@ -95,7 +95,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
   - Changing the colours of a background that shows its first colour — **refused**: this build does not change the colours of a background that shows its first colour yet.
   - Cells in front on a background that shows its first colour — **refused**: this build does not draw a background with both `first_color_solid: true` and `cells_in_front: true` yet, where a sprite is in the game or another background is in front of it.
   - A sprite behind a background — **refused**: this build does not draw a sprite behind a background yet.
-- `status_bar` — works: the bar is the window, a layer the console keeps beside its two backgrounds. `set_tile` with `now: true` is refused: a Genesis writes its video memory only between frames, so a change shows on the frame after the pass.
+- `status_bar` — **refused**: this build does not make a status bar on a Sega Genesis yet. To fix this, show the numbers with sprites, or leave `:genesis` out of `consoles:`.
 - `canvas` — works: the same as on the Advance.
 - `tile_pictures` — works: the same as on the Advance.
 - `sprite_tiles` — **refused**: this build does not make it yet. The console can draw poses from tiles the game loads. To fix this, build the game for the Game Boy Advance alone for now (`consoles: %i[gba]`).
@@ -140,7 +140,8 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `rand` — works: the same as on the Advance.
 - `chance` — works: the same as on the Advance.
 - `random_numbers` — works: the same as on the Advance.
-- `sound:` — works: `main_volume:` is refused: the sound chips of a Sega Genesis have no main volume. A game for other consoles too names them, as in `sound: { main_volume: { gba: 0.5 } }`.
+- `sound:` — **partly**: the same as on the Advance.
+  - `sound: { main_volume: }` — **refused**: the sound chips of a Sega Genesis have no main volume. A game for other consoles too names them, as in `sound: { main_volume: { gba: 0.5 } }`.
 - `define_sound` — works: a Genesis plays a square on its PSG, which has three square voices. Each square is half up and half down, so `duty:` is not heard, and a PSG voice sounds from both speakers. A fade or a swell moves in the same time as on the Advance. The lowest square note is 109 Hz.
 - `beep` — works: see `define_sound`.
 - `noise` — works: a hiss is played on the PSG's noise voice, and `metallic:` is its rattle.
@@ -155,7 +156,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `fade_music_in` — works: the same as on the Advance.
 - `fade_music_out` — works: the same as on the Advance.
 - `sound_driver` — works: A rate it names says how often the driver wakes, not how sound effects count (`sound.md`). A request with `now: true` starts at the call. `effects_start: :on_next_tick`, `silent_music_stops_ticks: true`, `effects_at_once:` and a request's `sent_after_rows:` are refused: this build does not make them yet.
-- `sound_driver_clock` — works: a game that changes its sound driver's clock is refused: this build does not make it yet.
+- `sound_driver_clock` — **refused**: this build does not make a sound driver clock that changes yet. To fix this, take out `sound_driver_clock`, or build the game for the Game Boy Color (`consoles: %i[gbc]`).
 - `songs` — works: see `song`. A recorded note with `glides: true` carries on the note sounding at a new pitch, loudness and side: it goes on from where it has got to, and the voice is not struck again. It moves to the nearest speaker, as `song` says, and its new loudness is not heard, as no recording's is. A note on the noise voice can have its own `metallic:`, and a note on the wave voice can have its own `wave:`. The note sets them when it starts. If the game sets its music volume, such a note is refused: this build does not make it yet. A part that plays a recording works with the music volume: the log has its loudness as each note starts and again when the music volume moves while the note sounds, and no recording is scaled. The sound processor's memory holds a small program, and a recorded part with the music volume leaves little room in it: a game that goes over (a `wave`, or a glide and a `beep`, beside them) is refused, and the message says by how many bytes.
 - `sound_effects` — works: see `song`. A recording has no shape here, so a part's next note takes its voice whether or not the effects say `cuts_own_notes: true`, and a note stops at its end whatever `note_fade_out:` says.
 - `sample` — works: a recording is played on the FM chip's sixth voice, which can play a recording of eight bits. The sound processor sounds about 13300 samples a second, and plays each recording at the rate it was recorded at. Only one recording plays at a time, and a play while one sounds is not heard. To start a recording again while it sounds, stop it first: `boom.stop`, then `boom.play`. A recording cannot have a shape (`envelope:`). A recording plays at full loudness, whatever its volume: the DAC has no volume of its own. To play it more quietly, the sound processor must scale each sample, about 13300 times a second, through a table for each volume. This build does not do that yet. Its sample loop takes about 192 of the 269 cycles it has for each sample, and copies the recording ahead in the rest, so the look-up fits, and 16 tables take 4 KB of its 8 KB of memory. Until then, the music volume and a sound's volume are only in the sound log. An instrument made with `fm:` is not a recording here: the FM chip makes it, on a voice of its own for each note, at the volume of the play. So its notes sound together. A chord of more notes than there are voices plays its first notes. A game that uses `sound_driver` still plays it as a recording: a new note cuts off the last. The chip has only certain rates, so a brightness fade can be a fifth longer or shorter than `brightness_lasts:` asks. When the songs use every voice, a note borrows one, and that part of the tune is silent while the note sounds. So over a full song a chord plays only its first note.

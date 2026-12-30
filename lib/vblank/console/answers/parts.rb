@@ -49,7 +49,9 @@ module VBlank
         solid_first_color_turning_tiles: "Tiles that take turns on a background that shows its first colour",
         sprite_behind: "A sprite behind a background",
         painted_draw_with: "A picture the game paints, drawn with other colours (`draw_with`)",
-        shaped_recording: "A recording with a shape (`envelope:`)"
+        shaped_recording: "A recording with a shape (`envelope:`)",
+        cell_block: "A block of cells set at once (`fill_tiles`, `fill_cells`, `restore_cells`)",
+        clock_beside_recording: "A sound driver clock that changes in a game with recorded sound (`play_sample`)"
       })
 
       # The verbs that do nothing without another verb, each to that verb. A console that refuses

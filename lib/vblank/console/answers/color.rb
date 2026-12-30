@@ -119,8 +119,8 @@ module VBlank
           pixelate_size: works,
           spotlight: refused("this build does not darken the screen outside a light on a Game Boy Color yet. " \
                              "Use `fade` to darken the whole screen.", because: :not_made),
-          iris_in: refused("the iris is the game's light closing (see `spotlight`), which this build does not " \
-                           "make on a Game Boy Color yet. Use `fade_out` and `fade_in`.", because: :not_made),
+          iris_in: refused("the iris is the game's light closing, and this build does not make a light on a " \
+                           "Game Boy Color yet. Use `fade_out` and `fade_in`.", because: :not_made),
           iris_out: refused("see `iris_in`.", because: :not_made),
           iris_shut?: refused("see `iris_in`.", because: :not_made),
           pulse: refused("a Game Boy Color cannot resize a sprite. Draw the sprite's sizes as poses and " \
@@ -342,8 +342,12 @@ module VBlank
                               "the screen line the call is on, and the first wake after that line takes it up. A timer in a game with " \
                               "recorded sound and `scroll_each_row` is refused: this build does not make that yet. A loop of a written " \
                               "count that asks for more than 128 sound effects in one pass is refused: the driver keeps 128 until it wakes."),
-          sound_driver_clock: works("the clock changes between the frame's pace and the timer. A game that also plays recorded sound " \
-                                    "(`play_sample`) is refused: the recording's samples have the one timer, and this build does not make that yet."),
+          sound_driver_clock: works("the clock changes between the frame's pace and the timer.", limits: [
+            refused_part(:clock_beside_recording,
+                         "this build does not make a clock that changes and recorded sound (`play_sample`) at the same time " \
+                         "yet: the recording's samples have the one timer. To fix this, take out `sound_driver_clock` or " \
+                         "`play_sample`.", because: :not_made)
+          ]),
           songs: works("a part played on a recording is refused, as `song` says, so a recorded note with " \
                        "`glides: true` is refused too. #{Answers::NOTE_VOICES}"),
           sound_effects: works("see `song` for recordings, so `cuts_own_notes: true` and `note_fade_out:` change nothing. " \

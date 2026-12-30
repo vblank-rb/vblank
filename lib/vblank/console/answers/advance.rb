@@ -178,7 +178,7 @@ module VBlank
                               "(`interrupts_per_second: 16_777_216 / 280_896r`, with no `first_wake_at:` and no change of " \
                               "clock): it starts at the call. At another rate it is refused, and so is " \
                               "`effects_at_once:`: this build does not make them yet."),
-          sound_driver_clock: works("a game that changes its sound driver's clock is refused: this build does not make it yet."),
+          sound_driver_clock: refused(Answers::CLOCK_NOT_MADE, because: :not_made),
           songs: works("#{Answers::GLIDES_CARRY_ON} #{Answers::NOTE_VOICES}"),
           sound_effects: works(Answers::NOTE_FADE_MIXED), sample: works, instrument: works,
           chip_song: works("it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card."),
@@ -244,8 +244,9 @@ module VBlank
 
             A game built for the Advance (`VBlank.game "NAME", consoles: %i[gba]`, then
             `vblank build`) has a 240×160 screen (`screen_width`, `screen_height`), ten buttons,
-            four backgrounds, 128 sprites and lists of sixteen colours. Every verb works there: the
-            verbs were written for the Advance first. A few verbs have a part that does not work.
+            four backgrounds, 128 sprites and lists of sixteen colours. The verbs were written for
+            the Advance first, and the Advance lacks the hardware for none of them. A verb that this
+            build does not make yet is **refused**. A few verbs have a part that does not work.
             Those answer **partly** — the verb works, but for the parts listed under it. The Game
             Boy Color's answers are in `.claude/dsl/game-boy-color.md`.
 

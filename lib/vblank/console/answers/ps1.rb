@@ -28,12 +28,6 @@ module VBlank
 
         PLAIN = "the same as on the Advance."
 
-        # What a verb whose hardware the PlayStation has answers while its build does not make it
-        # yet (VERBS_NOT_MADE_YET). It stays a verb that works, since the console can do it; the
-        # build refuses it by name until it is made.
-        NOT_MADE = "this build does not make it yet. The build refuses a game that uses it and says why " \
-                   "(see Not made yet)."
-
         # The amounts a see-through layer can be seen through by. The graphics chip mixes a texel
         # with the pixel under it in a few fixed ways (PS1Hardware::SEMI_TRANSPARENCY_MODES), never
         # by the Advance's sixteenths, so a layer's two shares (IR::SeeThrough.weights) must be one
@@ -167,11 +161,14 @@ module VBlank
           pixelate_in: works("see `pixelate`."),
           pixelate_out: works("see `pixelate`."),
           pixelate_size: works,
-          spotlight: works(NOT_MADE),
-          iris_in: works("the iris is the game's light closing, and #{NOT_MADE}"),
-          iris_out: works("see `iris_in`."),
-          iris_shut?: works("see `iris_in`."),
-          pulse: works("the graphics chip can draw a sprite bigger or smaller, but #{NOT_MADE}"),
+          spotlight: refused("this build does not make a light on a PlayStation yet. To fix this, use `fade` to " \
+                             "darken the whole screen, or leave `:ps1` out of `consoles:`.", because: :not_made),
+          iris_in: refused("the iris is the game's light closing, and this build does not make a light on a " \
+                           "PlayStation yet. Use `fade_out` and `fade_in`.", because: :not_made),
+          iris_out: refused("see `iris_in`.", because: :not_made),
+          iris_shut?: refused("see `iris_in`.", because: :not_made),
+          pulse: refused("this build does not make a sprite that turns or resizes on a PlayStation yet. To fix " \
+                         "this, draw the sprite's sizes as poses and `face` them in turn.", because: :not_made),
           camera_follows: works("see `camera`."),
 
           # --- pictures and sprites ---
@@ -223,8 +220,12 @@ module VBlank
           box: works,
 
           # --- backgrounds and layers ---
-          tiles: works("the build does not make tiles that the game paints as it runs (`changed`) yet. It refuses " \
-                       "them and says so."),
+          tiles: works(limits: [
+            refused_part(:painted_array,
+                         "this build does not make a game that paints a picture from a list on a PlayStation yet, so " \
+                         "a tile the game paints as it runs (`changed`) is refused. To fix this, make each picture " \
+                         "with `image`.", because: :not_made)
+          ]),
           background: works("with `first_color_solid: true`, a tile's place 0 shows the first colour of its list, as on the Game Boy Color. " \
                             "A sprite behind such a background is refused: this build does not make it yet, nor `cells_in_front: true` " \
                             "on it where a sprite is in the game or another background is in front. " \
@@ -254,8 +255,12 @@ module VBlank
                          because: :not_made)
           ]),
           status_bar: works,
-          canvas: works(NOT_MADE),
-          tile_pictures: works(NOT_MADE),
+          canvas: refused("a canvas paints a picture from a list, and this build does not make that on a " \
+                          "PlayStation yet. To fix this, draw the picture with sprites and backgrounds, or leave " \
+                          "`:ps1` out of `consoles:`.", because: :not_made),
+          tile_pictures: refused("tiles that take turns paint a picture from a list, and this build does not make " \
+                                 "that on a PlayStation yet. To fix this, draw each picture with `image`, or leave " \
+                                 "`:ps1` out of `consoles:`.", because: :not_made),
           sprite_tiles: refused("this build does not make it yet. The console can draw poses from tiles the game loads. " \
                                 "To fix this, build the game for the Game Boy Advance alone for now (`consoles: %i[gba]`).",
                                 because: :not_made),
@@ -275,13 +280,14 @@ module VBlank
 
           # --- numbers and logic ---
           var: works("a variable is the same 32-bit whole number as on the Advance."),
-          save_var: works("a PlayStation keeps a save on a memory card, but #{NOT_MADE}"),
-          save_data: works("see `save_var`."),
-          save_list: works("see `save_var`."),
+          save_var: refused("this build does not keep a save on a PlayStation's memory card yet. To fix this, " \
+                            "take the saves out of the game, or leave `:ps1` out of `consoles:`.", because: :not_made),
+          save_data: refused("see `save_var`.", because: :not_made),
+          save_list: refused("see `save_var`.", because: :not_made),
           part: works, start_over: works,
           clock: refused("this build does not read a clock on a PlayStation yet. Ask the player for the time " \
                          "on a screen of the game's own, if the game needs it.", because: :not_made),
-          saves_keep_everything: works("see `save_var`."),
+          saves_keep_everything: refused("see `save_var`.", because: :not_made),
           list: works,
           func: works("`fast:` means nothing on a PlayStation, which runs all of its code alike."),
           call: works,
@@ -348,7 +354,7 @@ module VBlank
                               "The timer (`interrupts_per_second:`) works, with `effects_start: :on_next_tick`, " \
                               "`silent_music_stops_ticks: true`, `effects_at_once:`, a request's `sent_after_rows:`, and " \
                               "`now: true` on a song or a sound effect, which the first wake after the call takes up."),
-          sound_driver_clock: works("a game that changes its sound driver's clock is refused: this build does not make it yet."),
+          sound_driver_clock: refused(Answers::CLOCK_NOT_MADE, because: :not_made),
           songs: works("see `song`. #{Answers::GLIDES_CARRY_ON} #{Answers::NOTE_VOICES_NOT_UNDER_VOLUME}"),
           sound_effects: works("see `song`. #{Answers::NOTE_FADE_MIXED}"),
           sample: works("the sound chip plays recordings itself, each on a voice of its own with its own loudness and " \
@@ -445,7 +451,7 @@ module VBlank
             - **works** — the same game, played the same way.
             - **partly** — the verb works, but for the parts listed under it.
             - **refused** — the build stops before anything is made, naming the hardware the PlayStation
-              lacks and what to use instead.
+              lacks or the part this build does not make yet, and what to use instead.
 
             The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 
@@ -472,8 +478,8 @@ module VBlank
         # name (Lowering#refuse_unmade_parts!). A verb is here when a game that uses it reaches a
         # step of the part; test_ps1_kind_coverage.rb holds the parts to the lowering's.
         VERBS_NOT_MADE_YET = Ractor.make_shareable({
-          "fades, lights and screen effects" => %i[spotlight iris_in iris_out],
-          "sprites and tiled backgrounds" => %i[canvas tile_pictures pulse],
+          "fades, lights and screen effects" => %i[spotlight iris_in iris_out iris_shut?],
+          "sprites and tiled backgrounds" => [:canvas, :tile_pictures, :pulse, %i[tiles painted_array]],
           "save memory" => %i[save_var save_data save_list saves_keep_everything],
           "a sound driver clock that changes" => %i[sound_driver_clock]
         })
@@ -487,7 +493,7 @@ module VBlank
           "An answer above is what the PlayStation does with a verb. The build for it is still growing,\n" \
             "and a game that reaches one of these steps is refused, naming the step, until it is made.\n\n" +
             not_yet.map do |part, kinds|
-              verbs = VERBS_NOT_MADE_YET.fetch(part, []).map { |verb| "`#{verb}`" }.join(", ")
+              verbs = VERBS_NOT_MADE_YET.fetch(part, []).map { |entry| "`#{Array(entry).first}`" }.join(", ")
               "- #{part}: the verbs #{verbs}; the steps #{kinds.map { |kind| "`#{kind}`" }.join(', ')}"
             end.join("\n")
         end

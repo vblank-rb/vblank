@@ -161,6 +161,10 @@ module VBlank
       MAIN_VOLUME_EIGHTHS = "`main_volume:` sets the main volume of the sound chip to the nearest of its eight " \
                             "steps, from an eighth to all. At 0, the sound stays off."
 
+      # What `sound_driver_clock` answers on a console whose build changes no clock.
+      CLOCK_NOT_MADE = "this build does not make a sound driver clock that changes yet. To fix this, take out " \
+                       "`sound_driver_clock`, or build the game for the Game Boy Color (`consoles: %i[gbc]`)."
+
       # How the reference names each verdict.
       SHOWN_WORDS = { works: "works", partly: "**partly**", refused: "**refused**", wrong: "**wrong**" }.freeze
 
@@ -271,13 +275,24 @@ module VBlank
         written = written.reject { |_, refusal| refusal.because == :not_made } if leaves_unmade
         stood_in_for = written.filter_map { |verb, _| Questions.made_of(verb) }
         bars = {}.compare_by_identity
-        found = written.map(&:last) + nodes.filter_map do |node|
+        found = written.map { |verb, refusal| at_stood_in_line(refusal, Questions.made_of(verb), nodes, console) } +
+                nodes.filter_map do |node|
           question = Questions.question_for(node, console, bars) or next
           next if stood_in_for.include?(question.verb)
 
           refusal_of(node, question, console)
         end
         leaves_unmade ? found.reject { |refusal| refusal.because == :not_made } : found
+      end
+
+      # A written verb leaves no line of its own, so +refusal+ is given the first line of the verb
+      # underneath (+made_of+) that the console refuses, which is where the game wrote it.
+      def at_stood_in_line(refusal, made_of, nodes, console)
+        line = made_of && nodes.find do |node|
+          question = Questions.question_for(node, console) or next
+          question.verb == made_of && refusal_of(node, question, console)
+        end
+        line ? refusal.with(node: line) : refusal
       end
 
       # The Refusal of +node+, which asks +question+ of +console+, or nil where the console plays

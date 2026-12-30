@@ -2,8 +2,9 @@
 
 A game built for the Advance (`VBlank.game "NAME", consoles: %i[gba]`, then
 `vblank build`) has a 240×160 screen (`screen_width`, `screen_height`), ten buttons,
-four backgrounds, 128 sprites and lists of sixteen colours. Every verb works there: the
-verbs were written for the Advance first. A few verbs have a part that does not work.
+four backgrounds, 128 sprites and lists of sixteen colours. The verbs were written for
+the Advance first, and the Advance lacks the hardware for none of them. A verb that this
+build does not make yet is **refused**. A few verbs have a part that does not work.
 Those answer **partly** — the verb works, but for the parts listed under it. The Game
 Boy Color's answers are in `.claude/dsl/game-boy-color.md`.
 
@@ -48,7 +49,7 @@ Boy Color's answers are in `.claude/dsl/game-boy-color.md`.
 - `sound:` — works: `main_volume:` sets the main volume of the sound chip to the nearest of its eight steps, from an eighth to all. At 0, the sound stays off. The square, wave and noise voices can also play at a half or a quarter of each step, so a quiet main volume is nearer. Recordings play at half or at all, whichever is nearer.
 - `song` — works: a part can sit between the speakers. A square, wave or noise part between the speakers (`pan -0.7`) plays from one speaker if that side is two or more times as loud as the other side. If not, it plays from both speakers. A part that plays a recording plays from both speakers, wherever `pan` puts it: all recordings are mixed into one sound, and both speakers play it. A part that plays an FM instrument (`plays:` an `FMInstrument`) is refused: the console has no FM chip to load it into.
 - `sound_driver` — works: A rate it names says how often the driver wakes, not how sound effects count (`sound.md`). The timer (`interrupts_per_second:`) works, with `effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and a request's `sent_after_rows:`. A request with `now: true` works where the driver wakes once a frame at the screen's own rate (`interrupts_per_second: 16_777_216 / 280_896r`, with no `first_wake_at:` and no change of clock): it starts at the call. At another rate it is refused, and so is `effects_at_once:`: this build does not make them yet.
-- `sound_driver_clock` — works: a game that changes its sound driver's clock is refused: this build does not make it yet.
+- `sound_driver_clock` — **refused**: this build does not make a sound driver clock that changes yet. To fix this, take out `sound_driver_clock`, or build the game for the Game Boy Color (`consoles: %i[gbc]`).
 - `songs` — works: A recorded note with `glides: true` carries on the note sounding at a new pitch, loudness and side: it goes on from where it has got to, and the voice is not struck again. A note on the noise voice can have its own `metallic:`, and a note on the wave voice can have its own `wave:`. The note sets them when it starts.
 - `sound_effects` — works: A recorded note of a Score with `note_fade_out:` falls to silence over the frame after it ends, the nearest the mixer can come to a shorter fade.
 - `chip_song` — works: it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card.

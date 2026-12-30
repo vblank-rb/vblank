@@ -99,11 +99,12 @@ module VBlank
           pixelate_in: works("see `pixelate`."),
           pixelate_out: works("see `pixelate`."),
           pixelate_size: works,
-          spotlight: works("how the processor darkens everything outside a circle is decided when the light is made: " \
-                           "until then the build refuses a light and says so."),
-          iris_in: works("the iris is the game's light closing (see `spotlight`)."),
-          iris_out: works("see `iris_in`."),
-          iris_shut?: works("see `iris_in`."),
+          spotlight: refused("this build does not make a light on DOS yet. To fix this, use `fade` to darken the " \
+                             "whole screen, or leave `:dos` out of `consoles:`.", because: :not_made),
+          iris_in: refused("the iris is the game's light closing, and this build does not make a light on DOS yet. " \
+                           "Use `fade_out` and `fade_in`.", because: :not_made),
+          iris_out: refused("see `iris_in`.", because: :not_made),
+          iris_shut?: refused("see `iris_in`.", because: :not_made),
           pulse: works("the processor draws the sprite bigger or smaller."),
           camera_follows: works,
 
@@ -151,6 +152,9 @@ module VBlank
                             "`show_only_inside` holds it to a rectangle, `above_row:` keeps it to the rows above a row, with " \
                             "`alone:` as on any console, and a background that turns or resizes is drawn by the " \
                             "processor too.", limits: [
+            refused_part(:cell_block,
+                         "this build does not make a block of tiles set at once on DOS yet. To fix this, write each cell " \
+                         "with `set_tile` or `set_cell`.", because: :not_made),
             refused_part(:changing_background_lists,
                          "this build does not make a background drawn from several lists of colours the game changes yet.", because: :not_made),
             refused_part(:solid_first_color_behind_sprite,
@@ -198,20 +202,21 @@ module VBlank
           dump_func: refused("this build does not list a routine's code for a PC yet.", because: :not_made),
           entry: refused("`entry` is raw ARM for the Advance's processor, which a PC does not have.",
                          because: :hardware, source: "Intel 8088, the processor of the IBM PC (x86-16)"),
-          sound_driver_clock: works("a game that changes its sound driver's clock is refused: this build does not make it yet."),
+          sound_driver_clock: refused(Answers::CLOCK_NOT_MADE, because: :not_made),
 
           # --- input ---
           held: works("a game names the pad's buttons by the shared names: `:a` is Ctrl, `:b` Alt, `:l` Z, `:r` X, " \
                       "`:start` Enter, `:select` Right Shift, and the arrows are the D-pad. There is no `:x` or `:y`, " \
                       "and no joystick: the build reads the keyboard alone. `player: 2` is refused."),
           pressed: works("see `held`."),
-          pulled: works("0 or 100. Each key of a keyboard is up or down, so a button reads 100 while it is held and 0 " \
-                        "otherwise."),
+          pulled: refused("this build does not read how far a button is pulled on DOS yet. To fix this, use `held`.",
+                          because: :not_made),
           max_players: works,
           drawing_for_local_player: works("the player is always 1: a console is played by one person."),
           mark: works,
           players_connected: works("1."),
-          rumble: works("nothing is felt. A keyboard has no motor, so the game plays the same without it."),
+          rumble: refused("this build does not make rumble on DOS yet, and a keyboard has no motor. To fix this, " \
+                          "leave `rumble` out when `built_for?(:dos)` is true.", because: :not_made),
           computer_keys: works(Answers::COMPUTER_ONLY), computer_gamepad: works(Answers::COMPUTER_ONLY),
           shell_screen: works("the program holds nothing of it. Only a build as a shell shows a first screen."),
 
@@ -352,7 +357,7 @@ module VBlank
           PART_PULL => %i[pulled],
           PART_RUMBLE => %i[rumble],
           PART_SOUND_CLOCK => %i[sound_driver_clock],
-          PART_TILE_BLOCKS => %i[background]
+          PART_TILE_BLOCKS => [%i[background cell_block]]
         })
 
         # The parts of a verb that works which the build does not make yet, each in the words its
@@ -369,7 +374,7 @@ module VBlank
           "An answer above is what DOS does with a verb. The build for it is still growing,\n" \
             "and a game that reaches one of these parts is refused, naming the part, until it is made.\n\n" +
             not_yet.map do |part, kinds|
-              verbs = VERBS_NOT_MADE_YET.fetch(part, []).map { |verb| "`#{verb}`" }.join(", ")
+              verbs = VERBS_NOT_MADE_YET.fetch(part, []).map { |entry| "`#{Array(entry).first}`" }.join(", ")
               reached = verbs.empty? ? "no verb of its own reaches it" : "reached with #{verbs}"
               "- #{part}: #{reached}; the steps #{kinds.map { |kind| "`#{kind}`" }.join(', ')}"
             end.join("\n")

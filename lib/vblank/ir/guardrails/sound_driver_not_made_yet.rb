@@ -54,6 +54,10 @@ module VBlank
           AT_CALL_REQUEST = "a request with `now: true`"
           TIMER_WITH_RECORDED_ROWS = "a timer, recorded sound (`play_sample`) and rows scrolled apart (`scroll_each_row`)"
 
+          # The habits `sound_driver_clock`'s answers refuse, each with the part of the verb it is
+          # (nil for the whole verb).
+          LIFTED_AS = { CLOCK_CHANGES => nil, CLOCK_WITH_RECORDING => :clock_beside_recording }.freeze
+
           # The habits a console's cartridge makes, by the console's name.
           MADE = { dos: [TIMER, EFFECTS_AT_ONCE].freeze,
                    genesis: [TIMER].freeze,
@@ -82,12 +86,19 @@ module VBlank
             # A fast tempo keeps a game off the Super Nintendo's sound program, and with it every
             # habit the program makes: those findings would only say the tempo again.
             found = found.except(*HABITS_OF_THE_SOUND_PROGRAM) if console.name == SUPER_NINTENDO && found.key?(FAST_TICKS)
+            found = found.except(*lifted_habits)
             found.map do |what, node|
               Finding.new(check: NAME, severity: :error, node: node, message: message(what, console, program))
             end
           end
 
           private
+
+          # The habits whose refusal is lifted to prove it (Console::Answers.lifting_refusals): the
+          # build then makes what it can of them.
+          def lifted_habits
+            LIFTED_AS.filter_map { |habit, part| habit if Console::Answers.refusal_lifted?(:sound_driver_clock, part) }
+          end
 
           # A song or sound effect with more ticks between two wakes than the console's sound
           # program walks in one wake (Console::Description#sound_most_ticks_a_wake), as a Hash of

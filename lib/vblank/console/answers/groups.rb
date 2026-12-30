@@ -50,21 +50,20 @@ module VBlank
       # proved. A group's verbs leave this list when its cases are written. A test fails if the
       # list grows, or names a verb that has a case.
       VERBS_WITHOUT_CASE = Ractor.make_shareable(%i[
-        var save_var save_data saves_keep_everything save_list part start_over game_loop repeat
-        every after once_a_frame each_pass timer frames_since_power_on hold_frame func call
-        dump_func scene held pressed pulled max_players drawing_for_local_player mark
-        players_connected rumble computer_keys computer_gamepad seed randomize roll rand chance
-        random_numbers uses screen screen_width screen_height border setting console
-        built_for_computer? built_for? feature? wait_vblank halt debug_halt pixel fill_rect
-        draw_rect_at clear_screen draw_column_at inside camera camera_follows fade tint fade_out
-        fade_in flash_screen fade_level pixelate pixelate_out pixelate_in pixelate_size spotlight
-        iris_out iris_in iris_shut? pulse shake_screen redraw_on_change grid colors_in_use tiles canvas
-        tile_pictures background status_bar layers layer draw_in_order place viewer draw_place
-        screen_spot change_picture shading box draw_text draw_number text_width text_height font
-        menu list data_pack table_groups shell_screen pool sound: define_sound beep noise
-        wave stop_wave song play_song stop_music hold_music release_music music_volume
-        fade_music_out fade_music_in sample songs sound_effects instrument chip_song
-        chip_effect sound_driver sound_driver_clock clock entry
+        var saves_keep_everything part start_over game_loop repeat every after once_a_frame
+        each_pass timer frames_since_power_on hold_frame func call dump_func scene held pressed
+        max_players drawing_for_local_player mark players_connected rumble computer_keys
+        computer_gamepad seed randomize roll rand chance random_numbers uses screen
+        screen_width screen_height border setting console built_for_computer? built_for?
+        feature? wait_vblank halt debug_halt pixel fill_rect draw_rect_at clear_screen
+        draw_column_at inside camera camera_follows fade tint fade_out fade_in flash_screen
+        fade_level pixelate pixelate_out pixelate_in pixelate_size shake_screen
+        redraw_on_change grid colors_in_use tiles background layers layer draw_in_order place
+        viewer draw_place screen_spot change_picture shading box draw_text draw_number
+        text_width text_height font menu list data_pack table_groups shell_screen pool sound:
+        define_sound beep noise wave stop_wave song play_song stop_music hold_music
+        release_music music_volume fade_music_out fade_music_in sample songs sound_effects
+        instrument chip_song chip_effect sound_driver clock entry
       ])
     end
   end

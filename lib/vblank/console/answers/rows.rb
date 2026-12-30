@@ -50,9 +50,11 @@ module VBlank
 
       def self.row(kit, group, verb)
         answer = kit.answers.answer(verb)
+        # A no is read alone, so it is given the reason itself and not the verb it points at.
+        words = answer.refused? ? kit.answers.words_of(verb) : answer.words
         Row.new(console: kit.name, group: group, verb: verb, shown: answer.shown,
                 proved: !VERBS_WITHOUT_CASE.include?(verb),
-                words: [answer.words, answer.page_note].compact.join(" "), because: answer.because, source: answer.source,
+                words: [words, answer.page_note].compact.join(" "), because: answer.because, source: answer.source,
                 limits: answer.shortfalls, parts: part_keys(verb).map { |key| kit.answers.part_answer(verb, key) })
       end
       private_class_method :row

@@ -123,8 +123,8 @@ module VBlank
           pixelate_size: works,
           spotlight: refused("this build does not darken the screen outside a light on a Genesis yet. Use " \
                              "`fade` to darken the whole screen.", because: :not_made),
-          iris_in: refused("the iris is the game's light closing (see `spotlight`), which this build does not " \
-                           "make on a Genesis yet. Use `fade_out` and `fade_in`.", because: :not_made),
+          iris_in: refused("the iris is the game's light closing, and this build does not make a light on a " \
+                           "Genesis yet. Use `fade_out` and `fade_in`.", because: :not_made),
           iris_out: refused("see `iris_in`.", because: :not_made),
           iris_shut?: refused("see `iris_in`.", because: :not_made),
           pulse: refused("a Genesis cannot resize a sprite. Draw the sprite's sizes as poses and `face` them in turn.",
@@ -257,9 +257,8 @@ module VBlank
             refused_part(:sprite_behind,
                          "this build does not draw a sprite behind a background yet.", because: :not_made)
           ]),
-          status_bar: works("the bar is the window, a layer the console keeps beside its two backgrounds. " \
-                            "`set_tile` with `now: true` is refused: a Genesis writes its video memory only " \
-                            "between frames, so a change shows on the frame after the pass."),
+          status_bar: refused("this build does not make a status bar on a Sega Genesis yet. To fix this, show the " \
+                              "numbers with sprites, or leave `:genesis` out of `consoles:`.", because: :not_made),
           canvas: works,
           tile_pictures: works,
           sprite_tiles: refused("this build does not make it yet. The console can draw poses from tiles the game loads. " \
@@ -329,8 +328,12 @@ module VBlank
           seed: works, randomize: works, roll: works, rand: works, chance: works, random_numbers: works,
 
           # --- sound and music ---
-          "sound:": works("`main_volume:` is refused: the sound chips of a Sega Genesis have no main volume. A game " \
-                          "for other consoles too names them, as in `sound: { main_volume: { gba: 0.5 } }`."),
+          "sound:": works(limits: [
+            refused_part(:main_volume,
+                         "the sound chips of a Sega Genesis have no main volume. A game for other consoles too names " \
+                         "them, as in `sound: { main_volume: { gba: 0.5 } }`.",
+                         because: :hardware, source: "plutiedev, \"YM2612 registers\"")
+          ]),
           define_sound: works("a Genesis plays a square on its PSG, which has three square voices. Each square is " \
                               "half up and half down, so `duty:` is not heard, and a PSG voice sounds from both " \
                               "speakers. A fade or a swell moves in the same time as on the Advance. The lowest " \
@@ -361,7 +364,7 @@ module VBlank
           sound_driver: works("#{Answers::DRIVER_RATE} A request with `now: true` starts at the call. " \
                               "`effects_start: :on_next_tick`, `silent_music_stops_ticks: true`, `effects_at_once:` and a request's " \
                               "`sent_after_rows:` are refused: this build does not make them yet."),
-          sound_driver_clock: works("a game that changes its sound driver's clock is refused: this build does not make it yet."),
+          sound_driver_clock: refused(Answers::CLOCK_NOT_MADE, because: :not_made),
           songs: works("see `song`. #{Answers::GLIDES_CARRY_ON} It moves to the nearest speaker, as `song` says, and its " \
                        "new loudness is not heard, as no recording's is. #{Answers::NOTE_VOICES_NOT_UNDER_VOLUME} " \
                        "A part that plays a recording works with the music volume: the log has its loudness as each note " \
@@ -388,6 +391,15 @@ module VBlank
           instrument: works("see `sample`."),
           chip_song: works("it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card."),
           chip_effect: works("see `chip_song`.")
+        })
+
+        # The verbs, or [verb, part]s, that each part of Backends::Genesis::Lowering::NOT_LOWERED_YET
+        # keeps a game from using: each is answered as not made yet.
+        VERBS_NOT_MADE_YET = Ractor.make_shareable({
+          "the status bar" => %i[status_bar],
+          "sprite tiles the game loads" => %i[sprite_tiles],
+          "layers see-through" => %i[],
+          "a sound driver clock that changes" => %i[sound_driver_clock]
         })
 
         # What .claude/dsl/sega-genesis.md says: every answer, in the order ANSWERS gives them, and

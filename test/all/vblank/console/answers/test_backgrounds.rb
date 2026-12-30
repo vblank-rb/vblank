@@ -6,8 +6,9 @@ require "all/vblank/console/answer_cases"
 require "pack_cells_in_front_tests"
 require "pack_first_color_solid_tests"
 
-# The parts of the `background` verb (.claude/dsl/backgrounds.md) that a console answers on its
-# own, one case each (AnswerCases says what a case is held to). The verb itself has no case yet.
+# The verbs of the reference's backgrounds page (.claude/dsl/backgrounds.md) and the parts of them
+# that a console answers on its own, one case each (AnswerCases says what a case is held to). The
+# `background` verb itself has no case yet.
 class TestBackgroundAnswers < Minitest::Test
   include AnswerCases
   include PackCellsInFrontGames
@@ -44,6 +45,112 @@ class TestBackgroundAnswers < Minitest::Test
         recolor :sea, :night
         recolor :sand, :dusk
       end
+    end
+  end
+
+  # A picture the game draws on as it runs, filled with red on the first pass.
+  def test_canvas
+    assert_answer :canvas, shows: { [4, 4] => :red }, without: blue_screen, stops: { ps1: "paints a picture from a list" } do
+      screen :tiled, backdrop: :blue
+      board = canvas :board, width: 16, height: 8, colors: %i[transparent white red]
+      background :front, tiles: :board, map: board.cells
+      game_loop do
+        board.clear :red
+      end
+    end
+  end
+
+  private def blue_screen
+    proc do
+      screen :tiled, backdrop: :blue
+      image :clear, width: 8, height: 8, data: Array.new(64, :transparent)
+      tiles :ground, "#" => :clear
+      background :front, tiles: :ground, map: ["##"]
+      game_loop {}
+    end
+  end
+
+  # The tile goes to its second picture, which is green.
+  def test_tile_pictures
+    assert_answer :tile_pictures, shows: { [4, 4] => :green }, without: first_picture,
+                                  stops: { ps1: "paints a picture from a list" } do
+      screen :tiled, backdrop: :blue
+      colors :pond, %i[transparent red green]
+      image :red_tile, width: 8, height: 8, colors: :pond, places: Array.new(64, 1)
+      image :green_tile, width: 8, height: 8, colors: :pond, places: Array.new(64, 2)
+      water = tile_pictures :water, colors: :pond, tiles: { left: %i[red_tile green_tile] }
+      tiles :field, "l" => water[:left]
+      background :ground, tiles: :field, map: ["ll"]
+      game_loop do
+        water.show 1
+      end
+    end
+  end
+
+  private def first_picture
+    proc do
+      screen :tiled, backdrop: :blue
+      colors :pond, %i[transparent red green]
+      image :red_tile, width: 8, height: 8, colors: :pond, places: Array.new(64, 1)
+      tiles :field, "l" => :red_tile
+      background :ground, tiles: :field, map: ["ll"]
+      game_loop {}
+    end
+  end
+
+  # A tile the game paints, shown when the game says it has changed.
+  def test_a_tile_the_game_paints
+    assert_answer :tiles, limit: :painted_array, shows: { [4, 4] => :red }, without: unpainted_tile,
+                          says: { ps1: "paints a picture from a list" } do
+      screen :tiled, backdrop: :blue
+      colors :ink, %i[transparent white red]
+      pixels = Array.new(32, 0, width: :byte)
+      tag = tiles :tag, from: pixels, count: 1, colors: :ink
+      background :front, tiles: :tag, map: [[1]]
+      game_loop do
+        pixels.length.times { |at| pixels[at] = 0x22 }
+        tag.changed
+      end
+    end
+  end
+
+  private def unpainted_tile
+    proc do
+      screen :tiled, backdrop: :blue
+      image :clear, width: 8, height: 8, data: Array.new(64, :transparent)
+      tiles :ground, "#" => :clear
+      background :front, tiles: :ground, map: ["#"]
+      game_loop {}
+    end
+  end
+
+  # A row of two cells changed at once, from red tiles to green.
+  def test_a_block_of_cells_set_at_once
+    assert_answer :background, limit: :cell_block, shows: { [4, 4] => :red, [12, 4] => :green }, without: two_tiles(filled: false),
+                              says: { dos: "a block of tiles set at once" }, &two_tiles(filled: true)
+  end
+
+  private def two_tiles(filled:)
+    proc do
+      screen :tiled, backdrop: :blue
+      image :red_tile, width: 8, height: 8, data: Array.new(64, :red)
+      image :green_tile, width: 8, height: 8, data: Array.new(64, :green)
+      tiles :ground, "r" => :red_tile, "g" => :green_tile
+      field = background :field, tiles: :ground, map: ["rrrr", "rrrr"]
+      game_loop do
+        field.fill_tiles 1, 0, 2, 1, "g" if filled
+      end
+    end
+  end
+
+  # A bar of red across the top.
+  def test_status_bar
+    assert_answer :status_bar, shows: { [4, 4] => :red }, without: blue_screen, stops: { genesis: "part of the status bar" } do
+      screen :tiled, backdrop: :blue
+      image :stripe, width: 8, height: 8, data: Array.new(64, :red)
+      tiles :ground, "#" => :stripe
+      status_bar :hud, tiles: :ground, map: ["####"], top: 0
+      game_loop {}
     end
   end
 

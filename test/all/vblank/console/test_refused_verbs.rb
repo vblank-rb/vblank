@@ -39,6 +39,14 @@ class TestRefusedVerbs < Minitest::Test
     when :pixelate_in then tiled_game { pixelate_in }
     when :spotlight then tiled_game { spotlight at: [40, 40], radius: 20 }
     when :clock then proc { game_loop { halt if clock.hour == 3 } }
+    when :rumble then tiled_game { once_a_frame { rumble frames: 4 } }
+    when :saves_keep_everything
+      proc do
+        hearts = 3
+        file = save_data(:file) { keep hearts }
+        saves_keep_everything
+        game_loop { file[0].save if hearts > 2 }
+      end
     when :entry then proc { entry { loop_forever } }
     when :dump_func
       proc do

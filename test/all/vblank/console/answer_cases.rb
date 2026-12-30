@@ -32,6 +32,15 @@ require "test_helper"
 # A console that has the needed verb plays the case as any other. `needs:` fails where the table
 # does not give the pair, where it names no verb, or a verb no console refuses.
 #
+# A verb that changes what is heard and nothing on the screen has `hears: true` and no `shows:`.
+# The interpreter must hear the game unlike the game without it. A console where it works is held
+# to the interpreter's sound, entry for entry and wake for wake, by the run's checked player; a
+# console where it is refused, with the refusal lifted, stops on it or is heard at its speakers as
+# the game without it.
+#
+# A case of a part on a console that refuses the whole verb is held to the verb's refusal, and
+# that the refusal is real is for the verb's own case to prove.
+#
 # A computer's build (as C, JavaScript or Ruby) is not the console's: there a refused case is
 # held only to the console's refusal, and a wrong one only to building.
 #
@@ -58,6 +67,10 @@ module AnswerCases
   # A case's game: its program for this run's console, and the console's build of it.
   CaseGame = Data.define(:program, :build)
 
+  # The frames a lifted build and the game without the part are heard for, each as the
+  # cartridge's speakers put it out.
+  HEARD_FRAMES = 90
+
   # +shows+ is the colour wanted at each [x, y] after +frames+ passes of the game. +without+ is the
   # same game without the verb (or without +limit+'s part), in the form the game is in: a proc for
   # a block, or for +program+ a lambda that returns a program. +limit+ names the part of the verb
@@ -68,9 +81,11 @@ module AnswerCases
   # refuses; the answer's words must have the phrase too. +stops+ is a phrase of what the build
   # says where it stops with the refusal lifted, where that is not +says+. Each is one phrase, or
   # one for each console by name where their builds say different things. Where the part is
-  # refused for a part it needs, they are phrases of that part's refusal.
-  private def assert_answer(verb, shows:, without:, limit: nil, needs: nil, frames: 6, says: nil, stops: nil,
-                            program: nil, &game)
+  # refused for a part it needs, they are phrases of that part's refusal. +hears+ holds the case
+  # to what is heard, in place of +shows+.
+  private def assert_answer(verb, without:, shows: nil, hears: false, limit: nil, needs: nil, frames: 6, says: nil,
+                            stops: nil, program: nil, &game)
+    flunk "give one of `shows:` and `hears:`." unless shows.nil? == hears
     answers = console_answers
     answers.answer(verb) or flunk "the #{game_console} table has no answer for `#{verb}`. Add a row to it."
     if (needed = refused_need(answers, verb, needs, limit))
@@ -93,14 +108,19 @@ module AnswerCases
     stops = phrase_of(stops) || says
     # The answer key has the refusal too where it answers as the console, so it is asked past it.
     VBlank::Console::Answers.lifting_refusals(ruling.verdict == :refused ? lifted : []) do
+      next assert_interpreter_hears(made, plain, frames, what: what) if hears
+
       assert_interpreter_shows(made, shows, frames)
       assert_interpreter_does_not_show(plain, shows, frames, what: what)
     end
     case ruling.verdict
-    when :works then assert_console_shows(made, shows, frames, what: what)
+    when :works
+      next_step = hears ? -> { assert_console_sounds(made, frames, what: what) } : -> { assert_console_shows(made, shows, frames, what: what) }
+      next_step.call
     when :refused
+      prove = !(limit && !shortfall)
       assert_console_refuses(made, plain, frames, lifted: lifted, says: says || words[0, 60], names: (verb unless limit),
-                                                  stops: stops, because: ruling.because, what: what)
+                                                  stops: stops, because: ruling.because, what: what, hears: hears, prove: prove)
       assert_console_refuses_each_need(made, answers, needs - [[refused_verb, refused_part]], lifted: lifted, what: what)
     when :wrong then assert_console_comes_out_wrong(made, plain, frames, what: what)
     end
@@ -228,6 +248,41 @@ module AnswerCases
            "the case names only the colour of the empty screen, which shows without the verb. Name a point the verb draws."
   end
 
+  # The interpreter's log of what +game+ plays: each sound, on which frame and by which wake of
+  # the sound driver.
+  private def interpreter_sound(game, frames)
+    VBlank::IR::Backends::Reference.new.run(game.program.call, frames: frames).timed_audio
+  end
+
+  private def assert_interpreter_hears(game, plain, frames, what:)
+    refute_equal interpreter_sound(plain, frames), interpreter_sound(game, frames),
+                 "the interpreter hears the game without #{what} the same, so the case proves nothing about it"
+  end
+
+  # The console's build, held to the interpreter's sound by the run's checked player. The Advance's
+  # own run reads its cartridge in the emulator and compares no sound, so no case of a verb that
+  # works there can be held to it yet.
+  private def assert_console_sounds(game, frames, what:)
+    flunk "#{what} is answered works, and this run compares no sound. Hold it on the console's run." unless VBlank::Testing.checked?
+
+    game_player.run(game.program.call, frames: frames)
+  rescue *BUILD_STOPS => e
+    flunk "#{what} is answered works, and the #{game_console} build stops. Change the answer to refused. It said: #{e.message}"
+  rescue Minitest::Assertion => e
+    flunk "#{what} is answered works, and it does not sound as the interpreter does. Change the answer to wrong " \
+          "or refused. #{e.message}"
+  end
+
+  # With its refusal lifted the build of +game+ is heard at its speakers as the game without the
+  # part is, so the build does not make it.
+  private def assert_build_does_not_hear(game, plain, what:)
+    tape = VBlank.playthrough("answer case: heard") { wait frames: HEARD_FRAMES }
+    compared = VBlank::Playthroughs::HeardComparison.play(tape, plain.build.call, game.build.call)
+    assert compared.alike?, (compared.alike? ? nil : "with #{what} lifted, the build is heard unlike the game without it, " \
+                                                    "so it makes something of it. Change the answer. " \
+                                                    "#{VBlank::Testing::HeardAlike.difference_message(compared)}")
+  end
+
   # What the case names is what only the verb or the part draws.
   private def assert_interpreter_does_not_show(plain, shows, frames, what:)
     picture = interpreter_picture(plain.program.call, frames)
@@ -293,16 +348,16 @@ module AnswerCases
 
   # +lifted+ is the case's own refusal first, then the others its game asks for. +names+ is the
   # verb the refusal must name, or nil for a part of one.
-  private def assert_console_refuses(game, plain, frames, lifted:, says:, names:, stops:, because:, what:)
+  private def assert_console_refuses(game, plain, frames, lifted:, says:, names:, stops:, because:, what:, hears:, prove:)
     error = stop_of_build(game, *BUILD_STOPS)
     flunk "#{what} is answered refused, and the #{game_console} build makes it. Change the answer to works." unless error
     assert_includes squish(error.message), squish(says)
     assert_includes error.message, "`#{names}" if names
     # A computer run plays the computer's build, so it has no console build to try.
-    return if VBlank::Testing.computer_run?
+    return if VBlank::Testing.computer_run? || !prove
 
     VBlank::Console::Answers.lifting_refusals(lifted) do
-      assert_build_cannot_make(game, plain, frames, what: what, stops: stops, because: because)
+      assert_build_cannot_make(game, plain, frames, what: what, stops: stops, because: because, hears: hears)
     end
   end
 
@@ -310,7 +365,7 @@ module AnswerCases
   # stops on the part the case names, or what it makes is wrong only where the part shows. A
   # check that still stops it proves nothing. Either way the game without the part comes out
   # right, so what goes wrong is the part's and not another wall's.
-  private def assert_build_cannot_make(game, plain, frames, what:, stops:, because:)
+  private def assert_build_cannot_make(game, plain, frames, what:, stops:, because:, hears:)
     case (stopped = stop_of_build(game, VBlank::BuildError))
     in VBlank::IR::Guardrails::ValidationError | VBlank::StoppedByChecks
       flunk "the refusal of #{what} was not lifted, so nothing proves it: #{stopped.message}"
@@ -325,7 +380,8 @@ module AnswerCases
       end
       assert_console_right_without(plain, frames, what: what)
     in nil
-      assert_wrong_only_where_it_shows(game, plain, frames, what: what)
+      next_step = hears ? -> { assert_build_does_not_hear(game, plain, what: what) } : -> { assert_wrong_only_where_it_shows(game, plain, frames, what: what) }
+      next_step.call
     end
   end
 

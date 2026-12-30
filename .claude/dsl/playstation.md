@@ -143,7 +143,7 @@ Every verb has one of three answers on a PlayStation:
 - **works** — the same game, played the same way.
 - **partly** — the verb works, but for the parts listed under it.
 - **refused** — the build stops before anything is made, naming the hardware the PlayStation
-  lacks and what to use instead.
+  lacks or the part this build does not make yet, and what to use instead.
 
 The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 
@@ -197,11 +197,11 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `pixelate_in` — works: see `pixelate`.
 - `pixelate_out` — works: see `pixelate`.
 - `pixelate_size` — works: the same as on the Advance.
-- `spotlight` — works: this build does not make it yet. The build refuses a game that uses it and says why (see Not made yet).
-- `iris_in` — works: the iris is the game's light closing, and this build does not make it yet. The build refuses a game that uses it and says why (see Not made yet).
-- `iris_out` — works: see `iris_in`.
-- `iris_shut?` — works: see `iris_in`.
-- `pulse` — works: the graphics chip can draw a sprite bigger or smaller, but this build does not make it yet. The build refuses a game that uses it and says why (see Not made yet).
+- `spotlight` — **refused**: this build does not make a light on a PlayStation yet. To fix this, use `fade` to darken the whole screen, or leave `:ps1` out of `consoles:`.
+- `iris_in` — **refused**: the iris is the game's light closing, and this build does not make a light on a PlayStation yet. Use `fade_out` and `fade_in`.
+- `iris_out` — **refused**: see `iris_in`.
+- `iris_shut?` — **refused**: see `iris_in`.
+- `pulse` — **refused**: this build does not make a sprite that turns or resizes on a PlayStation yet. To fix this, draw the sprite's sizes as poses and `face` them in turn.
 - `camera_follows` — works: see `camera`.
 - `image` — **partly**: a picture is kept in video RAM. A picture of 16 colours or fewer takes 4 bits a pixel, and one of 256 or fewer takes 8, each pixel a number into a list of its colours. Pictures share a list where their colours fit in one. A picture of more colours takes 16 bits a pixel. A game whose pictures do not fit in video RAM beside the screen is refused when it is built.
   - A picture the game paints (`from:` an Array) — **refused**: this build does not make a game that paints a picture from a list yet.
@@ -225,14 +225,15 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `picture_groups` — **refused**: this build does not make groups of pictures yet. To fix this, build the game for the Game Boy Advance alone for now (`consoles: %i[gba]`).
 - `pool` — works: the same as on the Advance.
 - `box` — works: the same as on the Advance.
-- `tiles` — works: the build does not make tiles that the game paints as it runs (`changed`) yet. It refuses them and says so.
+- `tiles` — **partly**: the same as on the Advance.
+  - A picture the game paints (`from:` an Array) — **refused**: this build does not make a game that paints a picture from a list on a PlayStation yet, so a tile the game paints as it runs (`changed`) is refused. To fix this, make each picture with `image`.
 - `background` — **partly**: with `first_color_solid: true`, a tile's place 0 shows the first colour of its list, as on the Game Boy Color. A sprite behind such a background is refused: this build does not make it yet, nor `cells_in_front: true` on it where a sprite is in the game or another background is in front. a background is a picture kept in video RAM, drawn by the graphics chip at its scroll. Each pixel is a number into a list of the background's colours, 4 bits a pixel for 15 colours or fewer and 8 for 255 or fewer, so `draw_with` and a fade change one list. A background of more colours takes 16 bits a pixel, and its colours cannot change. With `cells_in_front: true`, each cell that the map marks is in front of every sprite: the graphics chip draws those cells again after the sprites. A sprite told `in_front: true` is drawn again after them, so it is in front of those cells too. A map can be bigger than 64 tiles across or down, up to 8192 each way, or a background can have maps of different sizes. The map stays in the program, and the tiles are copied into video memory as they come into view. A map that `set_tile` changes is also kept in memory, 2 bytes a tile: a map of 300 by 200 tiles takes about 117K. The build does not make these yet: `held: true`, `hide`, `show`, `show_only_inside`, `scroll_each_row`, `above_row:`, tiles of 16 by 16, and a background that turns or resizes. It refuses each of them and says so. On a painted screen, a background is painted into the picture where it is put up. The build does not make one there that moves or changes yet. A game can show a painted screen and one drawn from tiles at different times; the build does not make a fade or a tint in such a game yet. It refuses each of these and says so.
   - A sprite behind a background that shows its first colour — **refused**: this build does not draw a sprite behind a background that shows its first colour yet.
   - Cells in front on a background that shows its first colour — **refused**: this build does not draw a background with both `first_color_solid: true` and `cells_in_front: true` yet, where a sprite is in the game or another background is in front of it.
   - Tiles that take turns on a background that shows its first colour — **refused**: this build does not make tiles that take turns yet. A game that paints a picture from a list is refused.
 - `status_bar` — works: the same as on the Advance.
-- `canvas` — works: this build does not make it yet. The build refuses a game that uses it and says why (see Not made yet).
-- `tile_pictures` — works: this build does not make it yet. The build refuses a game that uses it and says why (see Not made yet).
+- `canvas` — **refused**: a canvas paints a picture from a list, and this build does not make that on a PlayStation yet. To fix this, draw the picture with sprites and backgrounds, or leave `:ps1` out of `consoles:`.
+- `tile_pictures` — **refused**: tiles that take turns paint a picture from a list, and this build does not make that on a PlayStation yet. To fix this, draw each picture with `image`, or leave `:ps1` out of `consoles:`.
 - `sprite_tiles` — **refused**: this build does not make it yet. The console can draw poses from tiles the game loads. To fix this, build the game for the Game Boy Advance alone for now (`consoles: %i[gba]`).
 - `layers` — works: a layer holds a background or sprites. A layer of backgrounds can be see-through by three amounts only. They are the amounts the graphics chip can mix. The first is half of the layer over half of what is behind it: `transparency:` from 50 to 56, or `shows: 50, shows_behind: 50`. The second is all of the layer added to all of what is behind it: `shows: 100, shows_behind: 100`. The third is a quarter of the layer added to all of what is behind it: `shows: 25, shows_behind: 100`. A layer can also be solid (`transparency: 0`) or not seen at all (`transparency: 100`). The build refuses other amounts. `subtract: true` is refused too. The graphics chip can take a layer away from what is behind it, but it cannot take what is behind away from the layer. An amount the game works out as it runs is refused too. A see-through layer of sprites is refused: this build does not make it yet.
 - `layer` — works: see `layers`.
@@ -242,13 +243,13 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `text_width` — works: the same as on the Advance.
 - `text_height` — works: the same as on the Advance.
 - `menu` — works: the same as on the Advance.
-- `save_var` — works: a PlayStation keeps a save on a memory card, but this build does not make it yet. The build refuses a game that uses it and says why (see Not made yet).
-- `save_data` — works: see `save_var`.
-- `save_list` — works: see `save_var`.
+- `save_var` — **refused**: this build does not keep a save on a PlayStation's memory card yet. To fix this, take the saves out of the game, or leave `:ps1` out of `consoles:`.
+- `save_data` — **refused**: see `save_var`.
+- `save_list` — **refused**: see `save_var`.
 - `part` — works: the same as on the Advance.
 - `start_over` — works: the same as on the Advance.
 - `clock` — **refused**: this build does not read a clock on a PlayStation yet. Ask the player for the time on a screen of the game's own, if the game needs it.
-- `saves_keep_everything` — works: see `save_var`.
+- `saves_keep_everything` — **refused**: see `save_var`.
 - `list` — works: the same as on the Advance.
 - `func` — works: `fast:` means nothing on a PlayStation, which runs all of its code alike.
 - `call` — works: the same as on the Advance.
@@ -290,7 +291,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `fade_music_in` — works: the same as on the Advance.
 - `fade_music_out` — works: the same as on the Advance.
 - `sound_driver` — works: A rate it names says how often the driver wakes, not how sound effects count (`sound.md`). The timer (`interrupts_per_second:`) works, with `effects_start: :on_next_tick`, `silent_music_stops_ticks: true`, `effects_at_once:`, a request's `sent_after_rows:`, and `now: true` on a song or a sound effect, which the first wake after the call takes up.
-- `sound_driver_clock` — works: a game that changes its sound driver's clock is refused: this build does not make it yet.
+- `sound_driver_clock` — **refused**: this build does not make a sound driver clock that changes yet. To fix this, take out `sound_driver_clock`, or build the game for the Game Boy Color (`consoles: %i[gbc]`).
 - `songs` — works: see `song`. A recorded note with `glides: true` carries on the note sounding at a new pitch, loudness and side: it goes on from where it has got to, and the voice is not struck again. A note on the noise voice can have its own `metallic:`, and a note on the wave voice can have its own `wave:`. The note sets them when it starts. If the game sets its music volume, such a note is refused: this build does not make it yet.
 - `sound_effects` — works: see `song`. A recorded note of a Score with `note_fade_out:` falls to silence over the frame after it ends, the nearest the mixer can come to a shorter fade.
 - `sample` — works: the sound chip plays recordings itself, each on a voice of its own with its own loudness and shape, 16 at once.
@@ -313,7 +314,7 @@ and shape that much faster.
 An answer above is what the PlayStation does with a verb. The build for it is still growing,
 and a game that reaches one of these steps is refused, naming the step, until it is made.
 
-- fades, lights and screen effects: the verbs `spotlight`, `iris_in`, `iris_out`; the steps `shade_outside`
-- sprites and tiled backgrounds: the verbs `canvas`, `tile_pictures`, `pulse`; the steps `copy_tiles`, `box_background`, `copy_owed_tiles`, `load_sprite_tiles`, `affine_background`, `scroll_rows`, `show_held_tiles`, `show_picture_group`
+- fades, lights and screen effects: the verbs `spotlight`, `iris_in`, `iris_out`, `iris_shut?`; the steps `shade_outside`
+- sprites and tiled backgrounds: the verbs `canvas`, `tile_pictures`, `pulse`, `tiles`; the steps `copy_tiles`, `box_background`, `copy_owed_tiles`, `load_sprite_tiles`, `affine_background`, `scroll_rows`, `show_held_tiles`, `show_picture_group`
 - save memory: the verbs `save_var`, `save_data`, `save_list`, `saves_keep_everything`; the steps `save_init`, `save_store`, `save_write`, `save_erase`, `save_read`, `save_sum`, `save_load_list`, `save_store_list`
 - a sound driver clock that changes: the verbs `sound_driver_clock`; the steps `sound_clock`

@@ -182,6 +182,7 @@ module VBlank
       def save_data(name, copies: 1, when_busy: :wait, fast: nil, &block)
         DSL::Condition.refuse_as_option!(:save_data, :fast, fast)
         refuse_verb_in_scene_setup!(:save_data, :game)
+        note_verb_written(:save_data)
         saves.declare(name, copies: copies, when_busy: when_busy, fast: fast, &block)
       end
 
@@ -201,6 +202,7 @@ module VBlank
       # ```
       def save_list
         refuse_verb_in_scene_setup!(:save_list, :game)
+        note_verb_written(:save_list)
         DSL::SaveList.new(saves)
       end
 
@@ -228,6 +230,7 @@ module VBlank
       #++
       def saves_keep_everything(except: [])
         refuse_verb_in_scene_setup!(:saves_keep_everything, :game)
+        note_verb_written(:saves_keep_everything)
         if @saves_keep_everything
           raise ArgumentError, "saves_keep_everything is written two times. Write it one time, " \
                                "with every name to leave out in its except:."

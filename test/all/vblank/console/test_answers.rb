@@ -12,6 +12,13 @@ class TestAnswers < Minitest::Test
   KITS = VBlank::Console.kits
   SETTINGS = VBlank::Console::Answers::GAME_LINE_SETTINGS
 
+  # The lowering of each console that keeps a list of what its build does not make yet.
+  LOWERINGS = Ractor.make_shareable({
+    gbc: VBlank::IR::Backends::GBC::Lowering, snes: VBlank::IR::Backends::SNES::Lowering,
+    genesis: VBlank::IR::Backends::Genesis::Lowering, ps1: VBlank::IR::Backends::PS1::Lowering,
+    dos: VBlank::IR::Backends::DOS::Lowering
+  })
+
   # A table with a verb of each shape a reader is told of.
   module MadeUp
     extend VBlank::Console::Answers
@@ -71,10 +78,63 @@ class TestAnswers < Minitest::Test
     end
   end
 
-  # The verbs were written for the Advance first, and it does every one of them.
-  def test_the_advance_refuses_no_verb
+  # The verbs were written for the Advance first: it lacks the hardware for none of them. What it
+  # refuses is what its build does not make yet, each named here.
+  def test_the_advance_refuses_no_verb_for_its_hardware
     refused = VBlank::Console::Answers::Advance::ANSWERS.select { |_, answer| answer.refused? }
-    assert_empty refused.keys
+
+    assert_equal({ sound_driver_clock: :not_made }, refused.transform_values(&:because))
+  end
+
+  # A verb a console's build does not make yet is never answered yes. Its table lists each under
+  # the part of the build that is missing (VERBS_NOT_MADE_YET), as the verb or as [verb, part].
+  def test_every_verb_listed_as_not_made_yet_is_answered_so
+    KITS.each do |kit|
+      listed_not_made(kit.answers).each do |verb, part|
+        answer = kit.answers.answer(verb)
+        ruling = part ? answer.limit(part) : answer
+        refute_nil ruling, "#{kit.title} has no limit #{part} on `#{verb}`"
+        assert_equal %i[refused not_made], [ruling.verdict, ruling.because],
+                     "#{kit.title} lists `#{verb}`#{" (#{part})" if part} as not made yet, so it must answer so"
+      end
+    end
+  end
+
+  # ...and every part a lowering leaves out has its verbs listed, so a new one cannot be missed.
+  def test_every_part_a_lowering_leaves_out_lists_its_verbs
+    KITS.each do |kit|
+      left_out = LOWERINGS[kit.name]&.const_get(:NOT_LOWERED_YET)
+      next if left_out.nil? || left_out.empty?
+
+      assert_empty left_out.keys - kit.answers::VERBS_NOT_MADE_YET.keys,
+                   "#{kit.title}: give these parts their verbs in VERBS_NOT_MADE_YET, or an empty list"
+    end
+  end
+
+  # The build's check says which consoles change no sound driver clock, and their tables say the
+  # same.
+  def test_a_console_that_changes_no_clock_refuses_the_verb
+    check = VBlank::IR::Guardrails::Checks::SoundDriverNotMadeYet
+    KITS.each do |kit|
+      made = kit.name == check::SUPER_NINTENDO ? check::HABITS_OF_THE_SOUND_PROGRAM : check::MADE.fetch(kit.name)
+      answer = kit.answers.answer(:sound_driver_clock)
+
+      assert_equal made.include?(check::CLOCK_CHANGES), answer.works?, kit.title
+    end
+  end
+
+  # Each no is read alone on the docs page, so it gives its reason and never sends the reader to
+  # another verb's words.
+  def test_a_refused_row_gives_its_reason_itself
+    pointing = VBlank::Console::Answers.rows.select { |row| row.shown == :no && row.words.start_with?("see ") }
+
+    assert_empty pointing.map { |row| "#{row.console} #{row.verb}" }
+  end
+
+  private def listed_not_made(answers)
+    return [] unless answers.const_defined?(:VERBS_NOT_MADE_YET, false)
+
+    answers::VERBS_NOT_MADE_YET.values.flatten(1).map { |entry| entry.is_a?(Array) ? entry : [entry, nil] }
   end
 
   # A game's author, or their AI, reads these pages in the gem, so they say nothing of the files
