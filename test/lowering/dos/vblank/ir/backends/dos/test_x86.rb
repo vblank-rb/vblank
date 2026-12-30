@@ -96,7 +96,28 @@ class TestX86 < Minitest::Test
     end
   end
 
-  # A jump's distance is from the end of the jump: E9 then a signed 16-bit word (Intel's manual, JMP).
+  # A 16-bit address holds 16 bits. A displacement that wraps (a negative one) is meant; one past
+  # that would be cut to another place.
+  def test_a_displacement_that_does_not_fit_a_16_bit_address_is_an_error
+    asm = X86.new
+    [X86.mem(:bx, 0x10000), X86.mem(nil, 0x10000), X86.mem(:si, -0x8001, size: 8)].each do |place|
+      error = assert_raises(X86::Error) { asm.mov(place.size == 8 ? :cl : :cx, place) }
+      assert_match(/does not fit a 16-bit address/, error.message)
+    end
+    assert_raises(X86::Error) { asm.mov(:al, X86.mem(nil, 0x10000)) } # the accumulator's own form
+  end
+
+  def test_a_displacement_that_wraps_a_16_bit_address_is_kept
+    asm = X86.new
+    asm.mov(:cx, X86.mem(:bx, -2))
+    asm.mov(:cx, X86.mem(:bx, 0xFFFE))
+
+    assert_equal "\x8B\x4F\xFE".b, asm.assemble.bytes.byteslice(0, 3)
+    assert_equal "\x8B\x8F\xFE\xFF".b, asm.assemble.bytes.byteslice(3, 4)
+  end
+
+  # A jump's distance is from the end of the jump: E9 then a signed 16-bit word (Intel's manual,
+  # JMP).
   def test_a_jump_forward_and_back_has_its_distance_from_the_instruction_after_it
     asm = X86.new
     asm.label("top")

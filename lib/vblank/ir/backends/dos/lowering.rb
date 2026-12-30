@@ -94,8 +94,8 @@ module VBlank
           # drawn in (15-bit colours, entry 0 black), and what starts as something other than nought.
           attr_reader :variables, :palette, :starts
 
-          # The pictures the game draws, as the bytes of the art segment (each picture's width and height, then a
-          # palette entry a pixel), and whether there are any.
+          # The bytes of the art segment: the game's tables, pictures (each its width and height,
+          # then a palette entry a pixel), maps and the rest.
           attr_reader :art
 
           # The label of the routine the runtime runs at each frame boundary (TimerSteps), or nil for a game
@@ -120,11 +120,6 @@ module VBlank
 
           # Whether +program+ divides a number that holds a fraction, and so carries the runtime's routine for it.
           def self.divides_fractions?(program) = program.walk.any? { |node| node.kind == :div_fix }
-
-          # The bytes of the art a 32-bit program holds to one segment as a 16-bit one does: all of
-          # it but the tables the game reads and the tiles' pixels, which a 32-bit program keeps
-          # past that segment.
-          def picture_bytes = flat? ? @art.bytesize : @art.bytesize - @read_table_bytes - @tile_pixel_bytes
 
           # Whether +program+ holds any drawing to an area, and so keeps one (Runtime::AREA).
           def self.area_used_by?(program) = program.walk.any? { |node| node.kind == :inside }
@@ -157,10 +152,9 @@ module VBlank
             reserve_variables
             @palette = palette_of(@program)
             make_art
-            make_music_table
-            make_chip_log_table
+            make_sound_tables unless flat? # a flat build's lie with what is near (#make_art)
             make_sound_region
-            DOS.refuse_too_much_art!(@art.bytesize, @memory.screen, picture_bytes: picture_bytes) unless flat? # 32-bit holds tables past 64K
+            DOS.refuse_too_much_art!(@art.bytesize) unless flat? # a flat build's own check is in #make_art
             @scene = keep_local(:scene, start: -1) unless @plan.scenes.empty?
             reserve_lists
             keep_timer_numbers
@@ -330,42 +324,90 @@ module VBlank
             @program.walk.select { |node| node.kind == :draw_text }.each do |node|
               [node.color, node.picked].compact.each do |color|
                 key = text_key(node, color)
-                @art_places[key] = picture_of_text(node.fonts.get(node.font), node.text, color) unless @art_places.key?(key)
+                keep_in_picture_art(key) { picture_of_text(node.fonts.get(node.font), node.text, color) } unless @art_places.key?(key)
               end
             end
           end
 
-          # Each digit a game draws as it runs: ten pictures, 0 to 9, in the font and colour, and a table of their
-          # places (a word each) that the digit's value picks from. A digit the font has no pixels for is a
-          # picture of no rows.
+          # Each digit a game draws as it runs: ten pictures, 0 to 9, in the font and colour, and a
+          # table of their places (#put_picture_place) that the digit's value picks from. A digit
+          # the font has no pixels for is a picture of no rows.
           def make_digit_pictures
             @program.walk.select { |node| node.kind == :draw_digit }.each do |node|
               key = digits_key(node)
               next if @art_places.key?(key)
 
               places = (0..9).map { |digit| picture_of_text(node.fonts.get(node.font), digit.to_s, node.color) }
-              @art_places[key] = @art.bytesize
-              @art << places.pack("v10")
+              keep_in_picture_art(key) { places.each { |place| put_picture_place(place) } }
             end
           end
 
           def digits_key(node) = [:digits, node.font, Graphics::Color.resolve(node.color)]
 
-          # The place in the art segment of the picture of +text+ in +color+, made now: its width and height,
-          # then its pixels as palette entries, or no rows at all where the font draws nothing of it.
+          # The place of the picture of +text+ in +color+, made now: its width and height, then its
+          # pixels as palette entries, or no rows at all where the font draws nothing of it.
           def picture_of_text(font, text, color)
             drawn = []
             font.each_pixel(text) { |x, y| drawn << [x, y] }
-            place = @art.bytesize
-            return place.tap { @art << [0, 0].pack("v2") } if drawn.empty?
+            return put_picture(0, 0, []) if drawn.empty?
 
             width = drawn.map(&:first).max + 1
             height = drawn.map(&:last).max + 1
             pixels = Array.new(width * height, Runtime::TRANSPARENT)
             drawn.each { |x, y| pixels[(y * width) + x] = palette_entry(color) }
-            @art << [width, height].pack("v2") << pixels.pack("C*")
+            put_picture(width, height, pixels)
+          end
+
+          # --- pictures and their places ---
+          #
+          # A picture's place is where it starts in the art segment. A 16-bit build's is a word, so
+          # its art is one segment (DOS.refuse_too_much_art!), and a picture comes where it is made.
+          # A flat build's is 32 bits, and its pictures and the tables of their places are kept
+          # apart while the art is made, then laid after everything a place of 16 bits reaches
+          # (#lay_picture_art), so those stay in the first 64K.
+
+          # The largest width or height a picture can have: the art keeps each in a word.
+          MOST_PICTURE_SIDE = 0xFFFF
+
+          # Appends a picture, its width and height and then a palette entry a pixel, to the picture
+          # art. Answers its place there.
+          def put_picture(width, height, pixels)
+            if width > MOST_PICTURE_SIDE || height > MOST_PICTURE_SIDE
+              raise LoweringError, "A picture is #{width} by #{height} pixels. A #{CONSOLE.title} game can draw a picture " \
+                                   "of at most #{MOST_PICTURE_SIDE} pixels each way. To fix this, cut it into smaller pictures."
+            end
+
+            place = @picture_art.bytesize
+            @picture_art << [width, height].pack("v2") << pixels.pack("C*")
             place
           end
+
+          # What the block appends to the picture art, kept as +key+'s place.
+          def keep_in_picture_art(key)
+            @art_places[key] = @picture_art.bytesize
+            @picture_art_keys << key
+            yield
+          end
+
+          # A table's entry that holds a picture's place: a double word in a flat build and a word
+          # in a 16-bit one. +place+ nil is nought, which means no picture.
+          def put_picture_place(place)
+            @picture_place_slots << @picture_art.bytesize if flat? && place
+            @picture_art << [place || 0].pack(flat? ? "V" : "v")
+          end
+
+          # A flat build's pictures and their tables, laid after the rest of the art. Each place
+          # that was counted from the start of the picture art is moved on by what lies before it.
+          def lay_picture_art
+            base = @art.bytesize
+            @picture_art_keys.each { |key| @art_places[key] += base }
+            @picture_place_slots.each { |at| @picture_art[at, 4] = [@picture_art[at, 4].unpack1("V") + base].pack("V") }
+            @block_table_start[1] += base if @block_table_start
+            @art << @picture_art
+          end
+
+          # The register that holds a picture's place for a blit.
+          def place_register = flat? ? :esi : :si
 
           def text_key(node, color = node.color) = [:text, node.text, node.font, Graphics::Color.resolve(color)]
 
@@ -381,17 +423,18 @@ module VBlank
           # palette is known. A text is the picture of its pixels in its font and colour, which is how the
           # interpreter draws it (Reference#exec_draw_text), and the same text in the same colour is one picture.
           def make_art
-            @read_table_bytes = 0
-            @tile_pixel_bytes = 0
+            @picture_art = flat? ? "".b : @art
+            @picture_art_keys = []
+            @picture_place_slots = []
             make_text_pictures
             make_digit_pictures
             drawn_pictures.each do |name|
               image = picture_image(name)
-              @art_places[name] = @art.bytesize
-              @art << [image.width, image.height].pack("v2")
-              @art << (0...(image.width * image.height)).map do |at|
-                image.drawn_at?(at) ? palette_entry(image.color_at(at)) : Runtime::TRANSPARENT
-              end.pack("C*")
+              keep_in_picture_art(name) do
+                put_picture(image.width, image.height, (0...(image.width * image.height)).map do |at|
+                  image.drawn_at?(at) ? palette_entry(image.color_at(at)) : Runtime::TRANSPARENT
+                end)
+              end
             end
             make_pose_tables
             make_sprite_tables
@@ -401,14 +444,25 @@ module VBlank
             make_scenery_art
             return unless flat?
 
-            # What is reached by a place of 16 bits (a picture's, a poses' table's) is held to the first 64K; a table is
-            # read through a place of 32 bits, so the tables come after all of it and may run as far as memory does.
-            DOS.refuse_too_much_art!(@art.bytesize, @memory.screen, picture_bytes: @art.bytesize)
+            # What a place of 16 bits reaches (a background's maps and record, the music and the
+            # card's table of channel 0's registers) is held to the first 64K. Pictures, tile pixels
+            # and tables are reached by places of 32 bits, so they come after it and may run as far
+            # as memory does.
+            make_sound_tables
+            DOS.refuse_too_much_near_art!(@art.bytesize)
+            lay_picture_art
             lay_tile_art
             make_tables
           end
 
-          # A flat build's tile pixels (Lowering::Scenery#tile_sink), after all the art a place of 16 bits reaches. A cell
+          # The sound's tables that are read with 16-bit places: the songs, and the card's table of
+          # channel 0's registers (Lowering::Sound).
+          def make_sound_tables
+            make_music_table
+            make_chip_log_table
+          end
+
+          # A flat build's tile pixels (Lowering::Scenery#tile_sink), after the pictures. A cell
           # names a tile in units from here, so the units must fit a cell (NO_TILE and the picks' nothing are the last two).
           def lay_tile_art
             return if @tile_art.nil? || @tile_art.empty?
@@ -428,8 +482,8 @@ module VBlank
           # may be past 64K.
           def flat? = @memory.screen.flat?
 
-          # For each `blit` of several pictures, a table of their places (a word each) that the number picks from.
-          # The same for each side of a `pixels_overlap`.
+          # For each `blit` of several pictures, a table of their places (#put_picture_place) that
+          # the number picks from. The same for each side of a `pixels_overlap`.
           def make_pose_tables
             pose_lists = @program.walk.flat_map do |node|
               case node.kind
@@ -439,8 +493,9 @@ module VBlank
               end
             end
             pose_lists.uniq.each do |poses|
-              @art_places[poses_key(poses)] = @art.bytesize
-              @art << poses.map { |name| @art_places.fetch(name) }.pack("v*")
+              keep_in_picture_art(poses_key(poses)) do
+                poses.each { |name| put_picture_place(@art_places.fetch(name)) }
+              end
             end
           end
 
@@ -958,7 +1013,7 @@ module VBlank
             [[node.a_poses, node.a_pose, node.a_x, node.a_y], [node.b_poses, node.b_pose, node.b_x, node.b_y]].each do |poses, pose, x, y|
               emit_value(pose)
               @asm.mov(:ecx, poses.size)
-              @asm.mov(:dx, @art_places.fetch(poses_key(poses)))
+              @asm.mov(flat? ? :edx : :dx, @art_places.fetch(poses_key(poses)))
               @asm.call("rt_overlap_picture")
               @asm.push(:eax)
               [x, y].each do |operand|
@@ -972,9 +1027,15 @@ module VBlank
           # Whether +program+ asks if two pictures' drawn pixels touch, and so carries Runtime::Overlap.
           def self.overlaps_in?(program) = program.walk.any? { |node| node.kind == :pixels_overlap }
 
-          # The picture whose place is word EAX of the table at +table+ in the art segment, drawn at the node's
-          # x and y.
+          # The picture whose place is entry EAX of the table at +table+ in the art segment, drawn
+          # at the node's x and y. A flat build reads the entry with one address through GS, which
+          # names the art.
           def emit_picture_from_table(table, node)
+            if flat?
+              @asm.mov(:esi, X86.mem(nil, table, index: :eax, scale: 4, seg: :gs, size: 32))
+              return emit_blit_call(node)
+            end
+
             @asm.mov(:bx, :ax)
             @asm.add(:bx, :bx)
             @asm.add(:bx, table)
@@ -1033,10 +1094,10 @@ module VBlank
             @asm.push(:ecx)
             emit_value(node.showing)
             own = fresh_label("text_own_color")
-            @asm.mov(:si, @art_places.fetch(text_key(node)))
+            @asm.mov(place_register, @art_places.fetch(text_key(node)))
             @asm.test(:eax, :eax)
             @asm.je(own)
-            @asm.mov(:si, @art_places.fetch(text_key(node, node.picked)))
+            @asm.mov(place_register, @art_places.fetch(text_key(node, node.picked)))
             @asm.label(own)
             @asm.pop(:ecx)
             @asm.pop(:eax)
@@ -1047,25 +1108,26 @@ module VBlank
           # the strip's width, which are settled as the game is built.
           def emit_draw_column_at(node)
             emit_values_into(%i[eax ecx edx ebx], [node.x, node.top, node.height, node.slice].map { |operand| value_node(operand) })
-            @asm.mov(:si, @art_places.fetch(node.name))
+            @asm.mov(place_register, @art_places.fetch(node.name))
             @asm.mov(:edi, node.width || 1)
             @asm.call("rt_draw_column")
           end
 
           # The picture at +place+ in the art segment, drawn at the node's x and y.
           def emit_picture_at(place, node)
-            @asm.mov(:si, place)
+            @asm.mov(place_register, place)
             emit_blit_call(node)
           end
 
-          # rt_blit with the picture's place already in SI: the node's x into EAX and its y into ECX. Working
-          # one out can call a routine that changes SI (a list read), so SI is kept round any that is worked.
+          # rt_blit with the picture's place already in SI (ESI in a flat build): the node's x into
+          # EAX and its y into ECX. Working one out can call a routine that changes SI (a list
+          # read), so it is kept round any that is worked.
           def emit_blit_call(node)
             operands = [value_node(node.x), value_node(node.y)]
             worked = !operands.all? { |operand| simple?(operand) }
-            @asm.push(:si) if worked
+            @asm.push(place_register) if worked
             emit_values_into(%i[eax ecx], operands)
-            @asm.pop(:si) if worked
+            @asm.pop(place_register) if worked
             @asm.call("rt_blit")
           end
 
@@ -1206,16 +1268,18 @@ module VBlank
           # Each table a run reads, in the art segment with the pictures: its entries at the width the plan
           # keeps it at (LoweringPlan#table_keeping), the low byte first.
           def make_tables
-            of_sprite_tiles = @program.walk.select { |node| node.kind == :load_sprite_tiles }.map(&:table)
             @plan.tables_read.each do |table|
               next if @art_places.key?(table_key(table.name)) # laid with the sprite tiles' art
 
               bytes, = @plan.table_keeping(table)
               @art_places[table_key(table.name)] = @art.bytesize
-              entries = table.values.flat_map { |entry| Array.new(bytes) { |i| (Int32.wrap(entry) >> (8 * i)) & 0xFF } }.pack("C*")
-              @art << entries
-              @read_table_bytes += entries.bytesize unless of_sprite_tiles.include?(table.name)
+              @art << table_bytes(table, bytes)
             end
+          end
+
+          # +table+'s entries, +bytes+ bytes each, the low byte first.
+          def table_bytes(table, bytes)
+            table.values.flat_map { |entry| Array.new(bytes) { |i| (Int32.wrap(entry) >> (8 * i)) & 0xFF } }.pack("C*")
           end
 
           def table_key(name) = [:table, name]

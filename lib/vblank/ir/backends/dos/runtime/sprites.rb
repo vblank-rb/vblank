@@ -54,8 +54,11 @@ module VBlank
             TURNED = "rt sprites turned"
             WORDS = [PLACED, PLACED_BEFORE, ROWS_TOP, ROWS_BOTTOM].freeze
 
-            # One sprite placed: whose and which picture (SpriteNames' numbers), the picture's place in the art
-            # segment and its height, a word each, then its x and y.
+            # One sprite placed: whose and which picture (SpriteNames' numbers), a word each; the
+            # picture's place in the art segment, which in a 32-bit program is a double word and in
+            # a 16-bit one a word followed by the picture's height; then its x and y. A 32-bit
+            # program reads the height from the picture as it needs it, since its place takes both
+            # words.
             ENTRY_BYTES = 16
             NAME = 0
             PICTURE = 2
@@ -110,9 +113,10 @@ module VBlank
               Runtime.emit_blit_routine(asm, memory, screen, name: "rt_sprite_blit", marks: false)
             end
 
-            # rt_sprite_place: one more sprite in the table. Whose in DX and which picture in DI, the
-            # picture's place in SI, x in EAX and y in ECX. Its height is read from the picture, since a
-            # sprite's pictures can be of different sizes. Changes BX and BP.
+            # rt_sprite_place: one more sprite in the table. Whose in DX and which picture in DI,
+            # the picture's place in SI (ESI in a 32-bit program), x in EAX and y in ECX. A 16-bit
+            # program reads its height from the picture now, since a sprite's pictures can be of
+            # different sizes. Changes BX and BP.
             def emit_place(asm, memory)
               placed = X86.mem(nil, memory[PLACED], size: 16)
               entry = ->(part, size) { X86.mem(:bp, part, size: size) }
@@ -123,13 +127,17 @@ module VBlank
               asm.mov(entry.call(TURNS, 16), 0) if turned?(memory) # until rt_sprite_turned says it does
               asm.mov(entry.call(NAME, 16), :dx)
               asm.mov(entry.call(PICTURE, 16), :di)
-              asm.mov(entry.call(ART, 16), :si)
-              asm.push(:ds)
-              asm.mov_segment(:bx, :art)
-              asm.mov(:ds, :bx)
-              asm.mov(:bx, X86.mem(:si, 2, size: 16))
-              asm.pop(:ds)
-              asm.mov(entry.call(HEIGHT, 16), :bx)
+              if asm.flat?
+                asm.mov(entry.call(ART, 32), :esi)
+              else
+                asm.mov(entry.call(ART, 16), :si)
+                asm.push(:ds)
+                asm.mov_segment(:bx, :art)
+                asm.mov(:ds, :bx)
+                asm.mov(:bx, X86.mem(:si, 2, size: 16))
+                asm.pop(:ds)
+                asm.mov(entry.call(HEIGHT, 16), :bx)
+              end
               asm.mov(entry.call(X, 32), :eax)
               asm.mov(entry.call(Y, 32), :ecx)
               asm.inc(placed)
@@ -212,7 +220,7 @@ module VBlank
               asm.mov(:bp, memory[TABLE])
               asm.label("rt_sprites_rows")
               asm.mov(:eax, entry.call(Y, 32))
-              asm.movzx(:edx, entry.call(HEIGHT, 16))
+              emit_entry_height(asm, :edx, entry)
               emit_turned_rows(asm, memory) if turned?(memory)
               asm.add(:edx, :eax)
               asm.label("rt_sprites_rows_known")
@@ -265,6 +273,16 @@ module VBlank
               asm.ret
             end
 
+            # +into+ the height of the picture of the row of the table +entry+ names. A 32-bit
+            # program reads it from the picture, through GS, which names the art, with ESI holding
+            # the picture's place.
+            def emit_entry_height(asm, into, entry)
+              return asm.movzx(into, entry.call(HEIGHT, 16)) unless asm.flat?
+
+              asm.mov(:esi, entry.call(ART, 32))
+              asm.movzx(into, X86.mem(:esi, 2, seg: :gs, size: 16))
+            end
+
             # The end of rt_sprites_over_picture where the sprites are in the game's picture already (LEVELS).
             def emit_drawn_already(asm)
               asm.label("rt_sprites_drawn")
@@ -282,7 +300,7 @@ module VBlank
                 asm.label("#{tag}_upright")
               end
               SpriteBlocks.emit_unless_in_blocks(asm, memory, "#{tag}_in_blocks") if SpriteBlocks.used?(memory)
-              asm.mov(:si, entry.call(ART, 16))
+              asm.mov(asm.flat? ? :esi : :si, entry.call(ART, asm.flat? ? 32 : 16))
               asm.mov(:eax, entry.call(X, 32))
               asm.mov(:ecx, entry.call(Y, 32))
               asm.call("rt_sprite_blit")
@@ -294,24 +312,29 @@ module VBlank
               asm.label("#{tag}_next")
             end
 
-            # rt_paint_sprite_tile: one tile the game loads (Lowering::Sprites#emit_load_sprite_tiles) painted into a
-            # picture, all in the art segment: SI at the tile's first byte, its 32 a row of four after another (the
-            # left pixel in each byte's low four bits), CX bytes apart; DI at the pixel of the picture its top left
-            # lands on, the picture DX pixels wide; BX at its set's colours, a palette entry for each of the sixteen
-            # places, the see-through entry for place nought. Changes every register but the segment ones.
+            # rt_paint_sprite_tile: one tile the game loads painted into a picture
+            # (Lowering::Sprites#emit_load_sprite_tiles), all in the art segment. SI is at the
+            # tile's first byte, its 32 a row of four after another (the left pixel in each byte's
+            # low four bits), CX bytes apart. DI is at the pixel of the picture its top left lands
+            # on, the picture DX pixels wide. BX is at its set's colours, a palette entry for each
+            # of the sixteen places, the see-through entry for place nought. A 32-bit program
+            # names the tile, the picture and the steps by ESI, EDI, ECX and EDX. Changes every
+            # register but the segment ones.
             def emit_paint_tile(asm)
+              source, step = asm.flat? ? %i[esi ecx] : %i[si cx]
+              target, across = asm.flat? ? %i[edi edx] : %i[di dx]
               asm.label("rt_paint_sprite_tile")
               asm.push(:ds)
               asm.push(:es)
               asm.mov_segment(:ax, :art)
               asm.mov(:ds, :ax)
               asm.mov(:es, :ax)
-              asm.sub(:dx, 8) # from a row's end to the next row's start
+              asm.sub(across, 8) # from a row's end to the next row's start
               asm.mov(:bp, 8)
               asm.label("rt_paint_sprite_tile_row")
               4.times do
-                asm.mov(:al, X86.mem(:si, 0, size: 8))
-                asm.add(:si, :cx)
+                asm.mov(:al, X86.mem(source, 0, size: 8))
+                asm.add(source, step)
                 asm.push(:ax)
                 [0x0F, nil].each do |low|
                   if low
@@ -325,10 +348,10 @@ module VBlank
                   asm.add(:bx, :ax)
                   asm.mov(:al, X86.mem(:bx, 0, size: 8))
                   asm.pop(:bx)
-                  asm.stos(8)
+                  asm.stos(8, wide: asm.flat?)
                 end
               end
-              asm.add(:di, :dx)
+              asm.add(target, across)
               asm.dec(:bp)
               asm.jne("rt_paint_sprite_tile_row")
               asm.pop(:es)

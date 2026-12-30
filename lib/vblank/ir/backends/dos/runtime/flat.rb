@@ -170,11 +170,13 @@ module VBlank
           #
           # ### What is not made yet
           #
-          # Variables past 64K, and art that is not tile art past the first 64K of the art, are held to the limits of the
-          # 16-bit build. The Sound Blaster's DMA buffer must stay in the first megabyte and not
-          # cross a 64K boundary, because the DMA chip counts 16 bits of address and has 24 in all:
-          # that is a place in the numbers' segment, and a hardware address is its base added to its
-          # offset (Samples.emit_buffer_address_flat). Recordings stay in the first megabyte.
+          # Variables past 64K, and the maps, background records and music of the art past its first
+          # 64K, are held to the limits of the 16-bit build (pictures, tile pixels and tables are
+          # reached by 32-bit places). The Sound Blaster's DMA buffer must stay in the first
+          # megabyte and not cross a 64K boundary, because the DMA chip counts 16 bits of address
+          # and has 24 in all: that is a place in the numbers' segment, and a hardware address is
+          # its base added to its offset (Samples.emit_buffer_address_flat). Recordings stay in the
+          # first megabyte.
           module Flat
             # The selectors, each descriptor's number times 8 (bits 0 to 2 of a selector say its table and ring,
             # both nought here). The names are the segments of the 16-bit build, and +video+ and

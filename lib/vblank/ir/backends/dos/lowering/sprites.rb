@@ -56,8 +56,8 @@ module VBlank
             def self.color_lists_in(program) = program.walk.select { |node| node.kind == :color_list }.to_h { |node| [node.name, node] }
 
             # What each sprite placed showed before it was made to show nothing on a painted screen
-            # (#emit_sprite_off_while_painted): its picture's place, height and whether it turns, a
-            # word each.
+            # (#emit_sprite_off_while_painted): two words for its picture (Runtime::Sprites::ART)
+            # and one for whether it turns.
             OFF_SHOWN = "sprites off while painted"
             OFF_SHOWN_BYTES = 6
 
@@ -156,13 +156,13 @@ module VBlank
             def recolored_place(name, set)
               return @art_places.fetch(name) if set.nil?
 
-              @art_places[[:recolored, name, set]] ||= begin
+              key = [:recolored, name, set]
+              unless @art_places.key?(key)
                 image = picture_image(name)
-                place = @art.bytesize
-                @art << [image.width, image.height].pack("v2")
-                @art << recolored_pixels(name, set).map { |color| color ? palette_entry(color) : Runtime::TRANSPARENT }.pack("C*")
-                place
+                pixels = recolored_pixels(name, set).map { |color| color ? palette_entry(color) : Runtime::TRANSPARENT }
+                keep_in_picture_art(key) { put_picture(image.width, image.height, pixels) }
               end
+              @art_places.fetch(key)
             end
 
             def constant_number?(node, number) = Sprites.constant_number?(node, number)
@@ -177,24 +177,34 @@ module VBlank
             # Whether any sprite of +program+ does, so that the runtime carries the routine that draws one.
             def self.turned_in?(program) = program.walk.any? { |node| node.kind == :object && turns?(node) }
 
-            # For each sprite, a table in the art segment of its pictures, for each set of colours it can be
-            # drawn in (#color_sets) in the order its pose counts them: the place of each, and its number as
-            # SpriteNames gives it, a word each. The number is the picture's whatever colours it is in.
+            # For each sprite, a table in the art segment of its pictures, for each set of colours
+            # it can be drawn in (#color_sets) in the order its pose counts them: a row of the
+            # picture's place (#put_picture_place) and its number as SpriteNames gives it, each as
+            # wide as a place, so that a row is a power of two bytes. The number is the picture's
+            # whatever colours it is in.
             def make_sprite_tables
               sprite_objects.each_value do |sprite|
                 rows = color_sets(sprite).flat_map do |set|
-                  sprite.poses.flat_map { |name| [recolored_place(name, set), sprite_names.picture_number(name)] }
+                  sprite.poses.map { |name| [recolored_place(name, set), sprite_names.picture_number(name)] }
                 end
-                @art_places[sprite_key(sprite)] = @art.bytesize
-                @art << rows.pack("v*")
+                keep_in_picture_art(sprite_key(sprite)) do
+                  rows.each do |place, number|
+                    put_picture_place(place)
+                    @picture_art << [number].pack(flat? ? "V" : "v")
+                  end
+                end
               end
             end
 
-            # THE BOXES EACH SPRITE IS PUT INTO BLOCKS BY (Runtime::SpriteBlocks), for a game whose sprites can be in
-            # them: a word for each sprite and picture, the place of that picture's boxes or nought for a sprite left as
-            # drawn, and at each place how many boxes and each box's left, top, width and height, the front one first.
-            # The boxes are the cut every backend asks SpriteCut for (Reference#object_boxes), a picture's being those
-            # of the first of the sprite's poses that shows it.
+            # The bytes of one row of a sprite's table.
+            def sprite_row_bytes = flat? ? 8 : 4
+
+            # THE BOXES EACH SPRITE IS PUT INTO BLOCKS BY (Runtime::SpriteBlocks), for a game whose
+            # sprites can be in them: a place (#put_picture_place) for each sprite and picture, that
+            # of its boxes, or nought for a sprite left as drawn, and at each place how many boxes
+            # and each box's left, top, width and height, the front one first. The boxes are the cut
+            # every backend asks SpriteCut for (Reference#object_boxes), a picture's being those of
+            # the first of the sprite's poses that shows it.
             def make_sprite_block_table
               return unless Runtime::SpriteBlocks.used?(@memory)
 
@@ -205,13 +215,16 @@ module VBlank
 
                 boxes = sprite_boxes(sprite)
                 sprite.poses.uniq.each do |pose|
-                  places[(sprite_names.name_number(sprite.declared) * pictures) + sprite_names.picture_number(pose)] = @art.bytesize
+                  places[(sprite_names.name_number(sprite.declared) * pictures) + sprite_names.picture_number(pose)] = @picture_art.bytesize
                   cut = boxes.fetch(sprite.poses.index(pose))
-                  @art << [cut.size, *cut.flatten].pack("v*")
+                  @picture_art << [cut.size, *cut.flatten].pack("v*")
                 end
               end
-              @starts << [@memory[Runtime::SpriteBlocks::TABLE], @art.bytesize] << [@memory[Runtime::SpriteBlocks::PICTURES], pictures]
-              @art << places.pack("v*")
+              # Where the table is, which a flat build's picture art moves on by as it is laid
+              # (#lay_picture_art).
+              @block_table_start = [@memory[Runtime::SpriteBlocks::TABLE], @picture_art.bytesize]
+              @starts << @block_table_start << [@memory[Runtime::SpriteBlocks::PICTURES], pictures]
+              places.each { |place| put_picture_place(place.zero? ? nil : place) }
             end
 
             # Reference#object_boxes: the boxes each of +sprite+'s poses is drawn as, one picture for one painted from
@@ -224,7 +237,7 @@ module VBlank
             end
 
             # The bytes of one set's rows in a sprite's table.
-            def color_set_bytes(sprite) = sprite.poses.size * 4
+            def color_set_bytes(sprite) = sprite.poses.size * sprite_row_bytes
 
             # Reference#exec_color_list_holds: the set a list holds from now on, kept as SET_HELD keeps it. A
             # number that names no set is the colours the list was declared with.
@@ -342,15 +355,16 @@ module VBlank
               own + swapped
             end
 
-            # Each copy of +pose+'s picture in the art segment, with where the colours its tiles are painted in are: its
-            # own, and one for each list a sprite showing it is drawn with (Lowering::Sprites#recolored_place). None for a
-            # pose no sprite shows, which has no picture.
+            # Each copy of +pose+'s picture, as its key in the art, with where the colours its tiles
+            # are painted in are: its own, and one for each list a sprite showing it is drawn with
+            # (Lowering::Sprites#recolored_place). None for a pose no sprite shows, which has no
+            # picture.
             def tile_pose_copies(pose)
               return [] unless @art_places.key?(pose.name)
 
               recolored = @art_places.each_key.select { |key| key.is_a?(Array) && key.first == :recolored && key[1] == pose.name }
-              [[@art_places.fetch(pose.name), nil], *recolored.map { |key| [@art_places.fetch(key), key[2]] }].map do |place, swapped|
-                [place, tile_colors_place(pose.tiles, swapped)]
+              [[pose.name, nil], *recolored.map { |key| [key, key[2]] }].map do |key, swapped|
+                [key, tile_colors_place(pose.tiles, swapped)]
               end
             end
 
@@ -365,16 +379,16 @@ module VBlank
               end
             end
 
-            # Each table a load reads that nothing else reads, laid out as Lowering#make_tables lays them; and the colours
-            # every copy of every pose a load paints is painted in.
+            # Each table a load reads, laid with the pictures, since its tiles are read by a place
+            # as wide as a picture's; and the colours every copy of every pose a load paints is
+            # painted in.
             def make_sprite_tile_art
               @program.walk.select { |node| node.kind == :load_sprite_tiles }.map(&:table).uniq.each do |name|
                 next if @art_places.key?(table_key(name))
 
                 table = @plan.tables.fetch(name)
                 bytes, = @plan.table_keeping(table)
-                @art_places[table_key(name)] = @art.bytesize
-                @art << table.values.flat_map { |entry| Array.new(bytes) { |i| (Int32.wrap(entry) >> (8 * i)) & 0xFF } }.pack("C*")
+                keep_in_picture_art(table_key(name)) { @picture_art << table_bytes(table, bytes) }
               end
               @tile_pose_copies = tile_poses.transform_values { |pose| tile_pose_copies(pose) }
             end
@@ -399,7 +413,8 @@ module VBlank
               @asm.mov(number_at(to), :ecx)
               load = TileLoad.new(node: node, table: table, bytes: bytes, from: from, to: to)
               tile_poses.each_value.select { |pose| pose.tiles == node.name }.each do |pose|
-                @tile_pose_copies.fetch(pose.name).each do |picture, colors|
+                @tile_pose_copies.fetch(pose.name).each do |key, colors|
+                  picture = @art_places.fetch(key)
                   pose.pieces.each { |dx, dy, tile| emit_tile_piece_loaded(load, picture + 4 + (dy * pose.width) + dx, pose.width, colors, tile) }
                 end
               end
@@ -423,12 +438,22 @@ module VBlank
               @asm.add(:eax, number_at(load.from))
               @asm.mov(:ebx, Nodes::LoadSpriteTiles::TILE_BYTES * load.bytes)
               @asm.imul(:eax, :ebx)
-              @asm.add(:ax, @art_places.fetch(table_key(load.table.name)))
-              @asm.mov(:si, :ax)
-              @asm.mov(:di, at)
-              @asm.mov(:bx, colors)
-              @asm.mov(:dx, width)
-              @asm.mov(:cx, load.bytes)
+              place = @art_places.fetch(table_key(load.table.name))
+              if flat?
+                @asm.add(:eax, place)
+                @asm.mov(:esi, :eax)
+                @asm.mov(:edi, at)
+                @asm.mov(:bx, colors)
+                @asm.mov(:edx, width)
+                @asm.mov(:ecx, load.bytes)
+              else
+                @asm.add(:ax, place)
+                @asm.mov(:si, :ax)
+                @asm.mov(:di, at)
+                @asm.mov(:bx, colors)
+                @asm.mov(:dx, width)
+                @asm.mov(:cx, load.bytes)
+              end
               @asm.call("rt_paint_sprite_tile")
               @asm.label(skip)
             end
@@ -598,28 +623,17 @@ module VBlank
               @asm.jne(skip)
               if recolored
                 emit_color_set_offset(sprite)
-                @asm.push(:ax)
+                @asm.push(flat? ? :eax : :ax)
               end
               emit_value(sprite.pose)
-              @asm.pop(:dx) if recolored # before the test, so the stack is the same either way out
+              @asm.pop(flat? ? :edx : :dx) if recolored # before the test, so the stack is the same either way out
               @asm.cmp(:eax, sprite.poses.size) # as numbers with no sign, so one below nought is too big as well
               @asm.jae(skip)
-              # The picture's place into SI and its number into DI, from the sprite's table.
-              @asm.mov(:bx, :ax)
-              @asm.shl(:bx, 2)
-              @asm.add(:bx, :dx) if recolored
-              @asm.add(:bx, @art_places.fetch(sprite_key(sprite)))
-              @asm.mov_segment(:cx, :art)
-              @asm.push(:ds)
-              @asm.mov(:ds, :cx)
-              @asm.mov(:si, X86.mem(:bx, 0))
-              @asm.mov(:di, X86.mem(:bx, 2))
-              @asm.pop(:ds)
-              @asm.push(:si)
-              @asm.push(:di)
+              emit_sprite_row_read(sprite, recolored)
+              registers = flat? ? %i[esi edi] : %i[si di]
+              registers.each { |register| @asm.push(register) }
               emit_values_into(%i[eax ecx], [value_node(sprite.x), value_node(sprite.y)])
-              @asm.pop(:di)
-              @asm.pop(:si)
+              registers.reverse_each { |register| @asm.pop(register) }
               @asm.mov(:dx, sprite_names.name_number(sprite.declared))
               @asm.call("rt_sprite_place")
               emit_sprite_turned(sprite) if Sprites.turns?(sprite)
@@ -630,6 +644,32 @@ module VBlank
                 @asm.mov(X86.mem(:bx, @memory[Runtime::Sprites::LEVELS] - 1, size: 8), level)
               end
               @asm.label(skip)
+            end
+
+            # The picture's place into SI and its number into DI, from the row of +sprite+'s table
+            # the pose in EAX picks, past the rows of the set of colours DX holds the offset of
+            # where it is +recolored+. A flat build reads the row by whole registers through GS,
+            # which names the art, and its place is ESI.
+            def emit_sprite_row_read(sprite, recolored)
+              table = @art_places.fetch(sprite_key(sprite))
+              if flat?
+                @asm.shl(:eax, 3) # sprite_row_bytes
+                @asm.add(:eax, :edx) if recolored
+                @asm.mov(:esi, X86.mem(:eax, table, seg: :gs, size: 32))
+                @asm.mov(:di, X86.mem(:eax, table + 4, seg: :gs, size: 16))
+                return
+              end
+
+              @asm.mov(:bx, :ax)
+              @asm.shl(:bx, 2) # sprite_row_bytes
+              @asm.add(:bx, :dx) if recolored
+              @asm.add(:bx, table)
+              @asm.mov_segment(:cx, :art)
+              @asm.push(:ds)
+              @asm.mov(:ds, :cx)
+              @asm.mov(:si, X86.mem(:bx, 0))
+              @asm.mov(:di, X86.mem(:bx, 2))
+              @asm.pop(:ds)
             end
 
             # DL the level in the stack of a sprite that can be put in other layers, as Reference#object_level works
@@ -668,8 +708,8 @@ module VBlank
               @asm.dec(:bx)
               @asm.shl(:bx, Runtime::Sprites.entry_shift(@memory))
               @asm.add(:bx, @memory[Runtime::Sprites::TABLE])
-              @asm.mov(entry.call(Runtime::Sprites::ART, 16), @art_places.fetch(:no_picture))
-              @asm.mov(entry.call(Runtime::Sprites::HEIGHT, 16), 0)
+              @asm.mov(entry.call(Runtime::Sprites::ART, flat? ? 32 : 16), @art_places.fetch(:no_picture))
+              @asm.mov(entry.call(Runtime::Sprites::HEIGHT, 16), 0) unless flat? # a flat build reads it from the picture
               @asm.mov(entry.call(Runtime::Sprites::TURNS, 16), 0) if Runtime::Sprites.turned?(@memory)
               @asm.label(shows)
             end
@@ -692,7 +732,8 @@ module VBlank
             end
 
             def off_shown_parts
-              parts = [Runtime::Sprites::ART, Runtime::Sprites::HEIGHT]
+              art = Runtime::Sprites::ART
+              parts = flat? ? [art, art + 2] : [art, Runtime::Sprites::HEIGHT]
               parts << Runtime::Sprites::TURNS if Runtime::Sprites.turned?(@memory)
               parts
             end
@@ -706,7 +747,7 @@ module VBlank
               each = fresh_label("sprite_again")
               passed = fresh_label("sprite_again_passed")
               done = fresh_label("sprites_again_done")
-              entry = ->(part) { X86.mem(:bx, part, size: 16) }
+              entry = ->(part, size = 16) { X86.mem(:bx, part, size: size) }
               @asm.cmp(runtime_at(Runtime::Scenery::SCREEN_KIND), Runtime::Scenery::PAINTED)
               @asm.je(done)
               @asm.mov(:cx, X86.mem(nil, @memory[Runtime::Sprites::PLACED], size: 16))
@@ -715,7 +756,7 @@ module VBlank
               @asm.mov(:bx, @memory[Runtime::Sprites::TABLE])
               @asm.mov(:si, @memory[OFF_SHOWN])
               @asm.label(each)
-              @asm.cmp(entry.call(Runtime::Sprites::ART), @art_places.fetch(:no_picture))
+              @asm.cmp(entry.call(Runtime::Sprites::ART, flat? ? 32 : 16), @art_places.fetch(:no_picture))
               @asm.jne(passed)
               off_shown_parts.each_with_index do |part, at|
                 @asm.mov(:ax, X86.mem(:si, at * 2, size: 16))

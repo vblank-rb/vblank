@@ -409,7 +409,6 @@ module VBlank
                 swaps = bg.list_swaps(set)
                 put_tile_pixels(bg.tiles.map { |name| tile_bytes(bg, name, swaps) }, painted)
               end
-              @tile_pixel_bytes += tile_sink.bytesize - start
               [places, mixed_start, mask_delta, block]
             end
 

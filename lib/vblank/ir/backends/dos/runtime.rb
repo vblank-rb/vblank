@@ -1350,8 +1350,9 @@ module VBlank
             # The picture: its width, the column held to it, and the step from its height.
             asm.mov_segment(:ax, :art)
             asm.mov(:ds, :ax)
+            picture = asm.flat? ? :esi : :si
             asm.xor(:eax, :eax)
-            asm.mov(:ax, X86.mem(:si, 0))
+            asm.mov(:ax, X86.mem(picture, 0))
             asm.mov(frame.call(14, 16), :ax)
             asm.dec(:eax)
             asm.cmp(:ebx, 0)
@@ -1363,14 +1364,14 @@ module VBlank
             asm.mov(:ebx, :eax)
             asm.label("rt_draw_column_slice_high")
             asm.xor(:eax, :eax)
-            asm.mov(:ax, X86.mem(:si, 2))
+            asm.mov(:ax, X86.mem(picture, 2))
             asm.shl(:eax, 16)
             asm.mov(:ecx, :edx)
             asm.xor(:edx, :edx)
             asm.div(:ecx)
             asm.mov(frame.call(0, 32), :eax)
-            asm.add(:si, 4)
-            asm.add(:si, :bx) # the column's pixel in the picture's first row
+            asm.add(picture, 4)
+            asm.add(picture, asm.flat? ? :ebx : :bx) # the column's pixel in the picture's first row
             asm.pop(:ecx)
             # How far below the top the first row drawn is, times the step.
             asm.mov(:eax, :ecx)
@@ -1389,10 +1390,7 @@ module VBlank
             asm.label("rt_draw_column_row")
             asm.mov(:eax, frame.call(4, 32))
             asm.shr(:eax, 16)
-            asm.mul(frame.call(14, 16))
-            asm.mov(:bx, :ax)
-            asm.add(:bx, :si)
-            asm.mov(:al, X86.mem(:bx, 0, size: 8))
+            emit_column_pixel_read(asm, frame.call(14, 16))
             asm.cmp(:al, TRANSPARENT)
             asm.je("rt_draw_column_row_drawn")
             asm.mov(:cx, frame.call(8, 16))
@@ -1412,11 +1410,29 @@ module VBlank
             asm.ret
           end
 
-          # A PICTURE, drawn at x in EAX and y in ECX from the picture at offset SI of the art segment: its width
-          # and its height (a word each), then a byte for each pixel, a row at a time, each a palette entry or
-          # TRANSPARENT. Each pixel is held to +edges+ by itself (Reference#blit_image sets pixels one at a
-          # time, and `set_pixel` leaves out one that is outside them), so a picture half outside shows its
-          # half, and a row outside is passed over by the width of its pixels.
+          # AL from the column's pixel of the picture's row EAX, the column's pixel in the first row
+          # being at SI (ESI), and +width+ the picture's width. A 16-bit program's picture is inside
+          # one segment, so its sum is a word; a 32-bit one's can be anywhere, so it is a double
+          # word.
+          def emit_column_pixel_read(asm, width)
+            if asm.flat?
+              asm.movzx(:ebx, width)
+              asm.imul(:eax, :ebx)
+              return asm.mov(:al, X86.mem(:esi, 0, index: :eax, size: 8))
+            end
+
+            asm.mul(width)
+            asm.mov(:bx, :ax)
+            asm.add(:bx, :si)
+            asm.mov(:al, X86.mem(:bx, 0, size: 8))
+          end
+
+          # A PICTURE, drawn at x in EAX and y in ECX from the picture at offset SI (ESI in a 32-bit
+          # program) of the art segment: its width and its height (a word each), then a byte for
+          # each pixel, a row at a time, each a palette entry or TRANSPARENT. Each pixel is held to
+          # +edges+ by itself (Reference#blit_image sets pixels one at a time, and `set_pixel`
+          # leaves out one that is outside them), so a picture half outside shows its half, and a
+          # row outside is passed over by the width of its pixels.
           #
           # The picture is in the art segment, or with +from_art+ false in the data segment (a patch of the
           # picture kept there, Regions). +name+ is the routine's, and with +marks+ it marks the rows it draws in as changed: the game's
@@ -1449,7 +1465,7 @@ module VBlank
               asm.mov_segment(:bx, :art)
               asm.mov(:ds, :bx)
             end
-            asm.movzx(:esi, :si) if flat # the loops read by ESI, whose upper half is nought from here on
+            asm.movzx(:esi, :si) if flat && !from_art # a patch's place is a word: the loops read by all of ESI
             # The picture's width and height, each a word.
             { 8 => 0, rows_at => 2 }.each do |kept_at, offset|
               flat ? asm.movzx(rows, X86.mem(source, offset, size: 16)) : asm.mov(rows, X86.mem(source, offset))

@@ -254,7 +254,7 @@ module VBlank
           refuse_too_much_code!(asm.here, memory.screen) unless flat
           art_segment = (asm.here + 15) / 16
           art = lowering.art.ljust((lowering.art.bytesize + 15) / 16 * 16, "\0")
-          DOS.refuse_too_much_art!(art.bytesize, memory.screen, picture_bytes: lowering.picture_bytes) unless flat
+          DOS.refuse_too_much_art!(art.bytesize) unless flat
           raise "the art changed size between two builds of one game" if extended_art && extended_art.bytes != art.bytesize
 
           layout = DOS.layout_after_code(art_segment: art_segment, art_bytes: art.bytesize, sound_bytes: lowering.sound_region.bytesize,
@@ -319,25 +319,33 @@ module VBlank
         # The save memory of a game that saves, in a segment of its own after those (Runtime::Saving).
         SAVE_PARAGRAPHS = Runtime::Saving::SIZE / 16
 
-        # The most art a 16-bit program can have: its pictures and tables are one segment. A 32-bit
-        # program holds its pictures to that much too, which a place of 16 bits reaches, and lays
-        # its tables after them. Asked by the lowering as soon as the art is made, before any
-        # instruction names a place in it, since a place past the segment's end fits no 16-bit
-        # offset, and again here once the art is rounded up to whole paragraphs.
+        # The most art a 16-bit program can have: its pictures, tables, maps and music are one
+        # segment, since a place in them is a word. A 32-bit program holds only its maps, their
+        # records and its music to that much, which a word names there too, and keeps its pictures
+        # and tables past it with places of 32 bits. Asked by the lowering as soon as the art is
+        # made, before any instruction names a place in it, since a place past the segment's end
+        # fits no 16-bit offset, and again by the build once a 16-bit program's art is rounded up to
+        # whole paragraphs.
         MOST_ART_BYTES = Console::DOSHardware::SEGMENT_SIZE
+        ART_PAST_SEGMENT_PART = "pictures and tables past one segment of #{MOST_ART_BYTES / 1024}K".freeze
+        NEAR_ART_PAST_SEGMENT_PART = "maps and music past one segment of #{MOST_ART_BYTES / 1024}K".freeze
 
-        def self.refuse_too_much_art!(bytes, screen, picture_bytes:)
+        # A 16-bit program's art, +bytes+ of it.
+        def self.refuse_too_much_art!(bytes)
           return if bytes <= MOST_ART_BYTES
 
-          message =
-            if picture_bytes > MOST_ART_BYTES # a 32-bit program holds these to one segment too
-              "This game's pictures are #{picture_bytes} bytes. The DOS build keeps its pictures in one segment " \
-                "of #{MOST_ART_BYTES} and does not make more yet. To fix this, use fewer or smaller pictures."
-            else
-              "This game's pictures and tables are #{bytes} bytes. A 16-bit DOS program keeps them in one segment " \
-                "of #{MOST_ART_BYTES}. #{sixteen_bit_fix('which keeps its tables outside this limit')}"
-            end
-          raise Lowering::NotMadeYet.new(message, part: "pictures and tables past one segment of #{MOST_ART_BYTES / 1024}K")
+          raise Lowering::NotMadeYet.new("This game's pictures and tables are #{bytes} bytes. A 16-bit DOS program keeps them " \
+                                         "in one segment of #{MOST_ART_BYTES}. #{sixteen_bit_fix('which keeps them outside this limit')}",
+                                         part: ART_PAST_SEGMENT_PART)
+        end
+
+        # What a 32-bit program's words reach, +bytes+ of it: its maps, their records and its music.
+        def self.refuse_too_much_near_art!(bytes)
+          return if bytes <= MOST_ART_BYTES
+
+          raise Lowering::NotMadeYet.new("This game's maps, backgrounds and music are #{bytes} bytes. The DOS build keeps them " \
+                                         "in one segment of #{MOST_ART_BYTES}. To fix this, use smaller maps or fewer and " \
+                                         "shorter songs.", part: NEAR_ART_PAST_SEGMENT_PART)
         end
 
         # How a game that does not fit a 16-bit program is mended: the plain build is a 32-bit

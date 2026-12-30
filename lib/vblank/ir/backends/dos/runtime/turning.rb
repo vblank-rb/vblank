@@ -122,6 +122,22 @@ module VBlank
               asm.ret
             end
 
+            # AL from the picture's pixel ECX, its row's start, and EAX, its column, point at.
+            def emit_pixel_read(asm, frame)
+              if asm.flat?
+                asm.add(:ecx, :eax)
+                asm.add(:ecx, frame.call(:pixels))
+                return asm.mov(:al, X86.mem(:ecx, 0, size: 8))
+              end
+
+              asm.add(:cx, :ax)
+              asm.add(:cx, frame.call(:pixels, 16))
+              asm.push(:bx)
+              asm.mov(:bx, :cx)
+              asm.mov(:al, X86.mem(:bx, 0, size: 8))
+              asm.pop(:bx)
+            end
+
             # rt_sprite_turned_blit: the sprite whose row of the table BP is at, drawn turned into the picture
             # ES is set to (Rows). Changes every register but the segment ones.
             def emit_blit(asm, memory)
@@ -139,8 +155,12 @@ module VBlank
               asm.mov(frame.call(:width), :eax)
               asm.shr(:eax, 1)
               asm.mov(frame.call(:half_width), :eax)
-              asm.xor(:eax, :eax)
-              asm.mov(:ax, entry.call(Sprites::HEIGHT, 16))
+              if asm.flat?
+                Sprites.emit_entry_height(asm, :eax, entry)
+              else
+                asm.xor(:eax, :eax)
+                asm.mov(:ax, entry.call(Sprites::HEIGHT, 16))
+              end
               asm.mov(frame.call(:height), :eax)
               asm.mov(:ecx, :eax)
               asm.shl(:ecx, 1)
@@ -162,9 +182,15 @@ module VBlank
               asm.add(:ecx, :eax)
               asm.cmp(:ecx, screen.height)
               asm.jge("rt_sprite_turned_done")
-              asm.mov(:ax, entry.call(Sprites::ART, 16))
-              asm.add(:ax, 4)
-              asm.mov(frame.call(:pixels, 16), :ax)
+              if asm.flat?
+                asm.mov(:eax, entry.call(Sprites::ART, 32))
+                asm.add(:eax, 4)
+                asm.mov(frame.call(:pixels), :eax)
+              else
+                asm.mov(:ax, entry.call(Sprites::ART, 16))
+                asm.add(:ax, 4)
+                asm.mov(frame.call(:pixels, 16), :ax)
+              end
               # The turn's numbers (rt_turn_matrix): the sine and the cosine, each times one over the size.
               asm.mov(:eax, entry.call(Sprites::ANGLE, 32))
               asm.mov(:ecx, entry.call(Sprites::SCALE, 32))
@@ -226,12 +252,7 @@ module VBlank
               asm.cmp(:ecx, frame.call(:height))
               asm.jae("rt_sprite_turned_pixel_done")
               asm.imul(:ecx, frame.call(:width))
-              asm.add(:cx, :ax)
-              asm.add(:cx, frame.call(:pixels, 16))
-              asm.push(:bx)
-              asm.mov(:bx, :cx)
-              asm.mov(:al, X86.mem(:bx, 0, size: 8))
-              asm.pop(:bx)
+              emit_pixel_read(asm, frame)
               asm.cmp(:al, TRANSPARENT)
               asm.je("rt_sprite_turned_pixel_done")
               asm.mov(:cx, :di)

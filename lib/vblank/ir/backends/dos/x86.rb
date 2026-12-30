@@ -541,6 +541,15 @@ module VBlank
             emit_number(number, size)
           end
 
+          # The displacement of a place with 16-bit addressing. The processor adds it modulo 64K, so
+          # a negative one means what it says; one that 16 bits cannot hold would be cut to another
+          # place.
+          def displacement_16(memory)
+            return memory.disp if memory.disp.between?(-0x8000, 0xFFFF)
+
+            raise Error, "#{memory.disp} does not fit a 16-bit address"
+          end
+
           # A number as +size+ bits, low byte first: a signed or an unsigned one that fits.
           def emit_number(number, size)
             raise Error, "#{number} does not fit #{size} bits" unless number.between?(-(1 << (size - 1)), (1 << size) - 1)
@@ -600,7 +609,7 @@ module VBlank
             address_size_prefix(memory.wide)
             operand_size_prefix(size_of(register))
             emit([(into ? 0xA0 : 0xA2) + (register == :al ? 0 : 1)].pack("C"))
-            memory.wide ? dword(memory.disp) : word(memory.disp)
+            memory.wide ? dword(memory.disp) : word(displacement_16(memory))
           end
 
           def string_instruction(base, size, rep, wide)
@@ -682,10 +691,10 @@ module VBlank
           end
 
           def emit_memory(field, memory)
-            return emit([(field << 3) | 6].pack("C")) && word(memory.disp) if memory.base.nil?
+            return emit([(field << 3) | 6].pack("C")) && word(displacement_16(memory)) if memory.base.nil?
 
             rm = ADDRESSING.fetch([memory.base, memory.index]) { raise Error, "[#{memory.base}+#{memory.index}] is not an address" }
-            disp = memory.disp
+            disp = displacement_16(memory)
             if disp.zero? && rm != 6
               emit([(field << 3) | rm].pack("C"))
             elsif disp.between?(-128, 127)

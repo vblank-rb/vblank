@@ -165,15 +165,20 @@ class TestDOSSixteenBit < Minitest::Test
     assert_match(/pictures and tables are \d+ bytes.*remove dos: sixteen_bit/, refusal(game, :sixteen_bit).message)
   end
 
-  # A 32-bit program holds pictures to one segment too, so leaving the variant out would not build a
-  # game whose pictures alone pass it.
-  def test_a_16_bit_game_with_pictures_past_64k_is_told_to_use_fewer
-    %i[sixteen_bit mode_x].each do |variant|
-      message = refusal(game_of_big_pictures, variant).message
+  # A 32-bit program keeps its pictures past one segment, so leaving the variant out builds the
+  # game.
+  def test_a_16_bit_game_with_pictures_past_64k_is_told_to_leave_the_variant_out
+    message = refusal(game_of_big_pictures, :sixteen_bit).message
 
-      assert_match(/pictures are \d+ bytes.*fewer or smaller pictures/, message)
-      refute_match(/remove dos:/, message)
-    end
+    assert_match(/pictures and tables are \d+ bytes.*remove dos: sixteen_bit/, message)
+    refute_match(/smaller/, message)
+  end
+
+  # The 320 x 240 screen's program is a 32-bit one, so its pictures pass a segment too.
+  def test_a_mode_x_game_with_pictures_past_64k_is_drawn
+    program = game_of_big_pictures.program(console: :dos, variant: :mode_x)
+
+    assert_equal VBlank::Graphics::Color.resolve(:red), DOS::CheckedRun.new.run(program, frames: 3).screen.pixel(5, 5)
   end
 
   def test_two_variants_for_one_console_are_refused_in_plain_words

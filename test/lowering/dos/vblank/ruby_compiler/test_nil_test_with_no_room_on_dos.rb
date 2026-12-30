@@ -7,7 +7,8 @@ require "stringio"
 require "tmpdir"
 
 # What a nil test's other side holds joins the game only once the test is played, and a console may
-# have no room for it. DOS finds that out only as it lays the program out.
+# have no room for it. DOS finds that out only as it lays the program out. The game is built as a
+# 16-bit DOS program, whose pictures are one segment of 64K, so a few big ones are past its room.
 class TestNilTestWithNoRoomOnDOS < Minitest::Test
   runs_on_the_main_ractor! # keeps what a build read, for the whole process
 
@@ -23,7 +24,7 @@ class TestNilTestWithNoRoomOnDOS < Minitest::Test
   def build_with(pictures, always: false, hashed: false)
     names = Array.new(pictures) { |i| :"big#{i}" }
     readings = @readings
-    VBlank.build("ROOM", console: :dos, out: StringIO.new, err: StringIO.new) do
+    VBlank.build("ROOM", console: :dos, variant: :sixteen_bit, out: StringIO.new, err: StringIO.new) do
       File.write(readings, "x", mode: "a")
       screen :tiled
       image(:dot, "#" => :white) { "########\n" * 8 }

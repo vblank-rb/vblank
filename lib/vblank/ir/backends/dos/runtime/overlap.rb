@@ -11,9 +11,10 @@ module VBlank
           # first that both draw answers yes. A picture here is the one a `blit` draws: its width and height,
           # then a palette entry a pixel, TRANSPARENT where it draws nothing.
           #
-          #   rt_overlap_picture   EAX the pose, ECX how many pictures, DX the table of their places
-          #                        → EAX the picture's place. A pose below nought counts back from the last,
-          #                        as the interpreter reads it; one that names none stops the game.
+          #   rt_overlap_picture   EAX the pose, ECX how many pictures, DX (EDX in a 32-bit program)
+          #                        the table of their places → EAX the picture's place. A pose below
+          #                        nought counts back from the last, as the interpreter reads it; one
+          #                        that names none stops the game.
           #   rt_pixels_overlap    the first side's picture, x and y, then the second's, pushed as six
           #                        32-bit numbers in that order → EAX 1 or 0, the six taken off the stack.
           #
@@ -52,6 +53,19 @@ module VBlank
               asm.cmp(:eax, :ecx)
               asm.jae("rt_overlap_picture_missing")
               asm.label("rt_overlap_picture_found")
+              emit_picture_place(asm)
+              asm.ret
+              asm.label("rt_overlap_picture_missing")
+              asm.mov(fault.call(0), CartridgeFaults::PICTURE_NOT_THERE)
+              asm.mov(fault.call(Frame::FAULT_SECOND), :ecx)
+              asm.jmp("rt_fault")
+            end
+
+            # EAX from entry EAX of the table of places at DX (EDX), which is in the art; a 32-bit
+            # program reads it through GS, which names it.
+            def emit_picture_place(asm)
+              return asm.mov(:eax, X86.mem(:edx, 0, index: :eax, scale: 4, seg: :gs, size: 32)) if asm.flat?
+
               asm.mov(:bx, :ax)
               asm.add(:bx, :bx)
               asm.add(:bx, :dx)
@@ -60,11 +74,6 @@ module VBlank
               asm.mov(:ds, :ax)
               asm.movzx(:eax, X86.mem(:bx, 0, size: 16))
               asm.pop(:ds)
-              asm.ret
-              asm.label("rt_overlap_picture_missing")
-              asm.mov(fault.call(0), CartridgeFaults::PICTURE_NOT_THERE)
-              asm.mov(fault.call(Frame::FAULT_SECOND), :ecx)
-              asm.jmp("rt_fault")
             end
 
             # rt_pixels_overlap. Changes every number register; keeps the segment registers.
@@ -82,10 +91,11 @@ module VBlank
               asm.mov_segment(:ax, :art)
               asm.mov(:es, :ax)
               %w[first second].each do |side|
-                asm.mov(:bx, at.call("rt overlap #{side} picture", 16))
-                asm.movzx(:eax, X86.mem(:bx, 0, seg: :es, size: 16))
+                picture = asm.flat? ? :ebx : :bx
+                asm.mov(picture, at.call("rt overlap #{side} picture", asm.flat? ? 32 : 16))
+                asm.movzx(:eax, X86.mem(picture, 0, seg: :es, size: 16))
                 asm.mov(at.call("rt overlap #{side} width"), :eax)
-                asm.movzx(:eax, X86.mem(:bx, 2, seg: :es, size: 16))
+                asm.movzx(:eax, X86.mem(picture, 2, seg: :es, size: 16))
                 asm.mov(at.call("rt overlap #{side} height"), :eax)
               end
               emit_span(asm, at, %w[x across width left right])
@@ -146,21 +156,23 @@ module VBlank
 
             # Each covered row, each covered pixel along it, until one both pictures draw.
             def emit_walk(asm, at)
+              first, second = asm.flat? ? %i[esi edi] : %i[si di]
+              row_size = asm.flat? ? 32 : 16
               asm.label("rt_overlap_row")
-              asm.mov(:si, at.call("rt overlap first row", 16))
-              asm.mov(:di, at.call("rt overlap second row", 16))
+              asm.mov(first, at.call("rt overlap first row", row_size))
+              asm.mov(second, at.call("rt overlap second row", row_size))
               asm.mov(:cx, at.call("rt overlap right", 16))
               asm.sub(:cx, at.call("rt overlap left", 16))
               asm.label("rt_overlap_pixel")
-              asm.cmp(X86.mem(:si, 0, seg: :es, size: 8), TRANSPARENT)
+              asm.cmp(X86.mem(first, 0, seg: :es, size: 8), TRANSPARENT)
               asm.je("rt_overlap_next")
-              asm.cmp(X86.mem(:di, 0, seg: :es, size: 8), TRANSPARENT)
+              asm.cmp(X86.mem(second, 0, seg: :es, size: 8), TRANSPARENT)
               asm.je("rt_overlap_next")
               asm.mov(:eax, 1)
               asm.jmp("rt_overlap_done")
               asm.label("rt_overlap_next")
-              asm.inc(:si)
-              asm.inc(:di)
+              asm.inc(first)
+              asm.inc(second)
               asm.dec(:cx)
               asm.jne("rt_overlap_pixel")
               %w[first second].each do |side|

@@ -15,12 +15,14 @@ module VBlank
           #     is drawn past the box's bottom;
           #   * the boxes are drawn back to front, so the front one wins where a last block runs over another.
           #
-          # A PC has no boxes, but the rule is the console's and the picture is held to it, so the build hands each
-          # sprite's boxes over: in the art segment, a table of a word for each sprite and picture (SpriteNames'
-          # numbers, the sprite's times how many pictures there are, plus the picture's), each the place of that
-          # picture's boxes, or nought for a sprite left as drawn; and at each place how many boxes, then each box's
-          # left, top, width and height inside the sprite's canvas, the front one first. TABLE and PICTURES say where
-          # the table is and how many pictures there are.
+          # A PC has no boxes, but the rule is the console's and the picture is held to it, so the
+          # build hands each sprite's boxes over: in the art segment, a table of a place (a double
+          # word in a 32-bit program, a word in a 16-bit one) for each sprite and picture
+          # (SpriteNames' numbers, the sprite's times how many pictures there are, plus the
+          # picture's), each the place of that picture's boxes, or nought for a sprite left as
+          # drawn; and at each place how many boxes, then each box's left, top, width and height
+          # inside the sprite's canvas, the front one first. TABLE and PICTURES say where the table
+          # is and how many pictures there are.
           module SpriteBlocks
             TABLE = "rt sprite blocks table"
             PICTURES = "rt sprite blocks pictures"
@@ -52,9 +54,10 @@ module VBlank
             # Whether the game's sprites can be in blocks.
             def used?(memory) = memory.reserved?(TABLE)
 
-            # To +drawn+ where the sprite of the table's row BP is at is to be drawn in blocks now, with BX at its
-            # boxes in the art segment; on, where it is drawn as it is: the blocks are a pixel, a painted screen is up
-            # (which goes into them whole, Runtime::View), or the sprite is left as drawn. Changes EAX and BX.
+            # To +drawn+ where the sprite of the table's row BP is at is to be drawn in blocks now,
+            # with BX (EBX in a 32-bit program) at its boxes in the art segment; on, where it is
+            # drawn as it is: the blocks are a pixel, a painted screen is up (which goes into them
+            # whole, Runtime::View), or the sprite is left as drawn. Changes EAX and BX.
             def emit_unless_in_blocks(asm, memory, drawn)
               word = ->(name) { X86.mem(nil, memory[name], size: 32) }
               upright = "#{drawn}_as_drawn"
@@ -68,8 +71,23 @@ module VBlank
               asm.imul(:eax, word.call(PICTURES))
               asm.movzx(:ebx, X86.mem(:bp, Sprites::PICTURE, size: 16))
               asm.add(:eax, :ebx)
+              emit_boxes_read(asm, word.call(TABLE))
+              asm.jne(drawn)
+              asm.label(upright)
+            end
+
+            # BX (EBX in a 32-bit program) from entry EAX of the table of boxes at +table+, and the
+            # flags of its test against nought.
+            def emit_boxes_read(asm, table)
+              if asm.flat?
+                asm.shl(:eax, 2)
+                asm.add(:eax, table)
+                asm.mov(:ebx, X86.mem(:eax, 0, seg: :gs, size: 32))
+                return asm.test(:ebx, :ebx)
+              end
+
               asm.shl(:eax, 1)
-              asm.add(:eax, word.call(TABLE))
+              asm.add(:eax, table)
               asm.push(:ds)
               asm.mov_segment(:bx, :art)
               asm.mov(:ds, :bx)
@@ -77,14 +95,12 @@ module VBlank
               asm.mov(:bx, X86.mem(:bx, 0, size: 16))
               asm.pop(:ds)
               asm.test(:bx, :bx)
-              asm.jne(drawn)
-              asm.label(upright)
             end
 
             # rt_sprite_blocks_blit: the sprite of the table's row BP is at, drawn in blocks of
-            # Scenery::BLOCK into the picture ES names. BX is at its boxes in the art segment: each
-            # box is drawn from the back, held to the screen. Changes every register but the
-            # segment ones.
+            # Scenery::BLOCK into the picture ES names. BX (EBX in a 32-bit program) is at its
+            # boxes in the art segment: each box is drawn from the back, held to the screen.
+            # Changes every register but the segment ones.
             def emit(asm, memory)
               word = ->(name) { X86.mem(nil, memory[name], size: 32) }
               asm.label("rt_sprite_blocks_blit")
@@ -95,29 +111,31 @@ module VBlank
               asm.mov(word.call(SPRITE_X), :eax)
               asm.mov(:eax, X86.mem(:bp, Sprites::Y, size: 32))
               asm.mov(word.call(SPRITE_Y), :eax)
-              asm.mov(:si, X86.mem(:bp, Sprites::ART, size: 16))
-              asm.movzx(:eax, X86.mem(:si, 0, seg: :gs, size: 16))
+              flat = asm.flat?
+              picture, boxes = flat ? %i[esi ebx] : %i[si bx]
+              asm.mov(picture, X86.mem(:bp, Sprites::ART, size: flat ? 32 : 16))
+              asm.movzx(:eax, X86.mem(picture, 0, seg: :gs, size: 16))
               asm.mov(word.call(PICTURE_W), :eax)
-              asm.movzx(:eax, X86.mem(:si, 2, seg: :gs, size: 16))
+              asm.movzx(:eax, X86.mem(picture, 2, seg: :gs, size: 16))
               asm.mov(word.call(PICTURE_H), :eax)
-              asm.add(:si, 4)
-              asm.movzx(:esi, :si)
+              asm.add(picture, 4)
+              asm.movzx(:esi, :si) unless flat
               asm.mov(word.call(PIXELS), :esi)
-              asm.movzx(:ecx, X86.mem(:bx, 0, seg: :gs, size: 16))
+              asm.movzx(:ecx, X86.mem(boxes, 0, seg: :gs, size: 16))
               asm.mov(word.call(BOXES_LEFT), :ecx)
-              asm.shl(:cx, 3)
-              asm.add(:bx, :cx)
-              asm.add(:bx, 2) # just past the last box, the one at the back
-              asm.movzx(:ebx, :bx)
+              asm.shl(flat ? :ecx : :cx, 3)
+              asm.add(boxes, flat ? :ecx : :cx)
+              asm.add(boxes, 2) # just past the last box, the one at the back
+              asm.movzx(:ebx, :bx) unless flat
               asm.mov(word.call(BOX_AT), :ebx)
               asm.label("rt_sprite_blocks_box")
               asm.cmp(word.call(BOXES_LEFT), 0)
               asm.je("rt_sprite_blocks_done")
               asm.dec(word.call(BOXES_LEFT))
               asm.sub(word.call(BOX_AT), 8)
-              asm.mov(:bx, X86.mem(nil, memory[BOX_AT], size: 16))
+              asm.mov(boxes, X86.mem(nil, memory[BOX_AT], size: flat ? 32 : 16))
               { 0 => [BOX_X, SPRITE_X], 2 => [BOX_Y, SPRITE_Y], 4 => [BOX_W, nil], 6 => [BOX_H, nil] }.each do |offset, (name, from)|
-                asm.movzx(:eax, X86.mem(:bx, offset, seg: :gs, size: 16))
+                asm.movzx(:eax, X86.mem(boxes, offset, seg: :gs, size: 16))
                 asm.add(:eax, word.call(from)) if from
                 asm.mov(word.call(name), :eax)
               end
@@ -220,8 +238,12 @@ module VBlank
               asm.cmp(:eax, word.call(PICTURE_W))
               asm.jge("rt_sprite_blocks_block_next")
               asm.add(:eax, word.call(ROW_PIXELS))
-              asm.mov(:si, :ax)
-              asm.mov(:al, X86.mem(:si, 0, seg: :gs, size: 8))
+              if asm.flat?
+                asm.mov(:al, X86.mem(:eax, 0, seg: :gs, size: 8))
+              else
+                asm.mov(:si, :ax)
+                asm.mov(:al, X86.mem(:si, 0, seg: :gs, size: 8))
+              end
               asm.cmp(:al, TRANSPARENT)
               asm.je("rt_sprite_blocks_block_next")
               asm.push(:di)
