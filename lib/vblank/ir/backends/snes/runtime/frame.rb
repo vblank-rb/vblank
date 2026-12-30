@@ -289,9 +289,10 @@ module VBlank
             # reads MULTITAP_CONTROLLERS (#emit_tap_bits). +controllers+ is how many the game reads
             # (#controllers_read). +sound+ for a game that makes sound,
             # whose wait ends in Sound's rt_sound_frame. +count_at+ is where the game
-            # keeps its count of frames since power-on (#emit_setting_up_counted).
+            # keeps its count of frames since power-on (#emit_setting_up_counted). +plays_on+ for a
+            # game whose songs and sound effects play on once it is over (#emit_playing_on).
             def emit(asm, memory, pad:, tap: nil, sound: false, extra_buttons: false, controllers: 1, dims: false,
-                     count_at: nil, sound_program: false, sound_rows: false, sound_frame_idle: false)
+                     count_at: nil, sound_program: false, sound_rows: false, sound_frame_idle: false, plays_on: false)
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
 
               asm.label("rt_vblank_interrupt")
@@ -326,6 +327,7 @@ module VBlank
               asm.inc(at.call(PASSES, 2))
               asm.label("rt_wait_vblank_counted")
               asm.jsr(asm.abs("rt_frame_begins_unless_last"))
+              asm.label("rt_wait_vblank_after_end") if plays_on # where a game that is over comes in (#emit_playing_on)
               asm.jsl(asm.long("rt_tint_prepare"))
               asm.jsl(asm.long("rt_picture_prepare"))
               emit_pass_published(asm, memory, at) if sound_program
@@ -367,7 +369,7 @@ module VBlank
               emit_show_pass_routines(asm, memory, at, dims, goes_on_in_blank: memory.reserved?(Sound::QUEUE),
                                                              count_at: count_at)
               emit_buttons(asm, memory, Reading.new(pad: pad, tap: tap, extra_buttons: extra_buttons, controllers: controllers, rows: sound_rows))
-              emit_stopping(asm, memory)
+              emit_stopping(asm, memory, plays_on)
             end
 
             # How a runtime reads its controllers: the direct page it works in (+pad+, and +tap+ for
@@ -1135,28 +1137,55 @@ module VBlank
             # that never got as far as a frame), SHOWN marks that the end is on the screen, and the
             # processor sleeps from then on. Going wrong is the same, with what went wrong written
             # down first (rt_fault, A = what went wrong, the list and the numbers already in FAULT).
-            def emit_stopping(asm, memory)
+            # With +plays_on+ a game that is over goes on to #emit_playing_on instead.
+            def emit_stopping(asm, memory, plays_on)
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
               asm.label("rt_halt")
               asm.rep(0x30)
               asm.lda(HALTED)
               asm.label("rt_stop_with_state")
               asm.sta(at.call(STATE))
+              if plays_on
+                asm.cmp(HALTED)
+                asm.beq("rt_playing_on")
+              end
               asm.jsl(asm.long("rt_tint_prepare"))
               asm.jsl(asm.long("rt_picture_prepare"))
               asm.jsr(asm.abs("rt_show_pass"))
-              asm.lda(END_SHOWN & 0xFFFF)
-              asm.sta(at.call(SHOWN))
-              asm.sta(at.call(SHOWN, 2))
+              emit_mark_end_shown(asm, at)
               asm.label("rt_stopped")
               Sound.emit_idle_step(asm, memory)
               asm.bra("rt_stopped")
+              emit_playing_on(asm, at) if plays_on
 
               asm.label("rt_fault")
               asm.rep(0x30)
               asm.sta(at.call(FAULT))
               asm.lda(WENT_WRONG)
               asm.bra("rt_stop_with_state")
+            end
+
+            def emit_mark_end_shown(asm, at)
+              asm.lda(END_SHOWN & 0xFFFF)
+              asm.sta(at.call(SHOWN))
+              asm.sta(at.call(SHOWN, 2))
+            end
+
+            # The end of a program with songs or sound effects and no game loop
+            # (IR::Tunes.plays_past_end?). The sound unit is a small computer of its own that plays
+            # on by itself, but it hears what the game asked for only as the wait that ends a pass
+            # hands it over, and a song played by the game's own processor moves on only there. So
+            # a program that is over makes that wait for ever: the first shows its last picture and
+            # starts what it asked for, on the frame a game loop's first wait would, and the rest
+            # play it on.
+            #
+            # It comes in past the count of passes and the game's timers. No pass ends here, and the
+            # program's own code has stopped.
+            def emit_playing_on(asm, at)
+              asm.label("rt_playing_on")
+              asm.jsl(asm.long("rt_wait_vblank_after_end"))
+              emit_mark_end_shown(asm, at)
+              asm.bra("rt_playing_on")
             end
           end
         end

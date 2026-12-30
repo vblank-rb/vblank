@@ -13,6 +13,7 @@ module VBlank
         # within a step for a see-through layer, and a run of no frames ending before the screen is
         # on.
         class HeadlessRun < CartridgeHeadlessRun
+          include RunEndPlaces
           # A picture held within a step of each channel, the picture of a Moment for a game with a
           # layer half see-through (Lowering::Picture#refuse_unmade_see_through!). The console adds
           # the two sides' 5-bit channels and halves the sum; the interpreter widens both to eight
@@ -284,6 +285,9 @@ module VBlank
             @wakes_watched = false
             @apu_ram = nil
             @sounding = nil
+            @lanes_at_halt = nil
+            @places_at_halt = nil
+            @lane_owners_at_halt = nil
             @drops = nil
             @owners = nil
             @loudest_each_frame = []
@@ -928,6 +932,7 @@ module VBlank
           # LEVELS_BY_PASS), the interpreter's mix at that frame boundary, or as they are now for the
           # moment the run ended. None for a game that plays none.
           def recordings_at(frame)
+            return @lanes_at_halt if frame == :end && @lanes_at_halt
             return lane_recordings_at(frame) if sound_program?
 
             recording_places_at(frame).reject { |number, _| number.zero? }
@@ -942,11 +947,7 @@ module VBlank
             return [] unless @places.runtime.key?(recordings::PLACES_STATE)
 
             if frame == :end
-              state = runtime_place(recordings::PLACES_STATE)
-              Array.new(recordings::PLACES) do |place|
-                at = state + (place * recordings::PLACE_BYTES)
-                [half(at), half(at + recordings::LEVEL)]
-              end
+              places_at_run_end.map { |place| [place.recording, place.level] }
             else
               slot = (frame % Runtime::Frame::STEPS_KEPT) * recordings::PLACES
               names = runtime_place(recordings::KEPT_BY_PASS) + slot
@@ -1018,19 +1019,40 @@ module VBlank
           # in the high byte over its part one up).
           def owners_now
             recordings = Runtime::Recordings
-            return lane_owners_now if sound_program?
+            return @lane_owners_at_halt || lane_owners_now if sound_program?
             return [] unless @places.runtime.key?(recordings::PLACES_STATE)
 
+            places_at_run_end.reject { |place| place.recording.zero? }.map do |place|
+              owner = place.owner
+              if owner.zero? then :game
+              elsif owner < recordings::EFFECT_OWNER then [:song, owner - 1]
+              else [@places.sound_voicing.effects.fetch((owner >> 8) - 1), (owner & 0xFF) - 1]
+              end
+            end
+          end
+
+          # Each place as the run ends (RunEndPlaces).
+          def places_at_run_end = merge_run_end_places(places_now, @places_at_halt)
+
+          def places_now
+            recordings = Runtime::Recordings
             state = runtime_place(recordings::PLACES_STATE)
-            Array.new(recordings::PLACES) { |place| state + (place * recordings::PLACE_BYTES) }
-                 .reject { |at| half(at + recordings::HELD).zero? }
-                 .map do |at|
-                   owner = half(at + recordings::OWNER)
-                   if owner.zero? then :game
-                   elsif owner < recordings::EFFECT_OWNER then [:song, owner - 1]
-                   else [@places.sound_voicing.effects.fetch((owner >> 8) - 1), (owner & 0xFF) - 1]
-                   end
-                 end
+            Array.new(recordings::PLACES) do |place|
+              at = state + (place * recordings::PLACE_BYTES)
+              PlaceState.new(recording: half(at + recordings::HELD), level: half(at + recordings::LEVEL),
+                             owner: half(at + recordings::OWNER))
+            end
+          end
+
+          # What sounds, and whose it is, as such a game is found halted, kept for the moment the
+          # run ends on. In a game on the sound program only its songs and effects play recordings.
+          def keep_recordings_at_halt
+            if sound_program?
+              @lanes_at_halt = lane_recordings_at(:end)
+              @lane_owners_at_halt = lane_owners_now
+            elsif @places.runtime.key?(Runtime::Recordings::PLACES_STATE)
+              @places_at_halt = places_now
+            end
           end
 
           # The cartridge's count of drops now (Runtime::Recordings::DROPS and DROPS_MUSIC); none for a
@@ -1277,7 +1299,15 @@ module VBlank
 
           # The game halted: its picture shown once more (a painted screen's copied over several
           # blanks, Runtime::Paint); the moment is the end of the run.
+          #
+          # A game whose songs play on once it is over (IR::Tunes.plays_past_end?) goes on logging
+          # sound, and the interpreter's run is over where the game is. So its sounds are counted as
+          # it is found halted, and the frames after are played to their ends, since it goes on
+          # reaching the places that stop the emulator part way through one (#watch_pass_ends).
           def finish_after_halt
+            plays_on = IR::Tunes.plays_past_end?(@rom.built.source_program)
+            sounds = read_sounds if plays_on
+            keep_recordings_at_halt if plays_on
             (1..passes).last(Runtime::Frame::STEPS_KEPT).each { |pass| note_frames_took(pass) unless @frames_took.key?(pass) }
             frames = 0
             until shown_pass == Runtime::Frame::END_SHOWN || frames > LONGEST_PASS_FRAMES
@@ -1285,8 +1315,9 @@ module VBlank
               frames += 1
             end
             play_frame
+            play_frame while plays_on && stopped_mid_frame?
             @sprites = read_sprites
-            record_moment(:end, read_variables, read_lists, picture_now(read_camera), read_sounds)
+            record_moment(:end, read_variables, read_lists, picture_now(read_camera), plays_on ? sounds : read_sounds)
           end
 
           # Plays on until the frame ends or a pass has ended (#watch_pass_ends), reading each pass's sound log

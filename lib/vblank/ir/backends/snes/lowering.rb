@@ -272,6 +272,10 @@ module VBlank
           # frames since power-on, from the top of setting up (Runtime::Boot#emit).
           def counts_from_power_on? = Frames.counts_from_power_on?(@program)
 
+          # Whether its songs and sound effects play on once it is over
+          # (Runtime::Frame#emit_playing_on).
+          def plays_past_end? = Tunes.plays_past_end?(@program)
+
           # +sprite_squares+ draws sprites' squares of 16×16 as one row of the table each (Art).
           # +screen_colors+ has each scene bring its own background colours in, and +sprite_colors+ its
           # own sprite colours, +sprite_tiles+ its own sprite tiles, and +background_tiles+ its own

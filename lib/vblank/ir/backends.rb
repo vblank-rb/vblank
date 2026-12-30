@@ -48,6 +48,7 @@ require_relative "backends/sound_wake_plan"
 require_relative "backends/cartridge_faults"
 require_relative "backends/cartridge_start_file" # a cartridge is never handed a file as it starts
 require_relative "backends/unended_pass_sounds" # what a console logs that the interpreter plays none of
+require_relative "backends/run_end_places" # the recordings held as a program that plays on ends
 require_relative "backends/cartridge_headless_run"
 require_relative "backends/cartridge_check"
 require_relative "backends/unended_pass_check"
