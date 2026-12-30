@@ -62,8 +62,8 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `pixelate_in` — **refused**: see `pixelate`.
 - `pixelate_out` — **refused**: see `pixelate`.
 - `pixelate_size` — works: the same as on the Advance.
-- `spotlight` — **refused**: this build does not darken the screen outside a light on a Genesis yet. Use `fade` to darken the whole screen.
-- `iris_in` — **refused**: the iris is the game's light closing, and this build does not make a light on a Genesis yet. Use `fade_out` and `fade_in`.
+- `spotlight` — **refused**: this build does not darken the screen outside a light yet. Use `fade` to darken the whole screen.
+- `iris_in` — **refused**: the iris is the game's light closing, and this build does not make a light yet. Use `fade_out` and `fade_in`.
 - `iris_out` — **refused**: see `iris_in`.
 - `iris_shut?` — **refused**: see `iris_in`.
 - `pulse` — **refused**: a Genesis cannot resize a sprite. Draw the sprite's sizes as poses and `face` them in turn.
@@ -95,7 +95,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
   - Changing the colours of a background that shows its first colour — **refused**: this build does not change the colours of a background that shows its first colour yet.
   - Cells in front on a background that shows its first colour — **refused**: this build does not draw a background with both `first_color_solid: true` and `cells_in_front: true` yet, where a sprite is in the game or another background is in front of it.
   - A sprite behind a background — **refused**: this build does not draw a sprite behind a background yet.
-- `status_bar` — **refused**: this build does not make a status bar on a Sega Genesis yet. To fix this, show the numbers with sprites, or leave `:genesis` out of `consoles:`.
+- `status_bar` — **refused**: this build does not make a status bar yet. To fix this, show the numbers with sprites, or leave `:genesis` out of `consoles:`.
 - `canvas` — works: the same as on the Advance.
 - `tile_pictures` — works: the same as on the Advance.
 - `sprite_tiles` — **refused**: this build does not make it yet. The console can draw poses from tiles the game loads. To fix this, build the game for the Game Boy Advance alone for now (`consoles: %i[gba]`).

@@ -161,13 +161,13 @@ module VBlank
           pixelate_in: works("see `pixelate`."),
           pixelate_out: works("see `pixelate`."),
           pixelate_size: works,
-          spotlight: refused("this build does not make a light on a PlayStation yet. To fix this, use `fade` to " \
+          spotlight: refused("this build does not make a light yet. To fix this, use `fade` to " \
                              "darken the whole screen, or leave `:ps1` out of `consoles:`.", because: :not_made),
-          iris_in: refused("the iris is the game's light closing, and this build does not make a light on a " \
-                           "PlayStation yet. Use `fade_out` and `fade_in`.", because: :not_made),
+          iris_in: refused("the iris is the game's light closing, and this build does not make a light yet. " \
+                           "Use `fade_out` and `fade_in`.", because: :not_made),
           iris_out: refused("see `iris_in`.", because: :not_made),
           iris_shut?: refused("see `iris_in`.", because: :not_made),
-          pulse: refused("this build does not make a sprite that turns or resizes on a PlayStation yet. To fix " \
+          pulse: refused("this build does not make a sprite that turns or resizes yet. To fix " \
                          "this, draw the sprite's sizes as poses and `face` them in turn.", because: :not_made),
           camera_follows: works("see `camera`."),
 
@@ -222,7 +222,7 @@ module VBlank
           # --- backgrounds and layers ---
           tiles: works(limits: [
             refused_part(:painted_array,
-                         "this build does not make a game that paints a picture from a list on a PlayStation yet, so " \
+                         "this build does not make a game that paints a picture from a list yet, so " \
                          "a tile the game paints as it runs (`changed`) is refused. To fix this, make each picture " \
                          "with `image`.", because: :not_made)
           ]),
@@ -255,11 +255,11 @@ module VBlank
                          because: :not_made)
           ]),
           status_bar: works,
-          canvas: refused("a canvas paints a picture from a list, and this build does not make that on a " \
-                          "PlayStation yet. To fix this, draw the picture with sprites and backgrounds, or leave " \
+          canvas: refused("a canvas paints a picture from a list, and this build does not make that yet. " \
+                          "To fix this, draw the picture with sprites and backgrounds, or leave " \
                           "`:ps1` out of `consoles:`.", because: :not_made),
-          tile_pictures: refused("tiles that take turns paint a picture from a list, and this build does not make " \
-                                 "that on a PlayStation yet. To fix this, draw each picture with `image`, or leave " \
+          tile_pictures: refused("a tile that takes turns paints a picture from a list, and this build does not " \
+                                 "make that yet. To fix this, draw each picture with `image`, or leave " \
                                  "`:ps1` out of `consoles:`.", because: :not_made),
           sprite_tiles: refused("this build does not make it yet. The console can draw poses from tiles the game loads. " \
                                 "To fix this, build the game for the Game Boy Advance alone for now (`consoles: %i[gba]`).",
@@ -280,7 +280,7 @@ module VBlank
 
           # --- numbers and logic ---
           var: works("a variable is the same 32-bit whole number as on the Advance."),
-          save_var: refused("this build does not keep a save on a PlayStation's memory card yet. To fix this, " \
+          save_var: refused("this build does not keep a save on the memory card yet. To fix this, " \
                             "take the saves out of the game, or leave `:ps1` out of `consoles:`.", because: :not_made),
           save_data: refused("see `save_var`.", because: :not_made),
           save_list: refused("see `save_var`.", because: :not_made),

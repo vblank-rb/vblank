@@ -20,8 +20,8 @@ program a second ball, to show how. Every verb has one of three answers there:
 
 - **works** — the same game, played the same way.
 - **partly** — the verb works, but for the parts listed under it.
-- **refused** — the build stops before anything is made, naming the hardware a PC lacks and
-  what to use instead.
+- **refused** — the build stops before anything is made, naming the hardware a PC lacks or the
+  part this build does not make yet, and what to use instead.
 
 The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 
@@ -74,8 +74,8 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `pixelate_in` — works: see `pixelate`.
 - `pixelate_out` — works: see `pixelate`.
 - `pixelate_size` — works: the same as on the Advance.
-- `spotlight` — **refused**: this build does not make a light on DOS yet. To fix this, use `fade` to darken the whole screen, or leave `:dos` out of `consoles:`.
-- `iris_in` — **refused**: the iris is the game's light closing, and this build does not make a light on DOS yet. Use `fade_out` and `fade_in`.
+- `spotlight` — **refused**: this build does not make a light yet. To fix this, use `fade` to darken the whole screen, or leave `:dos` out of `consoles:`.
+- `iris_in` — **refused**: the iris is the game's light closing, and this build does not make a light yet. Use `fade_out` and `fade_in`.
 - `iris_out` — **refused**: see `iris_in`.
 - `iris_shut?` — **refused**: see `iris_in`.
 - `pulse` — works: the processor draws the sprite bigger or smaller.
@@ -102,7 +102,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `box` — works: the same as on the Advance.
 - `tiles` — works: the same as on the Advance.
 - `background` — **partly**: with `first_color_solid: true`, a tile's place 0 shows the first colour of its list, as on the Game Boy Color. A sprite behind such a background is refused: this build does not make it yet. a background is a picture kept in memory, drawn by the processor at its scroll. `show_only_inside` holds it to a rectangle, `above_row:` keeps it to the rows above a row, with `alone:` as on any console, and a background that turns or resizes is drawn by the processor too.
-  - A block of cells set at once (`fill_tiles`, `fill_cells`, `restore_cells`) — **refused**: this build does not make a block of tiles set at once on DOS yet. To fix this, write each cell with `set_tile` or `set_cell`.
+  - A block of cells set at once (`fill_tiles`, `fill_cells`, `restore_cells`) — **refused**: this build does not make a block of tiles set at once yet. To fix this, write each cell with `set_tile` or `set_cell`.
   - A background with more than one list the game changes — **refused**: this build does not make a background drawn from several lists of colours the game changes yet.
   - A sprite behind a background that shows its first colour — **refused**: this build does not draw a sprite behind a background that shows its first colour yet.
   - Cells in front of the sprites (`cells_in_front: true`) — **refused**: this build does not draw single cells of a background in front of the sprites yet.
@@ -138,12 +138,12 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `sound_driver_clock` — **refused**: this build does not make a sound driver clock that changes yet. To fix this, take out `sound_driver_clock`, or build the game for the Game Boy Color (`consoles: %i[gbc]`).
 - `held` — works: a game names the pad's buttons by the shared names: `:a` is Ctrl, `:b` Alt, `:l` Z, `:r` X, `:start` Enter, `:select` Right Shift, and the arrows are the D-pad. There is no `:x` or `:y`, and no joystick: the build reads the keyboard alone. `player: 2` is refused.
 - `pressed` — works: see `held`.
-- `pulled` — **refused**: this build does not read how far a button is pulled on DOS yet. To fix this, use `held`.
+- `pulled` — **refused**: this build does not read how far a button is pulled yet. To fix this, use `held`.
 - `max_players` — works: the same as on the Advance.
 - `drawing_for_local_player` — works: the player is always 1: a console is played by one person.
 - `mark` — works: the same as on the Advance.
 - `players_connected` — works: 1.
-- `rumble` — **refused**: this build does not make rumble on DOS yet, and a keyboard has no motor. To fix this, leave `rumble` out when `built_for?(:dos)` is true.
+- `rumble` — **refused**: this build does not make rumble yet, and a keyboard has no motor. To fix this, leave `rumble` out when `built_for?(:dos)` is true.
 - `computer_keys` — works: they are for the game built for a computer (the window, `vblank run`, the web page): the cartridge is built byte for byte as without it.
 - `computer_gamepad` — works: they are for the game built for a computer (the window, `vblank run`, the web page): the cartridge is built byte for byte as without it.
 - `shell_screen` — works: the program holds nothing of it. Only a build as a shell shows a first screen.

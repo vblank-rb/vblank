@@ -121,10 +121,10 @@ module VBlank
           pixelate_in: refused("see `pixelate`.", because: :not_made),
           pixelate_out: refused("see `pixelate`.", because: :not_made),
           pixelate_size: works,
-          spotlight: refused("this build does not darken the screen outside a light on a Genesis yet. Use " \
+          spotlight: refused("this build does not darken the screen outside a light yet. Use " \
                              "`fade` to darken the whole screen.", because: :not_made),
-          iris_in: refused("the iris is the game's light closing, and this build does not make a light on a " \
-                           "Genesis yet. Use `fade_out` and `fade_in`.", because: :not_made),
+          iris_in: refused("the iris is the game's light closing, and this build does not make a light yet. " \
+                           "Use `fade_out` and `fade_in`.", because: :not_made),
           iris_out: refused("see `iris_in`.", because: :not_made),
           iris_shut?: refused("see `iris_in`.", because: :not_made),
           pulse: refused("a Genesis cannot resize a sprite. Draw the sprite's sizes as poses and `face` them in turn.",
@@ -257,7 +257,7 @@ module VBlank
             refused_part(:sprite_behind,
                          "this build does not draw a sprite behind a background yet.", because: :not_made)
           ]),
-          status_bar: refused("this build does not make a status bar on a Sega Genesis yet. To fix this, show the " \
+          status_bar: refused("this build does not make a status bar yet. To fix this, show the " \
                               "numbers with sprites, or leave `:genesis` out of `consoles:`.", because: :not_made),
           canvas: works,
           tile_pictures: works,

@@ -8,9 +8,10 @@ require "all/vblank/console/answer_cases"
 class TestDrawingAnswers < Minitest::Test
   include AnswerCases
 
-  # What a build says of a light it does not make, and of an iris, which is the light closing.
-  NO_LIGHT = { gbc: "a light (`spotlight`)", snes: "a light (`spotlight`)", genesis: "a light (`spotlight`)",
-               ps1: "part of fades, lights", dos: "part of lights" }.freeze
+  # What a build says, with its refusal lifted, of a light it does not make, and of an iris, which
+  # is the light closing.
+  NO_LIGHT = { gbc: "no writer here for :shade_outside", snes: "no writer here for :shade_outside",
+               genesis: "no writer here for :shade_outside", ps1: "part of fades, lights", dos: "part of lights" }.freeze
   VBlank::Testing::InRactors.share_constants(self)
 
   # A red field, a light in the middle of it, and the screen's backdrop everywhere else.
@@ -46,7 +47,7 @@ class TestDrawingAnswers < Minitest::Test
       background :field, tiles: :ground, map: Array.new(32, "#" * 32)
       started = 0
       game_loop do
-        iris_out at: [120, 80] if started == 0
+        iris_out at: [120, 80], from: 100, frames: 30 if started == 0
         started = 1
       end
     end
@@ -94,7 +95,7 @@ class TestDrawingAnswers < Minitest::Test
     assert_answer :pulse, shows: { [38, 44] => :red }, frames: 9, without: mark_at(40),
                           says: { ps1: "a sprite that turns or resizes", gbc: "cannot resize a sprite",
                                   snes: "cannot resize a sprite", genesis: "cannot resize a sprite" },
-                          stops: { ps1: "part of sprites and tiled backgrounds" } do
+                          stops: { ps1: "turns or resizes a sprite" } do
       screen :tiled, backdrop: :blue
       image :mark, width: 8, height: 8, data: Array.new(64, :red)
       mark = sprite :mark, at: [40, 40]

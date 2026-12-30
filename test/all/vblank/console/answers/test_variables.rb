@@ -11,7 +11,7 @@ class TestVariableAnswers < Minitest::Test
 
   # The number a save starts with, with nothing saved yet.
   def test_save_var
-    assert_answer :save_var, shows: { [41, 44] => :red }, without: mark_at_nought do
+    assert_answer :save_var, shows: { [41, 44] => :red }, without: mark_at_nought, stops: { ps1: "part of save memory" } do
       screen :tiled, backdrop: :blue
       image :mark, width: 8, height: 8, data: Array.new(64, :red)
       best = save_var(:best, 40)
@@ -33,7 +33,7 @@ class TestVariableAnswers < Minitest::Test
 
   # 40 is saved, the number is changed to nought, and loading brings 40 back.
   def test_save_data
-    assert_answer :save_data, shows: { [41, 44] => :red }, without: forgotten_hearts do
+    assert_answer :save_data, shows: { [41, 44] => :red }, without: forgotten_hearts, stops: { ps1: "part of save memory" } do
       screen :tiled, backdrop: :blue
       image :mark, width: 8, height: 8, data: Array.new(64, :red)
       hearts = 3
@@ -74,7 +74,8 @@ class TestVariableAnswers < Minitest::Test
 
   # What a list of things to keep names goes into the record it is given to.
   def test_save_list
-    assert_answer :save_list, shows: { [41, 44] => :red }, without: forgotten_hearts do
+    assert_answer :save_list, needs: :save_data, shows: { [41, 44] => :red }, without: forgotten_hearts,
+                             stops: { ps1: "part of save memory" } do
       screen :tiled, backdrop: :blue
       image :mark, width: 8, height: 8, data: Array.new(64, :red)
       hearts = 3

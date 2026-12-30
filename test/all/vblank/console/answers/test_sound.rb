@@ -9,8 +9,9 @@ require "all/vblank/console/answer_cases"
 class TestSoundAnswers < Minitest::Test
   include AnswerCases
 
-  # A timer much slower than the frame, so that the tune drags from the change on.
-  WAKES = 16
+  # A timer faster than the frame, so that the tune runs ahead from the change on. The Super
+  # Nintendo's sound unit makes no timer slower than 50 a second.
+  WAKES = 64
 
   # A note on every tick, coming round at 8.
   TUNE = VBlank::Audio::Score.new(
@@ -58,7 +59,8 @@ class TestSoundAnswers < Minitest::Test
   def test_a_sound_driver_clock_in_a_game_that_plays_a_recording
     assert_answer :sound_driver_clock, limit: :clock_beside_recording, hears: true, frames: 40,
                                        says: NO_CLOCK.merge(gbc: "(`play_sample`) at the same time"),
-                                       stops: CLOCK_NOT_LOWERED, without: steady_song_and_recording do
+                                       stops: CLOCK_NOT_LOWERED.merge(gbc: "cannot play a recording on the Color yet"),
+                                       without: steady_song_and_recording do
       sound_driver interrupts_per_second: WAKES
       tune = songs :music, [TUNE]
       boom = sample :boom, pcm: Array.new(2000) { |at| (at % 16) * 8 }, rate: 8000

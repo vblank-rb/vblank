@@ -87,10 +87,11 @@ module VBlank
       # Plays the block with +refusals+ lifted on this thread, each as [verb, part] (a part of nil
       # is the verb itself). For the test that proves a refused answer (test/all/vblank/console/
       # answer_cases.rb): the refusal is real only if the console's build cannot do the thing when
-      # nothing stops it. A check of its own that refuses a part asks #refusal_lifted? too.
+      # nothing stops it. A check of its own that refuses a part asks #refusal_lifted? too. A block
+      # inside another such block has both lifted.
       def self.lifting_refusals(refusals)
         before = Thread.current.thread_variable_get(:vblank_lifted_refusals)
-        Thread.current.thread_variable_set(:vblank_lifted_refusals, refusals)
+        Thread.current.thread_variable_set(:vblank_lifted_refusals, [*before, *refusals])
         yield
       ensure
         Thread.current.thread_variable_set(:vblank_lifted_refusals, before)
@@ -273,7 +274,10 @@ module VBlank
           end
         end
         written = written.reject { |_, refusal| refusal.because == :not_made } if leaves_unmade
-        stood_in_for = written.filter_map { |verb, _| Questions.made_of(verb) }
+        # A lifted written verb stands in for its lines too, so lifting it lifts them.
+        lifted = nodes.select { |node| node.kind == :program }.flat_map { |program| program.verbs_written || [] }
+                      .select { |verb| Answers.refusal_lifted?(verb, nil) }
+        stood_in_for = (written.map(&:first) + lifted).filter_map { |verb| Questions.made_of(verb) }
         bars = {}.compare_by_identity
         found = written.map { |verb, refusal| at_stood_in_line(refusal, Questions.made_of(verb), nodes, console) } +
                 nodes.filter_map do |node|
@@ -287,8 +291,11 @@ module VBlank
 
       # A written verb leaves no line of its own, so +refusal+ is given the first line of the verb
       # underneath (+made_of+) that the console refuses, which is where the game wrote it.
+      #
+      # Tiles a game paints are copied by steps the build writes itself, which have no line of
+      # the game's, so those keep none.
       def at_stood_in_line(refusal, made_of, nodes, console)
-        line = made_of && nodes.find do |node|
+        line = made_of && made_of != :tiles && nodes.find do |node|
           question = Questions.question_for(node, console) or next
           question.verb == made_of && refusal_of(node, question, console)
         end

@@ -197,11 +197,11 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `pixelate_in` — works: see `pixelate`.
 - `pixelate_out` — works: see `pixelate`.
 - `pixelate_size` — works: the same as on the Advance.
-- `spotlight` — **refused**: this build does not make a light on a PlayStation yet. To fix this, use `fade` to darken the whole screen, or leave `:ps1` out of `consoles:`.
-- `iris_in` — **refused**: the iris is the game's light closing, and this build does not make a light on a PlayStation yet. Use `fade_out` and `fade_in`.
+- `spotlight` — **refused**: this build does not make a light yet. To fix this, use `fade` to darken the whole screen, or leave `:ps1` out of `consoles:`.
+- `iris_in` — **refused**: the iris is the game's light closing, and this build does not make a light yet. Use `fade_out` and `fade_in`.
 - `iris_out` — **refused**: see `iris_in`.
 - `iris_shut?` — **refused**: see `iris_in`.
-- `pulse` — **refused**: this build does not make a sprite that turns or resizes on a PlayStation yet. To fix this, draw the sprite's sizes as poses and `face` them in turn.
+- `pulse` — **refused**: this build does not make a sprite that turns or resizes yet. To fix this, draw the sprite's sizes as poses and `face` them in turn.
 - `camera_follows` — works: see `camera`.
 - `image` — **partly**: a picture is kept in video RAM. A picture of 16 colours or fewer takes 4 bits a pixel, and one of 256 or fewer takes 8, each pixel a number into a list of its colours. Pictures share a list where their colours fit in one. A picture of more colours takes 16 bits a pixel. A game whose pictures do not fit in video RAM beside the screen is refused when it is built.
   - A picture the game paints (`from:` an Array) — **refused**: this build does not make a game that paints a picture from a list yet.
@@ -226,14 +226,14 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `pool` — works: the same as on the Advance.
 - `box` — works: the same as on the Advance.
 - `tiles` — **partly**: the same as on the Advance.
-  - A picture the game paints (`from:` an Array) — **refused**: this build does not make a game that paints a picture from a list on a PlayStation yet, so a tile the game paints as it runs (`changed`) is refused. To fix this, make each picture with `image`.
+  - A picture the game paints (`from:` an Array) — **refused**: this build does not make a game that paints a picture from a list yet, so a tile the game paints as it runs (`changed`) is refused. To fix this, make each picture with `image`.
 - `background` — **partly**: with `first_color_solid: true`, a tile's place 0 shows the first colour of its list, as on the Game Boy Color. A sprite behind such a background is refused: this build does not make it yet, nor `cells_in_front: true` on it where a sprite is in the game or another background is in front. a background is a picture kept in video RAM, drawn by the graphics chip at its scroll. Each pixel is a number into a list of the background's colours, 4 bits a pixel for 15 colours or fewer and 8 for 255 or fewer, so `draw_with` and a fade change one list. A background of more colours takes 16 bits a pixel, and its colours cannot change. With `cells_in_front: true`, each cell that the map marks is in front of every sprite: the graphics chip draws those cells again after the sprites. A sprite told `in_front: true` is drawn again after them, so it is in front of those cells too. A map can be bigger than 64 tiles across or down, up to 8192 each way, or a background can have maps of different sizes. The map stays in the program, and the tiles are copied into video memory as they come into view. A map that `set_tile` changes is also kept in memory, 2 bytes a tile: a map of 300 by 200 tiles takes about 117K. The build does not make these yet: `held: true`, `hide`, `show`, `show_only_inside`, `scroll_each_row`, `above_row:`, tiles of 16 by 16, and a background that turns or resizes. It refuses each of them and says so. On a painted screen, a background is painted into the picture where it is put up. The build does not make one there that moves or changes yet. A game can show a painted screen and one drawn from tiles at different times; the build does not make a fade or a tint in such a game yet. It refuses each of these and says so.
   - A sprite behind a background that shows its first colour — **refused**: this build does not draw a sprite behind a background that shows its first colour yet.
   - Cells in front on a background that shows its first colour — **refused**: this build does not draw a background with both `first_color_solid: true` and `cells_in_front: true` yet, where a sprite is in the game or another background is in front of it.
   - Tiles that take turns on a background that shows its first colour — **refused**: this build does not make tiles that take turns yet. A game that paints a picture from a list is refused.
 - `status_bar` — works: the same as on the Advance.
-- `canvas` — **refused**: a canvas paints a picture from a list, and this build does not make that on a PlayStation yet. To fix this, draw the picture with sprites and backgrounds, or leave `:ps1` out of `consoles:`.
-- `tile_pictures` — **refused**: tiles that take turns paint a picture from a list, and this build does not make that on a PlayStation yet. To fix this, draw each picture with `image`, or leave `:ps1` out of `consoles:`.
+- `canvas` — **refused**: a canvas paints a picture from a list, and this build does not make that yet. To fix this, draw the picture with sprites and backgrounds, or leave `:ps1` out of `consoles:`.
+- `tile_pictures` — **refused**: a tile that takes turns paints a picture from a list, and this build does not make that yet. To fix this, draw each picture with `image`, or leave `:ps1` out of `consoles:`.
 - `sprite_tiles` — **refused**: this build does not make it yet. The console can draw poses from tiles the game loads. To fix this, build the game for the Game Boy Advance alone for now (`consoles: %i[gba]`).
 - `layers` — works: a layer holds a background or sprites. A layer of backgrounds can be see-through by three amounts only. They are the amounts the graphics chip can mix. The first is half of the layer over half of what is behind it: `transparency:` from 50 to 56, or `shows: 50, shows_behind: 50`. The second is all of the layer added to all of what is behind it: `shows: 100, shows_behind: 100`. The third is a quarter of the layer added to all of what is behind it: `shows: 25, shows_behind: 100`. A layer can also be solid (`transparency: 0`) or not seen at all (`transparency: 100`). The build refuses other amounts. `subtract: true` is refused too. The graphics chip can take a layer away from what is behind it, but it cannot take what is behind away from the layer. An amount the game works out as it runs is refused too. A see-through layer of sprites is refused: this build does not make it yet.
 - `layer` — works: see `layers`.
@@ -243,7 +243,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `text_width` — works: the same as on the Advance.
 - `text_height` — works: the same as on the Advance.
 - `menu` — works: the same as on the Advance.
-- `save_var` — **refused**: this build does not keep a save on a PlayStation's memory card yet. To fix this, take the saves out of the game, or leave `:ps1` out of `consoles:`.
+- `save_var` — **refused**: this build does not keep a save on the memory card yet. To fix this, take the saves out of the game, or leave `:ps1` out of `consoles:`.
 - `save_data` — **refused**: see `save_var`.
 - `save_list` — **refused**: see `save_var`.
 - `part` — works: the same as on the Advance.

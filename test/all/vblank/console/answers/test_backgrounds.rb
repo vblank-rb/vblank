@@ -326,7 +326,8 @@ class TestBackgroundAnswers < Minitest::Test
       # The PlayStation makes no tiles that take turns, so its game without the part keeps them
       # still.
       none = -> { solid_game(from, SOLID_SCREEN, solid: game_console == :ps1, turning: game_console != :ps1) }
-      assert_answer :background, limit: :solid_first_color_turning_tiles, shows: shows,
+      # The PlayStation refuses `tile_pictures` whole, which has its own case.
+      assert_answer :background, limit: :solid_first_color_turning_tiles, beside: :tile_pictures, shows: shows,
                                 frames: 5 + framework_drawing_lag, program: with, without: none,
                                 says: { dos: "on a background that shows its first colour",
                                         ps1: "paints a picture from a list" }

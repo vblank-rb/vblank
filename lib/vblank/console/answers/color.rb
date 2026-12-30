@@ -117,10 +117,10 @@ module VBlank
           pixelate_in: refused("see `pixelate`.", because: :not_made),
           pixelate_out: refused("see `pixelate`.", because: :not_made),
           pixelate_size: works,
-          spotlight: refused("this build does not darken the screen outside a light on a Game Boy Color yet. " \
+          spotlight: refused("this build does not darken the screen outside a light yet. " \
                              "Use `fade` to darken the whole screen.", because: :not_made),
-          iris_in: refused("the iris is the game's light closing, and this build does not make a light on a " \
-                           "Game Boy Color yet. Use `fade_out` and `fade_in`.", because: :not_made),
+          iris_in: refused("the iris is the game's light closing, and this build does not make a light yet. " \
+                           "Use `fade_out` and `fade_in`.", because: :not_made),
           iris_out: refused("see `iris_in`.", because: :not_made),
           iris_shut?: refused("see `iris_in`.", because: :not_made),
           pulse: refused("a Game Boy Color cannot resize a sprite. Draw the sprite's sizes as poses and " \

@@ -212,8 +212,8 @@ module VBlank
         when :held, :pressed then button_question(node, console)
         # A missing button, or a second controller, is asked first: that is the bigger wall.
         when :pulled
-          words = "This line reads how far a button is pulled (`pulled`)"
-          button_question(node, console) || Question.new(:pulled, words, nil)
+          asked = button_question(node, console)
+          asked.can ? Question.new(:pulled, "This line reads how far a button is pulled (`pulled`)", nil) : asked
         when :rumble then Question.new(:rumble, "This line rumbles the controller (`rumble`)", nil)
         when :copy_tiles, :copy_owed_tiles
           words = "This game paints tiles while it runs (`changed`)"

@@ -20,6 +20,34 @@ class TestQuestions < Minitest::Test
       end
     end
     assert_match(/main volume/, "#{printed.string} #{error.message}")
+    assert_equal consoles, consoles_whose_table_says_no { |answers| answers.part_answer(:"sound:", :main_volume).shown == :no }
+  end
+
+  # `saves_keep_everything` changes nothing a player sees, so no case of it can be written
+  # (answer_cases.rb). It checks what the records keep, so it is made wherever a record is: each
+  # console's build is asked here, and its table with it.
+  def test_saves_keep_everything_is_made_wherever_a_record_is
+    refused = VBlank::Console.kits.map(&:name).reject do |console|
+      VBlank.build("KEEP", consoles: [console], console: console, out: StringIO.new, err: StringIO.new) do
+        hearts = 3
+        file = save_data(:file) { keep hearts }
+        saves_keep_everything
+        game_loop do
+          hearts += 1
+          file[0].save if pressed(:a)
+        end
+      end
+    rescue VBlank::BuildError
+      false
+    end
+
+    %i[save_data saves_keep_everything].each do |verb|
+      assert_equal refused, consoles_whose_table_says_no { |answers| answers.answer(verb).refused? }, verb
+    end
+  end
+
+  private def consoles_whose_table_says_no
+    VBlank::Console.kits.select { |kit| yield(kit.answers) }.map(&:name)
   end
 
   # A cell written now is refused by a console whose video memory is written only between frames. A

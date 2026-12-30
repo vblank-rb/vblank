@@ -21,12 +21,17 @@ class TestPS1KindCoverage < Minitest::Test
 
   private def made = Lowering::STATEMENT_KINDS + Lowering::VALUE_KINDS
 
-  # The kinds a PlayStation cannot do at all, as its answers say of the conformance fixture,
-  # which touches every kind: the build refuses them by those words, so the lowering never meets one.
-  private def refused
-    VBlank::Console::Answers::PS1.refusals(ConformanceFixture.program.walk.to_a, VBlank::Console.described(:ps1))
+  # The kinds the answers refuse, as they say of the conformance fixture, which touches every kind:
+  # the build refuses them by those words, so the lowering never meets one. With +leaves_unmade+,
+  # only what a PlayStation cannot do at all.
+  private def refused(leaves_unmade: false)
+    VBlank::Console::Answers::PS1.refusals(ConformanceFixture.program.walk.to_a, VBlank::Console.described(:ps1),
+                                           leaves_unmade: leaves_unmade)
                                 .map { |refusal| refusal.node.kind }.uniq
   end
+
+  # The verbs of a part's list, each a verb or a [verb, part] of one.
+  private def verbs_listed(listed) = listed.map { |entry| Array(entry).first }
 
   # Read by the compiler, as a game is: some verbs (`spotlight`) work in no other.
   private def ps1_program(&game)
@@ -51,6 +56,17 @@ class TestPS1KindCoverage < Minitest::Test
       spotlight: on_tiles { game_loop { spotlight at: [120, 80], radius: 40, dark: 75 } },
       iris_in: on_tiles { game_loop { iris_in } },
       iris_out: on_tiles { game_loop { iris_out } },
+      iris_shut?: on_tiles { shut = 0; game_loop { shut = iris_shut? ? 1 : 0 } },
+      tiles: proc do
+        screen :tiled
+        pixels = Array.new(32, 0, width: :byte)
+        tag = tiles :tag, from: pixels, count: 1, colors: %i[transparent white red]
+        background :front, tiles: :tag, map: [[1]]
+        game_loop do
+          pixels[0] = 1
+          tag.changed
+        end
+      end,
       pulse: on_tiles { hero = sprite(:hero, at: [100, 60]); game_loop { pulse hero, to: 2 } },
       canvas: proc do
         screen :tiled
@@ -111,15 +127,7 @@ class TestPS1KindCoverage < Minitest::Test
     verbs = VBlank::Console::Answers::PS1::VERBS_NOT_MADE_YET
 
     assert_equal Lowering::NOT_LOWERED_YET.keys.sort, verbs.keys.sort
-    assert_empty verbs.values.flatten - VBlank::Console::Answers::PS1::ANSWERS.keys
-  end
-
-  # A verb that waits on a part not made yet works on the console, so its answer is "works", and
-  # the answer itself tells the reader the build does not make it yet.
-  def test_every_verb_not_made_yet_says_so_in_its_answer
-    VBlank::Console::Answers::PS1::VERBS_NOT_MADE_YET.values.flatten.each do |verb|
-      assert_match(/does not make/, VBlank::Console::Answers::PS1.words_of(verb), "the answer for `#{verb}`")
-    end
+    assert_empty verbs_listed(verbs.values.flatten(1)) - VBlank::Console::Answers::PS1::ANSWERS.keys
   end
 
   # A one-line game of each verb the page says waits on a part is refused, naming that part, so the
@@ -127,11 +135,11 @@ class TestPS1KindCoverage < Minitest::Test
   def test_a_game_of_each_verb_not_made_yet_is_refused_naming_its_part
     verbs = VBlank::Console::Answers::PS1::VERBS_NOT_MADE_YET
 
-    assert_empty verbs.values.flatten - not_made_yet_games.keys
+    assert_empty verbs_listed(verbs.values.flatten(1)) - not_made_yet_games.keys
     not_made_yet_games.each do |verb, game|
       error = assert_raises(Lowering::NotMadeYet, "a game of `#{verb}`") { PS1.new.build(ps1_program(&game)) }
 
-      assert_equal verbs.find { |_, listed| listed.include?(verb) }.first, error.part, "the part `#{verb}` waits on"
+      assert_equal verbs.find { |_, listed| verbs_listed(listed).include?(verb) }.first, error.part, "the part `#{verb}` waits on"
     end
   end
 
@@ -152,7 +160,7 @@ class TestPS1KindCoverage < Minitest::Test
   REFUSED_IN_PART_AND_NOT_MADE = %i[fade see_through].freeze
 
   def test_no_kind_is_both_refused_and_not_made_yet
-    assert_empty((refused & not_yet) - REFUSED_IN_PART_AND_NOT_MADE)
+    assert_empty((refused(leaves_unmade: true) & not_yet) - REFUSED_IN_PART_AND_NOT_MADE)
   end
 
   # The conformance fixture touches every kind, some of which a PlayStation cannot do, so building

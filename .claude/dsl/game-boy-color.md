@@ -64,8 +64,8 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `pixelate_in` — **refused**: see `pixelate`.
 - `pixelate_out` — **refused**: see `pixelate`.
 - `pixelate_size` — works: the same as on the Advance.
-- `spotlight` — **refused**: this build does not darken the screen outside a light on a Game Boy Color yet. Use `fade` to darken the whole screen.
-- `iris_in` — **refused**: the iris is the game's light closing, and this build does not make a light on a Game Boy Color yet. Use `fade_out` and `fade_in`.
+- `spotlight` — **refused**: this build does not darken the screen outside a light yet. Use `fade` to darken the whole screen.
+- `iris_in` — **refused**: the iris is the game's light closing, and this build does not make a light yet. Use `fade_out` and `fade_in`.
 - `iris_out` — **refused**: see `iris_in`.
 - `iris_shut?` — **refused**: see `iris_in`.
 - `pulse` — **refused**: a Game Boy Color cannot resize a sprite. Draw the sprite's sizes as poses and `face` them in turn.

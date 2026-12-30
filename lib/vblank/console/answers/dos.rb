@@ -99,9 +99,9 @@ module VBlank
           pixelate_in: works("see `pixelate`."),
           pixelate_out: works("see `pixelate`."),
           pixelate_size: works,
-          spotlight: refused("this build does not make a light on DOS yet. To fix this, use `fade` to darken the " \
+          spotlight: refused("this build does not make a light yet. To fix this, use `fade` to darken the " \
                              "whole screen, or leave `:dos` out of `consoles:`.", because: :not_made),
-          iris_in: refused("the iris is the game's light closing, and this build does not make a light on DOS yet. " \
+          iris_in: refused("the iris is the game's light closing, and this build does not make a light yet. " \
                            "Use `fade_out` and `fade_in`.", because: :not_made),
           iris_out: refused("see `iris_in`.", because: :not_made),
           iris_shut?: refused("see `iris_in`.", because: :not_made),
@@ -153,7 +153,7 @@ module VBlank
                             "`alone:` as on any console, and a background that turns or resizes is drawn by the " \
                             "processor too.", limits: [
             refused_part(:cell_block,
-                         "this build does not make a block of tiles set at once on DOS yet. To fix this, write each cell " \
+                         "this build does not make a block of tiles set at once yet. To fix this, write each cell " \
                          "with `set_tile` or `set_cell`.", because: :not_made),
             refused_part(:changing_background_lists,
                          "this build does not make a background drawn from several lists of colours the game changes yet.", because: :not_made),
@@ -209,13 +209,13 @@ module VBlank
                       "`:start` Enter, `:select` Right Shift, and the arrows are the D-pad. There is no `:x` or `:y`, " \
                       "and no joystick: the build reads the keyboard alone. `player: 2` is refused."),
           pressed: works("see `held`."),
-          pulled: refused("this build does not read how far a button is pulled on DOS yet. To fix this, use `held`.",
+          pulled: refused("this build does not read how far a button is pulled yet. To fix this, use `held`.",
                           because: :not_made),
           max_players: works,
           drawing_for_local_player: works("the player is always 1: a console is played by one person."),
           mark: works,
           players_connected: works("1."),
-          rumble: refused("this build does not make rumble on DOS yet, and a keyboard has no motor. To fix this, " \
+          rumble: refused("this build does not make rumble yet, and a keyboard has no motor. To fix this, " \
                           "leave `rumble` out when `built_for?(:dos)` is true.", because: :not_made),
           computer_keys: works(Answers::COMPUTER_ONLY), computer_gamepad: works(Answers::COMPUTER_ONLY),
           shell_screen: works("the program holds nothing of it. Only a build as a shell shows a first screen."),
@@ -307,8 +307,8 @@ module VBlank
 
             - **works** — the same game, played the same way.
             - **partly** — the verb works, but for the parts listed under it.
-            - **refused** — the build stops before anything is made, naming the hardware a PC lacks and
-              what to use instead.
+            - **refused** — the build stops before anything is made, naming the hardware a PC lacks or the
+              part this build does not make yet, and what to use instead.
 
             The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 

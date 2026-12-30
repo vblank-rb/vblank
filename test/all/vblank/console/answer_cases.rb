@@ -38,6 +38,12 @@ require "test_helper"
 # console where it is refused, with the refusal lifted, stops on it or is heard at its speakers as
 # the game without it.
 #
+# A case whose game is also written with a verb that a console refuses whole, and that has a case
+# of its own, names it with `beside:`. That refusal is lifted for the case, so the case is held to
+# its own part. A build that makes none of that verb can still stop on it once lifted (the
+# PlayStation's makes no tiles that take turns, for one): there `says:` and `stops:` name that
+# stop, and the game `without:` the part leaves the verb out.
+#
 # A case of a part on a console that refuses the whole verb is held to the verb's refusal, and
 # that the refusal is real is for the verb's own case to prove.
 #
@@ -83,7 +89,14 @@ module AnswerCases
   # one for each console by name where their builds say different things. Where the part is
   # refused for a part it needs, they are phrases of that part's refusal. +hears+ holds the case
   # to what is heard, in place of +shows+.
-  private def assert_answer(verb, without:, shows: nil, hears: false, limit: nil, needs: nil, frames: 6, says: nil,
+  private def assert_answer(verb, beside: nil, **case_of, &game)
+    return assert_case(verb, **case_of, &game) unless beside && console_answers.answer(beside).refused?
+
+    VBlank::Console::Answers.lifting_refusals([[beside, nil]]) { assert_case(verb, **case_of, &game) }
+  end
+
+  # #assert_answer's case, with what it is written beside lifted.
+  private def assert_case(verb, without:, shows: nil, hears: false, limit: nil, needs: nil, frames: 6, says: nil,
                             stops: nil, program: nil, &game)
     flunk "give one of `shows:` and `hears:`." unless shows.nil? == hears
     answers = console_answers
@@ -101,8 +114,10 @@ module AnswerCases
     what = "#{what}, which needs #{part_name(refused_verb, refused_part)}," unless [verb, limit] == [refused_verb, refused_part]
     made = case_game(program, game)
     plain = program ? case_game(without, nil) : case_game(nil, without)
+    # A needed verb that this console refuses too is lifted with the case's own.
+    needed_verb = needs
     needs = every_need(answers, verb, limit)
-    lifted = [[verb, limit], *needs]
+    lifted = [[verb, limit], *needs, *([[needed_verb, nil]] if needed_verb)]
     words = shortfall ? ruling.words : answers.words_of(refused_verb)
     says = phrase_of(says, words: (words if ruling.verdict == :refused))
     stops = phrase_of(stops) || says

@@ -21,12 +21,17 @@ class TestDOSKindCoverage < Minitest::Test
 
   private def made = Lowering::STATEMENT_KINDS + Lowering::VALUE_KINDS
 
-  # The kinds DOS cannot do at all, as its answers say of the conformance fixture,
-  # which touches every kind: the build refuses them by those words, so the lowering never meets one.
-  private def refused
-    VBlank::Console::Answers::DOS.refusals(ConformanceFixture.program.walk.to_a, VBlank::Console.described(:dos))
+  # The kinds the answers refuse, as they say of the conformance fixture, which touches every kind:
+  # the build refuses them by those words, so the lowering never meets one. With +leaves_unmade+,
+  # only what DOS cannot do at all.
+  private def refused(leaves_unmade: false)
+    VBlank::Console::Answers::DOS.refusals(ConformanceFixture.program.walk.to_a, VBlank::Console.described(:dos),
+                                           leaves_unmade: leaves_unmade)
                                 .map { |refusal| refusal.node.kind }.uniq
   end
+
+  # The verbs of a part's list, each a verb or a [verb, part] of one.
+  private def verbs_listed(listed) = listed.map { |entry| Array(entry).first }
 
   def test_the_not_yet_list_names_only_kinds_that_exist
     assert_empty not_yet - portable_kinds
@@ -38,7 +43,7 @@ class TestDOSKindCoverage < Minitest::Test
     verbs = VBlank::Console::Answers::DOS::VERBS_NOT_MADE_YET
 
     assert_equal Lowering::NOT_LOWERED_YET.keys.sort, verbs.keys.sort
-    assert_empty verbs.values.flatten - VBlank::Console::Answers::DOS::ANSWERS.keys
+    assert_empty verbs_listed(verbs.values.flatten(1)) - VBlank::Console::Answers::DOS::ANSWERS.keys
   end
 
   # A game of the use of each verb that the page says waits on a part, played on a DOS build.
@@ -70,12 +75,12 @@ class TestDOSKindCoverage < Minitest::Test
   def test_a_game_of_each_verb_not_made_yet_is_refused_naming_its_part
     verbs = VBlank::Console::Answers::DOS::VERBS_NOT_MADE_YET
 
-    assert_empty verbs.values.flatten - not_made_yet_games.keys
+    assert_empty verbs_listed(verbs.values.flatten(1)) - not_made_yet_games.keys
     not_made_yet_games.each do |verb, game|
       program = VBlank.game("DOSGAME", consoles: %i[dos], &game).program(console: :dos)
       error = assert_raises(Lowering::NotMadeYet, "a game of `#{verb}`") { DOS.new.build(program) }
 
-      assert_equal verbs.find { |_, listed| listed.include?(verb) }&.first, error.part, "the part `#{verb}` waits on"
+      assert_equal verbs.find { |_, listed| verbs_listed(listed).include?(verb) }&.first, error.part, "the part `#{verb}` waits on"
     end
   end
 
@@ -113,7 +118,7 @@ class TestDOSKindCoverage < Minitest::Test
   REFUSED_IN_PART_AND_NOT_MADE = %i[fade see_through].freeze
 
   def test_no_kind_is_both_refused_and_not_made_yet
-    assert_empty((refused & not_yet) - REFUSED_IN_PART_AND_NOT_MADE)
+    assert_empty((refused(leaves_unmade: true) & not_yet) - REFUSED_IN_PART_AND_NOT_MADE)
   end
 
   # The conformance fixture touches every kind, some of which DOS cannot do, so building

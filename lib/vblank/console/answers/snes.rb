@@ -113,12 +113,12 @@ module VBlank
           pixelate_in: works("see `pixelate`."),
           pixelate_out: works("see `pixelate`."),
           pixelate_size: works,
-          spotlight: refused("this build does not darken the screen outside a light on a Super Nintendo yet. " \
+          spotlight: refused("this build does not darken the screen outside a light yet. " \
                              "Use `fade` to darken the whole screen. For a light that the game draws itself, " \
                              "use a layer that takes what is behind it away: " \
                              "`layer :light, shows: 100, shows_behind: 100, subtract: true`.", because: :not_made),
-          iris_in: refused("the iris is the game's light closing, and this build does not make a light on a " \
-                           "Super Nintendo yet. Use `fade_out` and `fade_in`.", because: :not_made),
+          iris_in: refused("the iris is the game's light closing, and this build does not make a light yet. " \
+                           "Use `fade_out` and `fade_in`.", because: :not_made),
           iris_out: refused("see `iris_in`.", because: :not_made),
           iris_shut?: refused("see `iris_in`.", because: :not_made),
           pulse: refused("a Super Nintendo cannot resize a sprite. Draw the sprite's sizes as poses and " \
