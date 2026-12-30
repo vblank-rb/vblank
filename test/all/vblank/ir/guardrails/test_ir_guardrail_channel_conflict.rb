@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "build_words"
 
 # The channel-conflict guardrail: warn (never error) when a program plays a
 # two-part song AND beeps. A two-part song's second part needs the same sound
@@ -8,6 +9,7 @@ require "test_helper"
 # know the console has only so many voices. Advisory: the build still produces a ROM.
 class TestChannelConflictGuardrail < Minitest::Test
   include VBlank::IR::Build
+  include BuildWords
 
   Check = VBlank::IR::Guardrails::Checks::ChannelConflict
 
@@ -53,10 +55,10 @@ class TestChannelConflictGuardrail < Minitest::Test
 
   # --- a console whose beep has a voice of its own ---
 
-  # A game with a two-part song and a beep, as it is built for +console+.
-  private def duet_and_beep_on(console)
-    game = VBlank.game("DUET", consoles: [console]) do
-      screen :tiled
+  # A game with a two-part song and a beep.
+  private def duet_and_beep_game(console)
+    VBlank.game("DUET", consoles: [console]) do
+      screen :bitmap
       song :duet do
         tempo 120
         voice { note :C4, :quarter }
@@ -65,12 +67,45 @@ class TestChannelConflictGuardrail < Minitest::Test
       play_song :duet
       game_loop { beep :high if pressed(:a) }
     end
-    game.program(console: console)
   end
+
+  private def duet_and_beep_on(console)
+    duet_and_beep_game(console).program(console: console)
+  end
+
+  private def duet_and_beep_words(console, for_computer:)
+    build_words_for(duet_and_beep_game(console), console: console, for_computer: for_computer)
+  end
+
+  SHARED_VOICE_WARNING = "uses the same sound voice as your beeps."
 
   # On DOS no song part plays on the beep's voice, so the two never interrupt each other.
   def test_a_two_part_song_with_a_beep_is_quiet_on_dos
     assert_empty Check.new.detect(duet_and_beep_on(:dos))
+  end
+
+  # A DOS game built for a computer plays its beep on the voice of the song's second part, as
+  # every computer build does, so the two interrupt each other there.
+  def test_a_computer_build_of_a_dos_game_warns
+    said = duet_and_beep_words(:dos, for_computer: true)
+
+    assert_includes said, "In the computer version of this game, its second part #{SHARED_VOICE_WARNING}"
+    assert_includes said, "The DOS build gives the beep a voice of its own."
+    assert_includes said, "use `built_for_computer?`"
+  end
+
+  def test_the_dos_cartridge_build_does_not_warn
+    refute_includes duet_and_beep_words(:dos, for_computer: false), SHARED_VOICE_WARNING
+  end
+
+  # An Advance cartridge shares the voice too, so neither of its builds speaks of a computer.
+  def test_the_advance_keeps_its_words_on_both_builds
+    [false, true].each do |for_computer|
+      said = duet_and_beep_words(:gba, for_computer: for_computer)
+
+      assert_includes said, "Its second part #{SHARED_VOICE_WARNING} The console has only a few voices."
+      refute_includes said, "computer version"
+    end
   end
 
   def test_the_same_game_warns_on_the_advance

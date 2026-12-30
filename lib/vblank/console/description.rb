@@ -477,10 +477,11 @@ module VBlank
       # setting up changes between the tiled screen and the turning one
       # (Guardrails::Checks::BackgroundAcrossTurningScreen).
       #
-      # +beep_has_own_voice+ marks a console whose build plays `beep` on a voice that no part of a
-      # song uses, so a beep and a song never interrupt each other. Where it is false a beep plays
-      # on the voice of a song's second square part, and the build warns of a game that has both
-      # (Guardrails::Checks::ChannelConflict).
+      # +beep_has_own_voice+ marks a console whose own build plays `beep` on a voice that no part
+      # of a song uses, so a beep and a song never interrupt each other there. Where it is false a
+      # beep plays on the voice of a song's second square part, and the build warns of a game that
+      # has both (Guardrails::Checks::ChannelConflict). A computer's build keeps no voice for beeps
+      # whatever this says, so it warns too (IR::Nodes::Program#described_build).
       def initialize(code_cache_bytes: nil, quick_code_bytes: nil, variable_read_nodes: 1, slot_at_variable_nodes: 1, face_fill_skips_outside_window: false, face_fill_by_row_middles: true,
                      pixel_size: 1, shows_bigger_pixels: false, bigger_pixels_fade_areas: false, bigger_pixels_pixelate: false, bigger_pixels_camera: false, pose_lists: :one, sprites_in_blocks: true,
                      voices_read_sound_memory: false, big_background_tiles: false, shown_rows: nil,

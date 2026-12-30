@@ -2019,7 +2019,8 @@ module VBlank
       #
       # +players+ is [fewest, most]: how many players the game takes on this build
       # (Cartridge::Players), or nil where it gave nothing. +for_computer+ is true for a build that
-      # plays on a computer, whose controllers are not the console's (#described_build).
+      # plays on a computer, whose controllers and sound voices are not the console's
+      # (#described_build).
       #
       # +for_unpacking+ is true for a port's unpacking routine (Builder::DataPacks#unpacking_program):
       # a program that fills a data pack from the player's copy of the original and only ever runs
@@ -2168,12 +2169,16 @@ module VBlank
         # needs. A build carries what a match needs (its seed routine, the runtime that plays one) only then.
         def several_players? = max_players.to_i > 1
 
-        # What the console this program was built for can do, as the build reads it: on a computer
-        # its controllers are as many players as any build reads (IR::Buttons::MOST_PLAYERS), since
-        # a computer has no ports to count; everything else is the console's.
+        # What the console this program was built for can do, as the build reads it. A computer's
+        # build differs in two things. Its controllers are as many players as any build reads
+        # (IR::Buttons::MOST_PLAYERS), since a computer has no ports to count. And its beep plays on
+        # the voice of a song's second square part, whichever console the game is for, since the
+        # computer's sound runtimes have no voice kept for it.
         def described_build
           console = described_console
-          for_computer ? console.with(controllers: IR::Buttons::MOST_PLAYERS) : console
+          return console unless for_computer
+
+          console.with(controllers: IR::Buttons::MOST_PLAYERS, beep_has_own_voice: false)
         end
 
         # The width variable +name+ is kept at, or nil for the whole number.
