@@ -44,6 +44,12 @@ module VBlank
     # hit or a miss, and for each miss how long it built and which part of its key changed since the
     # cartridge was last built, so a run that rebuilt more than a change should have says so.
     #
+    # As it is made and while it answers an ask, the cache reads and looks at its own files, and the
+    # library's, unrecorded (Original::OwnFiles): the game reads none of them. +inputs+ and
+    # +sources+ are the game's files, so they are recorded, as what the game reads while it is built
+    # is. A data pack takes each for an input of its unpacking routine, and is made again when one
+    # changes.
+    #
     # A CartridgeCache holds nothing that changes, so one in a constant can be read from any Ractor.
     class CartridgeCache
       EXPIRE_DAYS = 7
@@ -181,7 +187,7 @@ module VBlank
       def cartridge_path(game, console:, variant: game.variant_for(console), settings: {}, profile: false, label: nil)
         rom = cartridge(game, console: console, variant: variant, settings: settings, profile: profile, label: label)
         path = entry_path(key_for(game, console, variant, settings, profile).first).sub(/\.marshal\z/, Console.described(console).extension)
-        rom.write(path) unless File.file?(path)
+        rom.write(path) unless Original::OwnFiles.unrecorded { File.file?(path) }
         path
       end
 
@@ -235,9 +241,11 @@ module VBlank
       # Every file of the library and the emulators, wherever each was loaded from: an emulator a game
       # loads as a gem of its own is read where that gem is.
       def library_digest
-        roots = [VBlank.root.to_s, *EMULATOR_ROOTS].uniq
-        files = roots.flat_map { |root| FRAMEWORK_GLOBS.flat_map { |glob| Dir.glob(File.join(root, glob)) } }.select { File.file?(it) }.uniq.sort
-        files.each_with_object(Digest::SHA256.new) { |path, digest| digest << File.basename(path) << File.binread(path) }.hexdigest
+        Original::OwnFiles.unrecorded do
+          roots = [VBlank.root.to_s, *EMULATOR_ROOTS].uniq
+          files = roots.flat_map { |root| FRAMEWORK_GLOBS.flat_map { |glob| Dir.glob(File.join(root, glob)) } }.select { File.file?(it) }.uniq.sort
+          files.each_with_object(Digest::SHA256.new) { |path, digest| digest << File.basename(path) << File.binread(path) }.hexdigest
+        end
       end
 
       def entry_path(key) = File.join(@folder, "#{key}.marshal")
@@ -245,17 +253,20 @@ module VBlank
 
       # The cartridge kept for +key+, or the block's, kept, when there is none or the run is fresh.
       def read_or_build(key, label, parts, key_seconds)
-        FileUtils.mkdir_p(@folder)
+        Original::OwnFiles.unrecorded { FileUtils.mkdir_p(@folder) }
         path = entry_path(key)
-        File.open("#{path}.lock", File::RDWR | File::CREAT) do |lock|
+        lock = Cartridge::FileLock.open_unrecorded("#{path}.lock")
+        begin
           lock.flock(File::LOCK_EX)
-          if @fresh || !File.file?(path)
+          if @fresh || !Original::OwnFiles.unrecorded { File.file?(path) }
             build_and_store(path, key, label, parts, key_seconds) { yield }
           else
             File.utime(Time.now, Time.now, path)
             log_hit(label, key, key_seconds)
           end
-          Marshal.load(File.binread(path)) # rubocop:disable Security/MarshalLoad -- written by this class
+          Marshal.load(Original::OwnFiles.unrecorded { File.binread(path) }) # rubocop:disable Security/MarshalLoad -- written by this class
+        ensure
+          lock.close
         end
       end
 
@@ -270,22 +281,22 @@ module VBlank
         File.write(seconds_path(key), build_seconds.to_s)
         write_last_parts(label, parts)
         log_ask(Ask.new(label: label, result: "miss", reason: reason, key_seconds: key_seconds, build_seconds: build_seconds))
-        prune
+        Original::OwnFiles.unrecorded { prune }
       end
 
       # Why a cartridge missed: the parts of its key that differ from the key it was last built under,
       # by any run, or that it was never built.
       def miss_reason(label, parts)
         last = last_parts_path(label)
-        return FIRST_BUILD_REASON unless File.file?(last)
+        before = Original::OwnFiles.unrecorded { JSON.parse(File.read(last)) if File.file?(last) }
+        return FIRST_BUILD_REASON unless before
 
-        before = JSON.parse(File.read(last))
         changed = parts.to_h.select { |name, digest| before[name.to_s] != digest }.keys
         changed.empty? ? FIRST_BUILD_REASON : changed.map { PART_WORDS.fetch(it.to_s) }.join(" and ")
       end
 
       def write_last_parts(label, parts)
-        FileUtils.mkdir_p(File.dirname(last_parts_path(label)))
+        Original::OwnFiles.unrecorded { FileUtils.mkdir_p(File.dirname(last_parts_path(label))) }
         temporary = "#{last_parts_path(label)}.#{Process.pid}.#{::Ractor.current.object_id}"
         File.write(temporary, JSON.generate(parts.to_h))
         File.rename(temporary, last_parts_path(label))
@@ -294,14 +305,14 @@ module VBlank
       def last_parts_path(label) = File.join(@base, "last", "#{Digest::SHA256.hexdigest(label)[0, 32]}.json")
 
       def log_hit(label, key, key_seconds)
-        seconds = File.file?(seconds_path(key)) ? File.read(seconds_path(key)).to_f : 0.0
+        seconds = Original::OwnFiles.unrecorded { File.file?(seconds_path(key)) ? File.read(seconds_path(key)).to_f : 0.0 }
         log_ask(Ask.new(label: label, result: "hit", reason: nil, key_seconds: key_seconds, build_seconds: seconds))
       end
 
       # One ask, appended to this process's and Ractor's log, which #report reads with every other's.
       def log_ask(ask)
         log = File.join(@base, "runs", "#{Process.pid}-#{::Ractor.current.object_id}.jsonl")
-        FileUtils.mkdir_p(File.dirname(log))
+        Original::OwnFiles.unrecorded { FileUtils.mkdir_p(File.dirname(log)) }
         File.open(log, "a") { |file| file.puts(JSON.generate(ask.to_h)) }
       end
 
@@ -337,7 +348,7 @@ module VBlank
 
       # The asks one run log holds, or none when the log is gone.
       def asks_in(log)
-        File.readlines(log).map { Ask.new(**JSON.parse(it, symbolize_names: true)) }
+        Original::OwnFiles.unrecorded { File.readlines(log) }.map { Ask.new(**JSON.parse(it, symbolize_names: true)) }
       rescue Errno::ENOENT
         []
       end

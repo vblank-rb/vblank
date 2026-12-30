@@ -1,15 +1,22 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "running_child"
 require "fileutils"
 require "stringio"
 require "tmpdir"
 require "vblank/testing/cartridge_cache"
+require "vblank/live/build_inputs"
 
 # A game that takes long to build keeps its cartridges in a Testing::CartridgeCache: built once for
 # every test and every later run, and again only when what it is built from changes. The games here
 # are one-pixel games built in the test.
 class TestCartridgeCache < Minitest::Test
+  include RunningChild
+
+  # Far longer than a child takes to build one game. It only catches a child that hangs.
+  SECONDS_TO_BUILD = 120
+
   private def dot_game(color)
     VBlank.game("DOT", consoles: %i[gba]) do
       screen :bitmap
@@ -323,6 +330,151 @@ class TestCartridgeCache < Minitest::Test
     end
   end
 
+  # A cache's folder where a game's is, outside the machine's temporary folder:
+  # Original::RoutineFiles passes over what was read under the temporary folder before an unpacking
+  # routine was built.
+  private def in_a_project_folder
+    build = VBlank.root.join("build").to_s
+    FileUtils.mkdir_p(build)
+    Dir.mktmpdir("cartridge-cache-", build) { |folder| yield folder }
+  end
+
+  # A game that reads +table+, a file of its own, as it is built.
+  private def table_game(table, color)
+    VBlank.game("TABLE", consoles: %i[gba]) do
+      screen :bitmap
+      pixel Integer(File.read(table)), 10, color
+      halt
+    end
+  end
+
+  private def files_under(folder, paths) = paths.select { it.start_with?(File.join(File.expand_path(folder), "")) }
+
+  # What the cache reads for itself is no input to a game's data pack. A miss, a miss over an older
+  # build of the same label and a hit read all it keeps. An input the game names and a file the
+  # game reads as it builds are the game's, and are noted.
+  def test_only_the_game_s_files_are_noted_as_the_cache_reads
+    in_a_project_folder do |folder|
+      table = File.join(folder, "table.txt").tap { File.write(it, "5") }
+      input = File.join(folder, "copy.bin").tap { File.write(it, "first") }
+      kept = File.join(folder, "cache")
+      cache = -> { VBlank::Testing::CartridgeCache.new(kept, inputs: [input]) }
+      assert_equal :miss, ask(cache.call, table_game(table, :red))
+      assert_equal :miss, ask(cache.call, table_game(table, :blue))
+      assert_equal :hit, ask(cache.call, table_game(table, :red))
+      noted = VBlank::Original::FilesRead.read_in_process
+
+      assert_empty files_under(kept, noted)
+      assert_includes noted, File.expand_path(table)
+      assert_includes noted, File.expand_path(input)
+    end
+  end
+
+  # The lock of an expired entry is opened to remove it, and is the cache's own like the rest.
+  def test_the_lock_of_an_expired_entry_is_not_noted_as_the_cache_removes_it
+    in_a_project_folder do |folder|
+      ask(VBlank::Testing::CartridgeCache.new(folder), dot_game(:red))
+      library_folder = Dir.glob(File.join(folder, "*")).find { File.basename(it).match?(/\A\h{16}\z/) }
+      old = %w[old.marshal old.marshal.lock].map { File.join(library_folder, it) }
+      long_ago = Time.now - (30 * 86_400)
+      old.each { File.write(it, "") }
+      File.utime(long_ago, long_ago, *old)
+
+      ask(VBlank::Testing::CartridgeCache.new(folder), dot_game(:blue))
+
+      assert_empty files_under(folder, VBlank::Original::FilesRead.read_in_process)
+    end
+  end
+
+  # A game that registers its levels from a file of its own that defines no method and no constant,
+  # builds its data pack by them, and prints how often the unpacked bytes are in its cartridge.
+  LEVELS_GAME = <<~'CHILD'
+    require "vblank"
+    require "vblank/testing/cartridge_cache"
+    require "digest"
+
+    project = ARGV.fetch(0)
+    Levels = Struct.new(:unpack_walls)
+    REGISTRY = {}
+    load File.join(project, "levels", "one.rb")
+
+    copy = (0...0x210).map { |at| (at * 37 + 11) & 0xFF }.pack("C*")
+    File.binwrite(File.join(project, "made_up.gba"), copy)
+    original = VBlank::Original::Game.new(title: "Made Up", setting: "MADE_UP_ROM",
+                                          env: { "MADE_UP_ROM" => File.join(project, "made_up.gba") },
+                                          settings_file: File.join(project, "made_up.yml"),
+                                          releases: { "Test" => { "sha1" => Digest::SHA1.hexdigest(copy), "size" => copy.bytesize } })
+    levels = REGISTRY.fetch(:one)
+    packs = File.join(project, "packs")
+    game = VBlank.game("LEVELS", consoles: %i[gba]) do
+      screen :bitmap
+      pack = data_pack(from: original, version: "1", cache: packs) do |slots|
+        slots.numbers :heights, count: 8, width: :byte, signed: false
+        slots.numbers :other, count: 8, width: :byte, signed: false
+        slots.fill_from_copy do |read, into|
+          read.copy_bytes at: 0xA0, count: 8, into: into[:heights] if levels.unpack_walls
+          read.copy_bytes at: 0xA0, count: 8, into: into[:other] # copied whatever the levels say
+        end
+      end
+      heights = table(:heights, pack[:heights])
+      pixel heights[1], 10, :red
+      halt
+    end
+    builds = VBlank::Testing::CartridgeCache.new(File.join(project, "builds"), sources: [File.join(project, "levels", "*.rb")])
+    rom = VBlank::Original::PlainUnpacking.turned_off { builds.cartridge(game, console: :gba) }
+    puts "unpacked=#{rom.buffer.b.scan(copy.byteslice(0xA0, 8)).size}"
+  CHILD
+
+  # The cache keys on the game's +sources+, so an edit to one builds again. That build must see the
+  # edit too: its data pack is made again only if the file is recorded as one the routine used.
+  # The game is kept at one path for both builds, as a game's file is, since that path is recorded.
+  def test_an_edit_to_a_source_the_cache_keys_on_reaches_the_game_s_data
+    in_a_project_folder do |folder|
+      level = File.join(folder, "levels", "one.rb")
+      FileUtils.mkdir_p(File.dirname(level))
+      File.write(level, "REGISTRY[:one] = Levels.new(false)\n")
+      game = File.join(folder, "levels_game.rb").tap { File.write(it, LEVELS_GAME) }
+
+      assert_includes ruby_within(SECONDS_TO_BUILD, "load ARGV.shift", game, folder), "unpacked=0"
+      File.write(level, "REGISTRY[:one] = Levels.new(true)\n")
+
+      assert_includes ruby_within(SECONDS_TO_BUILD, "load ARGV.shift", game, folder), "unpacked=1"
+    end
+  end
+
+  # A game with a data pack records the files read in the process as its routine is built, which is
+  # inside the build, while the cache holds its lock. Windows does not let a locked file be read,
+  # not even by the process that locked it.
+  def test_an_unpacking_routine_s_files_can_be_recorded_while_the_cache_builds
+    in_a_project_folder do |folder|
+      recorded = []
+      game = VBlank.game("RECORDED", consoles: %i[gba]) do
+        recorded << VBlank::Original::RoutineFiles.recorded(read: [], blocks: [])
+        screen :bitmap
+        halt
+      end
+
+      VBlank::Testing::CartridgeCache.new(folder).cartridge(game, console: :gba)
+
+      refute_empty recorded
+      assert_empty files_under(folder, recorded.flat_map { it.digests.keys })
+    end
+  end
+
+  def test_the_files_recorded_for_a_data_pack_stay_unchanged_as_a_cartridge_joins_the_cache
+    in_a_project_folder do |folder|
+      ask(VBlank::Testing::CartridgeCache.new(folder), dot_game(:red))
+      ask(VBlank::Testing::CartridgeCache.new(folder), dot_game(:blue))
+      assert_equal :hit, ask(VBlank::Testing::CartridgeCache.new(folder), dot_game(:red))
+      before = VBlank::Original::RoutineFiles.recorded(read: [], blocks: [])
+
+      ask(VBlank::Testing::CartridgeCache.new(folder), dot_game(:green))
+
+      changed = before.digests.reject { |path, digest| VBlank::Original::RoutineFiles.digest_of(path) == digest }
+      assert_empty files_under(folder, changed.keys)
+    end
+  end
+
   # A half-written record of what the last build was made from is a fault of the cache's files and
   # not of the game, so the game is built on the next ask and not refused for ever.
   def test_a_damaged_cache_file_is_not_kept_as_the_games_failed_build
@@ -337,6 +489,35 @@ class TestCartridgeCache < Minitest::Test
       damaged.each { |path| File.delete(path) }
 
       assert_equal :miss, ask(cache, dot_game(:blue), settings: { floors: 1 })
+    end
+  end
+end
+
+# A cache asked while Live::BuildInputs records a build puts none of its own files in the record.
+class TestCartridgeCacheInARecordedBuild < Minitest::Test
+  runs_on_the_main_ractor! # only the main Ractor records a build
+
+  private def dot_game(color)
+    VBlank.game("DOT", consoles: %i[gba]) do
+      screen :bitmap
+      pixel 1, 10, color
+      halt
+    end
+  end
+
+  def test_the_cache_s_own_files_are_no_input_of_a_recorded_build
+    Dir.mktmpdir do |folder|
+      first, second, third = Array.new(3) { VBlank::Testing::CartridgeCache.new(folder) }
+      first.cartridge(dot_game(:red), console: :gba)
+
+      record = VBlank::Live::BuildInputs.recording do
+        second.cartridge(dot_game(:blue), console: :gba) # a miss over an older build of the label
+        third.cartridge(dot_game(:red), console: :gba)   # a hit
+      end
+
+      own = File.join(File.expand_path(folder), "")
+      assert_empty record.paths.keys.select { it.start_with?(own) }
+      assert_empty record.globs.flat_map(&:found).map { File.expand_path(it) }.select { it.start_with?(own) }
     end
   end
 end

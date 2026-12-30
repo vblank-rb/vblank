@@ -8,6 +8,7 @@ require "tmpdir"
 # file alone to ask whether zig is installed (Testing::TestTask#refuse_native_run_without_zig!).
 require_relative "../../../root"    # VBlank.root, read as this file loads
 require_relative "../../../cartridge/file_lock" # The SDL folder's lock, taken the other way
+require_relative "../../../original/own_files" # The SDL folder's record, noted by no record
 require_relative "../computer/error" # Computer::Error, what a missing or wrong zig raises
 require_relative "../computer/cached_build" # How a program just built takes its place
 require_relative "../../../messages/outside_program" # Which zig is needed, and how to get it
@@ -177,7 +178,8 @@ module VBlank
             FileUtils.mkdir_p(sdl_build_cache_dir)
             key = sdl_cache_key
             kept = File.join(sdl_build_cache_dir, "sdl-cache-#{key}-#{target || 'this-computer'}")
-            File.open("#{kept}.lock", File::CREAT | File::RDWR) do |lock|
+            lock = Cartridge::FileLock.open_unrecorded("#{kept}.lock")
+            begin
               lock_sdl_cache_with_record(lock, kept, target, key, mode)
               File.utime(nil, nil, lock.path) # Used now, so it is not removed as unused
               begin
@@ -185,6 +187,8 @@ module VBlank
               ensure
                 clear_if_big(lock, kept, most_bytes) if most_bytes
               end
+            ensure
+              lock.close
             end
           end
 
@@ -237,7 +241,7 @@ module VBlank
             return if folder_bytes(kept) <= most_bytes
             return unless Cartridge::FileLock.unlock_then_lock(lock, File::LOCK_EX | File::LOCK_NB)
 
-            listed = File.readlines(File.join(kept, SDL_CACHE_RECORD), chomp: true)
+            listed = Original::OwnFiles.unrecorded { File.readlines(File.join(kept, SDL_CACHE_RECORD), chomp: true) }
             (cache_entries(kept) - listed).each { |entry| FileUtils.rm_rf(File.join(kept, entry)) }
             remove_unused_sdl_caches(sdl_cache_key)
           end
@@ -273,11 +277,14 @@ module VBlank
               next unless entry.start_with?("sdl-cache-") && !entry.end_with?(".lock") && !entry.start_with?("sdl-cache-#{key}-")
 
               path = File.join(sdl_build_cache_dir, entry)
-              File.open("#{path}.lock", File::CREAT | File::RDWR) do |lock|
+              lock = Cartridge::FileLock.open_unrecorded("#{path}.lock")
+              begin
                 next if File.mtime(lock.path) >= cutoff
                 next unless lock.flock(File::LOCK_EX | File::LOCK_NB)
 
                 FileUtils.rm_rf(path)
+              ensure
+                lock.close
               end
             rescue SystemCallError
               next

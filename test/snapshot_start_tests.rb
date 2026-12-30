@@ -57,6 +57,17 @@ module SnapshotStartTests
   # What a person reads of a result: where each drift began, what differed, and the moments.
   private def outcome(result) = [result.drifts.map { |drift| [drift.frame, drift.moment, drift.differed] }, result.moments]
 
+  # What the cache reads for itself is no input to a game's data pack, and its lock is one Windows
+  # does not let a process read while another holds it.
+  def test_the_files_a_snapshot_cache_reads_for_itself_are_not_noted_as_read
+    with_snapshots do |snapshots, folder|
+      2.times { tape.compare(walker, walker(late: true), starting_after: START_AFTER, snapshots: snapshots) }
+
+      noted = VBlank::Original::FilesRead.read_in_process
+      assert_empty noted.select { it.start_with?(File.join(File.expand_path(folder), "")) }
+    end
+  end
+
   # A snapshot no run has read for longer than the cache keeps one is removed, its lock with it, as
   # a later one is written.
   def test_an_expired_snapshot_is_removed_with_its_lock

@@ -4,6 +4,7 @@ require "digest"
 require "fileutils"
 require "json"
 require "minitest"
+require_relative "../original/own_files" # Loads alone: a Rakefile loads this file without the library
 require_relative "lowering"
 
 module VBlank
@@ -134,7 +135,11 @@ module VBlank
           lines_of(path).filter_map { |line| line.split("\t", 2).last if line.start_with?("passed ") }.to_set
         end
 
-        def lines_of(path) = File.file?(path) ? File.readlines(path, chomp: true) : []
+        # A run's record is VBlank's own file: it changes as tests pass, so a data pack must not
+        # take it for an input of its unpacking routine.
+        def lines_of(path)
+          Original::OwnFiles.unrecorded { File.file?(path) ? File.readlines(path, chomp: true) : [] }
+        end
 
         def test_line(result)
           file = File.expand_path(result.source_location.first).delete_prefix("#{Dir.pwd}/")

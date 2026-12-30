@@ -120,25 +120,28 @@ module VBlank
       def started_after(presses, cartridge, save: nil, hearing: nil, lead_in: nil, &open)
         fingerprint = lead_in&.snapshot_fingerprint
         path = File.join(@folder, "#{key_for(presses, cartridge, save, hearing, fingerprint)}#{EXTENSION}")
-        FileUtils.mkdir_p(@folder)
-        File.open("#{path}#{LOCK}", File::RDWR | File::CREAT) do |lock|
+        Original::OwnFiles.unrecorded { FileUtils.mkdir_p(@folder) }
+        lock = Cartridge::FileLock.open_unrecorded("#{path}#{LOCK}")
+        begin
           lock.flock(File::LOCK_EX)
           kept = loaded_from(path, lead_in, &open) unless @fresh
           kept || played_and_stored(path, presses, lead_in, &open)
+        ensure
+          lock.close
         end
       end
 
       # The console with the snapshot at +path+ put back, or nil where there is none or it would not
       # load. A console that refused it is shut, since what it holds is part one state and part another.
       def loaded_from(path, lead_in)
-        return nil unless File.file?(path)
+        return nil unless Original::OwnFiles.unrecorded { File.file?(path) }
 
         keys = lead_in ? lead_in_keys_kept(path) : []
         return nil unless keys
 
         game = yield
         begin
-          game.load_state(path)
+          Original::OwnFiles.unrecorded { game.load_state(path) } # some emulators read it from Ruby
           pass_count_put_back?(game, path) or return close_and_answer_nil(game)
           File.utime(Time.now, Time.now, path)
           [game, keys]
@@ -157,9 +160,9 @@ module VBlank
         return true unless game.counts_passes_by_watching?
 
         counted = "#{path}#{PASSES}"
-        return false unless File.file?(counted)
+        written = Original::OwnFiles.unrecorded { File.read(counted).strip if File.file?(counted) }
+        return false unless written
 
-        written = File.read(counted).strip
         game.put_passes_back(written.empty? ? nil : Integer(written))
         true
       end
@@ -178,7 +181,7 @@ module VBlank
         keep_passes(game, path)
         keep_lead_in_keys(keys, path) if lead_in
         File.rename(temporary, path)
-        prune
+        Original::OwnFiles.unrecorded { prune }
         [game, keys]
       end
 
@@ -186,7 +189,7 @@ module VBlank
       # nil where the snapshot has none (it is played to again).
       def lead_in_keys_kept(path)
         kept = "#{path}#{LEAD_IN}"
-        File.file?(kept) ? JSON.parse(File.read(kept)) : nil
+        Original::OwnFiles.unrecorded { File.file?(kept) ? JSON.parse(File.read(kept)) : nil }
       end
 
       def keep_lead_in_keys(keys, path)

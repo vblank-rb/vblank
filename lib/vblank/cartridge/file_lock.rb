@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "../original/own_files" # A lock is opened as one of VBlank's own files
+
 module VBlank
   module Cartridge
     # What is done with a lock file: changing the lock a process holds on it, shared to exclusive
@@ -19,6 +21,14 @@ module VBlank
         file.flock(mode)
       end
 
+      # The lock file at +path+, opened to be locked, and made unless +flags+ say otherwise. It is
+      # opened as one of VBlank's own files (Original::OwnFiles): a data pack would take it for an
+      # input of its unpacking routine, and Windows lets nobody read a file while another holds it
+      # locked.
+      def self.open_unrecorded(path, flags = File::RDWR | File::CREAT)
+        Original::OwnFiles.unrecorded { File.open(path, flags) }
+      end
+
       # Deletes the lock file at +path+ unless its lock is held, so nobody waiting on it does the
       # locked work a second time. One gone already is passed over. One that cannot be opened or
       # deleted for want of permission is left too, on every system, and nothing is raised: it is
@@ -27,18 +37,19 @@ module VBlank
       # Windows deletes no file that is open, as the one locked here is. There it is closed
       # first, and the delete is then refused only while somebody else has the file open.
       def self.delete_unheld(path)
-        File.open(path, File::RDWR) do |lock|
-          next unless lock.flock(File::LOCK_EX | File::LOCK_NB)
+        lock = open_unrecorded(path, File::RDWR)
+        return unless lock.flock(File::LOCK_EX | File::LOCK_NB)
 
-          begin
-            File.delete(path)
-          rescue Errno::EACCES
-            lock.close
-            File.delete(path)
-          end
+        begin
+          File.delete(path)
+        rescue Errno::EACCES
+          lock.close
+          File.delete(path)
         end
       rescue Errno::ENOENT, Errno::EACCES
         nil
+      ensure
+        lock&.close
       end
     end
   end

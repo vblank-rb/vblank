@@ -72,6 +72,23 @@ class TestNativeSdlCacheLock < Minitest::Test
     end
   end
 
+  # A lock file is no input to a game's data pack, and Windows does not let a process read one
+  # that another holds. The older folder makes the build open a lock that is not its own too.
+  def test_the_sdl_cache_s_files_are_not_noted_as_read
+    Dir.mktmpdir do |folder|
+      FileUtils.mkdir_p(File.join(folder, "sdl-cache-older-this-computer"))
+
+      printed = build(<<~RUBY, folder)
+        require "vblank"
+        ZIG.with_sdl_cache(nil, most_bytes: 0) { nil }
+        noted = VBlank::Original::FilesRead.read_in_process
+        puts noted.select { |path| path.start_with?(File.expand_path(ENV.fetch("VBLANK_CACHE_NATIVE_PATH"))) }
+      RUBY
+
+      assert_equal "", printed
+    end
+  end
+
   # A second build's handle on the lock is what another process holds, so one process shows it.
   def test_nothing_is_cleared_while_another_build_is_in_the_folder
     Dir.mktmpdir do |folder|

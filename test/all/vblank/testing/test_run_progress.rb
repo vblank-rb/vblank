@@ -43,6 +43,16 @@ class TestRunProgress < Minitest::Test
 
   private def still_to_play(progress) = PLAYS.reject { |lowering, console| progress.left_in(lowering, console).nil? }
 
+  # A run's record changes as tests pass, so it is no input to a game's data pack.
+  def test_reading_a_run_s_record_is_not_noted_as_a_file_read
+    Dir.mktmpdir do |folder|
+      record = File.join(folder, "gba-gba.tests").tap { File.write(it, "passed\tTestA#test_one\n") }
+
+      assert_equal 1, Progress.lines_of(record).size
+      refute_includes VBlank::Original::FilesRead.read_in_process, File.expand_path(record)
+    end
+  end
+
   def test_nothing_changed_keeps_every_run
     in_project do |root|
       assert_empty finished_project(root).apply_changes
