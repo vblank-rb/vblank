@@ -1828,7 +1828,16 @@ module VBlank
             @emitter.write_reg16(REG_BG2PD, FIXED_ONE)
             @primitives.store_word_immediate(0, REG_BG2X)
             @primitives.store_word_immediate(0, REG_BG2Y)
+            note_upright_matrix if @layout.screen.scrolls_turning_layer?
             forget_told_turns
+          end
+
+          # A scroll of the turning layer is worked out through the matrix the display has
+          # (#emit_turned_scroll), read from the copy kept of it, so the copy goes upright with it.
+          def note_upright_matrix
+            { BG_AFFINE_PA => FIXED_ONE, BG_AFFINE_PB => 0, BG_AFFINE_PC => 0, BG_AFFINE_PD => FIXED_ONE }.each do |part, value|
+              @primitives.store_word_immediate(value, @primitives.var_addr(part))
+            end
           end
 
           # The display has just been put back upright, so whatever turn and size it was last
@@ -1880,6 +1889,10 @@ module VBlank
           BG_AFFINE_PD = :_bg_affine_pd
           BG_AFFINE_SCALE_RECIP = :_bg_affine_scale_recip
 
+          # ...and where the point of the map under the pivot waits, one axis at a time, while the
+          # rest of the reference point is worked out for a layer that is scrolled.
+          BG_AFFINE_PLACE = :_bg_affine_place
+
           # Where the picture turns around is the program's to name and rides on the
           # statement that turns it (see IR::Nodes::AffineBackground); the middle of the
           # screen is only what it holds when nothing set otherwise.
@@ -1904,7 +1917,17 @@ module VBlank
             # Builder#affine_write_if_changed). So reaching this is already the answer
             # to both questions, and what is left is the write.
             emit_bg_affine_matrix(node)
+            return if own_scroll_follows?(node) # which writes the reference point, once for both
+
             emit_bg_affine_reference_point(node.around_x, node.around_y, node.map_x, node.map_y)
+          end
+
+          # Whether the statement after +turn+ scrolls the same background, as the builder writes a
+          # background that does both (Builder#turn_writes).
+          def own_scroll_follows?(turn)
+            lines = turn.parent&.children or return false
+            after = lines[lines.index { |line| line.equal?(turn) } + 1]
+            after&.kind == :scroll_background && after.name == turn.name
           end
 
           # The same numbers a turning hardware sprite reads (see
@@ -1988,36 +2011,60 @@ module VBlank
           # (Nodes::AffineBackground). It is the "pivot's texture position" above, a number
           # written in the cartridge either way, so naming one costs no instruction.
           def emit_bg_affine_reference_point(px, py, map_x, map_y)
-            @primitives.load_var(2, BG_AFFINE_PA)
-            @emitter.emit_number(3, px)
-            @emitter.emit(ASM.mul(4, 2, 3))                       # r4 = PA * px
-            @primitives.load_var(2, BG_AFFINE_PB)
-            @emitter.emit_number(3, py)
-            @emitter.emit(ASM.mul(5, 2, 3))                       # r5 = PB * py
-            @emitter.emit(ASM.add_reg(4, 4, 5))                   # r4 = PA*px + PB*py
-            @emitter.emit_number(ACC, map_x * Affine::ONE_TH)
-            @emitter.emit(ASM.sub_reg(ACC, ACC, 4))
-            @primitives.store_word_acc(REG_BG2X)
+            emit_reference_axis(REG_BG2X, BG_AFFINE_PA, BG_AFFINE_PB, px, py) do
+              @emitter.emit_number(ACC, map_x * Affine::ONE_TH)
+            end
+            emit_reference_axis(REG_BG2Y, BG_AFFINE_PC, BG_AFFINE_PD, px, py) do
+              @emitter.emit_number(ACC, map_y * Affine::ONE_TH)
+            end
+          end
 
-            @primitives.load_var(2, BG_AFFINE_PC)
+          # One axis of the reference point, into +register+: +across+ and +down+ name the two
+          # numbers of the matrix that step along it, and the block leaves the pivot's texture
+          # position in ACC, in ONE_TH-ths, touching no other register but TMP and ADDR.
+          def emit_reference_axis(register, across, down, px, py)
+            @primitives.load_var(2, across)
             @emitter.emit_number(3, px)
-            @emitter.emit(ASM.mul(4, 2, 3))                       # r4 = PC * px
-            @primitives.load_var(2, BG_AFFINE_PD)
+            @emitter.emit(ASM.mul(4, 2, 3))                       # r4 = across * px
+            @primitives.load_var(2, down)
             @emitter.emit_number(3, py)
-            @emitter.emit(ASM.mul(5, 2, 3))                       # r5 = PD * py
-            @emitter.emit(ASM.add_reg(4, 4, 5))                   # r4 = PC*px + PD*py
-            @emitter.emit_number(ACC, map_y * Affine::ONE_TH)
+            @emitter.emit(ASM.mul(5, 2, 3))                       # r5 = down * py
+            @emitter.emit(ASM.add_reg(4, 4, 5))                   # r4 = across*px + down*py
+            yield
             @emitter.emit(ASM.sub_reg(ACC, ACC, 4))
-            @primitives.store_word_acc(REG_BG2Y)
+            @primitives.store_word_acc(register)
+          end
+
+          # Scroll the layer that turns (Reference#paint_affine_background_window). The display
+          # ignores a turning layer's scroll registers and draws it from its reference point
+          # (GBATEK, "LCD I/O BG Rotation/Scaling": BG2X and BG2Y), so the scroll goes into that:
+          # the pivot's texture position is the pivot plus the scroll. The matrix is the one the
+          # turn just wrote, or the upright one a layer goes up with.
+          #
+          # The register keeps 28 bits, 8 of them the fraction, so a scroll of any size comes round
+          # there as it does on the map, whose sides are powers of two.
+          def emit_turned_scroll(node)
+            px, py = @layout.screen.pivot_of(node.name)
+            [[node.x, px, REG_BG2X, BG_AFFINE_PA, BG_AFFINE_PB],
+             [node.y, py, REG_BG2Y, BG_AFFINE_PC, BG_AFFINE_PD]].each do |scroll, pivot, register, across, down|
+              @lowering.value(scroll)
+              @emitter.emit_number(TMP, pivot)
+              @emitter.emit(ASM.add_reg(ACC, ACC, TMP))
+              @emitter.emit(ASM.lsl_imm(ACC, ACC, 8)) # in ONE_TH-ths
+              @primitives.store_var(ACC, BG_AFFINE_PLACE)
+              emit_reference_axis(register, across, down, px, py) { @primitives.load_var(ACC, BG_AFFINE_PLACE) }
+            end
           end
 
           # Scroll one layer: write the window's top-left offset into that layer's scroll
           # registers. The tile hardware does the rest — it draws the layer starting at
           # that offset and wraps the map around, so a moving offset scrolls the whole
           # layer for free (no redrawing). Two layers scrolled at different speeds give
-          # parallax. The offset is evaluated at run time from the game's scroll variables.
+          # parallax. The offset is evaluated at run time from the game's scroll variables. The
+          # layer that turns has no such registers (#emit_turned_scroll).
           def emit_scroll_background(node)
             return emit_bar_view_along_map(node) if status_bar?(node.name)
+            return emit_turned_scroll(node) if @layout.screen.backgrounds[node.name]&.affine
 
             # In tile mode this names a real layer; outside it (a bitmap-mode program that
             # still declares a background) there's no tiled layer, so fall back to BG0 —

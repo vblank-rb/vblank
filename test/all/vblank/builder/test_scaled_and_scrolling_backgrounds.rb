@@ -37,27 +37,6 @@ end
 class TestScaledAndScrollingBackgrounds < Minitest::Test
   include ScaledAndScrollingBackgroundsGames
 
-  # A layer that turns has no scroll of its own, and a program can say the two in either
-  # order. Scrolling first and turning second is the order that would otherwise pass the
-  # build and quietly stop the scroll working.
-  def test_scrolling_a_background_and_then_resizing_it_is_a_friendly_error
-    b = Builder.new
-    square = marked_map(32, 32, {})
-    err = assert_raises(ArgumentError) do
-      b.instance_eval do
-        screen :tiled
-        image(:i_blue, "#" => :blue) { "########\n" * 8 }
-        tiles :t, "#" => :i_blue
-        bg = background :both, tiles: :t, map: square
-        bg.scroll_by 1, 0
-        bg.scale(2.0)
-        game_loop { wait_vblank }
-      end
-    end
-    assert_match(/scrolls background :both/, err.message, "it names the background that says both")
-    assert_match(/stop moving :both that way/, err.message, "...and a way out that is not the call that raised")
-  end
-
   # The count is smaller on this arrangement, and that is the thing a program can get
   # wrong. Two scrolling layers plus one that resizes is what the console holds; a third
   # scrolling layer beside a resizing one fits no arrangement at all, so it is a friendly
@@ -115,8 +94,8 @@ class TestScaledAndScrollingBackgrounds < Minitest::Test
     assemble_rom(b.program, name: "TURNTITL") # it builds; before it counted the four together
   end
 
-  # Bending a background's rows gives each row its own sideways scroll, so it is a scroll
-  # and a layer that turns has none. Worth its own test because it is the shape that was
+  # Bending a background's rows gives each row its own sideways scroll, and a layer that turns
+  # has one place for its whole picture. Worth its own test because it is the shape that was
   # silently accepted and did nothing.
   def test_bending_the_rows_of_a_resizing_background_is_a_friendly_error
     b = Builder.new
@@ -131,7 +110,25 @@ class TestScaledAndScrollingBackgrounds < Minitest::Test
         bg.scroll_each_row { |row| row }
       end
     end
-    assert_match(/no scroll to bend/, err.message)
+    assert_match(/rows cannot each have a place/, err.message)
+    assert_match(/take away the lines that turn and resize :spin/, err.message)
+  end
+
+  # On the turning screen every background is of the kind that turns, so the way out is a
+  # background on a tiled screen that nothing turns. The tiled screen alone would not help.
+  def test_bending_the_rows_of_a_background_of_the_turning_screen_says_what_bends
+    b = Builder.new
+    b.instance_eval { screen :rotozoom }
+    solid_tile(b, :i_blue, :blue)
+    square = marked_map(32, 32, {})
+    err = assert_raises(ArgumentError) do
+      b.instance_eval do
+        tiles :t, "#" => :i_blue
+        bg = background :spin, tiles: :t, map: square
+        bg.scroll_each_row { |row| row }
+      end
+    end
+    assert_match(/background of a `screen :tiled` that the program does not turn/, err.message)
   end
 
   # ...and the other way round, which a program is just as likely to write.

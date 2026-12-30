@@ -3,9 +3,9 @@
 
 # Rotozoom background — turn and resize a whole tiled layer with the D-pad.
 #
-# A plain `screen :tiled` background can only slide (`scroll_by`/`scroll_to`). This is
-# the console's OTHER pair of background layers (BG2/BG3), which can turn and resize
-# the whole picture as one piece instead — a title screen that zooms in, a race track
+# A `screen :tiled` background that only slides (`scroll_by`/`scroll_to`) is one kind of
+# layer. This is the console's OTHER pair of background layers (BG2/BG3), which can turn
+# and resize the whole picture as one piece — a title screen that zooms in, a race track
 # that spins and pulls away as you turn. (If you've played that era of games, this is
 # the classic "Mode 7" trick.) Build it with `screen :rotozoom` instead of
 # `screen :tiled`, then call `rotate!`/`scale` on the background handle exactly the way
@@ -18,8 +18,8 @@
 #
 # `screen :rotozoom` is its own screen mode — not a flag on `screen :tiled` — because
 # the console gives rotate/scale hardware to a different pair of layers than the four
-# `screen :tiled` scrolls on, and a plain scroll on this layer is a friendly error (see
-# Background#scroll_by) telling you to `rotate!`/`scale` here instead.
+# `screen :tiled` scrolls on. A background here scrolls too: `scroll_by` moves the map
+# under the point it turns about (see Background#scroll_by).
 #
 # Run it to build examples/build/rotozoom_bg.gba:
 #   ruby examples/rotozoom_bg.rb

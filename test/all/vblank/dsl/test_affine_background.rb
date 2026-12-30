@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "differential"
 
 # The maps these tests draw, shared with the Advance cartridge's own tests of a turning background
 # (test/lowering/gba/vblank/dsl/test_affine_background_cartridge.rb).
@@ -13,16 +14,189 @@ module AffineBackgroundGames
       marks.each { |(col, row), ch| rows[row][col] = ch }
     end.map(&:join)
   end
+
+  COLORS = %i[red green blue yellow cyan magenta white orange].freeze
+
+  # 32x32 cells of eight colors, stepping on by one after every row and every eight columns, so a
+  # map a few pixels out of place is another picture.
+  PATCHWORK = Array.new(32) { |row| Array.new(32) { |col| ((col + (col / 8) + (row * 3) + (row / 8)) % 8).to_s }.join }.freeze
+
+  # A game of the patchwork on a background declared under `screen screen_kind`, whose pass is the
+  # block, handed the background and how many passes have gone. +placed+ is what the background is
+  # told of where it turns (`turns_around`), or nil.
+  private def patchwork_game(screen_kind = :tiled, placed: nil, &pass)
+    patchwork_program do
+      screen screen_kind
+      COLORS.each_with_index { |color, i| image(:"patch_#{i}", "#" => color) { "########\n" * 8 } }
+      tiles :patches, COLORS.each_index.to_h { |i| [i.to_s, :"patch_#{i}"] }
+      board = background :board, tiles: :patches, map: PATCHWORK
+      board.turns_around(*placed[:around], map_point: placed[:map_point]) if placed
+      tick = 0
+      game_loop do
+        tick += 1
+        pass.call(board, tick)
+      end
+    end
+  end
+
+  # The program of a game's lines, built for the console the run plays as.
+  private def patchwork_program(&)
+    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: VBlank::Testing.console))
+    builder.instance_eval(&)
+    builder.finalize_program
+    builder.program
+  end
 end
 
 # Affine backgrounds: `screen :rotozoom` gives a background handle `rotate`/`scale`,
 # the same names and units a hardware sprite's `face_angle`/`scale` already use,
 # applied to a whole tiled layer instead of one picture. What a turned or resized picture
 # looks like on the Advance's cartridge is in
-# test/lowering/gba/vblank/dsl/test_affine_background_cartridge.rb; here are the friendly
-# errors for a turn a game cannot have.
+# test/lowering/gba/vblank/dsl/test_affine_background_cartridge.rb; here are a turned background
+# that scrolls, on every build, and the friendly errors for a turn a game cannot have.
 class TestAffineBackground < Minitest::Test
   include AffineBackgroundGames
+  include Differential
+
+  # --- a background that turns or resizes scrolls too ---
+
+  # Every pixel, at frames far enough apart that a map a pass behind is another picture. A
+  # console that cannot turn a background refuses each game for the turn, never for the scroll.
+  def test_a_turned_background_scrolls_steadily
+    assert_turned_picture_agrees(patchwork_game { |board, _| board.rotate!(30); board.scroll_by(2, 0) })
+  end
+
+  def test_a_background_scrolls_as_its_angle_and_its_size_change
+    program = patchwork_game do |board, _|
+      board.rotate!(board.angle + 7)
+      board.scale = board.scale.approach(2.0, 0.125)
+      board.scroll_by 3, 1
+    end
+
+    assert_turned_picture_agrees(program)
+  end
+
+  def test_a_turned_background_scrolls_back_past_its_corner
+    assert_turned_picture_agrees(patchwork_game { |board, _| board.rotate!(200); board.scroll_by(-3, -2) })
+  end
+
+  # 256 pixels a side, gone round in five passes one way and the other.
+  def test_a_resized_background_scrolls_past_the_edge_of_its_map
+    assert_turned_picture_agrees(patchwork_game { |board, _| board.scale(1.5); board.scroll_by(61, -53) })
+  end
+
+  def test_a_turned_background_scrolls_to_a_place_worked_out
+    assert_turned_picture_agrees(patchwork_game { |board, tick| board.rotate!(45); board.scroll_to(tick * 5, 300 - tick) })
+  end
+
+  # The other order: the background is one that scrolls until its next line turns it.
+  def test_a_background_scrolled_on_the_line_before_it_is_turned_does_both
+    assert_turned_picture_agrees(patchwork_game { |board, _| board.scroll_by(2, 1); board.rotate!(30) })
+  end
+
+  # A picture that has moved and stopped shows where it stopped.
+  def test_a_turned_background_scrolls_and_stops
+    program = patchwork_game { |board, tick| board.rotate!(30); board.scroll_by(4, 3) if tick < 5 }
+
+    assert_turned_picture_agrees(program, frames: [3, 6, 12])
+  end
+
+  # `map_point:` says where the map lies before anything moves it, and the scroll goes on from
+  # there.
+  def test_a_background_placed_by_a_point_of_its_map_scrolls_from_there
+    program = patchwork_game(placed: { around: [60, 40], map_point: [128, 100] }) do |board, _|
+      board.scale(1.5)
+      board.rotate!(board.angle + 5)
+      board.scroll_by 1, 2
+    end
+
+    assert_turned_picture_agrees(program)
+  end
+
+  # A `screen :rotozoom` background is of the kind that turns before anything turns it.
+  def test_a_background_of_the_turning_screen_scrolls_before_it_is_turned
+    assert_turned_picture_agrees(patchwork_game(:rotozoom) { |board, _| board.scroll_by(3, 2) })
+  end
+
+  # A game with no loop has no gap between frames to write either in, so each is written where the
+  # game says it, and the last picture has both.
+  def test_a_turning_background_scrolls_in_a_game_with_no_loop
+    [->(board) { board.rotate!(30); board.scroll_by 9, 4 }, ->(board) { board.scroll_by 9, 4; board.rotate!(30) }].each do |lines|
+      program = patchwork_program do
+        screen :tiled
+        COLORS.each_with_index { |color, i| image(:"patch_#{i}", "#" => color) { "########\n" * 8 } }
+        tiles :patches, COLORS.each_index.to_h { |i| [i.to_s, :"patch_#{i}"] }
+        board = background(:board, tiles: :patches, map: PATCHWORK).turns_around(60, 40, map_point: [128, 100])
+        lines.call(board)
+        halt
+      end
+
+      assert_turned_picture_agrees(program, frames: [4])
+    end
+  end
+
+  # What moves, and which way, said of one mark. Turned a quarter clockwise about (120, 80), the
+  # screen point 80 pixels right of there shows the map 80 pixels above it: column 15 of row 0. The
+  # numbers are pixels of the map, so 40 across shows column 20 of that row there instead.
+  def test_a_scroll_moves_a_turned_picture_along_its_own_map
+    played = turned_picture_of(marks_turned_a_quarter { |board| board.scroll_to 40, 0 }) or return
+
+    assert_equal Color.resolve(:red), played.pixel(200, 80)
+  end
+
+  # Placed with the map's (128, 128) at the screen's (60, 40), the view's corner upright is at the
+  # map's (68, 88). A scroll of nothing leaves it, and a scroll to that corner is where it is.
+  def test_a_scroll_counts_from_where_a_point_of_the_map_was_put
+    [->(board) { board.scroll_by 0, 0 }, ->(board) { board.scroll_to 68, 88 }].each do |scroll|
+      map = marked_map({ [16, 16] => "$" })
+      program = marked_program(map) do |board|
+        scroll.call(board.turns_around(60, 40, map_point: [128, 128]).scale(2.0))
+      end
+      played = turned_picture_of(program) or return
+
+      assert_equal Color.resolve(:red), played.pixel(60, 40)
+      refute_equal Color.resolve(:red), played.pixel(59, 40)
+    end
+  end
+
+  private def marks_turned_a_quarter(&)
+    marked_program(marked_map({ [15, 0] => "#", [20, 0] => "$" })) do |board|
+      board.turns_around(120, 80).rotate!(90)
+      yield board
+    end
+  end
+
+  private def marked_program(map)
+    patchwork_program do
+      screen :tiled
+      image(:white, "#" => :white) { "########\n" * 8 }
+      image(:red, "#" => :red) { "########\n" * 8 }
+      tiles :t, "#" => :white, "$" => :red
+      yield background(:board, tiles: :t, map: map)
+      game_loop {}
+    end
+  end
+
+  private def console_turns_backgrounds? = VBlank::Console.for(VBlank::Testing.console).description.turns_backgrounds?
+
+  # The screen after a few frames of +program+, or nil where the console refuses it for turning.
+  private def turned_picture_of(program)
+    return game_player.run(program, frames: 4).screen if console_turns_backgrounds?
+
+    assert_refused_for_turning(program)
+    nil
+  end
+
+  private def assert_turned_picture_agrees(program, frames: [3, 6, 9])
+    return assert_refused_for_turning(program) unless console_turns_backgrounds?
+
+    assert_backends_agree(program, frames: frames)
+  end
+
+  private def assert_refused_for_turning(program)
+    err = assert_raises(VBlank::IR::Guardrails::ValidationError) { game_player.run(program, frames: 4) }
+    assert_match(/turns or resizes a background/, err.message)
+  end
 
   # The point is settled while the program is written. A pivot the game worked out as it
   # ran would be its own effect — a picture that turns around something that moves — and
@@ -60,19 +234,5 @@ class TestAffineBackground < Minitest::Test
     # the one that cannot turn a background at all, because it has none to turn.
     assert_match(/has no background layer/, err.message)
     assert_match(/screen :bitmap/, err.message, "it names the screen the program is actually on")
-  end
-
-  def test_scrolling_an_affine_background_is_a_friendly_error
-    map = marked_map({})
-    err = assert_raises(ArgumentError) do
-      Builder.new.instance_eval do
-        screen :rotozoom
-        image :white, "#" => :white do "########\n" * 8 end
-        tiles :t, "#" => :white
-        board = background :board, tiles: :t, map: map
-        board.scroll_by(1, 0)
-      end
-    end
-    assert_match(/rotate|scale/, err.message)
   end
 end

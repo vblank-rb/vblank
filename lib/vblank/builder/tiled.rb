@@ -72,8 +72,8 @@ module VBlank
       # and then — on the handle, in another file, inside a scene — it is scrolled, turned,
       # handed a different map, or has its rows bent. Each of those needs a write put in
       # the gap between frames at the end of the build, and several of them are refused
-      # against each other: a layer that turns has no scroll of its own, so scrolling one
-      # and then turning it is a friendly error either way round.
+      # against each other: a layer that turns takes one place for its whole picture, so bending the
+      # rows of one is a friendly error, whichever is written first.
       #
       # One record per background, rather than one collection per fact, because the facts
       # are read together. "Can this background turn?" is three of them at once, and every
@@ -105,6 +105,10 @@ module VBlank
         # background is from the line that declares it and before anything turns it.
         # That one is Builder#background_turns?, off the node's own flag.
         def turns_each_frame? = !angle.nil?
+
+        # Is it moved over its map as well as turned? Its turn and its scroll are then written
+        # together (Builder#affine_write_if_changed).
+        def scrolls_as_it_turns? = turns_each_frame? && scrolls?
       end
 
       # Defines a tile set: the tile pictures a background is drawn from.
@@ -814,7 +818,7 @@ module VBlank
         refuse_changed_name_in_two_scenes!(name, "turns or resizes") if background.scene_gates.length > 1
         refuse_turning_without_tile_screen!(name)
         refuse_streaming_turning_background!(name) if background.node.streams?
-        refuse_turning_scrolled_background!(name)
+        refuse_turning_bent_background!(name)
         refuse_turning_recolored_background!(name)
 
         background.node.affine = true
@@ -841,6 +845,7 @@ module VBlank
       # surface.
       # Hook behind Background#scroll_each_row, documented on `background`.
       def record_row_bend(name, row_var, &block)  # :nodoc:
+        refuse_bending_turning_background!(name)
         unless @screen_mode == :tiled
           raise ArgumentError,
                 "#{name}.scroll_each_row bends a tiled background row by row, so it needs a " \
@@ -849,15 +854,6 @@ module VBlank
                 "or `blit`."
         end
 
-        # A bend gives each row its own sideways scroll, and a layer that turns has no
-        # scroll to give — it moves by turning. Before a tiled background could turn, the
-        # screen check above already covered this; now it has to be said.
-        if declared_background(name).turns_each_frame?
-          raise ArgumentError,
-                "#{name}.scroll_each_row bends a background row by row, and background :#{name} turns " \
-                "and resizes. A layer that turns has no scroll to bend. To fix this, bend a different " \
-                "background, or stop turning :#{name}."
-        end
         # A map brought into view a strip at a time holds only the columns around the view, and
         # a bent row reaches past them into columns nobody brought in.
         if declared_background(name).node.streams?
@@ -890,12 +886,6 @@ module VBlank
         @program.background_readings = readings unless readings.empty?
       end
 
-      # A layer that turns cannot also scroll, and a program can write the two in either
-      # order. Turning first and scrolling second is refused where the scroll is written
-      # (see {Background#ensure_not_affine!}); this is the other order, where the scroll
-      # is already recorded and turning the layer would quietly stop it working — the
-      # console pans this kind of layer by moving its whole matrix, and its own scroll
-      # registers do nothing at all.
       # A layer that turns cannot also be given other colours, and the reason is where its
       # colours are kept. A scrolling layer's cells each name a group of sixteen colours to
       # draw from, and giving the layer another list means writing that group. A turning
@@ -920,17 +910,33 @@ module VBlank
               "To fix this, turn a different background, or stop giving :#{name} other colors."
       end
 
-      def refuse_turning_scrolled_background!(name)
-        background = declared_background(name)
-        moves = if background.scrolls? then "scrolls"
-                elsif background.bends_rows? then "bends the rows of"
-                end
-        return unless moves
+      # A bend gives each row a sideways scroll of its own. A layer that turns is given one place
+      # for the whole picture, so it scrolls and cannot bend. A program can write the two in either
+      # order: this is the turn written second, and #refuse_bending_turning_background! the bend.
+      def refuse_turning_bent_background!(name)
+        return unless declared_background(name).bends_rows?
 
         raise ArgumentError,
-              "This program #{moves} background :#{name}, so :#{name} cannot also turn or resize. " \
-              "A layer that turns has no scroll of its own. It moves by turning instead. To fix " \
-              "this, stop moving :#{name} that way, or turn a different background."
+              "This program bends the rows of background :#{name} with `scroll_each_row`, so :#{name} " \
+              "cannot also turn or resize. A background that turns moves as one piece, and its rows " \
+              "cannot each have a place of their own. To fix this, take away the `scroll_each_row`, or " \
+              "turn a different background."
+      end
+
+      # A `screen :rotozoom` background is refused whether or not a line turns it: that screen has
+      # no other kind.
+      def refuse_bending_turning_background!(name)
+        return unless background_turns?(name)
+
+        fix = if @screen_mode == :rotozoom
+                "bend a background of a `screen :tiled` that the program does not turn or resize"
+              else
+                "bend a different background, or take away the lines that turn and resize :#{name}"
+              end
+        raise ArgumentError,
+              "#{name}.scroll_each_row bends a background row by row, and background :#{name} is one that " \
+              "turns and resizes. Such a background moves as one piece, and its rows cannot each have a " \
+              "place of their own. To fix this, #{fix}."
       end
 
       # Which screens can turn a background at all, said as a message. The two that draw

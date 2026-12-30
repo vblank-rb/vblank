@@ -3130,10 +3130,12 @@ module VBlank
     # the one declared later wins wherever they disagree. A title screen of drifting
     # scenery handing over to a game that starts at the top of its map was pinned still by
     # the game's nought, on a screen the game was not even on.
+    #
+    # A background that turns has its scroll written with its turn (#finalize_background_affine).
     def finalize_background_scrolls
-      write_between_frames(@inline_scroll_nodes, backgrounds_that(&:scrolls?)) do |name, background|
-        scroll_write_node(name, background)
-      end
+      inline = @inline_scroll_nodes.reject { |node| declared_background(node.name).scrolls_as_it_turns? }
+      flat = backgrounds_that { |background| background.scrolls? && !background.turns_each_frame? }
+      write_between_frames(inline, flat) { |name, background| scroll_write_node(name, background) }
     end
 
     # Show where each status bar's top is, in the gap between frames, gated to its scene, for
@@ -3374,9 +3376,45 @@ module VBlank
         node.map_x, node.map_y = declared_background(node.name).pivot_map_point || pivot
       end
 
-      write_between_frames(@inline_affine_nodes, backgrounds_that(&:turns_each_frame?)) do |name, background|
+      scrolled = backgrounds_that(&:scrolls_as_it_turns?)
+      scrolled.each_value { |background| start_scroll_at_map_point(background) }
+      scrolls = @inline_scroll_nodes.select { |node| declared_background(node.name).scrolls_as_it_turns? }
+      write_turns_with_scrolls_in_place(scrolled, scrolls) if @frame_boundaries.empty?
+      write_between_frames(@inline_affine_nodes + scrolls, backgrounds_that(&:turns_each_frame?)) do |name, background|
         affine_write_if_changed(name, background)
       end
+    end
+
+    # A scroll says where the map lies, and so does the point of the map the game put at the pivot
+    # (`map_point:`): a turn with no scroll moves the map by the distance between the two points,
+    # and a scroll takes that distance's place. So a background with both starts scrolled by it,
+    # and lies where the point puts it until the game moves it.
+    def start_scroll_at_map_point(background)
+      return if background.pivot_map_point.nil?
+
+      starts = [background.scroll_x, background.scroll_y].zip(background.pivot_map_point, background.pivot)
+                                                         .to_h { |var, at_pivot, pivot| [var, at_pivot - pivot] }
+      @boot_inits.each { |node| node.value = Build.int(starts[node.var]) if node.kind == :set && starts.key?(node.var) }
+    end
+
+    # With no gap between frames, the turn and the scroll of a background that has both are written
+    # where the game wrote either: each such line writes the pair, as the gap does.
+    def write_turns_with_scrolls_in_place(scrolled, scrolls)
+      (@inline_affine_nodes + scrolls).each do |node|
+        background = scrolled[node.name]
+        replace_statement_with(node, *turn_writes(node.name, background)) if background && node.parent
+      end
+    end
+
+    # The statements that show background +name+ turned as the game has it now and, for one that
+    # scrolls too, where its scroll has it. The scroll comes straight after the turn, which on its
+    # own puts the map back where the pivot has it.
+    def turn_writes(name, background)
+      turn = Build.affine_background(name, angle: Build.var_ref(background.angle), scale: Build.var_ref(background.scale),
+                                           around: background.pivot || @console.middle, map_point: background.pivot_map_point)
+      return [turn] unless background.scrolls?
+
+      [turn, Build.scroll_background(name, x: Build.var_ref(background.scroll_x), y: Build.var_ref(background.scroll_y))]
     end
 
     # Write the turn only on a frame where it changed — the same two-variables trick
@@ -3397,18 +3435,15 @@ module VBlank
     # Holding what the display was told apart from what the program has SINCE SET turns
     # all of that into two comparisons: they differ exactly on the frame the answer moved,
     # which is the frame worth writing on.
+    #
+    # The scroll of a turning background is part of the same answer: the display is pinned by
+    # the turn and the scroll together, so either moving writes both, and neither writes nothing.
     def affine_write_if_changed(name, background)
-      told_angle, told_size = declare_last_affine_vars(name)
-      changed = Build.binop(:or,
-                            Build.binop(:!=, Build.var_ref(background.angle), Build.var_ref(told_angle)),
-                            Build.binop(:!=, Build.var_ref(background.scale), Build.var_ref(told_size)))
-      write = Build.if_(changed,
-                        Build.affine_background(name, angle: Build.var_ref(background.angle),
-                                                      scale: Build.var_ref(background.scale),
-                                                      around: background.pivot || @console.middle,
-                                                      map_point: background.pivot_map_point),
-                        Build.set(told_angle, Build.var_ref(background.angle)),
-                        Build.set(told_size, Build.var_ref(background.scale)))
+      told = declare_last_affine_vars(name, background)
+      changed = told.map { |now, last| Build.binop(:!=, Build.var_ref(now), Build.var_ref(last)) }
+                    .reduce { |either, other| Build.binop(:or, either, other) }
+      write = Build.if_(changed, *turn_writes(name, background),
+                        *told.map { |now, last| Build.set(last, Build.var_ref(now)) })
 
       # A background turned inside one scene writes nothing at all while another scene is up:
       # the display has one turning layer and they share it, so a title screen's zoom must
@@ -3416,22 +3451,25 @@ module VBlank
       while_any_scene_up(background.scene_gates, write)
     end
 
-    # The angle and the size the display was last told. They are declared here rather than
+    # The angle and the size the display was last told, and the place of a background that scrolls
+    # too, each by the variable that holds what the game has now. They are declared here rather than
     # beside the angle and the size themselves because this is the only thing that reads
     # them: a program with no gap between frames writes where the author asked for it and
     # pays for none of this.
     #
-    # Both start at nought, which is what makes the first frame write whatever else is
+    # All start at nought, which is what makes the first frame write whatever else is
     # true — no background is a size of nought, the smallest one anybody can ask for being
-    # more than nothing. So the pair starts out disagreeing, and the frame that finds them
+    # more than nothing. So the size starts out disagreeing, and the frame that finds it
     # disagreeing is the frame that puts the picture on screen.
-    def declare_last_affine_vars(name)
-      vars = %i[angle size].map { |part| Messages::MadeNames.make(:told_turn, background: name, part: part) }
-      vars.each do |var|
-        at_boot(Build.set(var, Build.int(0)))
-        ensure_var(var)
+    def declare_last_affine_vars(name, background)
+      now = { angle: background.angle, size: background.scale }
+      now.update(across: background.scroll_x, down: background.scroll_y) if background.scrolls?
+      now.to_h do |part, var|
+        told = Messages::MadeNames.make(:told_turn, background: name, part: part)
+        at_boot(Build.set(told, Build.int(0)))
+        ensure_var(told)
+        [var, told]
       end
-      vars
     end
 
     # Tell the display again how see-through the see-through layer is, once per frame.

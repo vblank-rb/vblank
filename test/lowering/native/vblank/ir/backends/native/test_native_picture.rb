@@ -799,8 +799,7 @@ class TestNativePicture < Minitest::Test
     assert_operator ended.background(:near).scroll_x, :>, 256, "and the near one right past where it does"
   end
 
-  # A turned background that is also scrolled. The builder refuses a game that says both, so the
-  # scroll is written here as the statement itself; the interpreter draws one, and so must the C.
+  # A turned background that is also scrolled, both in one pass.
   def test_a_turned_background_is_scrolled_too
     program = program_of do
       screen :tiled
@@ -811,26 +810,14 @@ class TestNativePicture < Minitest::Test
       n = 0
       game_loop do
         room.rotate! 30
+        room.scroll_to n, 5
         n += 7
       end
     end
-    with_scroll_written_by_hand(program)
 
     assert_native_matches_reference program, frames: 6
 
     assert_operator different_pictures_in(program, frames: 6), :>=, 5, "the scroll should move the turned picture"
-  end
-
-  # +program+ with a scroll of :room written into its loop just before the loop's last statement,
-  # which adds to the game's number :n: across by :n and down 5. No verb scrolls a turned background
-  # (the builder refuses it), so the statement is put in by hand after the build.
-  private def with_scroll_written_by_hand(program)
-    build = VBlank::IR::Build
-    loop_node = program.walk.find { |node| node.kind == :loop }
-    scroll = build.scroll_background(:room, x: build.var_ref(:n), y: build.int(5))
-    loop_node.children.insert(-2, scroll)
-    scroll.parent = loop_node
-    program
   end
 
   # Cells of the scenery become other tiles as the game counts: a wall grows over floor and over

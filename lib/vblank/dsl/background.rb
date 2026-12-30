@@ -852,9 +852,15 @@ module VBlank
       # ```ruby
       # world.scroll_by 2, 0 if held(:right)
       # ```
+      #
+      # A background that turns or resizes scrolls too, on a console that can turn one. The pixels
+      # are pixels of the map, whatever the turn: turned a quarter round, a scroll across the map
+      # moves the picture up or down the screen, and at twice the size one pixel of it is two on
+      # the screen. The picture goes on turning about the same point of the screen, over whatever
+      # part of the map has come to it.
       def scroll_by(dx, dy)
         refuse_scroll_on_bitmap_screen!("scroll_by")
-        ensure_not_affine!("scroll_by")
+        affine_vars if turning_layer? # its scroll is shown along with its turn
         record(Build.add(@scroll_x, Value.node_for(Value.whole(dx))))
         record(Build.add(@scroll_y, Value.node_for(Value.whole(dy))))
         record_scroll_write
@@ -868,9 +874,14 @@ module VBlank
       # ```ruby
       # world.scroll_to hero.x - 120, 0
       # ```
+      #
+      # On a background that turns or resizes, `x`, `y` is the pixel of the map that would be at
+      # the screen's top-left corner with the picture upright at its drawn size. The turn and the
+      # size are then about the point of the screen #turns_around set, as ever. One given a
+      # `map_point:` starts where that puts it, and a scroll moves it from there.
       def scroll_to(x, y)
         refuse_scroll_on_bitmap_screen!("scroll_to")
-        ensure_not_affine!("scroll_to")
+        affine_vars if turning_layer? # its scroll is shown along with its turn
         record(Build.set(@scroll_x, Value.node_for(Value.whole(x))))
         record(Build.set(@scroll_y, Value.node_for(Value.whole(y))))
         record_scroll_write
@@ -1123,7 +1134,8 @@ module VBlank
       # ```
       #
       # That puts the middle of a map 256 pixels a side at (120, 72), and it stays there at
-      # every size and angle. This does move the picture, since it says where the map lies.
+      # every size and angle, until the game scrolls the background (#scroll_by). This does move the
+      # picture, since it says where the map lies.
       #
       # * `map_point:` - the point of the map, in its pixels from its top left, that sits at the
       #   pivot, as two whole numbers.
@@ -1137,10 +1149,6 @@ module VBlank
 
       private
 
-      # A plain scroll moves a `screen :tiled` layer's own pan registers, which a rotozoom
-      # (`screen :rotozoom`) layer doesn't have — it pans by moving its whole matrix instead
-      # (see #rotate! / #scale). Friendly error rather than a register write that does
-      # nothing on real hardware.
       # On `screen :bitmap` a background is stamped into the one picture where it is
       # declared and nothing draws it again, so there is no cell left to change — the
       # pixels are simply part of the picture now. Drawing over them is what a `blit`
@@ -1476,15 +1484,6 @@ module VBlank
       # a copy on this handle was a second answer to keep in step.
       def turning_layer? = @builder.background_turns?(@name)
 
-      def ensure_not_affine!(verb)
-        return unless turning_layer?
-
-        raise ArgumentError,
-              "#{@name}.#{verb} scrolls a background straight. Background :#{@name} turns and " \
-              "resizes instead. A layer that turns has no scroll of its own. To move it, use " \
-              "#{@name}.rotate! or #{@name}.scale."
-      end
-
       # This background's angle and size variables, allocated the first time they are
       # asked for. The build holds them, so asking again is a lookup rather than a second
       # pair; a friendly error if the screen cannot turn or resize a background at all
@@ -1579,7 +1578,8 @@ module VBlank
       # Rather than ask a game to know that, the write is made once a frame, in the
       # gap, together with the sprites (see Builder#emit_frame_boundary). Scrolling
       # can then be computed anywhere in a frame, however long the frame's work runs,
-      # and it can never tear. The node is still recorded here as well; the builder
+      # and it can never tear. A background that turns has its scroll written with its turn
+      # (Builder#affine_write_if_changed). The node is still recorded here as well; the builder
       # drops these once it knows the program has a frame boundary to move them to.
       def record_scroll_write
         node = record(Build.scroll_background(@name, x: Build.var_ref(@scroll_x), y: Build.var_ref(@scroll_y)))

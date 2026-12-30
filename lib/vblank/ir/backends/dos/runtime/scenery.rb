@@ -136,7 +136,8 @@ module VBlank
             BOX_BOTTOM = 40
             # A BACKGROUND THAT TURNS OR RESIZES (`affine_background`, Reference @bg_affine): whether it has ever been
             # turned, which it stays, its angle and size as the game last gave them, and the point of the screen it
-            # turns about. Its scroll is where its map is moved from the screen's corner, which its turn sets.
+            # turns about. Its scroll is where its map is moved from the screen's corner: its turn
+            # sets that, and then the game's own scroll, if it has one.
             TURNED = 44
             ANGLE = 48
             SIZE = 52

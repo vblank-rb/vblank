@@ -126,6 +126,20 @@ module VBlank
           # Where +node+, one declaration, landed.
           def declared_background(node) = @declarations[[node.name, node.scene]] || @backgrounds[node.name]
 
+          # The point of the screen the background +name+ turns about, in pixels, which is the same
+          # in every line that turns it (Builder#set_background_pivot), or the screen's corner for
+          # one nothing turns, whose picture is upright wherever it would turn.
+          def pivot_of(name)
+            turn = @program.walk.find { |node| node.kind == :affine_background && node.name == name }
+            turn ? [turn.around_x, turn.around_y] : [0, 0]
+          end
+
+          # Whether the program scrolls a background that turns.
+          def scrolls_turning_layer?
+            turning = @backgrounds.select { |_name, place| place.affine }
+            @program.walk.any? { |node| node.kind == :scroll_background && turning.key?(node.name) }
+          end
+
           # Each scene's own placement of the background +name+, by scene, for one declared in
           # several scenes; empty for every other background, which has one placement whichever
           # scene is up.

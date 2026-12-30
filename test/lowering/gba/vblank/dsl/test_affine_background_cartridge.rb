@@ -9,6 +9,7 @@ require "all/vblank/dsl/test_affine_background"
 # it asks for a turn it cannot have is in test/all/vblank/dsl/test_affine_background.rb.
 class TestAffineBackgroundCartridge < Minitest::Test
   include AffineBackgroundGames
+  include Differential
 
   # --- the zoom is a size change, not just a different picture ---
   #
@@ -218,6 +219,89 @@ class TestAffineBackgroundCartridge < Minitest::Test
                  "the picture was easing out and the display was not told on every frame of it: " \
                  "#{each_frame.inspect}"
     assert_equal [0] * 5, rested, "it arrived and the writes carried on: #{each_frame.inspect}"
+  end
+
+  # A scroll moves the same numbers a turn does, so it is on the same bargain. Turned once and
+  # scrolled for four passes, the picture is told each of the four places a frame after the pass
+  # that set it, and once more at the start for the turn; then nothing.
+  def test_a_scroll_of_a_turned_picture_is_written_only_on_a_frame_it_moves
+    program = patchwork_game { |board, tick| board.rotate!(30); board.scroll_by(4, 3) if tick < 5 }
+    each_frame = turn_writes_each_frame(program, name: "AFFMOVE", frames: 12)
+
+    assert_equal [6] * 4, each_frame[2, 4], "it was moving and the display was not told: #{each_frame.inspect}"
+    assert_equal [0] * 5, each_frame.last(5), "it stopped and the writes carried on: #{each_frame.inspect}"
+  end
+
+  # --- a scroll of the layer that turns goes in its reference point ---
+  #
+  # The builder writes a background's scroll straight after its turn. The lowering takes one from
+  # any program: here it is a statement of its own on every pass, where the turn is told once, and
+  # on a background no line turns, which goes up upright.
+  def test_a_scroll_written_apart_from_the_turn_moves_the_picture
+    program = patchwork_game { |board, _| board.rotate!(30) }
+    add_scroll_to_loop(program)
+
+    assert_backends_agree(program, frames: [3, 6, 9])
+  end
+
+  def test_a_scroll_of_a_layer_nothing_turns_moves_the_picture
+    program = patchwork_game(:rotozoom) { |_, _| nil }
+    add_scroll_to_loop(program)
+
+    assert_backends_agree(program, frames: [3, 6, 9])
+  end
+
+  # +program+ with a number counted up by seven each pass, and :board scrolled to it across and to
+  # 5 down.
+  private def add_scroll_to_loop(program)
+    build = VBlank::IR::Build
+    loop_node = program.walk.find { |node| node.kind == :loop }
+    lines = [build.add(:along, build.int(7)), build.scroll_background(:board, x: build.var_ref(:along), y: build.int(5))]
+    lines.each { |line| loop_node.add_child(line) }
+    program.children.unshift(build.set(:along, build.int(0)).tap { |set| set.parent = program })
+  end
+
+  # A painted screen is drawn through the same registers, so it puts them back upright, and the
+  # scroll has to be told again with the turn when the turning picture returns, though neither has
+  # changed since. Turned a quarter about (120, 80), 80 pixels right of there is row 0 of the map,
+  # and 40 pixels of scroll across make it column 20.
+  private def a_scroll_the_game_leaves_and_comes_back_to
+    map = marked_map({ [15, 0] => "#", [20, 0] => "$" })
+    patchwork_program do
+      screen :tiled
+      image :white, "#" => :white do "########\n" * 8 end
+      image :red, "#" => :red do "########\n" * 8 end
+      tiles :t, "#" => :white, "$" => :red
+      state = 0
+      waiting = VISIT
+
+      scene :turned do
+        screen :tiled
+        board = background(:board, tiles: :t, map: map).turns_around(120, 80)
+        board.rotate! 90
+        board.scroll_to 40, 0
+        waiting -= 1
+        state = 1 if waiting == 0
+        waiting = VISIT if state == 1
+      end
+
+      scene :painted do
+        screen :bitmap
+        clear_screen :green
+        waiting -= 1
+        state = 0 if waiting == 0
+      end
+
+      game_loop { call({ 0 => :turned, 1 => :painted }, number: :state) }
+    end
+  end
+
+  def test_a_scroll_comes_back_with_the_scene_that_owns_it
+    v = assert_emulator_loads_rom(assemble_rom(a_scroll_the_game_leaves_and_comes_back_to, name: "AFFSCRL"),
+                                  frames: (2 * VISIT) + 4)
+
+    assert_equal Color.resolve(:red), v.pixel_gba(200, 80),
+                 "the scene came back and its picture came back unscrolled"
   end
 
   # A scene that turns a background, a scene that does not, and a game that goes back and
