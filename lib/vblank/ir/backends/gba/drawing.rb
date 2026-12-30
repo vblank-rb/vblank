@@ -1937,6 +1937,7 @@ module VBlank
             # Noted whatever screen is up: a background put up over a painted screen is there on
             # the tiled screen after it.
             note = up_note(node)
+            emit_turn_before_first_up(node, note) if note
             @primitives.store_word_immediate(1, @primitives.var_addr(note)) if note
             return emit_background_by_screen_up(node) if @layout.stamps_or_layers?(node, @lowering.mode)
             return emit_background_blits(node) if @layout.stamps_background?(node, @lowering.mode)
@@ -1965,8 +1966,24 @@ module VBlank
             @emitter.place_label(done)
           end
 
+          # The turn of a background whose line can run on many passes, written on the first alone.
+          # From then on the display has it: the frame boundary writes each change of it, and a
+          # change of screen puts it up again (#emit_put_up_again). Written on every pass, it would
+          # be told to a picture that has stopped, and moving the place a layer is read from while
+          # the picture is drawn moves the rest of that picture.
+          def emit_turn_before_first_up(node, note)
+            return unless @layout.screen.declared_background(node)&.affine
+
+            up = @emitter.gensym
+            @primitives.load_var(ACC, note)
+            @emitter.emit(ASM.cmp_imm(ACC, 0))
+            @emitter.emit_branch(:bcond, up, cond: :ne)
+            @background_drawing.emit_unless_painted_screen_up { @background_drawing.emit_turn_put_up(node) }
+            @emitter.place_label(up)
+          end
+
           def emit_background_layer(node)
-            @background_drawing.emit_background_hardware(node)
+            @background_drawing.emit_background_hardware(node, turn: up_note(node).nil?)
             @background_drawing.emit_layer_on_once_up(node)
             emit_enable_late_layer(node)
             emit_bar_beside(node)

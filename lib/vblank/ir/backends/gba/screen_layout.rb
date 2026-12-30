@@ -130,9 +130,16 @@ module VBlank
           # in every line that turns it (Builder#set_background_pivot), or the screen's corner for
           # one nothing turns, whose picture is upright wherever it would turn.
           def pivot_of(name)
-            turn = @program.walk.find { |node| node.kind == :affine_background && node.name == name }
+            turn = turn_of(name)
             turn ? [turn.around_x, turn.around_y] : [0, 0]
           end
+
+          # The first line that turns or resizes the background +name+, or nil. Every such line
+          # names the same pivot and the same point of the map.
+          def turn_of(name) = @program.walk.find { |node| node.kind == :affine_background && node.name == name }
+
+          # Whether a line of the program sets the variable +var+.
+          def sets_variable?(var) = @program.walk.any? { |node| node.kind == :set && node.var == var }
 
           # Whether the program scrolls a background that turns.
           def scrolls_turning_layer?

@@ -341,6 +341,93 @@ class TestAffineBackgroundCartridge < Minitest::Test
     builder.program
   end
 
+  # --- the first frame of a scene that takes over from another kind of screen ---
+  #
+  # The change of screen puts the display's turn back upright, after the gap in which the turn was
+  # last written. So the turn goes up with the background, and every frame is the interpreter's:
+  # none upright, none blank and none late.
+
+  def test_a_turned_scene_takes_over_from_each_other_kind_of_screen
+    KINDS_OF_SCREEN.each do |turned, away|
+      %i[turn size].each { |move| assert_every_frame_agrees(takeover_game(turned, away, move: move), "#{turned}, #{away}, #{move}") }
+    end
+  end
+
+  def test_a_scrolled_scene_takes_over_from_each_other_kind_of_screen
+    KINDS_OF_SCREEN.each do |turned, away|
+      %i[scroll placed].each { |move| assert_every_frame_agrees(takeover_game(turned, away, move: move), "#{turned}, #{away}, #{move}") }
+    end
+  end
+
+  def test_a_scene_nothing_turns_takes_over_from_each_other_kind_of_screen
+    KINDS_OF_SCREEN.each do |turned, away|
+      assert_every_frame_agrees(takeover_game(turned, away, move: :none), "#{turned}, #{away}")
+    end
+  end
+
+  # :away is up as the game starts, so the turned scene's first visit takes over too.
+  def test_a_turned_scene_takes_over_from_the_scene_a_game_starts_in
+    KINDS_OF_SCREEN.each do |turned, away|
+      assert_every_frame_agrees(takeover_game(turned, away, move: :scroll, first: :away), "#{turned}, #{away}")
+    end
+  end
+
+  # The turning layer passes between two backgrounds, and each has a turn told of its own: the
+  # same angle in both, and then not.
+  def test_two_turned_scenes_on_two_kinds_of_screen_take_turns
+    [30, 75].each do |away_turn|
+      assert_every_frame_agrees(takeover_game(:tiled, :rotozoom, move: :same, away_turn: away_turn), "turned by #{away_turn}")
+    end
+  end
+
+  # The patchwork of every screen, under a screen whose own background nothing turns.
+  def test_a_turned_background_every_screen_shows_comes_back_turned
+    KINDS_OF_SCREEN.each do |turned, away|
+      assert_every_frame_agrees(takeover_game(turned, away, move: :same, shared: true), "#{turned}, #{away}")
+    end
+  end
+
+  # The tear-free screen's own first picture is a frame late, turned scene or not, so the first
+  # frame of each visit of :away is left out.
+  def test_a_turned_scene_takes_over_from_the_tear_free_screen
+    assert_every_frame_agrees(takeover_game(:tiled, :bitmap, tear_free: true), "tear-free",
+                              frames: [*1..3, *5..8, *10..((2 * BACK_AGAIN) + 1)])
+  end
+
+  # A turn that stays the same is written as its scene takes over and on no other frame.
+  def test_a_turn_put_back_up_is_not_written_again
+    [false, true].each do |shared|
+      each_frame = turn_writes_each_frame(takeover_game(:tiled, :bitmap, move: :same, shared: shared), name: "AFFTAKE", frames: 14)
+      back = each_frame[BACK_AGAIN, 3]
+
+      assert_operator back.first, :>, 0, "the display was told no turn as the scene came back: #{each_frame.inspect}"
+      assert_equal [0, 0], back.last(2), "the turn stayed and the writes carried on: #{each_frame.inspect}"
+    end
+  end
+
+  # A background a routine puts up is put up again on every pass it is called, and the display
+  # already has its turn on each but the first.
+  def test_a_background_put_up_on_every_pass_is_turned_once
+    program = patchwork_put_up_by_a_routine
+
+    assert_every_frame_agrees(program, "put up by a routine")
+    each_frame = turn_writes_each_frame(program, name: "AFFPUT", frames: 14)
+    assert_equal [0] * 3, each_frame[3, 3], each_frame.inspect
+    assert_equal [0] * 3, each_frame[9, 3], each_frame.inspect
+  end
+
+  # The cartridge's picture on each of +frames+, a frame after its start, and the interpreter's.
+  private def assert_every_frame_agrees(program, game, frames: 1..((2 * BACK_AGAIN) + 1))
+    v = assert_emulator_loads_rom(assemble_rom(program, name: "AFFOVER"), frames: 1)
+    differing = (1..frames.max).to_h do |frame|
+      v.step(1)
+      next [frame, 0] unless frames.include?(frame)
+
+      [frame, mismatched_pixels(Reference.new.run(program, frames: frame).screen.shown, v.frame_gba).size]
+    end
+    assert_empty differing.reject { |_, pixels| pixels.zero? }, "#{game}: the pixels that differ, by frame"
+  end
+
   VISIT = 4 # frames in each scene before the game moves to the other
 
   def test_a_zoom_comes_back_with_the_scene_that_owns_it

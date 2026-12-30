@@ -39,6 +39,84 @@ module AffineBackgroundGames
     end
   end
 
+  # A game of two scenes that take turns: :turned, up for three frames on the +turned+ kind of
+  # screen, and :away, up for two on the +away+ kind. The patchwork of :turned is moved as +move+
+  # says, a :same turn each visit and no change of it among them, and :away has a background of
+  # its own on a screen of tiles, turned by +away_turn+. +shared+ declares the patchwork outside
+  # the scenes, and +first+ is the scene the game starts in.
+  private def takeover_game(turned, away, move: :turn, first: :turned, away_turn: nil, shared: false, tear_free: nil)
+    patchwork_program do
+      screen turned
+      COLORS.each_with_index { |color, i| image(:"patch_#{i}", "#" => color) { "########\n" * 8 } }
+      tiles :patches, COLORS.each_index.to_h { |i| [i.to_s, :"patch_#{i}"] }
+      board = nil
+      board = background :board, tiles: :patches, map: PATCHWORK if shared
+      state = first == :turned ? 0 : 1
+      waiting = 3
+
+      scene :turned do
+        screen turned
+        board = background :board, tiles: :patches, map: PATCHWORK unless shared
+        board.turns_around(60, 40, map_point: [128, 100]) if move == :placed
+        board.rotate!(board.angle + 5) if move == :turn
+        board.rotate!(30) if %i[same scroll placed].include?(move)
+        board.scale = board.scale.approach(2.0, 0.125) if move == :size
+        board.scroll_by(3, 1) if move == :scroll
+        waiting -= 1
+        state = 1 if waiting == 0
+        waiting = 2 if state == 1
+      end
+
+      scene :away do
+        if away == :bitmap
+          screen :bitmap, tear_free: tear_free
+          clear_screen :green
+        else
+          screen away
+          other = background :other, tiles: :patches, map: PATCHWORK.map(&:reverse)
+          other.rotate!(away_turn) if away_turn
+        end
+        waiting -= 1
+        state = 0 if waiting == 0
+        waiting = 3 if state == 0
+      end
+
+      game_loop { call({ 0 => :turned, 1 => :away }, number: state) }
+    end
+  end
+
+  # The same, with the patchwork put up by a routine the scene calls on every pass.
+  private def patchwork_put_up_by_a_routine
+    patchwork_program do
+      screen :tiled
+      COLORS.each_with_index { |color, i| image(:"patch_#{i}", "#" => color) { "########\n" * 8 } }
+      tiles :patches, COLORS.each_index.to_h { |i| [i.to_s, :"patch_#{i}"] }
+      state = 0
+      waiting = 6
+      board = nil
+      func(:put_up) do
+        board = background :board, tiles: :patches, map: PATCHWORK
+        board.rotate! 30
+      end
+      scene :turned do
+        screen :tiled
+        call :put_up
+        waiting -= 1
+        state = 1 if waiting == 0
+      end
+      scene :painted do
+        screen :bitmap
+        clear_screen :green
+        state = 0
+        waiting = 6
+      end
+      game_loop { call({ 0 => :turned, 1 => :painted }, number: state) }
+    end
+  end
+
+  BACK_AGAIN = 6 # the frame :turned first shows on when it has taken over from :away
+  KINDS_OF_SCREEN = [%i[tiled bitmap], %i[rotozoom bitmap], %i[tiled rotozoom], %i[rotozoom tiled]].freeze
+
   # The program of a game's lines, built for the console the run plays as.
   private def patchwork_program(&)
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: VBlank::Testing.console))
@@ -157,6 +235,35 @@ class TestAffineBackground < Minitest::Test
       assert_equal Color.resolve(:red), played.pixel(60, 40)
       refute_equal Color.resolve(:red), played.pixel(59, 40)
     end
+  end
+
+  # --- a turned background's scene takes over from another kind of screen ---
+
+  # The scene shows its background turned from its first frame back, as it was when it left.
+  def test_a_turn_is_there_on_the_first_frame_its_scene_is_back
+    KINDS_OF_SCREEN.each { |turned, away| assert_takeover_agrees(takeover_game(turned, away, move: :same), stays: true) }
+  end
+
+  def test_a_turn_a_size_and_a_scroll_that_change_go_on_from_where_they_were
+    %i[turn size scroll].each { |move| assert_takeover_agrees(takeover_game(:tiled, :bitmap, move: move)) }
+  end
+
+  # Two screens that turn a background of their own by the same angle.
+  def test_two_kinds_of_screen_with_the_same_turn_take_turns
+    assert_takeover_agrees(takeover_game(:tiled, :rotozoom, move: :same, away_turn: 30), stays: true)
+  end
+
+  # Played for two visits on a build checked against the interpreter, which is every picture on
+  # the way there. +stays+ where the game never changes the turn.
+  private def assert_takeover_agrees(program, stays: false)
+    unless console_turns_backgrounds?
+      return assert_raises(VBlank::IR::Guardrails::ValidationError) { game_player.run(program, frames: 4) }
+    end
+
+    before, back = [BACK_AGAIN - 3, BACK_AGAIN].map { |frame| game_player.run(program, frames: frame).screen.shown }
+    assert_operator before.uniq.size, :>=, COLORS.size
+    assert_equal before, back if stays
+    game_player.run(program, frames: (2 * BACK_AGAIN) + 1)
   end
 
   private def marks_turned_a_quarter(&)

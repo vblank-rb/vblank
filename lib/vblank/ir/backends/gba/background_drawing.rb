@@ -16,9 +16,11 @@ module VBlank
         # any code existed (see {ScreenLayout}); this writes the code that carries it out.
         class BackgroundDrawing
           # The variable holding the size the display was last told to draw background +name+ at.
-          def self.told_size_var(name)
-            Messages::MadeNames.make(:told_turn, background: name, part: :size)
-          end
+          def self.told_size_var(name) = told_turn_var(name, :size)
+
+          # The variable holding the +part+ (:angle or :size) of the turn the display was last told
+          # for background +name+ (Builder#declare_last_affine_vars).
+          def self.told_turn_var(name, part) = Messages::MadeNames.make(:told_turn, background: name, part: part)
 
           # The variables this part writes with instructions of its own for +backgrounds+: the size
           # told (#forget_told_turns), and where each one's list of colours in force is.
@@ -195,12 +197,18 @@ module VBlank
           # its scroll: where the game has it, or the top-left. Drawn once — after that the
           # hardware repaints the whole layer every frame for free, and composites the layers by
           # priority so nearer ones sit in front.
-          def emit_background_hardware(node)
+          #
+          # +turn+ is false where the display has the turn already (Drawing#emit_background).
+          def emit_background_hardware(node, turn: true)
             bg = @layout.screen.declared_background(node)
             emit_forget_held_tiles(node, bg)
             map_up = @layout.screen.handover.line_can_follow_change?(node) # sent with the tile pictures
             emit_declared_map(node, bg) unless map_up
-            return emit_affine_background_hardware(bg) if bg.affine
+            if bg.affine
+              emit_layer_control(bg)
+              emit_turn_put_up(node) if turn
+              return
+            end
 
             # What the layer is told beyond how it was declared: the scroll the game holds, and a
             # moved status bar's row (IR::SceneHandover#writes_on_put_up).
@@ -1801,13 +1809,12 @@ module VBlank
           AFFINE_WRAP = 0x2000
 
           # Put BG2's rotate/scale registers back to "no transform" — matrix identity,
-          # zero reference point — the same state #emit_affine_background_hardware boots
-          # an affine background to. Only a program with an affine background at all
-          # needs this: those registers are also what Modes 3/4/5 render their bitmap
-          # framebuffer through (see #emit_affine_background's comment), so switching
-          # INTO any other mode has to leave BG2 neutral, or a bitmap/tiled scene
-          # entered right after an affine one keeps showing whatever turn or zoom the
-          # affine scene last left sitting in hardware.
+          # zero reference point — the state a turning background starts in. Only a program
+          # with an affine background at all needs this: those registers are also what Modes
+          # 3/4/5 render their bitmap framebuffer through (see #emit_affine_background's
+          # comment), so switching INTO any other mode has to leave BG2 neutral, or a
+          # bitmap/tiled scene entered right after an affine one keeps showing whatever turn
+          # or zoom the affine scene last left sitting in hardware.
           def reset_bg2_affine_if_needed
             return unless @layout.screen.backgrounds.values.any?(&:affine)
 
@@ -1817,11 +1824,15 @@ module VBlank
           # The actual identity-matrix write, factored out so it can be called from
           # three places that each need it exactly once: leaving affine mode (above),
           # genuinely entering it (Drawing#enter_affine_mode), and the plain single-mode boot
-          # path (Drawing#emit_screen) — never from #emit_affine_background_hardware, which
-          # runs every frame a scene-owned background's own node re-executes and would
-          # otherwise stomp a growing rotate/scale right back to "no transform" before
-          # the console ever shows it.
+          # path (Drawing#emit_screen). A background that goes up after it is given the turn
+          # it was last shown with (#emit_turn_put_up).
           def reset_bg2_affine_matrix
+            emit_upright_matrix
+            forget_told_turns
+          end
+
+          # The six registers of a picture neither turned, resized nor moved.
+          def emit_upright_matrix
             @emitter.write_reg16(REG_BG2PA, FIXED_ONE)
             @emitter.write_reg16(REG_BG2PB, 0)
             @emitter.write_reg16(REG_BG2PC, 0)
@@ -1829,7 +1840,6 @@ module VBlank
             @primitives.store_word_immediate(0, REG_BG2X)
             @primitives.store_word_immediate(0, REG_BG2Y)
             note_upright_matrix if @layout.screen.scrolls_turning_layer?
-            forget_told_turns
           end
 
           # A scroll of the turning layer is worked out through the matrix the display has
@@ -1845,27 +1855,73 @@ module VBlank
           # told last (see Builder#affine_write_if_changed), so forgetting the size — which is
           # never nought — makes the next frame tell it the turn the game has now. Without this a
           # background turned before a screen of another kind came back upright after it.
+          #
+          # A turn that goes up with its background (#turn_on_put_up) is kept instead: it is what
+          # the background is put up with, and the display has it again before anything is shown.
           def forget_told_turns
             @layout.screen.backgrounds.each do |name, background|
-              next unless background.affine
+              next if !background.affine || turn_on_put_up(name)
 
               told = @primitives.var_addr(BackgroundDrawing.told_size_var(name))
               @primitives.store_word_immediate(0, told)
             end
           end
 
-          # Point the console's rotate/scale layer (BG2) at an affine background's map
-          # and tiles — its own node in the scene body, so it may run every frame the
-          # owning scene is active (harmless: same map, same control bits, every time).
-          # The matrix itself is not reset here — a scene-owned background is turned or
-          # resized by a per-frame write inserted at the frame boundary (see
-          # Builder#finalize_background_affine), which runs before this node in program
-          # order each frame; resetting the matrix here would throw that away before
-          # the console ever displayed it. The one-time "upright, undistorted" starting
-          # matrix is set at genuine mode entry instead (Drawing#enter_affine_mode, or here at
-          # boot for a single-mode program — see Drawing#emit_screen).
-          def emit_affine_background_hardware(bg)
-            emit_layer_control(bg)
+          # Show the turn a background goes up with, and then where the game has it scrolled
+          # (IR::SceneHandover#writes_on_put_up).
+          #
+          # In a game with one kind of screen there is nothing to write. The matrix starts upright
+          # (Drawing#emit_screen), and from then on the write at the frame boundary has it
+          # (Builder#finalize_background_affine), which runs before the scene's own routine puts the
+          # background up. So its turn is on the display already.
+          #
+          # In a game with more kinds, the arriving scene changes the kind of screen after that
+          # write, and the change puts the matrix back upright (#reset_bg2_affine_matrix). Left
+          # so, the first picture of the scene was upright and unscrolled, and the next gap turned
+          # it. So there the turn goes up with the background.
+          def emit_turn_put_up(node)
+            turn = turn_on_put_up(node.name)
+            unless turn
+              # One nothing turns has the same registers, which another's turn can be in.
+              emit_upright_matrix if @layout.screen.backgrounds.any? { |name, bg| bg.affine && turn_on_put_up(name) }
+              return
+            end
+
+            scroll = @layout.screen.handover.writes_on_put_up(node).find { |write| write.kind == :scroll_background }
+            emit_last_turn(turn, scrolled: !scroll.nil?)
+            emit_turned_scroll(scroll) if scroll
+          end
+
+          # The turn the background +name+ goes up with: the one the display was last told for it,
+          # which is the one the interpreter still has (Reference#exec_affine_background). Not the
+          # one the game has now, which is told in the next gap. Nil where the background goes up
+          # with none: nothing turns it, the game has one kind of screen, or it has no gap between
+          # frames, so each turn is written on its own line, after this.
+          def turn_on_put_up(name)
+            return unless @layout.modes.crosses_display_systems?
+
+            turn = @layout.screen.turn_of(name)
+            angle, size = %i[angle size].map { |part| BackgroundDrawing.told_turn_var(name, part) }
+            return unless turn && @layout.screen.sets_variable?(size)
+
+            Build.affine_background(name, angle: Build.var_ref(angle), scale: Build.var_ref(size),
+                                          around: [turn.around_x, turn.around_y], map_point: [turn.map_x, turn.map_y])
+          end
+
+          # Write +turn+ (#turn_on_put_up), or no turn where none has been told yet, which a size of
+          # nought says. The scroll of a background that is +scrolled+ writes the reference point.
+          def emit_last_turn(turn, scrolled:)
+            told = @emitter.gensym
+            done = @emitter.gensym
+            @primitives.load_var(ACC, BackgroundDrawing.told_size_var(turn.name))
+            @emitter.emit(ASM.cmp_imm(ACC, 0))
+            @emitter.emit_branch(:bcond, told, cond: :ne)
+            emit_upright_matrix
+            @emitter.emit_branch(:b, done)
+            @emitter.place_label(told)
+            emit_bg_affine_matrix(turn)
+            emit_bg_affine_reference_point(turn.around_x, turn.around_y, turn.map_x, turn.map_y) unless scrolled
+            @emitter.place_label(done)
           end
 
           # Tell a layer's control register what it holds: how its pixels are stored, where it
