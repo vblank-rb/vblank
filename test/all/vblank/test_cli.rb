@@ -1403,6 +1403,28 @@ class TestCLI < Minitest::Test
     end
   end
 
+  # A copy named and not there is the person's to correct: the command says so, with no backtrace.
+  def test_build_says_what_is_wrong_with_the_copy_that_is_named_and_no_more
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "port.rb"), <<~RUBY)
+        require "vblank"
+        original = VBlank::Original::Game.new(title: "Made Up", setting: "MADE_UP_ROM", settings_file: "copy.yml",
+                                              probe: ->(_path) { "1.0" })
+        VBlank.game "PORT", consoles: %i[gba] do
+          screen :bitmap
+          data_pack(from: original, version: "1") { |slots| slots.numbers :out, at: 0, count: 4, width: :byte, signed: false }
+          game_loop { clear_screen :black }
+        end
+      RUBY
+      copy = { "MADE_UP_ROM" => File.join(dir, "missing.gba") }
+      out, status = Open3.capture2e(copy, RUBY, BIN, "build", "port.rb", chdir: dir)
+
+      refute status.success?, out
+      assert_match(/names .*missing\.gba\. Nothing is there\./, out)
+      refute_match(/\.rb:\d+:in /, out, "a backtrace is printed")
+    end
+  end
+
   # A game for both consoles plays as the one --console names.
   def test_run_plays_the_console_said
     Dir.mktmpdir do |dir|

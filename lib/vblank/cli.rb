@@ -74,8 +74,9 @@ module VBlank
       # words or too many; its kinds (a value an option does not take) say something worth keeping.
       warn(e.instance_of?(Thor::InvocationError) ? wrong_words_message(args) : e.message)
       exit(failure_status(given_args.first))
-    rescue VBlank::Diagnostics::Emulator::Missing => e
-      # Any command that plays a cartridge can find no emulator, and the words say what to do.
+    rescue VBlank::Diagnostics::Emulator::Missing, VBlank::Original::CopyError => e
+      # Any command that plays a cartridge can find no emulator, and any that builds a port can find
+      # its copy of the original missing or wrong. The words say what to do.
       raise if ENV["THOR_DEBUG"] == "1"
 
       warn(e.message)
