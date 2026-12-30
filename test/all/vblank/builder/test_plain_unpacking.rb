@@ -30,6 +30,10 @@ module PlainUnpackingRoutines
 
   SIZES = Array.new(2, 0)
 
+  class Sizes
+    def from_yaml = YAML.load("- 4\n- 5").size
+  end
+
   class Port
     attr_accessor :size
 
@@ -566,6 +570,15 @@ class TestPlainUnpacking < Minitest::Test
     end
   end
 
+  # Ruby's YAML library keeps a cache in its Ractor's store, which is no read of the game's.
+  def test_a_routine_that_reads_yaml_builds_both_ways
+    in_folder do |folder|
+      declare = one_word(->(copy) { PlainUnpackingRoutines::Sizes.new.from_yaml + copy.byte(1) })
+
+      assert_plain_way(folder, &declare)
+    end
+  end
+
   # A routine can rescue what a stand-in raises to stop the run, or return from an `ensure`.
   def test_a_stop_the_routine_rescues_still_gives_the_run_up
     in_folder do |folder|
@@ -852,6 +865,8 @@ class TestPlainUnpacking < Minitest::Test
       "FileTest" => ->(_) { FileTest.file?(PlainUnpackingRoutines::FILE_AT) ? 1 : 2 },
       "Process.pid" => ->(_) { Process.pid & 7 }, "GC.count" => ->(_) { GC.count },
       "Thread.current" => ->(_) { Thread.current.object_id & 7 }, "Thread.new" => ->(_) { Thread.new { 1 }.value },
+      "Ractor.current[]" => ->(_) { Ractor.current[:vblank_test_plain_unpacking] ? 1 : 2 },
+      "Ractor.current[]=" => ->(_) { Ractor.current[:vblank_test_plain_unpacking] = 1 }, "Ractor.new" => ->(_) { Ractor.new { 1 }.value },
       "object_id" => ->(_) { Object.new.object_id & 7 }, "hash" => ->(_) { "abc".hash & 7 },
       "shuffle" => ->(_) { [1, 2, 3].shuffle[0] }, "sample" => ->(_) { [1, 2, 3].sample },
       "ARGV" => ->(_) { ARGV.length }, "ObjectSpace" => ->(_) { ObjectSpace.count_objects[:TOTAL] & 7 },

@@ -96,7 +96,7 @@ module VBlank
         @read_by_any = {}.compare_by_identity
         NumberWatch.read_by_any_method.each { |receiver| @read_by_any[receiver] = true }
         @machine_receivers = @read_by_any.dup
-        [Ractor, Original, Kernel].each { |receiver| @machine_receivers[receiver] = true }
+        [Ractor, Ractor.current, Original, Kernel].each { |receiver| @machine_receivers[receiver] = true }
         machine_names = KERNEL_READS + SEEDED_METHODS + THREAD_READS + [:initialize] + NumberWatch.generator_methods
         @machine_methods = (machine_names - REFLECTION).to_h { |name| [name, true] }
       end
@@ -243,10 +243,18 @@ module VBlank
         return Time === receiver || Random === receiver if name == :initialize # rubocop:disable Style/CaseEquality -- as above
         return true if SEEDED_METHODS.include?(name) || @read_by_any[receiver] || Random === receiver # rubocop:disable Style/CaseEquality -- as above
 
-        (Ractor.equal?(receiver) && RubyCompiler::MachineReads::RACTOR_STORE_METHODS.include?(name)) ||
+        (Ractor.equal?(receiver) && name == :new) || games_ractor_read?(receiver, name) ||
           (name == :copies_hidden? && Original.equal?(receiver)) ||
           (THREAD_READS.include?(name) && Thread.equal?(receiver)) ||
           (KERNEL_READS.include?(name) && (Kernel.equal?(receiver) || Kernel == point.defined_class))
+      end
+
+      # A read or write of a Ractor's store that a line of the game makes. VBlank and Ruby's own
+      # libraries keep things there too, which no routine is given.
+      def games_ractor_read?(receiver, name)
+        (Ractor.equal?(receiver) || Ractor.current.equal?(receiver)) &&
+          RubyCompiler::MachineReads::RACTOR_STORE_METHODS.include?(name) &&
+          RubyCompiler::MachineReads.asked_by_game?(__FILE__)
       end
 
       def give_up(reason)
