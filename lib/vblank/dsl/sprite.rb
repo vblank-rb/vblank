@@ -500,7 +500,8 @@ module VBlank
       # the painting.
       def on_picture_to_lift(covered) = covered ? Build.binop(:and, on_picture, uncovered(covered)) : on_picture
 
-      def uncovered(covered) = Build.binop(:!=, ref(covered), Build.int(1))
+      # The test that no painting has covered this sprite since it was taken off.
+      def uncovered(covered) = Build.binop(:!=, ref(covered), Build.int(1)) # :nodoc:
 
       # The statement of every `hide` and `show` written so far that puts back or saves what is
       # under the sprite; the rest of the work stands beside it (Builder::SpritesInTurn).

@@ -57,7 +57,6 @@ class TestMadeNames < Minitest::Test
     tile_run_pending: { number: 0 },
     tile_run_pixels: { run: :box, part: :items },
     fixed_faces: { number: 0 },
-    picked_cells: { number: 1 },
     painted_copies: {},
     canvas_part: { canvas: :box, part: :pixel },
     unpacking_part: { part: :lz77 },
@@ -86,6 +85,8 @@ class TestMadeNames < Minitest::Test
     object_room_search: { part: :freed, room: :ball_room },
     color_face: { color: 31 },
     lit_shape_color: { color: 31 },
+    mixed_color_face: { color: 31, near: 4, far: 12 },
+    mixed_lit_shape_color: { color: 31, near: 4, far: 12 },
     run_part: { part: :record_1 },
   }.freeze
 

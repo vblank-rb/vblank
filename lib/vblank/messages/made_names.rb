@@ -291,9 +291,9 @@ module VBlank
         lit_shape_color: Kind.new(spelling: "__lit_shape_color_%{color}", parts: { color: "\\d+" }, words: nil),
         # The two for a see-through face, whose shares of itself and of what is behind it are in
         # sixteenths (IR::SeeThrough).
-        mixed_color_face: Kind.new(spelling: "__mixed_face_%{color}_%{near}_%{far}",
+        mixed_color_face: Kind.new(spelling: "__mixed_face_%{color}__%{near}__%{far}",
                                    parts: { color: "\\d+", near: "\\d+", far: "\\d+" }, words: nil),
-        mixed_lit_shape_color: Kind.new(spelling: "__mixed_lit_color_%{color}_%{near}_%{far}",
+        mixed_lit_shape_color: Kind.new(spelling: "__mixed_lit_color_%{color}__%{near}__%{far}",
                                         parts: { color: "\\d+", near: "\\d+", far: "\\d+" }, words: nil),
         # An Array of face numbers the game never changes, given to `draw_place faces:`, as the
         # list it is drawn from.
