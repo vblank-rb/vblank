@@ -249,6 +249,7 @@ module VBlank
       # kind it was given.
       def note_kind_matters(sources)
         sources.each do |source|
+          Messages::BuildStats.current&.note_keeps_both(source)
           case source
           when FieldFractionKey then @written << FieldKindMattersKey.new(kind_name: source.kind_name, field: source.field)
           when ItemFractionKey then note_mixed_fraction(source.site)

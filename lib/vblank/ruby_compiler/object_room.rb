@@ -557,17 +557,17 @@ module VBlank
         return write_words(name, slot, value, place) if field == :words
         return write_mixed_nil(name, slot, place) if value.nil? && mixed?(name)
         return write_mixed_fraction(name, slot, value, place) if field == :number && mixed_fraction?(name) && Kinds::Variable.fraction_value?(value)
-        return note_mixed_fraction_given(name) if value.is_a?(Kinds::Mixed) && value.fraction? && field == :number && !mixed_fraction?(name)
+        return note_mixed_fraction_given(name, place) if value.is_a?(Kinds::Mixed) && value.fraction? && field == :number && !mixed_fraction?(name)
         note_nil_beside_two_kinds(name, field, value)
         return write_mixed(name, slot, value, place) if mixing?(name, field, value)
 
         given = value.is_a?(Kinds::OrNil) ? value.kind : Kinds.of(value)
-        return note_fraction_given(name) if field == :number && given == :fraction
+        return note_fraction_field(name, place) if field == :number && given == :fraction
         if field == :fraction && given == :number && !value.is_a?(Kinds::OrNil)
           # Whole numbers given to a field of fractions are fractions from then on, as a field given
           # a fraction after whole numbers is: a line that asks what kind they are makes the field
           # keep each as given.
-          note_fraction_given(name)
+          note_fraction_field(name, place)
           value = fraction_of(value)
           given = :fraction
         end
@@ -774,15 +774,23 @@ module VBlank
         own | @builder.fed_sources(field_site(name))
       end
 
-      # The field +name+, which holds whole numbers, is given a fraction: the next build starts it
-      # as one of fractions, and this build, which is thrown away, goes on.
-      def note_fraction_given(name)
-        @builder.compiled_places.note_found(Places::FieldFractionKey.new(kind_name: @kind.name, field: name))
+      # The field +name+ is given a number of the other kind by the line at +given_at+, a fraction
+      # beside whole numbers or a whole number beside fractions: from the next build the field is
+      # one of fractions, and this build, which is thrown away, goes on.
+      def note_fraction_field(name, given_at)
+        key = Places::FieldFractionKey.new(kind_name: @kind.name, field: name)
+        Messages::BuildStats.current&.note_number_given(key, given_at)
+        @builder.compiled_places.note_found(key)
       end
 
       # The field +name+ is given a place that may hold a fraction beside a whole number: the next
       # build keeps each number as given, and this build, which is thrown away, goes on.
-      def note_mixed_fraction_given(name)
+      def note_mixed_fraction_given(name, given_at)
+        if (stats = Messages::BuildStats.current)
+          key = Places::FieldFractionKey.new(kind_name: @kind.name, field: name)
+          stats.note_number_given(key, given_at, copied: true)
+          stats.note_keeps_both(key)
+        end
         @builder.note_mixed_fraction(field_site(name))
         nil
       end

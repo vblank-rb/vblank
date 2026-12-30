@@ -327,18 +327,27 @@ module VBlank
         return value if given == kept && !value.nil? && !Kinds::Variable.object?(value)
 
         if given == :fraction && kept == :number
+          Messages::BuildStats.current&.note_number_given(both_kinds_key(name), place)
           @builder.compiled_places.note_found(Places::DrawnFractionKey.new(kind_name: @kind.name, field: name))
           return 0
         end
         if mixing_fraction?(value, given, kept)
           refuse_mixed_where_it_cannot_be!(name, place)
-          @builder.compiled_places.note_found(Places::DrawnMixedFractionKey.new(kind_name: @kind.name, field: name))
+          both = both_kinds_key(name)
+          if (stats = Messages::BuildStats.current)
+            stats.note_number_given(both, place, copied: value.is_a?(Kinds::Mixed))
+            stats.note_keeps_both(both)
+          end
+          @builder.compiled_places.note_found(both)
           return 0
         end
         held = ArrayRoom::KINDS.fetch(kept)
         raise Refused.not_built_yet(place, "A field `#{name}` of #{kind_words} drawn as a sprite that holds #{held}, then is given " \
                                            "#{Kinds::Variable::KIND_WORDS.fetch(given) { Kinds::Variable.class_words(value) }},")
       end
+
+      # The field +name+ keeps whole numbers and fractions, each as it is given.
+      private def both_kinds_key(name) = Places::DrawnMixedFractionKey.new(kind_name: @kind.name, field: name)
 
       # Is +value+, given to a field of +kept+ numbers, a whole number beside the fractions it
       # holds, or a place that holds a fraction beside a whole number?

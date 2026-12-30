@@ -24,10 +24,18 @@ module VBlank
       WALK = "per-frame walk"
       OPEN = :vblank_phase_log_open # Thread variable: the PhaseLog whose phase is open
 
-      # +progress+ with its phases logged, or as it is where the log leaves info lines out, or
-      # logs them already.
+      # What a build's record calls a phase the game or an effect pack of its own names: the record
+      # holds VBlank's words and none of the game's.
+      GAME_PHASE = "named by the game"
+
+      # The time a phase, or a part of one, took.
+      Took = Data.define(:seconds, :cpu_seconds)
+      NO_TIME = Took.new(0, 0)
+
+      # +progress+ with its phases logged, or as it is where neither the log takes info lines nor
+      # a build's record is open (BuildStats), or it logs them already.
       def self.around(progress)
-        return progress if progress.is_a?(PhaseLog) || !VBlank.logger.info?
+        return progress if progress.is_a?(PhaseLog) || !(VBlank.logger.info? || BuildStats.current)
 
         new(progress)
       end
@@ -55,7 +63,10 @@ module VBlank
       def step(name)
         write_phase
         @name = name
+        @recorded_name = recorded_name(name, caller_locations(1, 1).first) if BuildStats.current
         @began = now
+        @began_cpu = cpu
+        BuildStats.current&.step_started(@recorded_name)
         @parts = {}
         @notes = {}
         @timing_part = false
@@ -71,12 +82,14 @@ module VBlank
         return yield if @timing_part
 
         began = now
+        began_cpu = cpu
         begin
           @timing_part = true
           yield
         ensure
           @timing_part = false
-          @parts[label] = @parts.fetch(label, 0) + now - began
+          sofar = @parts.fetch(label, NO_TIME)
+          @parts[label] = Took.new(sofar.seconds + now - began, sofar.cpu_seconds + cpu - began_cpu)
         end
       end
 
@@ -102,21 +115,30 @@ module VBlank
       private
 
       def now = @clock.clock_gettime(Process::CLOCK_MONOTONIC)
+      # Only a build's record wants it.
+      def cpu = BuildStats.current ? BuildStats.cpu_seconds_with_children : 0
+
+      # The record's name for the phase +name+, begun by the line +caller+ names.
+      def recorded_name(name, caller) = caller.path.start_with?("#{VBlank.root}/lib/") ? name : GAME_PHASE
 
       # The lines of the phase that is open, if one is: its parts, its notes, then itself.
       def write_phase
         return unless @name
 
-        took = now - @began
+        took = Took.new(now - @began, cpu - @began_cpu)
         Thread.current.thread_variable_set(OPEN, @outer)
-        @parts.each { |label, seconds| write_time(label, seconds) }
+        @parts.each { |label, part| write_time(label, part) }
         @notes.each { |label, words| VBlank.logger.info("build") { "#{label} #{words}" } }
         walked = @parts[WALK] if @name == READING_PHASE
-        write_time(walked ? "setup" : @name, walked ? took - walked : took)
+        rest = Took.new(took.seconds - walked.seconds, took.cpu_seconds - walked.cpu_seconds) if walked
+        write_time(walked ? "setup" : @name, rest || took, recorded: walked ? "setup" : @recorded_name)
         @name = nil
       end
 
-      def write_time(label, seconds) = VBlank.logger.info("build") { format("%s %.1f s", label, seconds) }
+      def write_time(label, took, recorded: label)
+        VBlank.logger.info("build") { format("%s %.1f s", label, took.seconds) }
+        BuildStats.current&.add_step(recorded, took.seconds, took.cpu_seconds)
+      end
     end
   end
 end

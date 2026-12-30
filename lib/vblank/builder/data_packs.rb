@@ -1040,7 +1040,7 @@ module VBlank
         return unless Original::PlainUnpacking.taken_by?(self)
 
         unless Original::ForkedRun.possible?
-          VBlank.logger.info("data pack unpacking") { "compiled: no process can be forked here (Windows, or a Ractor)" }
+          Messages::BuildStats.report_outcome(:unpacking_no_fork) { "compiled: no process can be forked here (Windows, or a Ractor)" }
           return
         end
 
@@ -1055,11 +1055,13 @@ module VBlank
       def run_as_plain_ruby(whole, copied, sha1:, build_version:)
         result = Original::PlainUnpacking.new(whole.declaration, game: self, copy_bytes: whole.copy_bytes, copied: copied).run_in_child
         if result.given_up
-          VBlank.logger.info("data pack unpacking") { "compiled, since as plain Ruby #{result.given_up}" }
+          Messages::BuildStats.report_outcome(:unpacking_gave_up, gave_up: result.given_up) do
+            "compiled, since as plain Ruby #{result.given_up}"
+          end
           return Original::PlainRun.new(pack: nil, given_up: result.given_up, files: result.files)
         end
 
-        VBlank.logger.info("data pack unpacking") { "ran as plain Ruby; `rake shell:check` also compiles it" }
+        Messages::BuildStats.report_outcome(:unpacking_plain_ran) { "ran as plain Ruby; `rake shell:check` also compiles it" }
         Original::RoutineBuild.note_pack_played
         holding = Original::Pack.holding(result.slot_bytes, sha1: sha1, build_version: build_version)
         Original::PlainRun.new(pack: Original::Pack.from_bytes(holding.to_bytes), given_up: nil, files: result.files)

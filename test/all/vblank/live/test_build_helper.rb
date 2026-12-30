@@ -52,6 +52,29 @@ class TestBuildHelper < Minitest::Test
     end
   end
 
+  # Changing a number and running again is a wait a person asks about, so the helper leaves the
+  # same record of its build as `vblank build` does (Messages::BuildStats).
+  def test_the_helper_records_what_its_build_did
+    Dir.mktmpdir do |folder|
+      file = File.join(folder, "dot.rb")
+      File.write(file, %(VBlank.game("DOT", consoles: %i[gba]) { game_loop { clear_screen :blue } }\n))
+      slot = VBlank::Live::WrittenGames::Slot.new(File.join(folder, "slot"))
+      slot.prepare
+
+      command = VBlank::Live::BuildHelper.command_line(game_file: file, console: :gba, settings: {}, slot: slot,
+                                                       library: VBlank::Live::WrittenGames::LibraryKey.new(digest: "one", gems: []))
+      # A suite records no build (VBLANK_BUILD_STATS=off), so this one is run as a person runs it.
+      pid, pipe = VBlank::Live::BuildWatch.start_helper(command, { "VBLANK_BUILD_STATS" => nil })
+      said = pipe.read
+      Process.wait(pid)
+
+      assert_match(/written/, said)
+      stats = File.read(File.join(folder, "build", ".build-stats-gba.txt"))
+      assert_includes stats, "made by: vblank run\n"
+      assert_match(/^end of build: /, stats)
+    end
+  end
+
   # The helper builds with YJIT at a build's number of calls (Cartridge::BuildYJIT), however this
   # process was started, and with none where the command was given --no-yjit. The game's file notes
   # what a method called a few hundred times made YJIT compile.

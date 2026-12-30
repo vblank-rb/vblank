@@ -431,7 +431,8 @@ module VBlank
         # place is known by from one build of the game to the next (Places::OrNilPlace), nil for one
         # that may never be given nil. +or_nil+ where it may hold nil, with +absent+ the variable
         # beside a number that says so.
-        def initialize(builder, handle, kind, site: nil, or_nil: false, absent: nil)
+        def initialize(builder, handle, kind, site: nil, or_nil: false, absent: nil, started_fraction: false)
+          @started_fraction = started_fraction # whether the first number the place was given is a fraction
           @builder = builder
           @handle = handle
           @kind = kind
@@ -458,6 +459,7 @@ module VBlank
 
           raise Refused.not_built_yet(place, "A `var` line's number, then given a fraction,") unless @site
           @builder.note_mixed_fraction(@site)
+          Messages::BuildStats.current&.note_keeps_both(@site) if start.nil? && @kind == :number
           become_mixed!(place, start: start)
           @fraction = true
         end
@@ -663,6 +665,7 @@ module VBlank
               refuse_other_fraction_bits!(value, place)
               DSL::Value.new(@builder, value.node)
             end
+          report_both_kinds(place) unless @started_fraction
           become_mixed_fraction!(place)
           @handle.write_value(raw)
           @tag.write_value(Mixed::FRACTION)
@@ -742,7 +745,10 @@ module VBlank
             copy_slots(value.slots)
           end
           become_mixed_symbol!(place) if value.symbol?
-          become_mixed_fraction!(place) if value.fraction?
+          if value.fraction?
+            become_mixed_fraction!(place)
+            report_both_kinds(place, copied: true)
+          end
           @handle.write_value(value.handle)
           @tag.write_value(value.tag)
           become_mixed_nil!(place) if value.nilable? && !mixed_nil?
@@ -761,7 +767,20 @@ module VBlank
           end
           @builder.note_flag_byte if Kinds.of(value) == :flag
           @tag.write_value(Kinds.of(value) == :flag ? Mixed::FLAG : Mixed::NUMBER)
+          report_both_kinds(place) if @started_fraction && Kinds.of(value) == :number
           self
+        end
+
+        # A build's record names a line of the game that makes a place keep whole numbers and
+        # fractions both (Messages::BuildStats): a fraction given to a place that started as a whole
+        # number, a whole number given to one that started as a fraction, or, +copied+, another
+        # place's number of either kind. A place the compiler made for itself names none.
+        private def report_both_kinds(place, copied: false)
+          return unless @site && @kind == :number && !MixedCalls.answer_site?(@site)
+          return unless (stats = Messages::BuildStats.current)
+
+          stats.note_number_given(@site, place, copied: copied)
+          stats.note_keeps_both(@site) if mixed_fraction? || @started_fraction
         end
 
         # The place may be given nil: where it was not known to from the start, the game is built
@@ -837,7 +856,8 @@ module VBlank
             end
           builder.note_variable_with_no_var_line(handle.name) unless value.is_a?(DSL::Value) && !fraction_beside && !lasting
           builder.note_pass_local(handle.name) unless lasting
-          new(builder, handle, kind, site: site).mix_as_known!(place).tap { |made| made.note_set_each_pass unless lasting }.write(value, place)
+          made = new(builder, handle, kind, site: site, started_fraction: fraction_beside)
+          made.mix_as_known!(place).tap { made.note_set_each_pass unless lasting }.write(value, place)
         end
 
         # Refuses a variable made holding a known whole number past what the console keeps: it would
@@ -981,7 +1001,7 @@ module VBlank
           Fractions.refuse_unkept_place!(start, place)
           handle = builder.var(builder.reserve_free_variable_name(name), DSL::Fraction.scale(start, DSL::Fraction::DEFAULT_BITS))
           builder.note_variable_with_no_var_line(handle.name)
-          new(builder, handle, :number, site: site).tap do |made|
+          new(builder, handle, :number, site: site, started_fraction: true).tap do |made|
             made.become_mixed_fraction!(place, start: Mixed::FRACTION)
             made.mix_as_known!(place)
           end

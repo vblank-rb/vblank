@@ -167,6 +167,9 @@ module VBlank
                  pack_at_start: false, features: {}, features_built: nil, starts: {}, left_out: [], on_read: nil,
                  plain_ruby: nil, division: nil, rooms: nil, evaluated: nil, sound: nil, &block)
     refuse_plain_ruby_setting!(plain_ruby)
+    # Where VBLANK_BUILD_STATS names a file and no command has opened a record, this build's own.
+    # Must open before the phases are wrapped, which is done for an open record.
+    stats = Messages::BuildStats.start(nil, console: console, made_by: "VBlank.build")
     progress = Messages::PhaseLog.around(progress) # each phase and its time, at VBLANK_LOG=info
     block = game_block(block, division: division, rooms: rooms) if block
     # The settings that say how the game is built travel as one value from here on (see
@@ -297,7 +300,7 @@ module VBlank
     # built again without (Cartridge::EvaluatedGame#without_handle_tests), and what that build gives
     # or refuses stands.
     if (without_tests = evaluated&.without_handle_tests)
-      VBlank.logger.info("build") { "#{title} is built with its nil tests of sprites answered. With them it was refused: #{e.message.lines.first&.chomp}" }
+      Messages::BuildStats.report_outcome(:built_without_handle_tests) { "#{title} is built with its nil tests of sprites answered. With them it was refused: #{e.message.lines.first&.chomp}" }
       evaluated = findings = request = nil
       stopped_by_checks = false
       return build(title, code: code, maker: maker, validate: validate, out: out, err: err, progress: progress, profile: profile,
@@ -320,7 +323,7 @@ module VBlank
     end
 
     why = findings&.errors&.first&.message || e.message
-    VBlank.logger.info("build") { "#{title} is built with #{smaller.smaller_by}. Without that it was refused: #{why}" }
+    Messages::BuildStats.report_outcome(:built_smaller) { "#{title} is built with #{smaller.smaller_by}. Without that it was refused: #{why}" }
     err&.write(held.string)
     evaluated = smaller
     findings = request = nil
@@ -358,6 +361,7 @@ module VBlank
     # Last of all, because the lines above are the last thing anybody prints: hand back any
     # file this build opened for itself. A stream the caller opened is left alone.
     output&.close
+    stats&.finish
   end
 
   # What a game runs for its +block+: the plain Ruby compiler's game block (RubyCompiler), with the

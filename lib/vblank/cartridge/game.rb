@@ -563,10 +563,12 @@ module VBlank
         folder = File.dirname(caller_path)
         BuildFolder.refuse_unusable!(folder)
         @consoles.each do |console|
-          rom = build_rom(progress: Messages::Progress.to($stderr), settings: settings, console: console)
-          path = BuildFolder.make_path(folder, default_filename(console: console))
-          rom.write(path)
-          $stdout.puts "Built #{Messages::ShownPath.typed_from(path, Dir.pwd)} (#{rom.size} bytes)"
+          Messages::BuildStats.recording_in(folder, console, made_by: "ruby #{File.basename(caller_path)}") do
+            rom = build_rom(progress: Messages::Progress.to($stderr), settings: settings, console: console)
+            path = BuildFolder.make_path(folder, default_filename(console: console))
+            rom.write(path)
+            $stdout.puts "Built #{Messages::ShownPath.typed_from(path, Dir.pwd)} (#{rom.size} bytes)"
+          end
         end
         self
       rescue BuildFolder::Unusable => e

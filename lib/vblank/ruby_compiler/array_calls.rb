@@ -1701,10 +1701,11 @@ module VBlank
         Fractions.refuse_unkept_place!(value, place(node))
         kind = kind_given_to_array(value)
         return room.become_mixed!(value) if value.is_a?(Kinds::Mixed) && value.words? && !room.mixed_words?
-        return room.become_mixed_fraction! if value.is_a?(Kinds::Mixed) && value.fraction? && !room.mixed_fraction? && room.instance_of?(ArrayRoom)
+        return room.become_mixed_fraction!(place(node)) if value.is_a?(Kinds::Mixed) && value.fraction? && !room.mixed_fraction? && room.instance_of?(ArrayRoom)
+        room.report_both_kinds(kind, place(node)) if Messages::BuildStats.current && room.instance_of?(ArrayRoom)
         return if value.nil? || (kind && room.holds?(kind))
         # Whole numbers beside fractions: the items are fractions from the next build on.
-        return room.note_items_fractions! if room.instance_of?(ArrayRoom) && room.whole_beside_fractions?(kind)
+        return room.note_items_fractions!(place(node)) if room.instance_of?(ArrayRoom) && room.whole_beside_fractions?(kind)
         return room.become_mixed!(value) if room.mixes_with?(value) || (value.is_a?(Kinds::Mixed) && room.kind.nil?)
 
         given = Kinds::Variable::KIND_WORDS.fetch(kind) { Kinds::Variable.class_words(value) }

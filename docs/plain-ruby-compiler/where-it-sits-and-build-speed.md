@@ -44,8 +44,16 @@ setup again and walks the per-frame code, and the reading is most of its build.
 
 When a build is slow, find out which part it is before you change anything:
 
-- `VBLANK_LOG=info vblank build game.rb` gives the time of each phase, and for each reading what it took
-  and why the game is read again.
+- Read `build/.build-stats-<console>.txt` beside the game. `vblank build`, `vblank run` and
+  `ruby game.rb` write it as they go, and keep the one before as `.previous.txt`;
+  `VBLANK_BUILD_STATS=<path>` has any build write it there, with the console before the ending, and
+  `VBLANK_BUILD_STATS=off` writes none. It is plain lines: the versions, each reading's CPU time and
+  why the game was read again, each shortcut and whether it was used, each step's time, the memory
+  held by then in a build that has run a while, how often each stored answer about the program was
+  worked out, and the lines of the game that make a place keep whole numbers and fractions both. It
+  holds counts, causes and at most a game file's name and a line, so it can be sent on.
+- `VBLANK_LOG=info vblank build game.rb` gives the same readings and phases as the build goes, with the
+  game's names in the reasons.
 - `/usr/bin/time -l ruby -I lib bin/vblank build game.rb --console gba` (macOS) gives the instructions
   the processor ran and the most memory the build held. Compare two builds by these, not by seconds: a
   busy machine changes the seconds and hardly changes the instructions.

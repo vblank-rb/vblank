@@ -91,8 +91,10 @@ module GamesRecord
       report = File.join(dir, "report.json")
       command = [*timer, RbConfig.ruby, "-I", File.join(ROOT, "lib"), "-r", PROBE,
                  File.join(ROOT, "bin", "vblank"), "build", cold_copy(file, dir), "--console", console]
-      # A setting of the person's own for builds would make the record another machine's.
-      env = { "GAMES_PROBE_REPORT" => report, "VBLANK_PARALLEL" => nil, "RUBY_YJIT_ENABLE" => nil }
+      # A setting of the person's own for builds would make the record another machine's. A build's
+      # record of its time (VBLANK_BUILD_STATS) is off, so what is counted is the build's alone.
+      env = { "GAMES_PROBE_REPORT" => report, "VBLANK_PARALLEL" => nil, "RUBY_YJIT_ENABLE" => nil,
+              "VBLANK_BUILD_STATS" => "off" }
       out, err, status = unbundled { Open3.capture3(env, *command) }
       raise BuildFailed, "#{out}#{without_time(err)}" unless status.success? && File.file?(report)
 

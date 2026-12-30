@@ -274,6 +274,7 @@ module VBlank
       # variable's name, for the whole program: what Parity asks of a column the game kept in one.
       # Read it through #root, as with #fonts.
       def kept_variable_sets
+        Messages::BuildStats.current&.count_answer(self, :kept_variable_sets, kept_sets_answered)
         return @kept_variable_sets if @kept_variable_sets
 
         sets = walk.each_with_object(Hash.new { |found, name| found[name] = [] }) do |node, found|
@@ -283,6 +284,13 @@ module VBlank
         end
         # Kept only once the program is written: before that, statements are still being added.
         @written ? @kept_variable_sets = sets : sets
+      end
+
+      # How a build's record counts this ask of #kept_variable_sets, as #cached counts its own.
+      private def kept_sets_answered
+        return :stored if @kept_variable_sets
+
+        @written ? :worked_out : :unfinished
       end
 
       def category = self.class.category || :unknown
@@ -512,12 +520,16 @@ module VBlank
       # (#refuse_moving_written_statement!), so every change reaches the top. A copy (#copy) starts with an
       # empty cache.
       def cached(question)
-        return yield unless @written
+        stats = Messages::BuildStats.current
+        unless @written
+          stats&.count_answer(self, question, :unfinished)
+          return yield
+        end
 
         answers = (@cache ||= {})
-        return answers.fetch(question) if answers.key?(question)
-
-        answers[question] = yield
+        stored = answers.key?(question)
+        stats&.count_answer(self, question, stored ? :stored : :worked_out)
+        stored ? answers.fetch(question) : (answers[question] = yield)
       end
 
       # What a dumped node holds: everything but what #cached holds, and the values
@@ -543,6 +555,7 @@ module VBlank
 
       # Drop what #cached holds on this node.
       def expire_cache!
+        Messages::BuildStats.current&.count_dropped(@cache.keys) if @cache && !@cache.empty?
         @cache = nil
       end
 

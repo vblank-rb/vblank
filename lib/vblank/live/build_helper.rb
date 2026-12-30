@@ -59,7 +59,9 @@ module VBlank
         sender = Sender.new(said)
         title = File.basename(game_file)
         Cartridge::BuildYJIT.enable if yjit
-        begin
+        # What the build did is left in the game's build folder, as `vblank build` leaves it: the
+        # wait for a changed game is the one a person asks about.
+        Messages::BuildStats.recording_in(File.dirname(game_file), console, made_by: "vblank run") do
           slot.prepare
           rebuilds = ->(path) { sender.say("rebuilds", path) }
           inputs = BuildInputs.recording(game_folder: File.dirname(game_file), on_temporary_read: rebuilds) do

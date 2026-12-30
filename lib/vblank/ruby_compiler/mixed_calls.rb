@@ -10,6 +10,11 @@ module VBlank
     #
     # Method: The Trick (Jones, Gomard and Sestoft, 4.8.3), on the kind a place holds.
     module MixedCalls
+      ANSWER_NAME = :mixed_answer # The variable a call on a place of two kinds answers in
+
+      # Is the place at +site+ one of those variables, the compiler's own and no place of the game?
+      def self.answer_site?(site) = site.is_a?(Array) && site[1] == ANSWER_NAME
+
       private
 
       def mixed?(value) = value.is_a?(Kinds::Mixed)
@@ -99,7 +104,7 @@ module VBlank
         return mixed_fraction_call(node, receiver, name, arguments, keywords) if receiver.fraction?
 
         compared = mixed_compare_kind(node, name, arguments)
-        played_branch(node, receiver.number_test, [], wanted: true, answer_name: :mixed_answer) do |holds_number|
+        played_branch(node, receiver.number_test, [], wanted: true, answer_name: ANSWER_NAME) do |holds_number|
           if compared && (compared == :fraction ? :number : compared) != (holds_number ? :number : :flag)
             # A number is never equal to true or false, and a flag never to a number.
             name == :!=
@@ -119,7 +124,7 @@ module VBlank
       # +name+ asked of +receiver+, which may hold a String: a String is asked as a picked one is
       # (WordsCalls), and anything else as the rest is.
       def mixed_words_call(node, receiver, name, arguments, keywords)
-        played_branch(node, receiver.words_test, [], wanted: choice_answer_wanted?(node, name), answer_name: :mixed_answer) do |holds_words|
+        played_branch(node, receiver.words_test, [], wanted: choice_answer_wanted?(node, name), answer_name: ANSWER_NAME) do |holds_words|
           if holds_words
             words_call(node, receiver.words_read, name, arguments, keywords)
           else
@@ -132,7 +137,7 @@ module VBlank
       # anything else as the rest is. Where the answers of the two sides are of different kinds (a
       # whole number and a fraction), the answer is held by a place that mixes them.
       def mixed_fraction_call(node, receiver, name, arguments, keywords)
-        played_branch(node, receiver.fraction_test, [], wanted: true, answer_name: :mixed_answer) do |holds_fraction|
+        played_branch(node, receiver.fraction_test, [], wanted: true, answer_name: ANSWER_NAME) do |holds_fraction|
           if holds_fraction
             mixed_fraction_side_call(node, receiver.fraction, name, arguments, keywords)
           else
@@ -155,7 +160,7 @@ module VBlank
       # +name+ asked of +receiver+, which may hold a Symbol: a Symbol is asked as a state is, and
       # anything else as the rest is.
       def mixed_symbol_call(node, receiver, name, arguments, keywords)
-        played_branch(node, receiver.symbol_test, [], wanted: choice_answer_wanted?(node, name), answer_name: :mixed_answer) do |holds_symbol|
+        played_branch(node, receiver.symbol_test, [], wanted: choice_answer_wanted?(node, name), answer_name: ANSWER_NAME) do |holds_symbol|
           if holds_symbol
             apply(node, receiver.symbol_read, name, arguments, keywords)
           else
@@ -186,7 +191,7 @@ module VBlank
         # A String is equal only to a String that says the same.
         return name == :!= unless other.words?
 
-        played_branch(node, other.words_test, [], wanted: true, answer_name: :mixed_answer) do |holds_words|
+        played_branch(node, other.words_test, [], wanted: true, answer_name: ANSWER_NAME) do |holds_words|
           holds_words ? words_call(node, other.words_read, name, [receiver], {}) : name == :!=
         end
       end
@@ -199,7 +204,7 @@ module VBlank
         return Walk::NOT_ANSWERED unless (receiver.is_a?(Symbol) || receiver.is_a?(Kinds::State)) && mixed?(other) && arguments.one? && keywords.empty? && Walk::VALUE_COMPARES.include?(name)
         return name == :!= unless other.symbol?
 
-        played_branch(node, other.symbol_test, [], wanted: true, answer_name: :mixed_answer) do |holds_symbol|
+        played_branch(node, other.symbol_test, [], wanted: true, answer_name: ANSWER_NAME) do |holds_symbol|
           holds_symbol ? apply(node, receiver, name, [other.symbol_read], {}) : name == :!=
         end
       end
@@ -214,7 +219,7 @@ module VBlank
 
       # +name+ asked of +receiver+ where it holds true, false or nil: the byte says which.
       def mixed_flag_or_nil_call(node, receiver, name, arguments, keywords, compared)
-        played_branch(node, receiver.nil_test, [], wanted: true, answer_name: :mixed_answer) do |holds_nil|
+        played_branch(node, receiver.nil_test, [], wanted: true, answer_name: ANSWER_NAME) do |holds_nil|
           if holds_nil
             if compared
               # nil is never equal to true or false.
@@ -275,7 +280,7 @@ module VBlank
         other = arguments.first
         if other.words?
           # A String is never equal to a number or to true or false, and stops arithmetic.
-          return played_branch(node, other.words_test, [], wanted: true, answer_name: :mixed_answer) do |holds_words|
+          return played_branch(node, other.words_test, [], wanted: true, answer_name: ANSWER_NAME) do |holds_words|
             if !holds_words then mixed_argument_call(node, receiver, name, [other.without_words], keywords)
             elsif comparing then name == :!=
             else @builder.stop_here!(mixed_flag_operand_message(node, receiver, name, "String"))
@@ -284,7 +289,7 @@ module VBlank
         end
         if other.symbol?
           # A Symbol is never equal to a number or to true or false, and stops arithmetic.
-          return played_branch(node, other.symbol_test, [], wanted: true, answer_name: :mixed_answer) do |holds_symbol|
+          return played_branch(node, other.symbol_test, [], wanted: true, answer_name: ANSWER_NAME) do |holds_symbol|
             if !holds_symbol then mixed_argument_call(node, receiver, name, [other.without_symbol], keywords)
             elsif comparing then name == :!=
             else @builder.stop_here!(mixed_flag_operand_message(node, receiver, name, "Symbol"))
@@ -295,7 +300,7 @@ module VBlank
           # A fraction beside the whole numbers and flags the place holds: asked as a fraction
           # where it is one, and as the rest where it is not.
           test = other.fraction_test
-          return played_branch(node, test, [], wanted: true, answer_name: :mixed_answer) do |holds_fraction|
+          return played_branch(node, test, [], wanted: true, answer_name: ANSWER_NAME) do |holds_fraction|
             if holds_fraction then apply(node, receiver, name, [other.fraction], {})
             else mixed_argument_call(node, receiver, name, [other.without_fraction], keywords)
             end
@@ -303,14 +308,14 @@ module VBlank
         end
         if other.nilable?
           # nil is never equal to a number or to true or false, and stops arithmetic and ordering.
-          return played_branch(node, other.nil_test, [], wanted: true, answer_name: :mixed_answer) do |holds_nil|
+          return played_branch(node, other.nil_test, [], wanted: true, answer_name: ANSWER_NAME) do |holds_nil|
             if !holds_nil then mixed_argument_call(node, receiver, name, [other.without_nil], keywords)
             elsif comparing then name == :!=
             else @builder.stop_here!(mixed_flag_operand_message(node, receiver, name, "nil"))
             end
           end
         end
-        played_branch(node, other.number_test, [], wanted: true, answer_name: :mixed_answer) do |holds_number|
+        played_branch(node, other.number_test, [], wanted: true, answer_name: ANSWER_NAME) do |holds_number|
           if comparing && (kind == :flag) == holds_number
             # A number is never equal to true or false, and a flag never to a number.
             name == :!=
@@ -339,7 +344,7 @@ module VBlank
       # +fraction+ compared with +whole+, a place with no fraction in it now: a whole number is read
       # as the fraction it equals, and a flag is never equal to a fraction.
       def fraction_against_whole(node, fraction, name, whole, fraction_first:)
-        played_branch(node, whole.number_test, [], wanted: true, answer_name: :mixed_answer) do |holds_number|
+        played_branch(node, whole.number_test, [], wanted: true, answer_name: ANSWER_NAME) do |holds_number|
           if !holds_number then name == :!=
           elsif fraction_first then apply(node, fraction, name, [whole.number.to_f], {})
           else apply(node, whole.number.to_f, name, [fraction], {})
@@ -350,7 +355,7 @@ module VBlank
       def mixed_compared_with_mixed(node, receiver, name, other)
         if receiver.nilable?
           # nil is equal only to nil.
-          return played_branch(node, receiver.nil_test, [], wanted: true, answer_name: :mixed_answer) do |holds_nil|
+          return played_branch(node, receiver.nil_test, [], wanted: true, answer_name: ANSWER_NAME) do |holds_nil|
             if !holds_nil then mixed_compared_with_mixed(node, receiver.without_nil, name, other)
             elsif other.nilable? then mixed_compared_with_nil(other, name)
             else name == :!=
@@ -358,7 +363,7 @@ module VBlank
           end
         end
         if other.nilable?
-          return played_branch(node, other.nil_test, [], wanted: true, answer_name: :mixed_answer) do |holds_nil|
+          return played_branch(node, other.nil_test, [], wanted: true, answer_name: ANSWER_NAME) do |holds_nil|
             if holds_nil then name == :!=
             else mixed_compared_with_mixed(node, receiver, name, other.without_nil)
             end
@@ -366,7 +371,7 @@ module VBlank
         end
 
         if receiver.words?
-          return played_branch(node, receiver.words_test, [], wanted: true, answer_name: :mixed_answer) do |holds_words|
+          return played_branch(node, receiver.words_test, [], wanted: true, answer_name: ANSWER_NAME) do |holds_words|
             if holds_words then words_call(node, receiver.words_read, name, [other], {})
             else mixed_compared_with_mixed(node, receiver.without_words, name, other)
             end
@@ -374,7 +379,7 @@ module VBlank
         end
         if other.words?
           # A String is equal only to a String.
-          return played_branch(node, other.words_test, [], wanted: true, answer_name: :mixed_answer) do |holds_words|
+          return played_branch(node, other.words_test, [], wanted: true, answer_name: ANSWER_NAME) do |holds_words|
             if holds_words then name == :!=
             else mixed_compared_with_mixed(node, receiver, name, other.without_words)
             end
@@ -382,10 +387,10 @@ module VBlank
         end
 
         if receiver.symbol?
-          return played_branch(node, receiver.symbol_test, [], wanted: true, answer_name: :mixed_answer) do |holds_symbol|
+          return played_branch(node, receiver.symbol_test, [], wanted: true, answer_name: ANSWER_NAME) do |holds_symbol|
             if !holds_symbol then mixed_compared_with_mixed(node, receiver.without_symbol, name, other)
             elsif other.symbol?
-              played_branch(node, other.symbol_test, [], wanted: true, answer_name: :mixed_answer) do |other_holds_symbol|
+              played_branch(node, other.symbol_test, [], wanted: true, answer_name: ANSWER_NAME) do |other_holds_symbol|
                 other_holds_symbol ? apply(node, receiver.symbol_read, name, [other.symbol_read], {}) : name == :!=
               end
             else name == :!=
@@ -394,7 +399,7 @@ module VBlank
         end
         if other.symbol?
           # A Symbol is equal only to a Symbol.
-          return played_branch(node, other.symbol_test, [], wanted: true, answer_name: :mixed_answer) do |holds_symbol|
+          return played_branch(node, other.symbol_test, [], wanted: true, answer_name: ANSWER_NAME) do |holds_symbol|
             if holds_symbol then name == :!=
             else mixed_compared_with_mixed(node, receiver, name, other.without_symbol)
             end
@@ -402,10 +407,10 @@ module VBlank
         end
 
         if receiver.fraction?
-          return played_branch(node, receiver.fraction_test, [], wanted: true, answer_name: :mixed_answer) do |holds_fraction|
+          return played_branch(node, receiver.fraction_test, [], wanted: true, answer_name: ANSWER_NAME) do |holds_fraction|
             if !holds_fraction then mixed_compared_with_mixed(node, receiver.without_fraction, name, other)
             elsif other.fraction?
-              played_branch(node, other.fraction_test, [], wanted: true, answer_name: :mixed_answer) do |other_holds_fraction|
+              played_branch(node, other.fraction_test, [], wanted: true, answer_name: ANSWER_NAME) do |other_holds_fraction|
                 if other_holds_fraction then apply(node, receiver.fraction, name, [other.fraction], {})
                 else fraction_against_whole(node, receiver.fraction, name, other, fraction_first: true)
                 end
@@ -415,15 +420,15 @@ module VBlank
           end
         end
         if other.fraction?
-          return played_branch(node, other.fraction_test, [], wanted: true, answer_name: :mixed_answer) do |holds_fraction|
+          return played_branch(node, other.fraction_test, [], wanted: true, answer_name: ANSWER_NAME) do |holds_fraction|
             if holds_fraction then fraction_against_whole(node, other.fraction, name, receiver, fraction_first: false)
             else mixed_compared_with_mixed(node, receiver, name, other.without_fraction)
             end
           end
         end
 
-        played_branch(node, receiver.number_test, [], wanted: true, answer_name: :mixed_answer) do |holds_number|
-          played_branch(node, other.number_test, [], wanted: true, answer_name: :mixed_answer) do |other_holds_number|
+        played_branch(node, receiver.number_test, [], wanted: true, answer_name: ANSWER_NAME) do |holds_number|
+          played_branch(node, other.number_test, [], wanted: true, answer_name: ANSWER_NAME) do |other_holds_number|
             if holds_number != other_holds_number
               # A number is never equal to true or false, and a flag never to a number.
               name == :!=

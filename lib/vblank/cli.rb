@@ -556,10 +556,7 @@ module VBlank
       recording_build_inputs(game_file) do
         case options[:format]
         when "game" then build_cartridges(game_file)
-        when "ir" then build_ir(game_file)
-        when "native" then build_native(game_file)
-        when "web" then build_web(game_file)
-        when "ruby" then build_ruby(game_file)
+        when "ir", "native", "web", "ruby" then build_program(game_file)
         else refuse_build_format!(options[:format])
         end
       end
@@ -2413,8 +2410,26 @@ module VBlank
         !(options[:profile] || options[:scene] || options[:keys].any?)
     end
 
-    # One console's cartridge, written in the build folder or to --output, and handed back.
+    # One console's cartridge, written in the build folder or to --output, and handed back. What
+    # its build did is left in the build folder.
     def write_cartridge_for(game, game_file, console)
+      recording_stats(game_file, console, made_by: "vblank build") { build_and_write_cartridge(game, game_file, console) }
+    end
+
+    # Runs the block as a build recorded in the game's build folder (VBlank::Messages::BuildStats),
+    # in the file of +name+. A build told --output writes elsewhere, and the IR's dump writes no
+    # file of its own: neither makes a build folder, so each leaves no record where there is none.
+    def recording_stats(game_file, name, made_by:, console: name, &)
+      folder = File.dirname(game_file)
+      # Must be unrecorded: whether the folder is there is no input, and a folder asked about is
+      # kept with its names, which the record's own files change.
+      elsewhere = (options[:output] || name == "ir") &&
+                  !VBlank::Original::FilesRead.unrecorded_by_either_record { File.directory?(VBlank::Cartridge::BuildFolder.path(folder)) }
+      path = VBlank::Messages::BuildStats.path_in(folder, name) unless elsewhere
+      VBlank::Messages::BuildStats.recording(path, console: console, made_by: made_by, &)
+    end
+
+    def build_and_write_cartridge(game, game_file, console)
       # Somebody is sitting there waiting for this, so it says what it is doing.
       variant = options[:variant] || game.variant_for(console)
       rom = game.build_rom(progress: build_progress, settings: given_settings, console: console,
@@ -2436,6 +2451,19 @@ module VBlank
       end
       dump_arm_of(rom) if options[:dump_arm] && VBlank::Console.for(console).arm_listing?
       rom
+    end
+
+    # A build that makes something other than a console's cartridge.
+    def build_program(game_file)
+      format = options[:format]
+      recording_stats(game_file, format, console: options[:console], made_by: "vblank build --format=#{format}") do
+        case format
+        when "ir" then build_ir(game_file)
+        when "native" then build_native(game_file)
+        when "web" then build_web(game_file)
+        else build_ruby(game_file)
+        end
+      end
     end
 
     def refuse_dump_arm_without_advance!(consoles)

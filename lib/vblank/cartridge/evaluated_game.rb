@@ -92,6 +92,8 @@ module VBlank
       # kept it, and tells whether it is the game's build. Where it is not, the game is built as one
       # that changed.
       private def kept_round_settles?(block, make, seed, settled)
+        began = RubyCompiler::KnownSeed.cpu_seconds
+        readings_before = @readings
         block.note_outside
         start = rebuilt_from(block, settled.start)
         if settled.stops_kept
@@ -99,23 +101,28 @@ module VBlank
         end
         @block = start
         again = RubyCompiler.build_onces_known(start) { run_block(start, make) }
-        return reject_seed(start, "a once or a changing object needed another round") if again
+        return reject_seed(start, :kept_reading_needs_rounds, "a once or a changing object needed another round") if again
 
         learnt = RubyCompiler.next_build(start, @builder)
         unneeded = RubyCompiler::KnownSeed.unfound_in(@builder, start.known) - settled.unneeded
         unless learnt.nil? && unneeded.empty? && start.undecided_handle_tests(@builder).empty?
           added = learnt ? (learnt.known - start.known).size : 0
-          return reject_seed(start, "#{added} places added, #{unneeded.size} not needed")
+          counts = "#{added} places added, #{unneeded.size} not needed"
+          return reject_seed(start, :kept_reading_places_differ, counts, detail: counts)
         end
 
         unless seed.same_program?(settled, @builder.program)
-          return reject_seed(start, "the game it made is not the game kept: something the record does not see changed")
+          return reject_seed(start, :kept_reading_other_program,
+                             "the game it made is not the game kept: something the record does not see changed")
         end
 
-        VBlank.logger.info("known seed") { "used: the game is unchanged, one round" }
+        Messages::BuildStats.report_outcome(:kept_reading_used) { "used: the game is unchanged, one round" }
         true
       rescue StandardError => e
-        reject_seed(start, "the round stopped with #{e.class}")
+        reject_seed(start, :kept_reading_stopped, "the round stopped with #{e.class}")
+      ensure
+        # Nothing is reported where the round stopped before the game was read.
+        report_reading(began, nil) { "From the kept reading" } if readings_before && @readings > readings_before
       end
 
       private def rebuilt_from(block, start)
@@ -125,14 +132,14 @@ module VBlank
 
       # Says the seed was not used and lets go of the seeded round's builder, taking off the game's
       # objects what the round kept on them (RubyCompiler::KeptCalls). Gives false.
-      private def reject_seed(seeded, why)
+      private def reject_seed(seeded, outcome, why, detail: nil)
         seeded&.release_builder if seeded.is_a?(RubyCompiler::GameBlock)
-        say_seed_rejected(why)
+        say_seed_rejected(outcome, why, detail)
       end
 
       # Says, at the info level, that a kept seed was not used, and why. Gives false.
-      private def say_seed_rejected(why)
-        VBlank.logger.info("known seed") { "rejected: #{why}" }
+      private def say_seed_rejected(outcome, why, detail)
+        Messages::BuildStats.report_outcome(outcome, detail) { "rejected: #{why}" }
         false
       end
 
@@ -163,11 +170,20 @@ module VBlank
         began = RubyCompiler::KnownSeed.cpu_seconds
         again = RubyCompiler.build_onces_known(round) { run_block(round, make) }
         following = RubyCompiler.next_reading(round, @builder, again)
-        VBlank.logger.info("reading") do
-          took = format("%.1f s CPU", RubyCompiler::KnownSeed.cpu_seconds - began)
-          "#{@readings}: #{took}. #{RubyCompiler::ReadingReason.words(round, following)}"
-        end
+        reasons = RubyCompiler::ReadingReason.reasons(round, following) if VBlank.logger.info? || Messages::BuildStats.current
+        report_reading(began, reasons) { RubyCompiler::ReadingReason.words(reasons) }
         following
+      end
+
+      # Reports to the log and the build's record the reading that just ended, which began when the
+      # thread had taken +began+ seconds of CPU.
+      private def report_reading(began, reasons, &)
+        return unless VBlank.logger.info? || Messages::BuildStats.current
+
+        # A Ractor that is not the main one can move between native threads, and the thread's
+        # clock then reads less than it did.
+        seconds = [RubyCompiler::KnownSeed.cpu_seconds - began, 0].max
+        Messages::BuildStats.report_reading(@readings, seconds, reasons, &)
       end
 
       # Did +round+ find nothing new, where +following+ is the block to read after it?
@@ -260,6 +276,7 @@ module VBlank
 
       private def run_block(block, make)
         RubyCompiler::BuildPlace.note_reading(@readings += 1)
+        Messages::BuildStats.current&.reading_started(@readings)
         Builder::Session.building(make) do |builder|
           @builder = builder
           @builder.allow_unshaped_program!

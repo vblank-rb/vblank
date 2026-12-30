@@ -89,11 +89,11 @@ module VBlank
       # Is every input of the build that kept the last round +settled+ (#read_last_round) as it was?
       # Where not, or where none is kept, says so at the info level.
       def unchanged?(settled)
-        return say_missed("no build of this game is kept") unless settled && defined?(Live::BuildInputs)
-        return say_missed("VBlank changed") unless settled.library == library_state
+        return say_missed(:kept_reading_none, "no build of this game is kept") unless settled && defined?(Live::BuildInputs)
+        return say_missed(:kept_reading_vblank_changed, "VBlank changed") unless settled.library == library_state
 
         change = Live::BuildInputs.from_plain(settled.inputs).first_change
-        change ? say_missed(change) : true
+        change ? say_missed(:kept_reading_input_changed, change) : true
       end
 
       # Is a last round used and kept at all? (A game whose onces are made as it plays, or whose
@@ -143,9 +143,11 @@ module VBlank
         cost_seconds = KnownSeed.cpu_seconds - began
         worth = Ractor.current[:vblank_known_seed_forced] || KnownSeed.worth_keeping?(saved_seconds, cost_seconds)
         keep(path, settled) if worth
-        VBlank.logger.info("known seed") do
-          format("last round %s: the readings it saves took %d ms, keeping it %d ms", worth ? "kept" : "not kept",
-                 saved_seconds * 1000, cost_seconds * 1000)
+        if VBlank.logger.info? || Messages::BuildStats.current
+          times = format("the readings it saves took %d ms, keeping it %d ms", saved_seconds * 1000, cost_seconds * 1000)
+        end
+        Messages::BuildStats.report_outcome(worth ? :reading_kept : :reading_not_kept, times) do
+          "last round #{worth ? 'kept' : 'not kept'}: #{times}"
         end
       end
 
@@ -186,8 +188,8 @@ module VBlank
       end
 
       # Says, at the info level, why the game is built from nothing. Gives false.
-      def say_missed(why)
-        VBlank.logger.info("known seed") { "miss: #{why}" }
+      def say_missed(outcome, why)
+        Messages::BuildStats.report_outcome(outcome) { "miss: #{why}" }
         false
       end
 

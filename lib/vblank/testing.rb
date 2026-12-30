@@ -41,6 +41,11 @@ require_relative "testing/pack_parity"
 require_relative "testing/sliced_tests"
 require_relative "testing/play"
 
+# No build a suite makes leaves a record of where its time went (Messages::BuildStats): it builds
+# thousands of small games. The programs a test starts take this from the environment, and a
+# person who named a file for it is not overruled.
+ENV[VBlank::Messages::BuildStats::SETTING] ||= VBlank::Messages::BuildStats::OFF
+
 module VBlank
   module Testing
     # The lowering this run tests, read once when the suite loads, and its record (Lowering::Run).

@@ -137,7 +137,7 @@ module VBlank
         return if logged[why]
 
         logged[why] = true
-        VBlank.logger.info("machine reads") do
+        Messages::BuildStats.report_outcome(:machine_reads_traced) do
           "A call of an unpacking routine is watched by a trace, which slows what runs after it, because #{why}."
         end
       end

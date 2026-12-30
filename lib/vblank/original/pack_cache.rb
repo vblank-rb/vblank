@@ -145,7 +145,7 @@ module VBlank
         changed = indexed&.files&.first_changed
         if indexed && !changed
           kept = read(entry_path(routine.copy_bytes, indexed.program_digest, sha1, build_version))
-          return kept.tap { log_lookup("hit") } if kept
+          return kept.tap { log_lookup(:pack_kept, "hit") } if kept
         end
         unpacking = routine.unpacking
         program_digest = PackCache.program_digest(unpacking.program)
@@ -169,19 +169,20 @@ module VBlank
         indexed = read_index(index_path, PlainIndexEntry)
         if indexed && !indexed.files.first_changed
           if indexed.given_up
-            log_lookup("compiled: the plain run gave up before, since #{indexed.given_up}")
+            log_lookup(:pack_plain_gave_up_before, "compiled: the plain run gave up before, since #{indexed.given_up}",
+                       gave_up: indexed.given_up)
             return PlainRun.new(pack: nil, given_up: indexed.given_up, files: indexed.files)
           end
           kept = read(plain_entry_path(routine, indexed.files, sha1, build_version))
           if kept
-            log_lookup("hit: the pack kept for the plain run")
+            log_lookup(:pack_plain_kept, "hit: the pack kept for the plain run")
             # As a compiled routine's pack read from the cache: the next round reads it here again.
             return PlainRun.new(pack: kept, given_up: nil, files: nil)
           end
         end
         return PlainRun.new(pack: nil, given_up: nil, files: nil) if keeps_routine_pack?(routine, sha1, build_version)
 
-        log_lookup("miss: no pack of a plain run is kept")
+        log_lookup(:pack_plain_missed, "miss: no pack of a plain run is kept")
         made = yield
         # A child that gave no answer told nothing to keep, and may answer next time.
         return made unless made.files
@@ -239,7 +240,12 @@ module VBlank
         paths = parts.names.to_h { |name| [name, part_entry_path(unpacking, parts, name, sha1, build_version)] }
         kept = paths.to_h { |name, path| [name, read(path)] }.compact
         missed = parts.names - kept.keys
-        log_lookup(missed.empty? ? "hit" : "miss: #{missed.size} of #{parts.names.size} parts (#{missed.join(', ')})")
+        if missed.empty?
+          log_lookup(:pack_kept, "hit")
+        else
+          counts = "#{missed.size} of #{parts.names.size} parts"
+          log_lookup(:pack_parts_missed, "miss: #{counts} (#{missed.join(', ')})", detail: counts)
+        end
         unless missed.empty?
           played = parts.played_for(missed)
           made = play_parts(parts, played, &write)
@@ -293,15 +299,21 @@ module VBlank
         path = entry_path(unpacking.copy_bytes, program_digest, sha1, build_version)
         kept = read(path)
         if kept
-          log_lookup(why ? "hit: the same program as before (#{why})" : "hit")
+          if why
+            log_lookup(:pack_same_program, "hit: the same program as before (#{why})")
+          else
+            log_lookup(:pack_kept, "hit")
+          end
           return kept
         end
-        log_lookup("miss: #{why || 'no pack is kept for this program and copy'}")
+        log_lookup(:pack_missed, "miss: #{why || 'no pack is kept for this program and copy'}")
         store(path) { |temporary| yield temporary, unpacking, nil }
       end
 
       # One line a build at the info level: whether the pack was kept.
-      def log_lookup(words) = VBlank.logger.info("data pack cache") { words }
+      def log_lookup(outcome, words, detail: nil, gave_up: nil)
+        Messages::BuildStats.report_outcome(outcome, detail, gave_up: gave_up) { words }
+      end
 
       def entry_path(copy_bytes, program_digest, sha1, build_version)
         digest = key_digest(copy_bytes, sha1, build_version)

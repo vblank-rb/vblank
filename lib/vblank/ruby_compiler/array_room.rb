@@ -173,13 +173,37 @@ module VBlank
         (@kind == :number && kind == :fraction) || (@kind == :fraction && kind == :number)
       end
 
-      # The Array is given a fraction beside whole numbers, or a whole number beside fractions: from
-      # the next build its items are fractions. This build, which is thrown away, goes on.
-      def note_items_fractions! = @builder.note_items_fractions(@site)
+      # A build's record (Messages::BuildStats) names the line at +given_at+, which gives the Array
+      # a number of +kind+, where setup left it numbers of the other kind only. Every reading
+      # reports it: that of an unchanged game knows both kinds from its start, and learns nothing
+      # there.
+      def report_both_kinds(kind, given_at)
+        return unless (stats = Messages::BuildStats.current)
+
+        started, given = kind == :number ? [Float, Integer] : [Integer, Float]
+        return unless %i[number fraction].include?(kind) && @array.any?(started) && !@array.any?(given)
+
+        key = Places::ItemFractionKey.new(site: @site)
+        stats.note_number_given(key, given_at)
+        stats.note_keeps_both(key) if mixed_fraction?
+      end
+
+      # The Array is given a fraction beside whole numbers, or a whole number beside fractions, by
+      # the line at +given_at+: from the next build its items are fractions. This build, which is
+      # thrown away, goes on.
+      def note_items_fractions!(given_at)
+        Messages::BuildStats.current&.note_number_given(Places::ItemFractionKey.new(site: @site), given_at)
+        @builder.note_items_fractions(@site)
+      end
 
       # The Array is given a place that may hold a fraction beside a whole number: from the next
       # build each item keeps the kind it was given, in a byte beside it.
-      def become_mixed_fraction!
+      def become_mixed_fraction!(given_at)
+        if (stats = Messages::BuildStats.current)
+          key = Places::ItemFractionKey.new(site: @site)
+          stats.note_number_given(key, given_at, copied: true)
+          stats.note_keeps_both(key)
+        end
         become_mixed_nil! if or_nil?
         @builder.note_mixed_fraction(@site) unless mixed_fraction?
         @kind = :number
