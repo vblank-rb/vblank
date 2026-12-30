@@ -24,16 +24,18 @@ $LOAD_PATH.unshift(built) if checkout_build && !$LOAD_PATH.include?(built)
 # and the load then fails. So a load that fails is tried once more with the compiler's folder first,
 # where the libraries the extension was built with are, and no other folder: what is put in front of
 # PATH is where Windows takes code to run from. PATH is put back as it was. RubyInstaller's Ruby
-# finds those libraries by its own means.
+# finds those libraries by its own means. MGBA_DIR's folders come first, where the person set it
+# to say where libmgba is, as the build took it from there.
 begin
   require "ruby_gba_emulator/ruby_gba_emulator_ext"
 rescue LoadError
-  msys2 = RubyGBAEmulator::MSYS2.find if Gem.win_platform? && !defined?(RubyInstaller::Runtime)
-  raise unless msys2
+  own_means = defined?(RubyInstaller::Runtime)
+  folders = Gem.win_platform? && !own_means ? RubyGBAEmulator::MSYS2.library_folders : []
+  raise if folders.empty?
 
   search_path = ENV.fetch("PATH")
   begin
-    ENV["PATH"] = [msys2.compiler_folder, search_path].join(File::PATH_SEPARATOR)
+    ENV["PATH"] = [*folders, search_path].join(File::PATH_SEPARATOR)
     require "ruby_gba_emulator/ruby_gba_emulator_ext"
   ensure
     ENV["PATH"] = search_path

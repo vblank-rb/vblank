@@ -1,0 +1,7 @@
+# frozen_string_literal: true
+
+# What RubyGems runs to build this extension for a Ruby that Microsoft's compiler built (the
+# gemspec says why).
+require_relative "../../lib/ruby_gba_emulator/msvc"
+
+task(:default) { RubyGBAEmulator::MSVC.build_for_rubygems(__dir__) }

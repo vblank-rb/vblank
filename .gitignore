@@ -61,3 +61,6 @@ tools/.cost_stamp
 # Local by nature: whether a machine has `claude` on its PATH and wants to spend a call on
 # every commit is that machine's business, not the repo's.
 .enable-claude-commit-review
+
+# Where an emulator is built for a Ruby that Microsoft's compiler built, left if a build is killed
+msvc[0-9]*/

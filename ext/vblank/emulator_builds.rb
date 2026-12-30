@@ -4,6 +4,7 @@ require "fileutils"
 require "open3"
 require "rbconfig"
 require "tmpdir"
+require_relative "../../ruby-gba-emulator/lib/ruby_gba_emulator/msvc"
 
 # BUILDING THE EMULATORS WHEN THE GEM IS INSTALLED.
 #
@@ -82,21 +83,27 @@ module EmulatorBuilds
     load File.join(folder, "lib", "ruby_snes_emulator", "built_for.rb")
     build_extension(folder, "ruby_snes_emulator", RubySNESEmulator::BUILT_FOR)
     require File.join(folder, "lib", "ruby_snes_emulator", "core_build")
-    RubySNESEmulator::CoreBuild.make(File.join(folder, "core", "build", "bsnes_libretro.so"))
+    make_core(RubySNESEmulator::CoreBuild, File.join(folder, "core", "build", "bsnes_libretro.so"))
   end
 
   # Builds the extension in +folder+/ext/<name>_ext/ into lib/<built_for>/<name>/, where the gem's
   # entry point looks for a build of this Ruby's.
   def build_extension(folder, name, built_for)
+    # A Ruby that Microsoft's compiler built has its compiler off PATH, and MSVC finds it.
+    msvc = RubyGBAEmulator::MSVC.ruby?
     compiler = RbConfig::CONFIG["CC"].split.first
-    raise Failed, "a C compiler (#{compiler}) is not installed" unless on_path?(compiler)
+    raise Failed, "a C compiler (#{compiler}) is not installed" unless msvc || on_path?(compiler)
 
     installed = File.join(folder, "lib", built_for, name)
     FileUtils.mkdir_p(installed)
-    with_copy_of_source(folder, "#{name}_ext") do |copy|
-      run(copy, RbConfig.ruby, "extconf.rb")
-      run(copy, "make")
-      run(copy, "make", "install-so", "RUBYARCHDIR=#{installed}")
+    if msvc # builds in a folder of its own, so it needs no copy of the source
+      RubyGBAEmulator::MSVC.build_extension(File.join(folder, "ext", "#{name}_ext"), installed)
+    else
+      with_copy_of_source(folder, "#{name}_ext") do |copy|
+        run(copy, RbConfig.ruby, "extconf.rb")
+        run(copy, "make")
+        run(copy, "make", "install-so", "RUBYARCHDIR=#{installed}")
+      end
     end
   rescue StandardError
     # A folder for this Ruby is what tells the emulator's loader that a build is there.
@@ -131,7 +138,7 @@ module EmulatorBuilds
     build_extension(folder, "ruby_dos_emulator", RubyDOSEmulator::BUILT_FOR)
     require File.join(folder, "lib", "ruby_dos_emulator", "core_library")
     require File.join(folder, "lib", "ruby_dos_emulator", "core_build")
-    RubyDOSEmulator::CoreBuild.make(RubyDOSEmulator::CoreLibrary::BUILT)
+    make_core(RubyDOSEmulator::CoreBuild, RubyDOSEmulator::CoreLibrary::BUILT)
   end
 
   # What `rake compile compile_core` does in ruby-genesis-emulator/: the C extension Genesis Plus GX
@@ -141,7 +148,7 @@ module EmulatorBuilds
     build_extension(folder, "ruby_genesis_emulator", RubyGenesisEmulator::BUILT_FOR)
     require File.join(folder, "lib", "ruby_genesis_emulator", "core_library")
     require File.join(folder, "lib", "ruby_genesis_emulator", "core_build")
-    RubyGenesisEmulator::CoreBuild.make(RubyGenesisEmulator::CoreLibrary::BUILT)
+    make_core(RubyGenesisEmulator::CoreBuild, RubyGenesisEmulator::CoreLibrary::BUILT)
   end
 
   # What `rake compile compile_core` does in ruby-ps1-emulator/: the C extension Beetle PSX is played
@@ -151,7 +158,14 @@ module EmulatorBuilds
     build_extension(folder, "ruby_ps1_emulator", RubyPS1Emulator::BUILT_FOR)
     require File.join(folder, "lib", "ruby_ps1_emulator", "core_library")
     require File.join(folder, "lib", "ruby_ps1_emulator", "core_build")
-    RubyPS1Emulator::CoreBuild.make(RubyPS1Emulator::CoreLibrary::BUILT)
+    make_core(RubyPS1Emulator::CoreBuild, RubyPS1Emulator::CoreLibrary::BUILT)
+  end
+
+  # Builds +library+ with a core's build. A core is built by MSYS2's own compiler and tools. A Ruby
+  # that Microsoft's compiler built is not from MSYS2, so this process is set up for them first.
+  def make_core(core_build, library)
+    RubyGBAEmulator::MSVC.use_msys2_for_core_build! if RubyGBAEmulator::MSVC.ruby?
+    core_build.make(library)
   end
 
   def on_path?(tool)

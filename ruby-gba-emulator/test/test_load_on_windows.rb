@@ -31,6 +31,20 @@ class TestLoadOnWindows < Minitest::Test
       end
     end
 
+    # A shell set up for Microsoft's compiler has no MSYS2 compiler on PATH, and MGBA_DIR still says
+    # where libmgba is.
+    def test_the_emulator_loads_where_only_mgba_dir_names_msys2
+      msys2 = RubyGBAEmulator::MSYS2.find
+      skip "libmgba here is not MSYS2's" unless msys2
+      script = 'ENV["PATH"] = ENV.fetch("SystemRoot") + "/System32"; ' \
+               'require "ruby_gba_emulator"; print "loaded"'
+      names = { "MGBA_DIR" => msys2.prefix }
+      out, status = Open3.capture2e(names, RbConfig.ruby, "-I", LIB, "-e", script)
+
+      assert status.success?, out
+      assert_equal "loaded", out
+    end
+
     # Only the compiler's folder is put in front. The tools' folder two above it is a guess at where
     # MSYS2 keeps make, and for a compiler in C:\mingw64\bin it is C:\usr\bin, which any user of the
     # machine can make and fill. Here a made-up compiler has a made-up library in that folder alone.
@@ -52,7 +66,9 @@ class TestLoadOnWindows < Minitest::Test
         # its own from the real one.
         script = 'ENV["PATH"] = ARGV[0]; begin; require "ruby_gba_emulator"; print "loaded"; ' \
                  'rescue LoadError => e; print e.message; end'
-        out, status = Open3.capture2e(RbConfig.ruby, "-I", LIB, "-e", script, compiler.tr("/", "\\"), chdir: root)
+        # A MGBA_DIR named by the person is looked in first, so this run has none.
+        out, status = Open3.capture2e({ "MGBA_DIR" => nil }, RbConfig.ruby, "-I", LIB, "-e", script,
+                                      compiler.tr("/", "\\"), chdir: root)
 
         assert status.success?, out
         assert_match(/\A126: /, out)

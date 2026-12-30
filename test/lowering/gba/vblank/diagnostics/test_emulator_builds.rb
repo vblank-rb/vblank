@@ -86,10 +86,13 @@ class TestEmulatorBuilds < Minitest::Test
   # An extconf.rb asks the Advance's folder what to say where there is no make, so a copy of
   # another emulator's source must still find it.
   def test_each_emulators_extension_is_configured_on_a_copy_of_its_source
+    # Microsoft's compiler is on PATH only in the environment the build sets up.
+    env = RubyGBAEmulator::MSVC.ruby? ? RubyGBAEmulator::MSVC.build_environment : {}
+
     EmulatorBuilds.emulator_folders.each do |name|
       extension = "#{name.tr('-', '_')}_ext"
       EmulatorBuilds.with_copy_of_source(VBlank.root.join(name).to_s, extension) do |copy|
-        EmulatorBuilds.run(copy, RBCONFIG_RUBY, "extconf.rb")
+        EmulatorBuilds.run(copy, env, RBCONFIG_RUBY, "extconf.rb")
         assert_path_exists File.join(copy, "Makefile"), name
       end
     end

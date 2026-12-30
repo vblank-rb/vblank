@@ -19,7 +19,7 @@ Gem::Specification.new do |spec|
 
   spec.files = Dir[
     "lib/**/*.rb",
-    "ext/ruby_gba_emulator_ext/*.{c,h,rb}",
+    "ext/ruby_gba_emulator_ext/*.{c,h,rb}", "ext/ruby_gba_emulator_ext/Rakefile",
     "README.md"
   ]
 
@@ -29,7 +29,13 @@ Gem::Specification.new do |spec|
   # not hypothetical — it is what made installing this gem buy nothing, because `rake compile`
   # left a binary in the source tree and that one always won.
   spec.require_paths = ["lib"]
-  spec.extensions    = ["ext/ruby_gba_emulator_ext/extconf.rb"]
+  # A Ruby that Microsoft's compiler built (mswin) makes with nmake, which is on PATH only in a
+  # shell set up for it, and after an extconf.rb RubyGems runs make itself. For such a Ruby the
+  # Rakefile beside the extconf.rb builds the extension (lib/ruby_gba_emulator/msvc.rb says how).
+  builder = RUBY_PLATFORM.include?("mswin") ? "Rakefile" : "extconf.rb"
+  spec.extensions    = ["ext/ruby_gba_emulator_ext/#{builder}"]
+  # RubyGems runs that Rakefile with rake, which a bundle has only when a gem asks for it.
+  spec.add_dependency "rake", "~> 13.0" if RUBY_PLATFORM.include?("mswin")
 
   # Runtime dependency is libmgba, a native library found at build time by
   # extconf.rb (Homebrew, pkg-config, or MGBA_DIR) — not a RubyGem.

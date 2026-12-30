@@ -55,6 +55,8 @@ export PATH="$PATH:/c/msys64/ucrt64/bin:/c/msys64/usr/bin"
 
 Type that line again in each new terminal. These steps were tried with Ruby from mise, and the `gem` lines in PowerShell.
 
+A Ruby that Microsoft's compiler built (`ruby -v` shows `mswin`) also needs Visual Studio, or the Build Tools for Visual Studio, with the workload "Desktop development with C++". The emulators find it by themselves.
+
 ## A first game
 
 ```ruby

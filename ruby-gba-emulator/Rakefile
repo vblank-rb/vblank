@@ -3,6 +3,7 @@
 require "rake/testtask"
 require "rbconfig"
 require_relative "lib/ruby_gba_emulator/built_for"
+require_relative "lib/ruby_gba_emulator/msvc"
 
 EXT_DIR = File.expand_path("ext/ruby_gba_emulator_ext", __dir__)
 DLEXT = RbConfig::CONFIG["DLEXT"]
@@ -28,6 +29,9 @@ EXT_BUNDLE = File.join(INSTALL_DIR, "ruby_gba_emulator_ext.#{DLEXT}")
 desc "Build the C extension (headless libmgba probe)"
 task :compile do
   mkdir_p INSTALL_DIR
+  # A Ruby that Microsoft's compiler built is built for with that compiler (see msvc.rb).
+  next RubyGBAEmulator::MSVC.build_extension(EXT_DIR, INSTALL_DIR) if RubyGBAEmulator::MSVC.ruby?
+
   Dir.chdir(EXT_DIR) do
     ruby "extconf.rb"
     sh "make"

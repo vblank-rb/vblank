@@ -4656,10 +4656,20 @@ lowest_word(uint32_t base, int words, enum LSMDirection direction)
     }
 }
 
+/* How many of the sixteen registers +mask+ names. Written out because GCC and Microsoft's compiler
+ * have no builtin for it in common. */
+static int
+registers_named(int mask)
+{
+    int count = 0;
+    for (unsigned bits = (unsigned)mask & 0xFFFF; bits; bits &= bits - 1) ++count;
+    return count;
+}
+
 static void
 touch_words(uint32_t base, int mask, enum LSMDirection direction)
 {
-    int words = __builtin_popcount((unsigned)mask & 0xFFFF);
+    int words = registers_named(mask);
     uint32_t lowest = lowest_word(base, words, direction);
     for (int i = 0; i < words; ++i)
         touch_word(lowest + (uint32_t)(i * 4));
@@ -4669,7 +4679,7 @@ touch_words(uint32_t base, int mask, enum LSMDirection direction)
 static void
 watch_gap_words(struct ARMCore *cpu, uint32_t base, int mask, enum LSMDirection direction)
 {
-    int words = __builtin_popcount((unsigned)mask & 0xFFFF);
+    int words = registers_named(mask);
     uint32_t lowest = lowest_word(base, words, direction);
     for (int i = 0; i < words; ++i)
         watch_gap_store(cpu, lowest + (uint32_t)(i * 4), 0);
@@ -5786,6 +5796,11 @@ mgba_gba_bios_checksum(VALUE self, VALUE rb_bytes)
     return UINT2NUM(result);
 }
 
+/* extconf.rb gives the fingerprint with no quotes around it, since no quote mark means the same to
+ * every make and compiler. This makes a C string of it. */
+#define AS_TEXT_(token) #token
+#define AS_TEXT(token) AS_TEXT_(token)
+
 void
 Init_ruby_gba_emulator_ext(void)
 {
@@ -5814,7 +5829,7 @@ Init_ruby_gba_emulator_ext(void)
      * rebuild is told so rather than handed a build that is missing what the Ruby asks for.
      * Frozen, so a Ractor may read it. */
     rb_define_const(mRubyGBAEmulator, "BUILT_FROM",
-                    rb_obj_freeze(rb_str_new_cstr(RUBY_GBA_EMULATOR_BUILT_FROM)));
+                    rb_obj_freeze(rb_str_new_cstr(AS_TEXT(RUBY_GBA_EMULATOR_BUILT_FROM))));
 
     /* Which libmgba this extension is linked to, read from the library itself as it loads: its
      * version and the commit it was built from. libmgba is the system's library, so it can be

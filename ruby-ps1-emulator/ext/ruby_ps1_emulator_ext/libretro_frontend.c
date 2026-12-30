@@ -240,7 +240,12 @@ struct frontend {
     size_t native_bytes;        /* what the core holds that Ruby was told of (#note_native_memory) */
 };
 
+/* One per thread. Microsoft's compiler has C11's word for that only in its newer versions. */
+#ifdef _MSC_VER
+static __declspec(thread) struct frontend *current;
+#else
 static _Thread_local struct frontend *current;
+#endif
 
 /* --- the callbacks: C only, never Ruby --- */
 

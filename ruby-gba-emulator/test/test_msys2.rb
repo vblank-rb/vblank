@@ -45,6 +45,29 @@ class TestMSYS2 < Minitest::Test
     end
   end
 
+  # A build takes libmgba from MGBA_DIR before PATH, so a load takes its libraries in that order
+  # too: an extension built against one libmgba and loaded beside another fails.
+  def test_the_msys2_of_mgba_dir_is_taken_before_the_one_on_path
+    with_files("named/ucrt64/bin/gcc.exe", "named/usr/bin/make.exe",
+               "other/ucrt64/bin/gcc.exe", "other/usr/bin/make.exe") do |root|
+      env = { "PATH" => "#{root}/other/ucrt64/bin", "MGBA_DIR" => "#{root}/named/ucrt64" }
+
+      assert_equal "#{root}/named/ucrt64", MSYS2.find_with_mgba_dir(env: env).prefix
+    end
+  end
+
+  # A libmgba built by hand has no compiler beside it, and its own libraries are still needed.
+  def test_a_libmgba_in_mgba_dir_comes_first_among_the_folders_a_load_searches
+    with_files("custom/bin/libmgba.dll",
+               "msys/ucrt64/bin/gcc.exe", "msys/usr/bin/make.exe") do |root|
+      env = { "PATH" => "#{root}/msys/ucrt64/bin", "MGBA_DIR" => "#{root}/custom" }
+
+      expected = ["#{root}/custom/bin", "#{root}/msys/ucrt64/bin"]
+      assert_equal expected, MSYS2.library_folders(env: env)
+      assert_empty MSYS2.library_folders(env: { "PATH" => "" })
+    end
+  end
+
   def test_no_compiler_on_the_path_finds_nothing
     assert_nil MSYS2.find(path: "")
   end
@@ -53,7 +76,7 @@ class TestMSYS2 < Minitest::Test
   # there is no such file.
   def test_a_windows_build_with_no_make_is_told_the_folders_to_put_on_path
     with_files("bin/gcc.exe") do |root|
-      said = MSYS2.missing_make_message(windows: true, make: "make", path: "#{root}/bin")
+      said = MSYS2.missing_make_message(windows: true, msvc: false, make: nil, path: "#{root}/bin")
 
       assert_includes said, "not on PATH"
       assert_includes said, 'C:\msys64\ucrt64\bin;C:\msys64\usr\bin'
@@ -62,7 +85,8 @@ class TestMSYS2 < Minitest::Test
 
   def test_a_build_that_finds_make_is_told_nothing
     with_files("usr/bin/make.exe") do |root|
-      assert_nil MSYS2.missing_make_message(windows: true, make: "make", path: "#{root}/usr/bin")
+      path = "#{root}/usr/bin"
+      assert_nil MSYS2.missing_make_message(windows: true, msvc: false, make: nil, path: path)
     end
   end
 

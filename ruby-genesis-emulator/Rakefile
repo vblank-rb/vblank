@@ -5,6 +5,7 @@ require "rbconfig"
 require_relative "lib/ruby_genesis_emulator/built_for"
 require_relative "lib/ruby_genesis_emulator/core_library"
 require_relative "lib/ruby_genesis_emulator/core_build"
+require_relative "../ruby-gba-emulator/lib/ruby_gba_emulator/msvc"
 
 # THE CORE: Genesis Plus GX with the probe patch, built into core/build/genesis_plus_gx_libretro.so
 # (kept under that name on a Mac too, where the build makes a .dylib). CoreBuild says what it is and how
@@ -16,6 +17,8 @@ desc "Build Genesis Plus GX as a libretro core, with the probe patch, into core/
 task :compile_core do
   next if File.file?(BUILT) && File.mtime(BUILT) > File.mtime(PATCH)
 
+  # Under a Ruby that Microsoft's compiler built, the core is still built by MSYS2's own compiler.
+  RubyGBAEmulator::MSVC.use_msys2_for_core_build! if RubyGBAEmulator::MSVC.ruby?
   RubyGenesisEmulator::CoreBuild.make(BUILT)
 end
 
@@ -33,6 +36,9 @@ EXT_BUNDLE = File.join(INSTALL_DIR, "ruby_genesis_emulator_ext.#{RbConfig::CONFI
 
 file EXT_BUNDLE => FileList["#{EXT_DIR}/*.{c,h}", "#{EXT_DIR}/extconf.rb"] do
   mkdir_p INSTALL_DIR
+  # A Ruby that Microsoft's compiler built is built for with that compiler (see msvc.rb).
+  next RubyGBAEmulator::MSVC.build_extension(EXT_DIR, INSTALL_DIR) if RubyGBAEmulator::MSVC.ruby?
+
   Dir.chdir(EXT_DIR) do
     ruby "extconf.rb"
     sh "make", "clean"

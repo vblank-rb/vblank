@@ -5,16 +5,15 @@ require "mkmf"
 # The libretro frontend bsnes is played through. It links nothing but the system's dlopen: the core
 # is opened when a console is made, from the copy KeptCopy hands out, and never linked in here.
 # Linux keeps dlopen in libdl before glibc 2.34; elsewhere it is in the C library.
-have_library("dl", "dlopen") unless RUBY_PLATFORM.include?("mingw")
+have_library("dl", "dlopen") unless RUBY_PLATFORM.match?(/mingw|mswin/)
 
 $srcs = %w[ruby_snes_emulator_ext.c libretro_frontend.c]
 
 # THE SOURCE THIS BUILD COMES FROM, compiled in as RubySNESEmulator::BUILT_FROM so that loading a
-# checkout's build can tell whether somebody pulled new source since (see built_from.rb). The quotes
-# are for the shell make hands the line to: it takes off the single ones and the compiler is left
-# with a C string.
+# checkout's build can tell whether somebody pulled new source since (see built_from.rb). It is
+# given bare, and the C makes a string of it (AS_TEXT).
 require_relative "../../lib/ruby_snes_emulator/built_from"
-$defs << %(-DRUBY_SNES_EMULATOR_BUILT_FROM='"#{RubySNESEmulator.source_fingerprint(__dir__)}"')
+$defs << %(-DRUBY_SNES_EMULATOR_BUILT_FROM=#{RubySNESEmulator.source_fingerprint(__dir__)})
 
 # RubyGems runs make next, and says nothing of use where there is none.
 require_relative "../../../ruby-gba-emulator/lib/ruby_gba_emulator/msys2"

@@ -33,7 +33,11 @@
  * text is each thread's own, since two machines may be made at once in two Ractors. */
 #include <windows.h>
 #include <stdio.h> // snprintf
+#ifdef _MSC_VER
+static __declspec(thread) char dl_error_text[1024];
+#else
 static __thread char dl_error_text[1024];
+#endif
 
 /* +path+ as UTF-16, to be freed; NULL when it cannot be made. */
 static wchar_t *wide_path(const char *path)
@@ -191,7 +195,7 @@ static void *core_function(struct machine *m, const char *name)
     return function;
 }
 
-#define FIND(field, name) m->call.field = (__typeof__(m->call.field))core_function(m, name)
+#define FIND(field, name) m->call.field = core_function(m, name)
 
 static void find_core_functions(struct machine *m)
 {
@@ -492,6 +496,11 @@ static VALUE change_time_on_windows(VALUE self, VALUE path)
 }
 #endif
 
+/* extconf.rb gives the fingerprint with no quotes around it, since no quote mark means the same to
+ * every make and compiler. This makes a C string of it. */
+#define AS_TEXT_(token) #token
+#define AS_TEXT(token) AS_TEXT_(token)
+
 /*
  * Ractor-safe: a Machine is made and used inside one Ractor, keeps nothing in a process global, and the
  * core it runs calls no Ruby.
@@ -525,5 +534,5 @@ void Init_ruby_dos_emulator_ext(void)
     rb_define_method(machine, "memory_write", machine_memory_write, 3);
     rb_define_method(machine, "close", machine_close, 0);
     rb_define_method(machine, "closed?", machine_closed_p, 0);
-    rb_define_const(outer, "BUILT_FROM", rb_obj_freeze(rb_str_new_cstr(RUBY_DOS_EMULATOR_BUILT_FROM)));
+    rb_define_const(outer, "BUILT_FROM", rb_obj_freeze(rb_str_new_cstr(AS_TEXT(RUBY_DOS_EMULATOR_BUILT_FROM))));
 }

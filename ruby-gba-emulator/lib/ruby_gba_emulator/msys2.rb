@@ -27,6 +27,14 @@ module RubyGBAEmulator
       MSYS2 keeps make in its package named make.
     MESSAGE
 
+    # The same for a Ruby that Microsoft's compiler built, whose make is nmake.
+    MISSING_NMAKE_MESSAGE = <<~'MESSAGE'
+      To build this extension, you must have nmake, and it is not on PATH.
+      Install Visual Studio, or the Build Tools for Visual Studio, with the workload
+      "Desktop development with C++". Then run the command again from the
+      "x64 Native Tools Command Prompt".
+    MESSAGE
+
     module_function
 
     # Stops an extension's extconf.rb where there is no make (#missing_make_message). RubyGems runs
@@ -36,18 +44,21 @@ module RubyGBAEmulator
       abort(message) if message
     end
 
-    # MISSING_MAKE_MESSAGE where a build on Windows has no make to run, or nil. +make+ is the one
-    # RubyGems runs. RubyInstaller's Ruby puts make on PATH itself and has its own words for what
-    # is missing.
-    def missing_make_message(windows: Gem.win_platform?, make: ENV["MAKE"] || ENV["make"] || "make",
-                             path: ENV.fetch("PATH", ""))
+    # What to say where a build on Windows has no make to run, or nil. +make+ is the one RubyGems
+    # runs, when the environment names one, and else make, or nmake for a Ruby that Microsoft's
+    # compiler built (+msvc+). RubyInstaller's Ruby puts make on PATH itself and has its own words
+    # for what is missing.
+    def missing_make_message(windows: Gem.win_platform?, msvc: RUBY_PLATFORM.include?("mswin"),
+                             make: ENV["MAKE"] || ENV["make"], path: ENV.fetch("PATH", ""))
       return if !windows || defined?(RubyInstaller::Runtime)
 
-      name = make.split.first
+      name = (make || (msvc ? "nmake" : "make")).split.first
       found = path.split(File::PATH_SEPARATOR).any? do |folder|
         ["", ".exe"].any? { |ending| File.file?(File.expand_path("#{name}#{ending}", folder)) }
       end
-      MISSING_MAKE_MESSAGE unless found
+      return if found
+
+      msvc ? MISSING_NMAKE_MESSAGE : MISSING_MAKE_MESSAGE
     end
 
     # The MSYS2 around the compiler on +path+, or nil when that compiler is not MSYS2's.
@@ -61,6 +72,23 @@ module RubyGBAEmulator
       return nil unless File.file?(File.join(usr_bin, "make.exe"))
 
       Installation.new(prefix: prefix, compiler_folder: compiler_folder, usr_bin: usr_bin)
+    end
+
+    # The MSYS2 around the compiler in MGBA_DIR, which names the environment libmgba is in, else
+    # the one around the compiler on PATH. MGBA_DIR first, as a build looks for libmgba. A shell
+    # that was set up for Microsoft's compiler alone has no MSYS2 compiler on PATH.
+    def find_with_mgba_dir(env: ENV)
+      mgba = env["MGBA_DIR"]
+      (find(path: File.join(mgba, "bin")) if mgba) || find(path: env.fetch("PATH", ""))
+    end
+
+    # The folders a load on Windows looks in for the libraries an extension was built against:
+    # MGBA_DIR's, where it holds libmgba, then the compiler's.
+    def library_folders(env: ENV)
+      mgba = env["MGBA_DIR"]
+      own = File.join(mgba, "bin") if mgba
+      own = nil if own && Dir.glob("*mgba*.dll", base: own).empty?
+      [own, find_with_mgba_dir(env: env)&.compiler_folder].compact.uniq
     end
   end
 end

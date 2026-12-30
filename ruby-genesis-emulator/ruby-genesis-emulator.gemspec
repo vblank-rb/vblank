@@ -18,10 +18,17 @@ Gem::Specification.new do |spec|
   spec.license     = "MIT" # our binding code; Genesis Plus GX is built separately, and bars commercial use
   spec.required_ruby_version = ">= 4.0"
 
-  spec.files = Dir["lib/**/*.rb", "ext/ruby_genesis_emulator_ext/*.{c,h,rb}", "core/*.patch", "Rakefile", "README.md"]
+  spec.files = Dir["lib/**/*.rb", "ext/ruby_genesis_emulator_ext/*.{c,h,rb}",
+                   "ext/ruby_genesis_emulator_ext/Rakefile", "core/*.patch",
+                   "Rakefile", "README.md"]
   # lib only: RubyGems puts the extension it builds on the load path itself (ruby-gba-emulator's
   # gemspec says why the source directory must not be).
   spec.require_paths = ["lib"]
-  spec.extensions = ["ext/ruby_genesis_emulator_ext/extconf.rb"]
+  # For a Ruby that Microsoft's compiler built (mswin), a Rakefile builds the extension
+  # (ruby-gba-emulator's gemspec says why).
+  builder = RUBY_PLATFORM.include?("mswin") ? "Rakefile" : "extconf.rb"
+  spec.extensions = ["ext/ruby_genesis_emulator_ext/#{builder}"]
+  # RubyGems runs that Rakefile with rake, which a bundle has only when a gem asks for it.
+  spec.add_dependency "rake", "~> 13.0" if RUBY_PLATFORM.include?("mswin")
   spec.metadata["rubygems_mfa_required"] = "true"
 end

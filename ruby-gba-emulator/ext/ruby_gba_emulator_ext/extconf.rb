@@ -1,7 +1,22 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "mkmf"
 require_relative "../../lib/ruby_gba_emulator/msys2"
+
+# First, since a Ruby that Microsoft's compiler built cannot even try a compiler without it.
+RubyGBAEmulator::MSYS2.refuse_missing_make!
+
+# For a Ruby that Microsoft's compiler built (mswin), libmgba is looked for before mkmf has tried
+# anything. After it has, mkmf ends a failed build with a page of its own, which hides what to do.
+if RUBY_PLATFORM.include?("mswin")
+  require_relative "../../lib/ruby_gba_emulator/msvc"
+  begin
+    MSVC_MGBA_PREFIX = RubyGBAEmulator::MSVC.checked_libmgba_prefix
+  rescue RubyGBAEmulator::MSVC::Unavailable => e
+    abort e.message
+  end
+end
 
 # This links only libmgba (+ its own deps: zlib, libpng, libzip). No
 # SDL2, no Tk — this is the headless core for dev/test verification. rcheevos
@@ -86,7 +101,25 @@ rescue StandardError
   nil # this Ruby has no MSYS2 set up
 end
 
+# For a Ruby that Microsoft's compiler built (mswin), libmgba is MSYS2's, which GCC built. Only
+# mGBA's own two header folders are copied beside the build and put on the include path: MSYS2's
+# include folder also holds MinGW's C library headers, which cl reads in place of its own and
+# stops on. link.exe reads the import library GCC's tools made, under the name it looks for.
+def find_mgba_for_msvc
+  prefix = MSVC_MGBA_PREFIX
+  # Named from the build folder, as every folder here is, so no space in a folder above is in it.
+  headers = "mgba-include"
+  FileUtils.mkdir_p(headers)
+  FileUtils.cp_r(%w[mgba mgba-util].map { |name| File.join(prefix, "include", name) }, headers)
+  FileUtils.cp(File.join(prefix, "lib", "libmgba.dll.a"), "mgba.lib")
+  $INCFLAGS << " -I#{headers}"
+  $LOCAL_LIBS << " mgba.lib"
+  true
+end
+
 def find_mgba
+  return find_mgba_for_msvc if RUBY_PLATFORM.include?("mswin")
+
   # 1. MGBA_DIR env var (explicit override — e.g. a local libmgba build).
   if ENV["MGBA_DIR"]
     dir = ENV["MGBA_DIR"]
@@ -177,12 +210,9 @@ end
 # THE SOURCE THIS BUILD COMES FROM, compiled in as RubyGBAEmulator::BUILT_FROM so that loading
 # a checkout's build can tell whether somebody pulled new source since (see built_from.rb).
 # Added after every check above, which compile test programs of their own and need none of it.
-# The quotes are for the shell make hands the line to: it takes off the single ones and the
-# compiler is left with a C string.
+# It is given bare, and the C makes a string of it (AS_TEXT).
 require_relative "../../lib/ruby_gba_emulator/built_from"
-$defs << %(-DRUBY_GBA_EMULATOR_BUILT_FROM='"#{RubyGBAEmulator.source_fingerprint(__dir__)}"')
-
-RubyGBAEmulator::MSYS2.refuse_missing_make!
+$defs << %(-DRUBY_GBA_EMULATOR_BUILT_FROM=#{RubyGBAEmulator.source_fingerprint(__dir__)})
 
 # BUILD INTO lib/ruby_gba_emulator/, which is what makes this an ordinary extension gem.
 #
