@@ -39,6 +39,40 @@ class TestPlaceAnswers < Minitest::Test
     end
   end
 
+  # Black glass over half of a green wall leaves the wall there at half strength.
+  def test_a_see_through_face_of_a_drawn_place_mixes_with_what_is_behind_it
+    solid = proc do
+      screen :bitmap, tear_free: true
+      place :panes do
+        face point(-3.0, 3.0, 0.0), point(3.0, 3.0, 0.0), point(3.0, -3.0, 0.0), point(-3.0, -3.0, 0.0),
+             color: rgb(0, 24, 0)
+        face point(-2.0, 2.0, 0.0), point(2.0, 2.0, 0.0), point(2.0, -2.0, 0.0), point(-2.0, -2.0, 0.0), color: :black
+      end
+      eye = viewer :eye, at: [0.0, 0.0, -3.5]
+      drawing = 0
+      game_loop do
+        draw_place :panes, seen_by: eye if drawing == 1
+        drawing = 1
+      end
+    end
+    half = VBlank::Graphics::Color.rgb(0, 12, 0)
+    assert_answer :draw_place, limit: :see_through_faces, shows: { [100, 80] => half }, without: solid do
+      screen :bitmap, tear_free: true
+      place :panes do
+        face point(-3.0, 3.0, 0.0), point(3.0, 3.0, 0.0), point(3.0, -3.0, 0.0), point(-3.0, -3.0, 0.0),
+             color: rgb(0, 24, 0)
+        face point(-2.0, 2.0, 0.0), point(2.0, 2.0, 0.0), point(2.0, -2.0, 0.0), point(-2.0, -2.0, 0.0),
+             color: :black, transparency: 50
+      end
+      eye = viewer :eye, at: [0.0, 0.0, -3.5]
+      drawing = 0
+      game_loop do
+        draw_place :panes, seen_by: eye if drawing == 1
+        drawing = 1
+      end
+    end
+  end
+
   # A wall with a picture on it, past where the fog is full, shows the fog's color. Its line with
   # `fog: false` shows the picture.
   def test_fog_takes_a_far_face_that_shows_a_picture

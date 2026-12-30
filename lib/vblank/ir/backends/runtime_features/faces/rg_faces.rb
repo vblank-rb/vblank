@@ -121,7 +121,8 @@ end
 # perspective every +spans+ pixels (none when nought), each pixel through +shading+ when lit, and
 # fading into +fog+ (an RgFaceFog) where the face is fogged.
 # +numbers+ is, for a picture given as numbers into the shading's colours, the image of those
-# numbers; nil for any other.
+# numbers; nil for any other. +mix+ is the shares a see-through picture is painted with
+# over what is under it, nil for a solid one.
 #
 # Nothing is made for a pixel. Every object this makes is one Ruby's garbage collector clears away
 # later, and a place of a few thousand faces fills hundreds of thousands of pixels a picture: with a
@@ -139,7 +140,7 @@ end
 # colours rg_set_pixel would give. Any other row paints through rg_set_pixel, pixel by pixel. The
 # shading's places are fetched once a row too, and the shift and mask that find a pixel of the
 # picture are written in place: YJIT makes each small method a call of its own, several a pixel.
-def rg_face_row(row, from, to, left, right, image, numbers, spans, shading, fog)
+def rg_face_row(row, from, to, left, right, image, numbers, spans, shading, fog, mix)
   start = rg_shr(rg_add(from[0], (1 << 15) - 1), 16)
   stop = rg_shr(rg_add(to[0], (1 << 15) - 1), 16)
   count = rg_sub(stop, start)
@@ -147,7 +148,7 @@ def rg_face_row(row, from, to, left, right, image, numbers, spans, shading, fog)
 
   first = start > left ? start : left
   past = stop < right ? stop : right
-  plain = rg_painting_plain?
+  plain = !mix && rg_painting_plain?
   if plain
     area = @rg_area
     in_force = area.in_force
@@ -251,7 +252,7 @@ def rg_face_row(row, from, to, left, right, image, numbers, spans, shading, fog)
         is_mixed[row_at + x] = 0 if is_mixed
         painted = true
       else
-        rg_set_pixel(x, row, color)
+        rg_set_pixel(x, row, color, mix)
       end
     end
     x += 1
@@ -271,7 +272,7 @@ end
 # Reference#exec_fill_face: one face already on the screen, filled with its picture, each pixel
 # through +shading+ unless it is [0] (Computer::Picture#shading_array).
 def rg_screen_face(pictures, picture_count, picture, corner_list, corner_count, left, top, right, bottom, spans,
-                   shading, fog_from, fog_to, fog_color)
+                   shading, fog_from, fog_to, fog_color, face_mixes)
   corner_count = RG_FACE_MOST_CORNERS if corner_count > RG_FACE_MOST_CORNERS
   return if corner_count < 3
 
@@ -321,6 +322,9 @@ def rg_screen_face(pictures, picture_count, picture, corner_list, corner_count, 
   end
   first = [edges.map(&:first_row).min, top].max
   past = [edges.map(&:past_row).max, bottom].min
+  at = 1 + (2 * rg_clamp_wide(picture, 0, picture_count - 1))
+  mix = face_mixes[0].zero? ? nil : [face_mixes[at], face_mixes[at + 1]]
+  mix = nil if mix == [16, 0] # solid
   fog = fog_to.positive? ? rg_face_fog_of(fog_from, fog_to, fog_color, corners) : nil
   # Each row's two ends are chosen by their x alone, and only those two edges' crossings are worked
   # out whole: a row costs no array for an edge that is not one of its ends.
@@ -351,6 +355,6 @@ def rg_screen_face(pictures, picture_count, picture, corner_list, corner_count, 
     next if crossing < 2
 
     rg_face_row(row, rg_face_crossing(from_edge, row), rg_face_crossing(to_edge, row), left, right, image, numbers,
-                spans, shading, fog)
+                spans, shading, fog, mix)
   end
 end

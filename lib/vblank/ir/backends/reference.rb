@@ -4753,6 +4753,11 @@ module VBlank
         def exec_fill_face(node)
           name = node.pictures[eval_value(node.picture).clamp(0, node.pictures.length - 1)]
           picture = @bitmaps.fetch(name) { raise ProgramError, "fill_face of undefined image #{name.inspect}" }
+          @screen.painting_see_through(picture.shares) { fill_face_showing(node, name, picture) }
+        end
+
+        # #exec_fill_face, showing the picture +name+.
+        def fill_face_showing(node, name, picture)
           pixels = @data.fetch(name)
           count = [eval_value(node.count), Nodes::FillFace::MOST_CORNERS].min
           return if count < 3

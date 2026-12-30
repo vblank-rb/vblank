@@ -150,6 +150,9 @@ module VBlank
             name
           end
 
+          # Whether this section has placed the label +name+ already.
+          def labelled?(name) = @labels.key?(name.to_s)
+
           # Whether a label names the place the next instruction goes: code that jumps there may come from
           # anywhere, so nothing the instructions just before it left in a register can be counted on.
           def labelled_here? = @last_label_at == here

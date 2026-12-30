@@ -503,7 +503,8 @@ module VBlank
                 picture = face_pictures.fetch([name, nil])
                 window, table, page, _, _, u, v = face_record(picture)
                 PlaceFaces::Picture.new(width: picture.width, height: picture.height, window: window,
-                                        table: table, page: page, u: u, v: v, bordered: picture.bordered)
+                                        table: table, page: page, u: u, v: v, bordered: picture.bordered,
+                                        command: picture.command)
               end
               faces = table_values(PlaceDrawing.name_of(line.place, :faces))
               points = table_values(PlaceDrawing.name_of(line.place, :points))

@@ -121,7 +121,7 @@ module VBlank
                        channel_fades: false, camera: false, columns: false, pixelates: false,
                        gte: false,
                        place_loop: [], place_retextures: false, place_kept: nil, plays_on: false,
-                       place_counted_lights: false)
+                       place_counted_lights: false, see_through_faces: false)
             asm = R3000.new("runtime", gte: gte)
             Faces.reserve_pieces(memory) if faces
             PlacePieces.reserve(memory) if place_loop.any?(&:pieces?)
@@ -163,7 +163,8 @@ module VBlank
             # screen it starts on keeps. Its `screen` lines and scenes ask for two as tiles come up.
             emit_start(asm, sound: sound, tiles: !tiled.nil? && !tiled.crosses)
             emit_frame_begins(asm, frame_begins)
-            loop = { variants: place_loop, retextures: place_retextures, kept: place_kept, counted_lights: place_counted_lights }
+            loop = { variants: place_loop, retextures: place_retextures, kept: place_kept, counted_lights: place_counted_lights,
+                     see_through: see_through_faces }
             [asm.section, *(faces ? face_sections(memory, loop, fogged) : [])]
           end
 
@@ -171,7 +172,7 @@ module VBlank
           # reciprocal table, and the maths chip's loop where the game calls it.
           def face_sections(memory, loop, fogged)
             made = loop.fetch(:variants).empty? ? [] : [PlaceLoop.section(memory, **loop)]
-            [Faces.reciprocals_section(Lowering::TABLES_HOLDING), *made, Faces.section(memory, fogged: fogged)]
+            [Faces.reciprocals_section(Lowering::TABLES_HOLDING), *made, Faces.section(memory, fogged: fogged, see_through: loop.fetch(:see_through))]
           end
 
           # The runtime's sections placed after the game's: for a game that fills faces (+faces+),

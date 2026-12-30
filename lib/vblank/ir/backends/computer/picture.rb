@@ -1097,7 +1097,8 @@ module VBlank
             [eval_call("rg_screen_face", pictures, Statements::Int.new(node.pictures.length), value(node.picture),
                        Statements::AddressOf.new(list(node.corners)), value(node.count),
                        *node.edges.map { |operand| value(operand) }, value(node.perspective), shading_array(node),
-                       *(node.fog || [0, 0, 0]).map { |number| Statements::Int.new(number) })]
+                       *(node.fog || [0, 0, 0]).map { |number| Statements::Int.new(number) },
+                       face_mix_array(node))]
           end
 
           # A lit fill's shading as the runtime reads it: how many levels, how many colours, the
@@ -1120,6 +1121,17 @@ module VBlank
             array = drawing_array("shading", "int32_t", values, writable: true)
             record_start_file_shading_fill(array, shading)
             array
+          end
+
+          # A fill's see-through pictures as the runtime reads them: 1, then for each of the
+          # fill's pictures the two shares it is painted with over what is under it
+          # (Nodes::Bitmap#shares), [16, 0] for a solid one; a fill of solid pictures alone
+          # hands the one number nought.
+          def face_mix_array(node)
+            shares = node.pictures.map { |name| (picture = @data[name])&.kind == :bitmap ? picture.shares : nil }
+            solid = [IR::SeeThrough::STEPS, 0]
+            values = shares.any? ? [1, *shares.flat_map { |pair| pair || solid }] : [0]
+            drawing_array("face_mixes", "int32_t", values)
           end
 
           # The key, in place of a list of colours, of an image whose pixels are a picture's numbers

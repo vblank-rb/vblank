@@ -139,8 +139,8 @@ module VBlank
         refuse_unknown_shading!(name, shading)
 
         shape = DSL::Place.new(name, @images, shaded: !shading.nil?, light_steps: @console.light_steps,
-                                              shape_light: shape_light(shaded: !shading.nil?)) do |color, made_by_light|
-          one_color_picture(color, made_by_light)
+                                              shape_light: shape_light(shaded: !shading.nil?)) do |color, made_by_light, shares, written: false|
+          one_color_picture(color, made_by_light, shares, written: written)
         end
         shape.pictures(*pictures)
         if from_pack
@@ -502,6 +502,7 @@ module VBlank
         DSL::Condition.refuse_as_option!(:draw_place, :fog, fog)
         refuse_unknown_fog_setting!(fog)
         shape = known_place(name, "draw_place")
+        refuse_see_through_in_fog!(shape, fog)
         refuse_unknown_viewer!(name, seen_by)
         perspective = default_perspective(shape) if PERSPECTIVE_NOT_GIVEN.equal?(perspective)
         refuse_unknown_perspective!(perspective)
@@ -892,6 +893,15 @@ module VBlank
                              "`fog: false`. To fix this, use one of them."
       end
 
+      def refuse_see_through_in_fog!(shape, fog)
+        return unless fog != false && @fog && shape.see_through?
+
+        raise ArgumentError, "place :#{shape.name} has a see-through face, and this line draws it into " \
+                             "fog. This build does not fade a see-through face into fog yet. To fix this, " \
+                             "give that `draw_place` line `fog: false`, or remove `transparency:`, " \
+                             "`shows:` and `shows_behind:` from the face."
+      end
+
       def refuse_bad_near!(near)
         return if near.is_a?(Numeric) && near.positive? && near <= 16
 
@@ -917,11 +927,37 @@ module VBlank
       # The picture of one pixel that a face in +color+ (15 bits) shows, made the first time a
       # face asks for the color, and shared by every face of that color in the game. Each build
       # that draws a place draws it as it draws any picture. A color the light of a shape made
-      # has pictures named apart, for a refusal to say where it came from.
-      def one_color_picture(color, made_by_light)
-        name = Messages::MadeNames.make(made_by_light ? :lit_shape_color : :color_face, color: color)
-        pin_declarations { image(name, width: 1, height: 1, data: [color]) } unless @images.key?(name)
+      # has pictures named apart, for a refusal to say where it came from, and so does a color
+      # that is see-through by +shares+ (IR::SeeThrough, nil for a solid one).
+      # +written+ where a face of the game's asks for the picture, not a copy of a place turned as
+      # it is drawn: a see-through one notes the line, which a console that cannot mix its amounts
+      # names.
+      def one_color_picture(color, made_by_light, shares, written: false)
+        name = one_color_picture_name(color, made_by_light, shares)
+        pin_declarations { declare_one_color_picture(name, color, shares) } unless @images.key?(name)
+        note_see_through_line(name) if shares && written
         name
+      end
+
+      def note_see_through_line(name)
+        picture = @see_through_pictures.fetch(name)
+        picture.see_through_lines = picture.see_through_lines.to_a | [caller_source_location]
+      end
+
+      def one_color_picture_name(color, made_by_light, shares)
+        return Messages::MadeNames.make(made_by_light ? :lit_shape_color : :color_face, color: color) unless shares
+
+        kind = made_by_light ? :mixed_lit_shape_color : :mixed_color_face
+        Messages::MadeNames.make(kind, color: color, near: shares.first, far: shares.last)
+      end
+
+      def declare_one_color_picture(name, color, shares)
+        image(name, width: 1, height: 1, data: [color])
+        return unless shares
+
+        picture = @container_stack.last.children.reverse.find { |node| node.kind == :bitmap && node.name == name }
+        picture.shares = shares
+        (@see_through_pictures ||= {})[name] = picture
       end
 
       # The place's points and faces as tables, and the slots its faces show their pictures

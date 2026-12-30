@@ -5,7 +5,8 @@ verb here; the entries after it tell each one in full.
 
 ## On this page
 
-- `place :cube do … end` (with `box`, `disc`, `ball` in it) or `points:, faces:` (data), `viewer` (`look_at`, `orbit`, `glide_to`, `gliding?`, `heading`, `upright_facing`), `draw_place` (`at:`, `facing:`, `sorted:`), `screen_spot`, `change_picture` — 3D, its shapes lit by `sunlight`, its faces by `shading` (`image shading:`), far things faded by `fog`.
+- `place :cube do … end` (with `box`, `disc`, `ball` in it) or `points:, faces:` (data), `viewer` (`look_at`, `orbit`, `glide_to`, `gliding?`, `heading`, `upright_facing`), `draw_place` (`at:`, `facing:`, `sorted:`), `screen_spot`, `change_picture` — 3D, its shapes lit by `sunlight`, its faces by `shading` (`image shading:`), far things faded by `fog`, and shadows, glass and glows
+  you see through (`transparency:`, `shows:`).
 - Two patterns with no verb of their own: flat pictures that face the viewer, and a sky behind the place.
 
 ## In full
@@ -127,8 +128,8 @@ draw_place :piece, at: [x, 0.0, z], seen_by: eye
   `picture:`, stretched to it, the right way up from outside (on the top, ahead is up; on the
   bottom, near is up).
 - `disc radius:, height:, at: [0, 0, 0], sides: 12, color: or picture:, lit: true` — a flat round piece,
-  a pillar where it is tall. **`at:` is the middle of its bottom**, so a piece at height 0 stands
-  on a board whose top is at 0. `picture:` goes on its top and bottom, the whole of it over the
+  a pillar where it is tall. **`at:` is the middle of its bottom**, so a piece at 0 stands
+  on a board whose top is at 0. `height: 0` is a flat round face that shows from above, as a shadow is. `picture:` goes on its top and bottom, the whole of it over the
   circle's square, seen from above with ahead up. With `color:` too, the side is that color (a
   king: a crown on top and a red side); without, the picture goes round the side as well.
 - `ball radius:, at: [0, 0, 0], sides: 12, color:, lit: true` — **`at:` is the middle of the ball.** One
@@ -452,6 +453,60 @@ the screen in the fog's color for a sky the far things go into.
   A game of rooms draws each room with its own call, far rooms first: the box round a doorway's
   `screen_spot`s is the window of the room beyond (any corner behind: the whole screen; all behind: not
   seen). Worked example: `examples/two_rooms.rb`.
+
+## Things you can see through
+
+`face`, `box`, `disc` and `ball` take `transparency:`, or `shows:` and `shows_behind:`, as a `layer`
+does. What was drawn before then shows through them. Each takes `color:`.
+
+| what you want | words |
+|---|---|
+| a shadow | `color: :black, transparency: 50` |
+| colored glass | `color: :cyan, transparency: 50` |
+| a glow | `color: :orange, shows: 100, shows_behind: 100` |
+| a faint glow | `color: :orange, shows: 25, shows_behind: 100` |
+
+- `transparency:` is how much of what is behind shows through, from 0 (solid) to 100 (not seen).
+  `shows:` and `shows_behind:` are how much of the face and of what is behind it are added
+  together, so the two can be more than 100. Each is a number written in the game.
+- A see-through face is drawn in its turn, as other faces are: `draw_place` sorts it the same. It
+  mixes with what is there when it is drawn. A thing drawn after it covers it.
+- The PlayStation's graphics chip mixes three amounts only: `transparency: 50` (to 56), `shows: 100,
+  shows_behind: 100` and `shows: 25, shows_behind: 100`. The build refuses other amounts. The window
+  of `vblank run` and the web page draw them within one step of color of the PlayStation.
+- Two see-through faces over one spot mix twice: two shadows that cross are darker where they do.
+  A shape shows its near sides only, as a solid one does, unless it is drawn with `both_sides: true`.
+- A see-through face has one color, so `perspective:` has no picture to correct on it, and leaves
+  it as it is.
+- Not made yet: a see-through picture, an amount that changes as the game runs, a see-through face
+  in fog (give that `draw_place` line `fog: false`), and a see-through face on the Game Boy Advance.
+  Each is a friendly error.
+
+### A shadow under a thing
+
+Draw the floor, then each shadow where the thing stands, with `sorted: false`, then the things.
+
+```ruby
+place(:table) { box size: [8.0, 0.1, 8.0], at: [0.0, -0.05, 0.0], color: :green }
+place(:shadow) { disc radius: 0.5, height: 0, color: :black, transparency: 50 }
+place(:marble) { ball radius: 0.5, color: :blue }
+
+game_loop do
+  clear_screen :black
+  draw_place :table, seen_by: eye                                  # the floor first
+  draw_place :shadow, seen_by: eye, at: [x, 0.0, z], sorted: false
+  draw_place :marble, seen_by: eye, at: [x, height, z]
+end
+```
+
+`sorted: false` draws the shadow where the line is written: on the floor, under every thing drawn
+after it. With many things, draw all the shadows first and then all the things, so the things are
+still sorted among themselves.
+
+**What it costs.** To mix, the graphics chip reads each pixel before it writes it. In the emulator
+the build is measured in, a see-through face takes the same time as a solid one: a PlayStation
+game can draw four panes as large as the screen, or forty small shadows, and still draw 60 pictures
+a second. A real console was not measured, so keep large see-through faces few.
 
 ## Flat pictures that face the viewer
 

@@ -293,8 +293,9 @@ end
 # Framebuffer#blend_into_cell: a color on its way into the cell at +at+ of +page+, which holds
 # +under+. The fade a placed fade asks for first, then the mix a see-through layer asks for. The
 # cell keeps the two colors of its mix, or stops being a mix when painted solid.
-def rg_into_cell(color, under, page, at)
+def rg_into_cell(color, under, page, at, face = nil)
   painted = rg_faded_as_painted(color)
+  painted = rg_mixed_with_under(painted, page[at], face) if face
   kept = rg_mixes_of(page)
   if kept
     kept.is_mixed[at] = @rg_mixing ? 1 : 0
@@ -325,7 +326,7 @@ def rg_keeps_picture_without_sprites? = !@rg_target.equal?(@rg_scenery) && rg_sp
 # already in the cell.
 #
 # While a feature has handed over a plain layer, the pixel is stored whole there and nowhere else.
-def rg_set_pixel(x, y, color)
+def rg_set_pixel(x, y, color, face = nil)
   if (layer = @rg_plain_layer)
     layer[(y * RG_SCREEN_WIDTH) + x] = color if rg_on_screen?(x, y)
     return
@@ -336,7 +337,7 @@ def rg_set_pixel(x, y, color)
   at = (y * RG_SCREEN_WIDTH) + x
   kept = rg_keeps_picture_without_sprites?
   under = kept && @rg_painting_sprite ? @rg_picture_without_sprites : @rg_target
-  painted = rg_into_cell(color, under[at], @rg_target, at)
+  painted = rg_into_cell(color, under[at], @rg_target, at, face)
   @rg_target[at] = painted
   @rg_picture_without_sprites[at] = painted if kept && !@rg_painting_sprite
 end

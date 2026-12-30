@@ -44,6 +44,7 @@ require_relative "dsl/table_groups"        # Tables in groups, one loaded at a t
 require_relative "dsl/hardware_sprite"
 require_relative "dsl/mark"                # A marker that floats above a sprite and follows it
 require_relative "dsl/shapes"              # The points and faces of a place's box, disc and ball
+require_relative "dsl/face_see_through"    # The words that make a face of a place see-through
 require_relative "dsl/place"               # A place made of flat faces, seen from a viewer
 require_relative "dsl/relit_place"         # The copy of a place drawn turned, whose light changes
 require_relative "dsl/viewer"              # The spot a place is seen from, and which way it faces

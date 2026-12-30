@@ -754,7 +754,8 @@ module VBlank
         operands name: :name, width: :int, height: :int, pixels: :text, transparent: :int,
                  colors: :list, places: :text, colors_name: :name, pieces: :list, piece_groups: :list,
                  shading: :name, shading_places: :text, from_file: :file_picture, places_from_pack: :flag,
-                 bank_places: :int, first_color_solid: :flag, declared_first_color_solid: :flag
+                 bank_places: :int, first_color_solid: :flag, declared_first_color_solid: :flag, shares: :list,
+                 see_through_lines: :list
         accesses_nothing
 
         # +bank_places+ is, for a pose of the pieces of several banks of colours (Builder::PackPoses,
@@ -772,6 +773,12 @@ module VBlank
         # first, where a console draws place 0 see-through (Assets::Image#first_color_solid). Absent on
         # every other picture. +declared_first_color_solid+ is true where the game's own `image` was
         # told so (`first_color_solid: true`), not a background reading it from its pack.
+        #
+        # +shares+ is, for the picture of one pixel a see-through face of a place shows, the parts
+        # in sixteenths [of the picture, of what is behind it] a face showing it is mixed by
+        # (IR::SeeThrough). Absent on every other picture.
+        # +see_through_lines+ is, for such a picture, the lines of the game whose faces ask for it
+        # ("game.rb:12"), one each, which a console that cannot mix its amounts names.
         #
         # +from_file+ is where in the file the program is handed as it starts (StartFile) this
         # picture's colours and places are (a StartFile::Picture), or the frame of the original's

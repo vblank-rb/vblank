@@ -300,11 +300,14 @@ static mixed_sides *mixes_of(const uint16_t *page) {
 }
 
 /* Framebuffer#blend_into_cell: a color on its way into the cell at +at+ of +page+, which holds
- * +under+. The fade a placed fade asks for first, then the mix a see-through layer asks for. The
+ * +under+. The fade a placed fade asks for first, then the mix of a see-through face with what
+ * the cell holds (+face+, NULL for anything else), then the mix a see-through layer asks for. The
  * cell keeps the two colors of its mix, or stops being a mix when painted solid
  * (Framebuffer#set_pixel and #paint_row). */
-static uint16_t into_cell(int32_t color, uint16_t under, const uint16_t *page, int64_t at) {
+static inline uint16_t into_cell(int32_t color, uint16_t under, const uint16_t *page, int64_t at,
+                                 const shares *face) {
   uint16_t painted = faded_as_painted(color);
+  if (face) painted = mixed_with_under(painted, page[at], *face);
   mixed_sides *kept = mixes_of(page);
   if (kept) {
     kept->is_mixed[at] = (uint8_t)mixing;
@@ -346,8 +349,9 @@ FEATURE_ONLY static void paint_onto_plain_layer(uint16_t *layer) { plain_layer =
 
 /* Framebuffer#set_pixel: a cell drawing may not land on is dropped. A sprite is mixed with the
  * picture as it is with no sprite on it, where that is kept, and anything else with what is already
- * in the cell. */
-static void set_pixel(int64_t x, int64_t y, int32_t color) {
+ * in the cell. +face+ is the shares a see-through face is painted with
+ * (Framebuffer#painting_see_through), NULL for anything else. */
+static inline void put_pixel(int64_t x, int64_t y, int32_t color, const shares *face) {
   if (plain_layer) {
     if (on_screen(x, y)) plain_layer[y * RG_SCREEN_WIDTH + x] = (uint16_t)color;
     return;
@@ -357,10 +361,12 @@ static void set_pixel(int64_t x, int64_t y, int32_t color) {
   int64_t at = y * RG_SCREEN_WIDTH + x;
   int32_t kept = keeps_picture_without_sprites();
   const uint16_t *under = kept && painting_sprite ? picture_without_sprites : target;
-  uint16_t painted = into_cell(color, under[at], target, at);
+  uint16_t painted = into_cell(color, under[at], target, at, face);
   target[at] = painted;
   if (kept && !painting_sprite) picture_without_sprites[at] = painted;
 }
+
+static void set_pixel(int64_t x, int64_t y, int32_t color) { put_pixel(x, y, color, NULL); }
 
 /* Framebuffer#fill_rect: every cell of the rectangle, each through set_pixel. Walking only the
  * part on the screen paints the same cells. */

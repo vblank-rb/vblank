@@ -387,6 +387,20 @@ class TestPS1PlaceFaces < Minitest::Test
     refute ahead.call(1.0)
   end
 
+  # A see-through face's record says it is one piece from any depth, so the loop sends it from
+  # its own corners however near it is, where a solid one that near is left to the processor.
+  def test_a_see_through_face_is_one_piece_however_near
+    points = [[-0.5, 0.5], [0.5, 0.5], [0.5, -0.5], [-0.5, -0.5]].map { |x, y| [x, y, 1.0] }
+    rules, request = rules_and_request(self.class.game(points, [[0, 1, 2, 3]], perspective: :every_16_pixels))
+    depth = lambda do |command|
+      picture = PS1::PlaceFaces::Picture.new(width: 8, height: 8, window: 0, table: 0, page: 0, command: command)
+      records_of(rules, request, [picture]).first.last
+    end
+
+    assert_operator depth.call(0), :>, 0
+    assert_equal 0, depth.call(VBlank::Console::PS1Hardware::GP0_SEMI_TRANSPARENT)
+  end
+
   # The largest face there is, the whole box, with its nearness changing as much as it is held
   # to from its top to its bottom: the sums its slopes are worked out by stay inside a word.
   def test_the_largest_faces_slopes_stay_inside_a_word

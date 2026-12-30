@@ -148,9 +148,12 @@ static int face_fog_of(face_fog *fog, int32_t from, int32_t to, int32_t color, i
  * perspective every +spans+ pixels (none when nought).
  *
  * +numbers+ is, for a picture given as numbers into the shading's colours, those numbers as a
- * picture of the same size (Computer::Picture#shading_array); its pixels is NULL for any other. */
+ * picture of the same size (Computer::Picture#shading_array); its pixels is NULL for any other.
+ * +mix+ is the shares a see-through picture is painted with over what is under it, NULL
+ * for a solid one. */
 static void face_row(int32_t row, int32_t *from, int32_t *to, int32_t left, int32_t right, picture art,
-                     picture numbers, int32_t spans, const int32_t *shading, const face_fog *fog) {
+                     picture numbers, int32_t spans, const int32_t *shading, const face_fog *fog,
+                     const shares *mix) {
   int32_t start = rg_shr(rg_add(from[0], (1 << 15) - 1), 16);
   int32_t stop = rg_shr(rg_add(to[0], (1 << 15) - 1), 16);
   int32_t count = rg_sub(stop, start);
@@ -203,7 +206,7 @@ static void face_row(int32_t row, int32_t *from, int32_t *to, int32_t left, int3
                   ? fog->color
                   : fog_mix(color, fog->color, fog_amount(face_distance(rg_add(from[3], rg_mul(steps[2], along))), fog));
     }
-    set_pixel(x, row, color);
+    put_pixel(x, row, color, mix);
   }
 }
 
@@ -221,7 +224,8 @@ enum { FACE_MOST_CORNERS = 8 };
  * than nought, each pixel fades into +fog_color+ by its distance, from +fog_from+ to +fog_to+. */
 void rg_screen_face(const int32_t *pictures, int32_t picture_count, int32_t which, const rg_list *corner_list,
                     int32_t corner_count, int32_t left, int32_t top, int32_t right, int32_t bottom, int32_t spans,
-                    const int32_t *shading, int32_t fog_from, int32_t fog_to, int32_t fog_color) {
+                    const int32_t *shading, int32_t fog_from, int32_t fog_to, int32_t fog_color,
+                    const int32_t *face_mixes) {
   if (corner_count > FACE_MOST_CORNERS) corner_count = FACE_MOST_CORNERS;
   if (corner_count < 3) return;
   if (shading[0] == 0) shading = NULL;
@@ -263,6 +267,13 @@ void rg_screen_face(const int32_t *pictures, int32_t picture_count, int32_t whic
     int32_t numbered = shading[2 + shading[1] + shading[0] * shading[1] + clamp32(which, 0, picture_count - 1)];
     if (numbered >= 0) numbers = picture_of(numbered);
   }
+  shares asked = {16, 0};
+  if (face_mixes[0]) {
+    int32_t at = 1 + 2 * clamp32(which, 0, picture_count - 1);
+    asked.painted = face_mixes[at];
+    asked.under = face_mixes[at + 1];
+  }
+  const shares *mix = asked.painted == 16 && asked.under == 0 ? NULL : &asked;
   face_fog fog;
   int fogged = fog_to > 0 && face_fog_of(&fog, fog_from, fog_to, fog_color, corners, corner_count);
   for (int32_t row = first; row < past; row++) {
@@ -279,6 +290,6 @@ void rg_screen_face(const int32_t *pictures, int32_t picture_count, int32_t whic
       if (at[0] < from[0]) memcpy(from, at, sizeof at);
       if (at[0] >= to[0]) memcpy(to, at, sizeof at);
     }
-    if (crossing >= 2) face_row(row, from, to, left, right, art, numbers, spans, shading, fogged ? &fog : NULL);
+    if (crossing >= 2) face_row(row, from, to, left, right, art, numbers, spans, shading, fogged ? &fog : NULL, mix);
   }
 }

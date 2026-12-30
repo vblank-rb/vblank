@@ -56,6 +56,7 @@ module VBlank
             @paint_steps = 0
             @through = nil
             @see_through_mixer = nil
+            @face_shares = nil
             @mixed_tops = nil
             @scenery = nil
             @painting_sprite = false
@@ -425,6 +426,17 @@ module VBlank
             @shown_pixels[(y * @width) + x]
           end
 
+          # Paints what the block paints as a see-through face of a place is painted: each cell
+          # mixed with what it holds, by +shares+ [of the new color, of what is there] in
+          # sixteenths (IR::SeeThrough), or as ever where +shares+ is nil.
+          def painting_see_through(shares)
+            before = @face_shares
+            @face_shares = shares
+            yield
+          ensure
+            @face_shares = before
+          end
+
           # Paint one cell. Off-screen coordinates are dropped (see the class note
           # on edge-safety), so this never raises for a bad (x, y).
           def set_pixel(x, y, color)
@@ -737,6 +749,7 @@ module VBlank
           # #keep_scenery). Untouched when neither is on, which is the usual case.
           def blend_into_cell(at, color)
             color = apply_placed_fade(color)
+            color = mix_see_through(color, @pixels[at], *@face_shares) if @face_shares
             return color unless @through
 
             under = (@painting_sprite && @scenery ? @scenery : @pixels)[at]

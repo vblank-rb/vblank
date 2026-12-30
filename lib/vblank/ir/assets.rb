@@ -92,10 +92,13 @@ module VBlank
       # +first_color_solid+ is true for a picture whose place 0 is its list's first colour like any other
       # place, where a console draws place 0 see-through (Nodes::Bitmap), so nothing of it is see-through
       # as a background tile (#tile_see_through_at?).
+      #
+      # +shares+ is, for a see-through face's picture of one pixel, what it is mixed by
+      # (Nodes::Bitmap); nil for any other picture.
       Image = Data.define(:width, :height, :transparent, :pixels, :colors, :places, :colors_name, :pieces,
-                         :places_from_pack, :piece_groups, :bank_places, :first_color_solid) do
+                         :places_from_pack, :piece_groups, :bank_places, :first_color_solid, :shares) do
         def initialize(width:, height:, transparent:, pixels:, colors:, places:, colors_name: nil, pieces: nil,
-                       places_from_pack: false, piece_groups: nil, bank_places: nil, first_color_solid: false) = super
+                       places_from_pack: false, piece_groups: nil, bank_places: nil, first_color_solid: false, shares: nil) = super
 
         def self.of(node)
           new(width: node.width, height: node.height, transparent: node.transparent,
@@ -104,7 +107,8 @@ module VBlank
               piece_groups: (node.piece_groups if node.respond_to?(:piece_groups)),
               places_from_pack: node.respond_to?(:places_from_pack) && node.places_from_pack == true,
               bank_places: (node.bank_places if node.respond_to?(:bank_places)),
-              first_color_solid: node.respond_to?(:first_color_solid) && node.first_color_solid == true)
+              first_color_solid: node.respond_to?(:first_color_solid) && node.first_color_solid == true,
+              shares: (node.shares if node.respond_to?(:shares)))
         end
 
         # Whether its colours are the lists of several banks, each piece in one of them.

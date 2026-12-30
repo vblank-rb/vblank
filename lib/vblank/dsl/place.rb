@@ -37,6 +37,8 @@ module VBlank
     # named after it, and `change_picture` points a slot at another of the place's pictures. Every
     # face that starts with that picture then shows the other.
     class Place
+      include FaceSeeThrough
+
       # The most a point's number can be either way, and the viewer's: half of what a fraction
       # holds, so a point is never further from the viewer than a fraction holds, along any
       # arrow (see IR::PlaceDrawing, "why nothing overflows").
@@ -47,7 +49,7 @@ module VBlank
 
       # The keys a face takes when the place is declared from data (#declare_from_data), and the
       # ones it cannot do without.
-      FACE_KEYS = %i[points picture on_picture light color].freeze # :nodoc:
+      FACE_KEYS = %i[points picture on_picture light color transparency shows shows_behind].freeze # :nodoc:
       PICTURE_FACE_KEYS = %i[picture on_picture].freeze # :nodoc:
 
       # The middle of the place, where a shape goes if the game gives no at:.
@@ -117,10 +119,14 @@ module VBlank
       # How many slots its faces show pictures through.
       def slot_count = drawn_pictures.length # :nodoc:
 
-      # A face the light of a shape is on: its color (nil for a face with a picture) and the way
-      # the light reads it looking, one for the whole face where nothing shades the place, and
-      # one for each corner where a shading does (IR::ShapeLight).
-      ShapeFace = Data.define(:color, :ways) # :nodoc:
+      # A face the light of a shape is on: its color (nil for a face with a picture), the way the
+      # light reads it looking, one for the whole face where nothing shades the place, and one for
+      # each corner where a shading does (IR::ShapeLight), and the shares it is see-through by
+      # (FaceSeeThrough), nil for a solid one.
+      ShapeFace = Data.define(:color, :ways, :shares) # :nodoc:
+
+      # Whether any face of the place is see-through.
+      def see_through? = @see_through == true # :nodoc:
 
       # The faces the light of a shape is on, each a ShapeFace by the face's number.
       attr_reader :shape_faces # :nodoc:
@@ -192,11 +198,20 @@ module VBlank
       # * `on_picture:` - one `[across, down]` for each point.
       # * `light:` - how lit each corner is, from 0 (dark) to 1 (as bright as the shading goes):
       #   one number for each point, or one for them all.
-      def face(*points, picture: nil, on_picture: nil, color: nil, light: 1.0)
+      # * `transparency:` - how much of what is behind shows through a face in one color, from 0
+      #   (solid) to 100. See-through faces are on the PlayStation only so far.
+      # * `shows:` and `shows_behind:` - in place of `transparency:`, how much of the face shows
+      #   and how much of what is behind it, each from 0 to 100. Past 100 together, the mix is
+      #   brighter than either.
+      def face(*points, picture: nil, on_picture: nil, color: nil, light: 1.0, transparency: nil, shows: nil,
+               shows_behind: nil)
         refuse_wrong_point_count!(points)
         points.each { |point| refuse_unknown_point!(point) }
         refuse_unfit_face_look!(picture, on_picture, color)
-        return add_color_face(points, color, light) unless color.nil?
+        shares = face_shares(transparency, shows, shows_behind)
+        return add_color_face(points, color, light, shares: shares) unless color.nil?
+
+        refuse_see_through_picture!(shares)
 
         picture = listed_picture_named(picture) if picture.is_a?(Integer)
         picture = picture.to_sym if picture.is_a?(String)
@@ -258,6 +273,8 @@ module VBlank
       # * `color:` - its one color, as #face takes it.
       # * `picture:` - in place of a color, a picture each side shows whole, stretched to the side.
       # * `lit:` - false to show every side in its color as given.
+      # * `transparency:`, `shows:`, `shows_behind:` - make a box in one color see-through, as
+      #   #face takes them. Its near sides and its far sides do not show through each other.
       #
       # A shape is lit from above, a little to the left and in front, so its top is its color as
       # given and its other sides are darker. In a place with a shading, that is the light of each
@@ -267,14 +284,16 @@ module VBlank
       # facing:`) is lit by the way its sides face now.
       #
       # Returns the numbers of its faces, which `draw_place ..., faces:` takes to draw them alone.
-      def box(size:, at: MIDDLE, color: nil, picture: nil, lit: true)
+      def box(size:, at: MIDDLE, color: nil, picture: nil, lit: true, transparency: nil, shows: nil, shows_behind: nil)
         sizes = size.is_a?(Numeric) ? [size] * 3 : size
         refuse_unfit_box_size!(size, sizes)
         refuse_unfit_shape_spot!("box", at)
         refuse_no_shape_look!("box", color, picture)
         refuse_two_shape_looks!("box", color, picture)
         refuse_unfit_shape_lit!("box", lit)
-        add_shape("box", Shapes.box(sizes, at), color: color, picture: picture, lit: lit)
+        add_shape("box", Shapes.box(sizes, at), color: color, picture: picture, lit: lit) do
+          face_shares(transparency, shows, shows_behind)
+        end
       end
 
       # Adds a disc: a flat round piece standing on its bottom, a pillar where it is tall.
@@ -342,7 +361,7 @@ module VBlank
       # ```
       #
       # * `radius:` - from its middle out to its edge.
-      # * `height:` - how tall it is.
+      # * `height:` - how tall it is. 0 makes a flat round face, seen from above only.
       # * `at:` - where the middle of its bottom is, `[x, y, z]`, so a disc at height 0 stands on
       #   the ground.
       # * `sides:` - how many flat sides go round it, from 3 to 64.
@@ -351,16 +370,21 @@ module VBlank
       #   seen from above with ahead up. With `color:` too, the side is that color; without, the
       #   picture goes round the side as well.
       # * `lit:` - false to leave it unlit, as #box takes it.
+      # * `transparency:`, `shows:`, `shows_behind:` - make a disc in one color see-through, as
+      #   #face takes them.
       #
       # Returns the numbers of its faces.
-      def disc(radius:, height:, at: MIDDLE, sides: Shapes::SIDES, color: nil, picture: nil, lit: true)
+      def disc(radius:, height:, at: MIDDLE, sides: Shapes::SIDES, color: nil, picture: nil, lit: true,
+               transparency: nil, shows: nil, shows_behind: nil)
         refuse_unfit_shape_length!("disc", :radius, radius)
-        refuse_unfit_shape_length!("disc", :height, height)
+        refuse_unfit_disc_height!(height)
         refuse_unfit_shape_sides!("disc", sides)
         refuse_unfit_shape_spot!("disc", at)
         refuse_no_shape_look!("disc", color, picture)
         refuse_unfit_shape_lit!("disc", lit)
-        add_shape("disc", Shapes.disc(radius, height, sides, at), color: color, picture: picture, lit: lit)
+        add_shape("disc", Shapes.disc(radius, height, sides, at), color: color, picture: picture, lit: lit) do
+          face_shares(transparency, shows, shows_behind)
+        end
       end
 
       # Adds a ball, its middle at `at:`.
@@ -414,16 +438,20 @@ module VBlank
       #   bottom to its top.
       # * `color:` - its color, as #face takes it.
       # * `lit:` - false to leave it unlit, as #box takes it.
+      # * `transparency:`, `shows:`, `shows_behind:` - make it see-through, as #face takes them.
       #
       # Returns the numbers of its faces.
-      def ball(radius:, at: MIDDLE, sides: Shapes::SIDES, color: nil, picture: nil, lit: true)
+      def ball(radius:, at: MIDDLE, sides: Shapes::SIDES, color: nil, picture: nil, lit: true, transparency: nil,
+               shows: nil, shows_behind: nil)
         refuse_unfit_shape_length!("ball", :radius, radius)
         refuse_unfit_shape_sides!("ball", sides)
         refuse_unfit_shape_spot!("ball", at)
         refuse_ball_picture!(picture)
         refuse_no_ball_color!(color)
         refuse_unfit_shape_lit!("ball", lit)
-        add_shape("ball", Shapes.ball(radius, sides, at), color: color, picture: nil, lit: lit)
+        add_shape("ball", Shapes.ball(radius, sides, at), color: color, picture: nil, lit: lit) do
+          face_shares(transparency, shows, shows_behind)
+        end
       end
 
       # A color from red, green and blue amounts from 0 to 31 each, as `rgb` makes one in the rest
@@ -666,10 +694,13 @@ module VBlank
       # +color+, or showing +picture+, or the two where both are given, the picture on its caps.
       # With +lit+, the light is each corner's where a shading lights the place, and in each face's
       # color where none does. Returns the faces' numbers.
+      # The block gives the shares the faces are see-through by, asked once a refusal names them.
       def add_shape(what, shape, color:, picture:, lit:)
         outer_labels = [@point_label, @face_label]
         @point_label = "a point of a #{what}"
         @face_label = "a face of a #{what}"
+        shares = yield
+        refuse_see_through_picture!(shares) if picture
         width, height = shape_picture_size(picture) if picture
         color = color_number(color) unless color.nil?
         numbers = shape.points.map { |spot| point(*spot) }
@@ -684,9 +715,9 @@ module VBlank
           else
             ways = [Shapes.side_direction(side.normals)] if lit && !@shaded
             shown = lit && !@shaded ? lit_color(color, ways.first) : color
-            number = add_color_face(corners, shown, light, made_by_light: shown != color)
+            number = add_color_face(corners, shown, light, made_by_light: shown != color, shares: shares)
           end
-          @shape_faces[number] = ShapeFace.new(color: (color unless @shaded), ways: ways) if ways
+          @shape_faces[number] = ShapeFace.new(color: (color unless @shaded), ways: ways, shares: shares) if ways
           number
         end
       ensure
@@ -719,6 +750,13 @@ module VBlank
 
         raise ArgumentError, "place :#{@name} has a #{what} with #{key}: #{shortened(length)}. #{key}: is a number " \
                              "more than 0. To fix this, give a number like 0.5."
+      end
+
+      def refuse_unfit_disc_height!(height)
+        return if height.is_a?(Numeric) && height >= 0
+
+        raise ArgumentError, "place :#{@name} has a disc with height: #{shortened(height)}. height: is a number, 0 " \
+                             "or more. To fix this, give a number like 0.5, or 0 for a flat disc."
       end
 
       def refuse_unfit_shape_sides!(what, sides)
@@ -786,13 +824,15 @@ module VBlank
 
       # A face of +points+ in one +color+; returns its number. +made_by_light+ where the light of
       # a shape made the color, so that a refusal of it says so.
-      def add_color_face(points, color, light, made_by_light: false)
-        add_face(one_color_picture_of(color, made_by_light), points, [[0, 0]] * points.length, light)
+      def add_color_face(points, color, light, made_by_light: false, shares: nil)
+        @see_through = true if shares
+        picture = one_color_picture_of(color, made_by_light, shares: shares, written: true)
+        add_face(picture, points, [[0, 0]] * points.length, light)
       end
 
       # The one-pixel picture of +color+, which the place draws with from now on.
-      def one_color_picture_of(color, made_by_light)
-        picture = @one_color_picture.call(color_number(color), made_by_light)
+      def one_color_picture_of(color, made_by_light, shares:, written: false)
+        picture = @one_color_picture.call(color_number(color), made_by_light, shares, written: written)
         @color_pictures << picture unless @color_pictures.include?(picture)
         picture
       end

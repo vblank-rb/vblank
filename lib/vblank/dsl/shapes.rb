@@ -63,7 +63,8 @@ module VBlank
       end
 
       # A disc of +radius+ and +height+ with +count+ sides round, standing on its bottom, whose
-      # middle is +bottom_middle+. Its points are the top ring then the bottom ring.
+      # middle is +bottom_middle+. Its points are the top ring then the bottom ring. Of height 0 it
+      # is flat: the top alone.
       def disc(radius, height, count, bottom_middle)
         x, y, z = bottom_middle
         turns = ring_turns(count)
@@ -72,6 +73,8 @@ module VBlank
         end
         faces = flat_faces(count)
         top = faces.map { |ring| disc_end(ring, turns, first_point: 0, way_up: 1) }
+        return Shape.new(points: points.first(count), sides: top) if height.zero?
+
         bottom = faces.map { |ring| disc_end(ring.reverse, turns, first_point: count, way_up: -1) }
         Shape.new(points: points, sides: top + disc_walls(turns) + bottom)
       end

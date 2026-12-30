@@ -194,7 +194,7 @@ module VBlank
       # for nothing a console could lack. +bars+ is #cell_written_now_question's.
       def question_for(node, console, bars = nil)
         case node.kind
-        when :bitmap then solid_picture_question(node, console)
+        when :bitmap then node.shares ? see_through_face_question : solid_picture_question(node, console)
         when :raw then Question.new(:entry, "This line hands the Advance's processor raw instructions (`entry`)", nil)
         when :shade_outside then Question.new(:spotlight, "This game has a light (`spotlight`)", nil)
         when :sample, :play_sample then recording_question(node, console)
@@ -295,6 +295,12 @@ module VBlank
         return Question.new(verb: :background, words: words, can: false, part: :cells_in_front) unless console.cells_in_front
 
         Question.new(verb: :sprite, words: words, can: console.sprites_over_cells_in_front, part: :in_front)
+      end
+
+      # A one-color picture of a see-through face (Nodes::Bitmap's shares).
+      def see_through_face_question
+        Question.new(verb: :draw_place, words: "This face of a place is see-through (`transparency:`, `shows:`)",
+                     can: nil, part: :see_through_faces)
       end
 
       # A picture whose own `image` was told `first_color_solid: true`: what a background told so

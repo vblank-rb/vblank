@@ -25,6 +25,7 @@ module VBlank
         @shading = place.shading
         @listed_pictures = place.listed_pictures
         @color_pictures = place.color_pictures
+        @see_through = place.see_through?
         @slot_rows = []
         @way_rows = []
         @point_rows = []
@@ -71,25 +72,25 @@ module VBlank
       def give_slots(place)
         @points = place.points
         @faces = place.faces
-        sides = place.shape_faces.map { |face, lit| [face, [lit.color, lit.ways.first]] }
+        sides = place.shape_faces.map { |face, lit| [face, [[lit.color, lit.shares], lit.ways.first]] }
         groups = sides.map(&:last).uniq
         @face_slots = sides.to_h { |face, group| [face, first_lit_slot + groups.index(group)] }
         @slot_pictures = groups.map { |group| @faces[sides.to_h.key(group)].first }
         ramps = add_color_ramps(groups.map(&:first).uniq)
-        @slot_rows = groups.map { |color, way| [*way, ramps.fetch(color)] }
+        @slot_rows = groups.map { |look, way| [*way, ramps.fetch(look)] }
       end
 
-      # For each of +colors+, the pictures of its steps added, darkest first, and returns where
-      # they start, less the darkest step.
-      def add_color_ramps(colors)
+      # For each of +looks+, [color, shares], the pictures of the color's steps added, darkest
+      # first, and returns where they start, less the darkest step.
+      def add_color_ramps(looks)
         darkest = shape_light.darkest_step(@light_steps)
         first = first_lit_slot + @slot_pictures.length
-        colors.to_h do |color|
+        looks.to_h do |color, shares|
           start = first + @ramp_pictures.length
           (darkest..@light_steps).each do |step|
-            @ramp_pictures << @one_color_picture.call(shape_light.shade(color, step, @light_steps), true)
+            @ramp_pictures << @one_color_picture.call(shape_light.shade(color, step, @light_steps), true, shares)
           end
-          [color, start - darkest]
+          [[color, shares], start - darkest]
         end
       end
 

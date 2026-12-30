@@ -545,10 +545,12 @@ module VBlank
       end
 
       # Is +name+ the picture of a face in one color, which the game never named?
-      def color_face_picture?(name) = Messages::MadeNames.read(name)&.first == :color_face
+      def color_face_picture?(name) = %i[color_face mixed_color_face].include?(Messages::MadeNames.read(name)&.first)
 
       # Is +name+ the picture of a color the light of a shape made, darker than the one given?
-      def lit_shape_picture?(name) = Messages::MadeNames.read(name)&.first == :lit_shape_color
+      def lit_shape_picture?(name)
+        %i[lit_shape_color mixed_lit_shape_color].include?(Messages::MadeNames.read(name)&.first)
+      end
 
       # Say :magenta rather than #7C1F where the color has a name people write.
       def name_for(value) = Graphics::Color.name_for(value)

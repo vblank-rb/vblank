@@ -43,6 +43,15 @@ module VBlank
                               "`subtract: true` is refused too. The graphics chip can take a layer away from what " \
                               "is behind it, but it cannot take what is behind away from the layer."
 
+        # The same three for a face of a place (#see_through_face_refusals).
+        FACE_SEE_THROUGH_AMOUNTS = "A face can be see-through by three amounts only. They are the amounts the " \
+                                   "graphics chip can mix. The first is half of the face over half of what is " \
+                                   "behind it: `transparency:` from 50 to 56, or `shows: 50, shows_behind: 50`. " \
+                                   "The second is all of the face added to all of what is behind it: `shows: " \
+                                   "100, shows_behind: 100`. The third is a quarter of the face added to all of " \
+                                   "what is behind it: `shows: 25, shows_behind: 100`. A face can also be solid " \
+                                   "(`transparency: 0`) or not seen at all (`transparency: 100`)."
+
         ANSWERS = Ractor.make_shareable({
           # --- building, the screen and settings ---
           screen: works("`screen :bitmap` and `screen :tiled` work: the graphics chip draws both into video RAM. " \
@@ -129,7 +138,10 @@ module VBlank
                             "a pixel is mostly one level or less from the shading's colour. If the shading changes " \
                             "colours in another way, the pixel is the picture's colour made darker. With " \
                             "`perspective: :none`, the light of a large face that leans can be many levels off. Cut " \
-                            "such a face into faces of 64 pixels or less on screen."),
+                            "such a face into faces of 64 pixels or less on screen. The graphics chip mixes a " \
+                            "see-through face (`transparency:`, `shows:`) with what is drawn under it, by " \
+                            "three amounts only: `transparency: 50`, `shows: 100, shows_behind: 100` and " \
+                            "`shows: 25, shows_behind: 100`. The build refuses other amounts."),
           clear_screen: works,
           inside: works,
           grid: works,
@@ -378,7 +390,7 @@ module VBlank
           super.reject do |refusal|
             question = Questions.question_for(refusal.node, console)
             UNMADE_VERBS.include?(question&.verb)
-          end + see_through_refusals(see_through_layers(nodes))
+          end + see_through_refusals(see_through_layers(nodes)) + see_through_face_refusals(nodes)
         end
 
         # Every see-through layer the layers' declaration in +nodes+ names.
@@ -412,8 +424,22 @@ module VBlank
           end
         end
 
-        # Whether the chip draws a layer at +shares+ (sixteenths of the layer and of what is behind
-        # it).
+        # A face see-through by an amount the chip does not mix, one Refusal for each line that
+        # makes one. A face's picture holds its amounts and the lines that asked for them
+        # (Nodes::Bitmap's shares and see_through_lines).
+        def self.see_through_face_refusals(nodes)
+          pictures = nodes.select { |node| node.kind == :bitmap && node.shares && !mixes?(node.shares) }
+          lines = pictures.flat_map { |picture| picture.see_through_lines.to_a.map { |line| [line, picture] } }
+          lines.uniq(&:first).map do |line, picture|
+            words = "This face of a place is see-through by an amount that a PlayStation cannot mix. " \
+                    "#{FACE_SEE_THROUGH_AMOUNTS} To fix this, give the face one of those amounts."
+            Answers::Refusal.new(node: picture.dup.tap { |at_line| at_line.source = line }, words: words,
+                                 because: :hardware, verb: :draw_place, part: :see_through_faces)
+          end
+        end
+
+        # Whether the chip draws a layer or a face at +shares+ (sixteenths of it and of what is
+        # behind it).
         def self.mixes?(shares)
           [PS1Hardware::SOLID_SHARES, PS1Hardware::HIDDEN_SHARES].include?(shares) ||
             PS1Hardware::SEMI_TRANSPARENCY_MODES.key?(shares)

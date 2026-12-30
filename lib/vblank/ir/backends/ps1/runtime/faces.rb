@@ -210,6 +210,10 @@ module VBlank
             # kept with a border lies in its page, and nought for any other.
             RECORD_ACROSS_ORIGIN_OFFSET_BYTES = 20
             RECORD_DOWN_ORIGIN_OFFSET_BYTES = 24
+            # Only in a game with a see-through face: the bits its picture adds to a face's command.
+            RECORD_COMMAND_OFFSET_BYTES = 28
+
+            SEE_THROUGH_COMMAND = "rt_face_see_through_word"
 
             # The colour of the fogged face being filled (FaceFog.color_word), nought for a face
             # with no fog: only a game with fog has the word, and the code that reads it.
@@ -268,12 +272,14 @@ module VBlank
             # The routines filling a face, a section of their own, which the build places last of the runtime's
             # so that the game's routines filling faces come straight after it (Lowering::Faces#face_filling_routines
             # says why).
-            def section(memory, fogged: false)
+            def section(memory, fogged: false, see_through: false)
               asm = R3000.new(SECTION)
               fog = (Runtime.at(memory, FOG_FACE) if fogged)
               at = Memory.distance_from_scratchpad(memory[FACE])
               pieces = memory[PIECES]
               polygon = ->(name) { pieces + (POLYGONS.index(name) * POLYGON_BYTES) }
+              # Must come before the routines that send faces: each calls it where it is here.
+              emit_see_through_command_routine(asm, at) if see_through
               emit_face_corners_routine(asm, at)
               emit_fill_face_routine(asm, at, memory, polygon, pieces + POOL_OFFSET_BYTES, fog)
               emit_sweep_routine(asm, at)
@@ -355,8 +361,24 @@ module VBlank
             # (#emit_chip_word), which costs nothing while nothing else has been drawn since the last face, and
             # the face's commands follow it in the chip's queue.
             #
-            # The command's first word through rt_gp0_port_word (Boot), +slot+ for the jump's delay slot.
-            def emit_port_command(asm, &slot) = asm.jal("rt_gp0_port_word", &slot)
+            # A triangle's command, its first word, through rt_gp0_port_word (Boot), +slot+ for the
+            # jump's delay slot.
+            def emit_port_command(asm, &slot)
+              word = asm.labelled?(SEE_THROUGH_COMMAND) ? SEE_THROUGH_COMMAND : "rt_gp0_port_word"
+              asm.jal(word, &slot)
+            end
+
+            # rt_gp0_port_word for a game with a see-through face, where the command of a face's
+            # triangle takes its picture's bit with it: the chip then mixes each of its texels with
+            # the pixel under it (GP0 bit 25, semi-transparency: psx-spx, "GPU Render Polygon
+            # Commands"). A solid picture's record holds nought. Changes t1 to t3.
+            def emit_see_through_command_routine(asm, at)
+              asm.label(SEE_THROUGH_COMMAND)
+              asm.lw(:t1, at + PICTURE_OFFSET_BYTES, FACE_BASE)
+              asm.nop
+              asm.lw(:t1, RECORD_COMMAND_OFFSET_BYTES, :t1)
+              asm.j("rt_gp0_port_word") { asm.or(:a0, :a0, :t1) }
+            end
 
             # A triangle's words after its command's first, from +registers+ in order, stored to the port
             # through t1, which rt_gp0_port_word leaves holding the ports' base.
@@ -597,7 +619,8 @@ module VBlank
               asm.beq(:t0, :a0, same)
               asm.label("rt_fill_face_chip_send_#{which}")
               asm.jal("rt_draw_list_finish") if which.zero?
-              emit_port_command(asm)
+              # Not emit_port_command: a chip word is a setting, and takes no picture's bit.
+              asm.jal("rt_gp0_port_word")
               asm.sw(:a0, kept, FACE_BASE)
               asm.label(same)
             end
@@ -2137,12 +2160,14 @@ module VBlank
               asm.or(:t9, texels[second], :v0)
               asm.bne(:v1, :zero, "#{label}_shaded")
               asm.label("#{label}_raw")
-              emit_port_command(asm) { asm.lui(:a0, h::GP0_TEXTURED_TRIANGLE >> 16) }
+              # Not emit_port_command, here or below: a square is a cell of a face in perspective,
+              # and a see-through face is never put in perspective.
+              asm.jal("rt_gp0_port_word") { asm.lui(:a0, h::GP0_TEXTURED_TRIANGLE >> 16) }
               emit_words_stored(asm, [corners[0], texels[0], corners[second], :t9, corners[third], texels[third]])
               asm.b("#{label}_done")
               asm.label("#{label}_shaded")
               asm.lui(:t0, h::GP0_SHADED_TEXTURED_TRIANGLE >> 16)
-              emit_port_command(asm) { asm.or(:a0, colors[0], :t0) }
+              asm.jal("rt_gp0_port_word") { asm.or(:a0, colors[0], :t0) }
               emit_words_stored(asm, [corners[0], texels[0], colors[second], corners[second], :t9, colors[third],
                                       corners[third], texels[third]])
               asm.label("#{label}_done")
@@ -2379,7 +2404,8 @@ module VBlank
             # psx-spx, "GPU Render Polygon Commands"). Changes a0, t0 to t3 and ra.
             def emit_fog_triangle(asm, colors, places)
               asm.lui(:t0, Console::PS1Hardware::GP0_SHADED_TRIANGLE >> 16)
-              emit_port_command(asm) { asm.or(:a0, colors[0], :t0) }
+              # Not emit_port_command: a fogged face has no picture, and none is see-through.
+              asm.jal("rt_gp0_port_word") { asm.or(:a0, colors[0], :t0) }
               emit_words_stored(asm, [places[0], colors[1], places[1], colors[2], places[2]])
             end
 

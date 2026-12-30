@@ -37,6 +37,14 @@ module VBlank
             # (PS1::GTE).
             def draws_places? = @draws_places ||= @program.walk.any? { |node| node.kind == :draw_place }
 
+            # Whether any face of any place is see-through: each picture's record then holds the
+            # bits it adds to a face's command (Runtime::Faces::RECORD_COMMAND_OFFSET_BYTES).
+            def see_through_faces?
+              return @see_through_faces if defined?(@see_through_faces)
+
+              @see_through_faces = @program.walk.any? { |node| node.kind == :bitmap && node.shares }
+            end
+
             # The routines that call a routine filling a face in its own body, then those filling one, then those
             # they call, by name: they go straight after the runtime's face routines (Runtime::Faces.section), in
             # that order, ahead of the game's tables and its other routines.
@@ -142,7 +150,14 @@ module VBlank
 
             # A picture a face shows, as faces lit by one shading (or by none, +shading+ nil) show
             # it: its record's label, its size, its texture, and whether it is kept with a border.
-            FacePicture = Data.define(:label, :width, :height, :texture, :shading, :bordered) do
+            FacePicture = Data.define(:label, :width, :height, :texture, :shading, :bordered, :shares) do
+              # The way the chip mixes it with the pixel under it
+              # (Console::PS1Hardware::SEMI_TRANSPARENCY_MODES), or nil where it does not.
+              def mixing = shares && Console::PS1Hardware::SEMI_TRANSPARENCY_MODES[shares]
+
+              # The bits it adds to the command of a face that shows it.
+              def command = mixing ? Console::PS1Hardware::GP0_SEMI_TRANSPARENT : 0
+
               # Where the picture lies in its texture page, across and down.
               def page_place
                 [texture.u_at(texture.x), texture.y % TextureMemory::PAGE_TEXELS]
@@ -258,7 +273,7 @@ module VBlank
                 image = @cache.image(picture_named(name))
                 FacePicture.new(label: "face picture #{face_pictures.length}", width: image.width, height: image.height,
                                 texture: texture, shading: shading&.name,
-                                bordered: place_faces.bordered_pictures.include?(name))
+                                bordered: place_faces.bordered_pictures.include?(name), shares: image.shares)
               end
             end
 
@@ -279,6 +294,8 @@ module VBlank
                 across, down = [image.width, image.height].map do |side|
                   bordered ? side + 1 : [side, LEAST_WINDOW_TEXELS].max
                 end
+                # A face not seen at all (`transparency: 100`) keeps no texel the chip draws.
+                unseen = image.shares == Console::PS1Hardware::HIDDEN_SHARES
                 colors = Array.new(across * down) do |at|
                   line, column = at.divmod(across)
                   line, column = if bordered
@@ -287,7 +304,7 @@ module VBlank
                                    [line % image.height, column % image.width]
                                  end
                   place = (line * image.width) + column
-                  image.drawn_at?(place) ? image.color_at(place) : nil
+                  image.drawn_at?(place) && !unseen ? image.color_at(place) : nil
                 end
                 texture_memory.add_texture(width: across, height: down, colors: colors, align: !bordered)
               end
@@ -302,7 +319,7 @@ module VBlank
               h = Console::PS1Hardware
               texture = picture.texture
               table = texture.table ? texture.table.field : 0
-              page = texture.draw_mode & 0x1FF
+              page = (texture.draw_mode & 0x1FF) | ((picture.mixing || 0) << h::SEMI_TRANSPARENCY_SHIFT)
               window, masks, origin = if picture.bordered
                                         [h::GP0_TEXTURE_WINDOW, [0, 0], picture.page_place]
                                       else
@@ -311,7 +328,8 @@ module VBlank
                                            (window_mask(texture.height) << 5) | ((u >> 3) << 10) | ((v >> 3) << 15),
                                          [-picture.width & 0xFFFF_FFFF, -picture.height & 0xFFFF_FFFF], [0, 0]]
                                       end
-              [window, table << 16, page << 16, *masks, *origin]
+              record = [window, table << 16, page << 16, *masks, *origin]
+              see_through_faces? ? [*record, picture.command] : record
             end
 
             # The texture window's mask for a side of +texels+: which of u's bits (in eights) are replaced

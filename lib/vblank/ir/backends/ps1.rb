@@ -198,6 +198,7 @@ module VBlank
           game = lowering.sections
           runtime = Runtime.sections(memory, main: Lowering::MAIN, frame_begins: lowering.frame_begins,
                                              faces: lowering.fills_faces?, fogged: fogged, gte: lowering.draws_places?,
+                                             see_through_faces: lowering.see_through_faces?,
                                              place_loop: lowering.loop_variants,
                                              place_retextures: lowering.loop_retextures?,
                                              place_kept: lowering.loop_kept,

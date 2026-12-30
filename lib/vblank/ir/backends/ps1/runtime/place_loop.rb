@@ -275,7 +275,7 @@ module VBlank
 
             # The loop's routines, a section of their own after the face routines'. +variants+ is
             # which of VARIANTS the game draws with.
-            def section(memory, variants:, retextures: false, kept: nil, counted_lights: false)
+            def section(memory, variants:, retextures: false, kept: nil, counted_lights: false, see_through: false)
               asm = R3000.new("runtime place loop", gte: true)
               places = Places.new(
                 face: Memory.distance_from_scratchpad(memory[Faces::FACE]),
@@ -284,7 +284,7 @@ module VBlank
                 state: DrawList::StatePlace.for_address(memory[DrawList::STATE_BLOCK]),
                 lit: variants.any?(&:lit), counted_lights: counted_lights, retextures: retextures,
                 pieces: variants.any?(&:pieces?),
-                kept: kept, memory: memory, fog: variants.any?(&:fog)
+                kept: kept, memory: memory, fog: variants.any?(&:fog), see_through: see_through
               )
               emit_draw_routine(asm, memory, places, variants)
               # The loops that keep faces come last, so the others stay close to the routines
@@ -316,7 +316,7 @@ module VBlank
             # (PlaceKept::Places), or nil: the code for each is in the routines only then, so that
             # a game without it pays nothing for it.
             Places = Data.define(:face, :stack, :place, :state, :lit, :counted_lights, :retextures, :pieces, :kept,
-                                 :memory, :fog)
+                                 :memory, :fog, :see_through)
 
             # rt_place_draw: a0 = the line's record. The window, the matrix, the points, and on into
             # the loop.
@@ -366,7 +366,7 @@ module VBlank
               emit_changes_compared(asm) if places.counted_lights
               emit_numbers_compared(asm, "rt_place_relight", %i[lights lights_copy light_count])
               asm.label("rt_place_relight_changed")
-              emit_relit_faces(asm)
+              emit_relit_faces(asm, places)
               asm.label("rt_place_relight_done")
               asm.jr(:ra)
             end
@@ -469,7 +469,7 @@ module VBlank
             # table and its point's from the game's numbers, added, held to nought to LIGHTEST,
             # moved up seven bits, the light floor added, and the whole part held to FULL_COLOR, in
             # each of the colour's three bytes (FacePieces.corner_shade and .corner_color).
-            def emit_relit_faces(asm)
+            def emit_relit_faces(asm, places)
               asm.lw(:s0, line_offset(:records), :s7)
               asm.lw(:s1, line_offset(:records_end), :s7)
               asm.lw(:s2, line_offset(:faces), :s7)
@@ -477,7 +477,7 @@ module VBlank
               asm.lw(:s4, line_offset(:light_floor), :s7)
               asm.li(:s5, Nodes::FillFace::LIGHTEST)
               asm.label("rt_place_relight_face")
-              lit_color_words.each { |corner, word| emit_relit_corner(asm, corner, word) }
+              lit_color_words.each { |corner, word| emit_relit_corner(asm, corner, word, see_through: places.see_through) }
               asm.addiu(:s2, :s2, PlaceDrawing::FACE_STRIDE * 4)
               asm.addiu(:s0, :s0, LIT_RECORD_BYTES)
               asm.bne(:s0, :s1, "rt_place_relight_face")
@@ -485,7 +485,7 @@ module VBlank
 
             # Corner +corner+ of the face whose row is at s2, its colour put in word +word+ of the
             # record at s0.
-            def emit_relit_corner(asm, corner, word)
+            def emit_relit_corner(asm, corner, word, see_through:)
               name = "rt_place_relight_corner#{corner}"
               asm.lw(:t0, uv_offset(corner) - 4, :s2) # its point
               asm.lw(:t1, uv_offset(corner) + 8, :s2) # its own light
@@ -512,11 +512,21 @@ module VBlank
               asm.or(:t2, :t2, :t1)
               asm.sll(:t1, :t1, 16)
               asm.or(:t1, :t1, :t2)
-              if corner == 1
-                asm.lui(:t2, PlaceFaces::LIT_RECORD_COMMAND >> 16)
-                asm.or(:t1, :t1, :t2)
-              end
+              emit_relit_command(asm, see_through: see_through) if corner == 1
               asm.sw(:t1, word * 4, :s0)
+            end
+
+            # The lit command put above corner 1's color in t1. In a game with a see-through face
+            # it is the command the record holds already, which has the face's bit. Changes t2.
+            def emit_relit_command(asm, see_through:)
+              if see_through
+                asm.lbu(:t2, 15, :s0) # the record's word 3, its top byte
+                asm.nop
+                asm.sll(:t2, :t2, 24)
+              else
+                asm.lui(:t2, PlaceFaces::LIT_RECORD_COMMAND >> 16)
+              end
+              asm.or(:t1, :t1, :t2)
             end
 
             # A line of a place whose pictures the game changes, all of one size, has its records
@@ -1619,8 +1629,17 @@ module VBlank
               end
               asm.nop
               asm.beq(:t0, :zero, "rt_place_slow_no_pieces")
+              emit_see_through_kept_whole(asm, places) if places.see_through
               asm.bne(:t1, :zero, "rt_place_pieces")
               asm.label("rt_place_slow_no_pieces")
+            end
+
+            # A see-through face is never cut into pieces (PlaceFaces#straight_if_see_through): the
+            # command in word 3 of its record (PlaceFaces#records) says so. Changes t2.
+            def emit_see_through_kept_whole(asm, places)
+              register, start = PlacePieces.emit_record_start(asm, places, :t2)
+              emit_see_through_bit(asm, :t2, at: start + (3 * 4), from: register)
+              asm.bne(:t2, :zero, "rt_place_slow_no_pieces")
             end
 
             # t0 = the number of the face before s0, t0 having where the line's records start. On a
@@ -2144,7 +2163,9 @@ module VBlank
               asm.beq(:s3, :t1, "rt_place_send_fill")
               asm.sw(:zero, DrawList.face_window_offset_bytes(memory), :fp)
               asm.label("rt_place_send_fill")
+              emit_see_through_face_straightened(asm, places) if places.see_through
               asm.jal("rt_fill_face")
+              emit_spans_put_back(asm, places) if places.see_through
               asm.sw(:zero, Runtime.at(memory, Faces::FOG_FACE), :gp) if places.fog
               # The list may have been sent, so the run is worked out afresh.
               asm.lui(:t0, places.state.high)
@@ -2152,6 +2173,39 @@ module VBlank
               asm.lw(:t0, places.place + RUN_OFFSET_BYTES, :fp)
               asm.sw(:t1, places.place + PORT_CURSOR_OFFSET_BYTES, :fp)
               asm.jr(:t0)
+            end
+
+            # A see-through face is filled without perspective (PlaceFaces#straight_if_see_through):
+            # the face's cuts set to none before rt_fill_face, where the picture in FACE is
+            # see-through. Changes t0 and t1.
+            def emit_see_through_face_straightened(asm, places)
+              asm.lw(:t0, places.face + Faces::PICTURE_OFFSET_BYTES, :fp)
+              asm.nop
+              emit_see_through_bit(asm, :t1, at: Faces::RECORD_COMMAND_OFFSET_BYTES, from: :t0)
+              asm.beq(:t1, :zero, "rt_place_send_as_the_line_is")
+              asm.sw(:zero, places.face + Faces::SPANS_OFFSET_BYTES, :fp)
+              asm.label("rt_place_send_as_the_line_is")
+            end
+
+            # The line's cuts in perspective set again after a see-through face, for the faces after
+            # it. A see-through face is never a piece cut by the processor, which is filled with
+            # none. Changes t0 to t2.
+            def emit_spans_put_back(asm, places)
+              asm.lw(:t0, places.face + Faces::PICTURE_OFFSET_BYTES, :fp)
+              asm.lw(:t2, places.place + LINE_OFFSET_BYTES, :fp)
+              emit_see_through_bit(asm, :t1, at: Faces::RECORD_COMMAND_OFFSET_BYTES, from: :t0)
+              asm.lw(:t2, line_offset(:spans), :t2)
+              asm.beq(:t1, :zero, "rt_place_send_spans_left")
+              asm.sw(:t2, places.face + Faces::SPANS_OFFSET_BYTES, :fp)
+              asm.label("rt_place_send_spans_left")
+            end
+
+            # +into+ = the see-through bit of the command word at +at+ past +from+, nought for a
+            # face that hides what is behind it.
+            def emit_see_through_bit(asm, into, at:, from:)
+              asm.lbu(into, at + 3, from)
+              asm.nop
+              asm.andi(into, into, Console::PS1Hardware::GP0_SEMI_TRANSPARENT >> 24)
             end
 
             # A fogged line's face that the slower way draws is made ready for rt_fill_face's fog,

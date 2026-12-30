@@ -137,9 +137,10 @@ module VBlank
           # What a record holds of a picture: its size, its texture window, and its colour table and
           # page as a triangle's corners carry them (the high halves of their words). +bordered+, it
           # is kept with a border (#bordered_pictures), and +u+ and +v+ are where it lies in its
-          # page, which its corners are counted from.
-          Picture = Data.define(:width, :height, :window, :table, :page, :u, :v, :bordered) do
-            def initialize(width:, height:, window:, table:, page:, u: 0, v: 0, bordered: false) = super
+          # page, which its corners are counted from. +command+ is the bits a see-through picture
+          # adds to its face's command.
+          Picture = Data.define(:width, :height, :window, :table, :page, :u, :v, :bordered, :command) do
+            def initialize(width:, height:, window:, table:, page:, u: 0, v: 0, bordered: false, command: 0) = super
           end
 
           # Where a place's faces table keeps a face's corners: [point, u, v] for each of the four,
@@ -401,8 +402,10 @@ module VBlank
               next @polygon_fill.paint_blended(screen, sent.corners, drawing_area) if request.line.fog
 
               picture, pixels = request.pictures[sent.picture]
-              @polygon_fill.paint(screen, sent.corners, drawing_area, picture, pixels,
-                                  bordered: bordered?(request, sent.picture))
+              screen.painting_see_through(picture.shares) do
+                @polygon_fill.paint(screen, sent.corners, drawing_area, picture, pixels,
+                                    bordered: bordered?(request, sent.picture))
+              end
             end
           end
 
@@ -411,6 +414,7 @@ module VBlank
           # the same order as the loop's (Runtime::PlaceLoop#emit_face): the box, then the side the
           # face is seen from, the window, and the depth it is one piece from.
           private def way_kept(request, face, turned, caps, cut:)
+            request = straight_if_see_through(request, face)
             corners = face.points.map { |point| turned.points[point] }
             return :port if always_clipped?(request.line, face, shape_of(request, picture_number(request, face)))
             # A face with every corner behind the viewer leaves no marker to be drawn by: the loop
@@ -545,8 +549,9 @@ module VBlank
               sent_as_is = !always_clipped?(line, face, picture)
               c0, c1, c2, c3 = face.points.map { |point| sent_as_is ? (point + 1) * KEPT_POINT_BYTES : 0 }
               t0, t1, t2, t3 = texels(face, picture).map { |u, v| (u + picture.u) | ((v + picture.v) << 8) }
-              depth = vectors ? one_piece_depth(line.view, face, vectors, line, caps[number]) : 0
-              words = [c1 | (c0 << 16), c2 | (c3 << 16), picture.window, RECORD_COMMAND,
+              # A see-through face is one piece from any depth (#straight_if_see_through).
+              depth = vectors && picture.command.zero? ? one_piece_depth(line.view, face, vectors, line, caps[number]) : 0
+              words = [c1 | (c0 << 16), c2 | (c3 << 16), picture.window, RECORD_COMMAND | picture.command,
                        t1 | picture.table, t0 | picture.page, t2 | (t3 << 16), depth]
               levels.zero? ? words : lit_words(words, self.class.corner_colors(face, nil, levels))
             end
@@ -594,7 +599,7 @@ module VBlank
           # colour: red, green and blue.
           def lit_words(words, colors)
             c0, c1, c2, c3 = colors.map { |grey| grey * 0x010101 }
-            words[3] = LIT_RECORD_COMMAND | c1
+            words[3] = LIT_RECORD_COMMAND | (words[3] & Console::PS1Hardware::GP0_SEMI_TRANSPARENT) | c1
             words + [c0, c2, c3]
           end
 
@@ -679,6 +684,7 @@ module VBlank
           end
 
           def face_triangles(request, face, turned, caps)
+            request = straight_if_see_through(request, face)
             number = picture_number(request, face)
             shape = shape_of(request, number)
             corners = face.points.map { |point| turned.points[point] }
@@ -689,6 +695,16 @@ module VBlank
             else
               clipped_triangles(request, face, corners, shape, number, turned.bits)
             end
+          end
+
+          # +request+ without perspective where +face+ is see-through. Such a face is of one color,
+          # so perspective has nothing to change in its picture, and cutting it for perspective
+          # would show: the corners of the pieces are whole pixels, so thin pieces can lie over each
+          # other, and the chip mixes a pixel once for each.
+          private def straight_if_see_through(request, face)
+            return request unless request.pictures[picture_number(request, face)].first.shares
+
+            request.with(view: request.view.with(perspective: Nodes::FillFace::PERSPECTIVE_NONE))
           end
 
           # How many levels the shading +request+ is lit by has, nought for a drawing not lit.
