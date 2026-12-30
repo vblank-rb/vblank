@@ -175,7 +175,7 @@ Pre-1.0. Full games work end to end on the Game Boy Advance, and every other bui
 
 **A screen of the target's own size.** A program or a web page is not bound to a console's screen, and a game should be able to use the room it is given.
 
-Ports of larger retail games, kept in their own repositories (a Wolfenstein 3D port is public as [ruby-wolf3d](https://github.com/jamescook/ruby-wolf3d)), test the engine at scale. A new game never needs what they need: reading data from an original is an option a game names, not part of the path.
+Ports of larger retail games, kept in their own repositories (a Wolfenstein 3D port is public as [vblank-wolf3d](https://github.com/jamescook/vblank-wolf3d)), test the engine at scale. A new game never needs what they need: reading data from an original is an option a game names, not part of the path.
 
 ## The name
 
