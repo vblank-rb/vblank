@@ -48,9 +48,17 @@ module VBlank
             # The registers kept: s0 the block's side, s1 the width of a row copied from the
             # picture, s2 and s3 the corner words of the page read and of the page made (y << 16 |
             # x), s4 how far across the page read the rows start, s5 how far down, s6 where across
-            # the screen the blocks start, s7 the number of rows of blocks, fp how many rows apart
-            # step 1 puts them on the page made (1, or the side at SIDE_MADE_IN_PLACE).
-            KEPT = %i[s0 s1 s2 s3 s4 s5 s6 s7 fp].freeze
+            # the screen the blocks start, s7 the number of rows of blocks.
+            #
+            # Must not include fp, which holds the scratchpad's base in every routine: the draw
+            # list's commands write through it (DrawList.emit_command).
+            KEPT = %i[s0 s1 s2 s3 s4 s5 s6 s7].freeze
+
+            # Where on the stack, past the return address and the registers kept, is how many rows
+            # apart step 1 puts the rows of blocks on the page made (1, or the side at
+            # SIDE_MADE_IN_PLACE).
+            ROWS_APART_OFFSET_BYTES = 4 * (KEPT.length + 1)
+            FRAME_BYTES = ROWS_APART_OFFSET_BYTES + 4
 
             module_function
 
@@ -74,9 +82,8 @@ module VBlank
             # moved and filled, which is then both pages. The block's side, more than 1, is in
             # Paint::BLOCK. Changes t0 to t9, v0, v1 and a0 to a3.
             def emit_blocks(asm, memory, at, faces:, camera:)
-              bytes = 4 * (KEPT.length + 1)
               asm.label("rt_paint_blocks")
-              asm.addiu(:sp, :sp, -bytes)
+              asm.addiu(:sp, :sp, -FRAME_BYTES)
               asm.sw(:ra, 0, :sp)
               KEPT.each_with_index { |register, i| asm.sw(register, 4 + (i * 4), :sp) }
               asm.lw(:s0, at.call(Paint::BLOCK), :gp)
@@ -90,7 +97,7 @@ module VBlank
               emit_rows(asm)
               asm.lw(:ra, 0, :sp)
               KEPT.each_with_index { |register, i| asm.lw(register, 4 + (i * 4), :sp) }
-              asm.jr(:ra) { asm.addiu(:sp, :sp, bytes) }
+              asm.jr(:ra) { asm.addiu(:sp, :sp, FRAME_BYTES) }
             end
 
             # s4, s5, s6 and s1 from the camera, and s7: the rows of blocks, the screen's height
@@ -131,13 +138,21 @@ module VBlank
               asm.mflo(:s7)
             end
 
-            # fp: how many rows apart step 1 puts the rows of blocks on the page made.
+            # How many rows apart step 1 puts the rows of blocks on the page made, kept on the
+            # stack. Changes t0 and t1.
             def emit_rows_apart(asm)
-              asm.li(:fp, 1)
+              asm.li(:t1, 1)
               asm.li(:t0, SIDE_MADE_IN_PLACE)
               asm.bne(:s0, :t0, "rt_paint_blocks_apart")
-              asm.move(:fp, :s0)
+              asm.move(:t1, :s0)
               asm.label("rt_paint_blocks_apart")
+              asm.sw(:t1, ROWS_APART_OFFSET_BYTES, :sp)
+            end
+
+            # +into+ = the rows apart (#emit_rows_apart).
+            def emit_rows_apart_read(asm, into)
+              asm.lw(into, ROWS_APART_OFFSET_BYTES, :sp)
+              asm.nop
             end
 
             # Black down the sides of the picture a camera has left bare, as tall as the rows the
@@ -149,7 +164,8 @@ module VBlank
               Faces.emit_chip_put_back_call(asm) if faces # rectangles are drawn, so inside the drawing area
               Paint.emit_camera_black(asm, memory)
               # t9 = the rows of the page the blocks are made from.
-              asm.multu(:s7, :fp)
+              emit_rows_apart_read(asm, :t0)
+              asm.multu(:s7, :t0)
               asm.mflo(:t9)
               asm.beq(:s6, :zero, "rt_paint_blocks_left_done")
               emit_black_rectangle(asm,
@@ -201,8 +217,9 @@ module VBlank
               h = Console::PS1Hardware
               # A page already moved, at SIDE_MADE_IN_PLACE: every row is where it goes.
               asm.bne(:s2, :s3, "rt_paint_blocks_take_rows")
-              asm.li(:t0, 1)
-              asm.bne(:fp, :t0, "rt_paint_blocks_rows_done")
+              emit_rows_apart_read(asm, :t0)
+              asm.addiu(:t0, :t0, -1)
+              asm.bne(:t0, :zero, "rt_paint_blocks_rows_done")
               asm.label("rt_paint_blocks_take_rows")
               asm.move(:t5, :s5)
               asm.move(:t6, :zero)
@@ -231,7 +248,8 @@ module VBlank
               end
               asm.addu(:t5, :t5, :s0)
               asm.addu(:t6, :t6, :s0)
-              asm.b("rt_paint_blocks_row") { asm.addu(:t7, :t7, :fp) }
+              emit_rows_apart_read(asm, :t0)
+              asm.b("rt_paint_blocks_row") { asm.addu(:t7, :t7, :t0) }
               asm.label("rt_paint_blocks_rows_done")
             end
 
@@ -255,7 +273,8 @@ module VBlank
             # at SIDE_MADE_IN_PLACE).
             def emit_columns(asm)
               h = Console::PS1Hardware
-              asm.multu(:s7, :fp)
+              emit_rows_apart_read(asm, :t0)
+              asm.multu(:s7, :t0)
               asm.mflo(:t9)
               asm.move(:t4, :s6)
               asm.label("rt_paint_blocks_column")
@@ -306,7 +325,8 @@ module VBlank
               asm.addiu(:t4, :s7, -1)
               asm.multu(:t4, :s0)
               asm.mflo(:t5)
-              asm.multu(:t4, :fp)
+              emit_rows_apart_read(asm, :t0)
+              asm.multu(:t4, :t0)
               asm.mflo(:t9)
               asm.label("rt_paint_blocks_block")
               asm.bltz(:t4, "rt_paint_blocks_blocks_done")
@@ -343,7 +363,8 @@ module VBlank
               asm.b("rt_paint_blocks_taller") { asm.addu(:t8, :t8, :t6) }
               asm.label("rt_paint_blocks_block_next")
               asm.subu(:t5, :t5, :s0)
-              asm.subu(:t9, :t9, :fp)
+              emit_rows_apart_read(asm, :t0)
+              asm.subu(:t9, :t9, :t0)
               asm.b("rt_paint_blocks_block") { asm.addiu(:t4, :t4, -1) }
               asm.label("rt_paint_blocks_blocks_done")
             end

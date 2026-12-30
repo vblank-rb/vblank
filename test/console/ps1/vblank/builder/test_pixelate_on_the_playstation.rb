@@ -301,6 +301,27 @@ class TestPixelateOnThePlayStation < Minitest::Test
     end
   end
 
+  # A place drawn before the screen is shown in blocks: the passes go on.
+  def test_blocks_over_a_drawn_place
+    prog = game_of do
+      screen :bitmap, tear_free: true
+      place(:wall) do
+        face point(-1.0, 1.0, 0.0), point(1.0, 1.0, 0.0), point(1.0, -1.0, 0.0), point(-1.0, -1.0, 0.0),
+             color: :red
+      end
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      pass = 0
+      game_loop do
+        clear_screen :blue
+        draw_place :wall, seen_by: eye
+        pixelate 1 + (pass % 5)
+        pass += 1
+        halt if pass >= 8
+      end
+    end
+    game_player.run(prog)
+  end
+
   # A screen drawn from tiles is not made in blocks yet, and nor is a game that shows one beside a
   # painted screen.
   def test_a_screen_drawn_from_tiles_is_refused
