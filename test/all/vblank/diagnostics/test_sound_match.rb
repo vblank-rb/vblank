@@ -596,6 +596,39 @@ class TestSoundMatch < Minitest::Test
     end
   end
 
+  # Without +spectrum:+ a voice held 24 dB under short notes is heard by the starts it moves: the
+  # loudness of a note rising over it places each note's start, and a voice that is missing, added
+  # or late changes which of those are heard.
+  def test_a_quiet_voice_held_under_short_notes_is_missed_added_or_late
+    tune = Array.new(8) { |at| Note.new(start: 0.1 + (at * 0.15), length: 0.075, hertz: [440.0, 554.37, 659.26, 880.0][at % 4]) }
+    voice = ->(start) { Note.new(start: start, length: 1.3 - start, hertz: 247.0, volume: 0.75) }
+
+    assert_difference :extra_note, heard(tune), heard(tune + [voice.call(0.1)])
+    assert_difference :missing_note, heard(tune + [voice.call(0.1)]), heard(tune)
+    assert_difference :missing_note, heard(tune + [voice.call(0.1333)]), heard(tune + [voice.call(0.1)])
+  end
+
+  # A note that fades and is then held, where the answer stops, has not died away: it sounds on.
+  def test_a_note_that_fades_and_is_then_held_does_not_match
+    faded = faded_note(under_db: 31, held: 0.0)
+    held = faded_note(under_db: 31, held: 0.3)
+
+    assert_difference :offset, faded, held
+    assert_difference :loudness, faded, held, spectrum: true
+  end
+
+  # A square wave falling +under_db+ over a quarter of a second, then held there for +held+
+  # seconds, after a loud note that sets what silence is.
+  def faded_note(under_db:, held:)
+    loud = heard([Note.new(start: 0.0, length: 0.3)]).samples
+    samples = loud + Array.new((1.0 * 44_100).round, 0)
+    (0...((0.25 + held) * 44_100).round).each do |at|
+      level = 10**(-[at / (0.25 * 44_100), 1.0].min * under_db / 20.0)
+      samples[(0.6 * 44_100).round + at] += (6_000 * level * (((330.0 * at / 44_100) % 1.0) < 0.5 ? 1 : -1)).round
+    end
+    Heard.new(samples, 44_100)
+  end
+
   # A square wave from 0.1 s to 0.6 s that changes pitch at +change+, its phase unbroken.
   def changing(first_hertz, second_hertz, change)
     samples = Array.new(35_280, 0)

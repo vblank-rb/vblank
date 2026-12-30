@@ -129,11 +129,11 @@ module VBlank
       # A note starts where the loudness rises this much in one block, or from nothing.
       ONSET_RISE_DB = 9.0
 
-      # A block over a held sound that is not this much louder than the blocks before it has not
-      # risen itself: it is picked for the rise coming after it, which its stretch of the envelope
-      # is about to reach (Side#note_spans). A held sound's loudness still wavers by hundredths of a
-      # decibel to a few tenths, and a block holding the first millisecond of a note that rises
-      # ONSET_RISE_DB over it is past this.
+      # With +spectrum:+, a block over a held sound that is not this much louder than the blocks
+      # before it has not risen itself: it is picked for the rise coming after it, which its stretch
+      # of the envelope is about to reach (Side#note_spans). A held sound's loudness still wavers by
+      # hundredths of a decibel to a few tenths, and a block holding the first millisecond of a note
+      # that rises ONSET_RISE_DB over it is past this.
       ONSET_OWN_RISE_DB = 1.0
 
       # A block is silence this far under the loudest of the recording: a recording from an emulator
@@ -435,6 +435,10 @@ module VBlank
       # is a difference of loudness: a voice held through the other's rest, or hiss in it. And where
       # either has sound that is not quiet, the power in bands of a third of an octave is compared,
       # to TONE_DB: a quiet voice under a loud one moves neither the loudness nor the pitch read.
+      # Two mixes also place a note's start and end less surely than two voices heard alone, so with
+      # it a block picked before a note has risen over a held sound is no start
+      # (ONSET_OWN_RISE_DB), and two notes that die away are held to how they fall where they stop
+      # apart. Without it none of these is done.
       #
       # +power_on_click:+ says both recordings start as a console switches its sound on. Where each
       # has a click at its very start, no louder than CLICK_LEVEL_DB, the two are that click: it is
@@ -473,7 +477,8 @@ module VBlank
       attr_reader :result
 
       def initialize(expected, got, max_lag_seconds, allowances)
-        @sides = [expected, got].map { |recording| Side.new(recording, about_zero: allowances.hiss) }
+        @sides = [expected, got].map { |recording| Side.new(recording, about_zero: allowances.hiss, own_rise: allowances.spectrum) }
+        @spectrum = allowances.spectrum
         @gain_db = allowances.gain_db
         @hiss = allowances.hiss
         @harmonics_to_hz = allowances.harmonics_to_hz
@@ -621,16 +626,19 @@ module VBlank
       end
 
       # The ends of two matched notes: +second+ in its own recording's time, +heard+ the same note
-      # in the first's. A note that stops is held to the moment it stops. Two that die away are held
-      # to how they fall (#compare_dying_notes): the moment such a note reaches silence moves by
-      # milliseconds with a part of a decibel.
+      # in the first's. A note is held to the moment it stops. With +spectrum:+, two that die away
+      # and stop apart are held to how they fall instead (#compare_dying_notes): the moment such a
+      # note reaches silence moves by milliseconds with a part of a decibel.
       def compare_note_ends(span, second, heard)
         return [] unless span.stop && heard.stop
-        return compare_dying_notes(span, second) if @sides[0].dies_away?(span) && @sides[1].dies_away?(second)
         return [] if (heard.stop - span.stop).abs <= OFFSET_APART_SECONDS
+        return compare_dying_notes(span, second) if both_die_away?(span, second)
 
         [Difference.new(at: span.stop, kind: :offset, expected: span.stop, got: heard.stop)]
       end
+
+      # Whether, with +spectrum:+, the two notes each die away.
+      def both_die_away?(span, second) = @spectrum && @sides[0].dies_away?(span) && @sides[1].dies_away?(second)
 
       # Two notes that each die away, block by block from their starts, down to RECORDED_TAIL_DB
       # under the first recording's loudest: the level all the way down, and so the rate of the fall
@@ -1142,8 +1150,9 @@ module VBlank
 
       # One recording, read: its envelope, its note starts and the windows of it.
       class Side
-        def initialize(recording, about_zero: false)
+        def initialize(recording, about_zero: false, own_rise: false)
           @pops = []
+          @own_rise = own_rise
           @about_zero = about_zero
           @rate = recording.rate
           @samples = recording.samples.map { |sample| sample / 32_768.0 }
@@ -1328,7 +1337,7 @@ module VBlank
               rises = levels[at] > floor && levels[at] > before && (before <= floor || (!@about_zero && after - before >= ONSET_RISE_DB))
               rises && (@about_zero || !pop?(levels, at))
             end
-            started = without_blocks_before_their_rise(levels, started, floor)
+            started = without_blocks_before_their_rise(levels, started, floor) if @own_rise
             # A note's first block is often half empty, so the next block is louder by as much
             # again.
             started = started.reject { |at| started.include?(at - 1) }
