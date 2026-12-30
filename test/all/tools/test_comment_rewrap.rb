@@ -132,6 +132,7 @@ class TestCommentRewrap < Minitest::Test
     assert_untouched("# screen :tiled\n# background :level, tiles: :dungeon, map: the_dungeon_map\n")
     assert_untouched("# sprites.each_with_index { |sprite, place| sprite.show(place) }\n")
     assert_untouched("# call-seq:\n# fill_rect x, y, width, height, color and the rest of it\n")
+    assert_untouched("# draw_text \"Press start to play\", 40, 100, :white\n# puts \"one two three four five six\"\n")
   end
 
   # Each is ordinary prose that the hook would otherwise refuse and leave to be wrapped by hand.

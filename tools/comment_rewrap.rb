@@ -41,9 +41,11 @@ module CommentRewrap
   ROW_START = /\A(?:@|(?:[^\s:]+|[A-Z][^\s:]*(?: [A-Z][^\s:]*){1,2})::?(?: |\z)|\S+ [-\u2013\u2014](?: |\z))/
   CALL_SEQUENCE = /\A *# *:?call-seq:/
   # How commented-out code starts and a sentence does not: a name with its parenthesis, index or
-  # method call, an assignment, a Symbol or keyword argument, a definition or a test.
+  # method call, an assignment, a Symbol or keyword argument, a command with a text or a number, a
+  # definition or a test.
   CODE_START = Regexp.union(
     /\A[@$]?\w+(?:::\w+)*[?!]?(?:\(|\[|\.[a-z_]| (?:\|\||&&|[-+*\/<>])?= | :[a-z_]|,? \w+: | \{)/,
+    /\A[a-z_]\w*[?!]? (?:["']|-?\d)/,
     /\A(?:def|class|module) \S/,
     /\A(?:if|unless|while|until) .*(?:==|!=|<=|>=)/,
     /\Arequire(?:_relative)? ["']/,
