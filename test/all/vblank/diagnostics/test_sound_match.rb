@@ -501,6 +501,27 @@ class TestSoundMatch < Minitest::Test
     assert_match_of(noise.call(4_000), noise.call(4_000), spectrum: true)
   end
 
+  # Under notes of 50 ms with 50 ms rests, every window of a fixed grid holds a note's start or
+  # end, so the bands are read over windows laid from each note's start.
+  def test_a_noise_under_short_notes_is_held_to_its_rate_with_the_spectrum_read
+    right = noise_under_short_notes(4_000)
+
+    assert_match_of(right, noise_under_short_notes(4_000, rate: 22_050), spectrum: true)
+    assert_difference :tone, right, noise_under_short_notes(8_000), spectrum: true
+    assert_difference :tone, right, noise_under_short_notes(1_500), spectrum: true
+  end
+
+  # Fourteen notes of 50 ms, one every 100 ms, with a noise of +step_hz+ steps a second held
+  # through them some 24 dB under.
+  def noise_under_short_notes(step_hz, rate: 44_100)
+    notes = Array.new(14) { |at| Note.new(start: 0.1 + (at * 0.1), length: 0.05, hertz: [440.0, 554.37, 659.26][at % 3]) }
+    made = heard(notes, rate: rate)
+    random = Random.new(5)
+    steps = Array.new(16_000) { random.rand < 0.5 ? -400 : 400 }
+    ((0.1 * rate).round...(1.45 * rate).round).each { |at| made.samples[at] += steps[((at.fdiv(rate) - 0.1) * step_hz).floor] }
+    made
+  end
+
   # A square wave from 0.1 s to 0.6 s that changes pitch at +change+, its phase unbroken.
   def changing(first_hertz, second_hertz, change)
     samples = Array.new(35_280, 0)

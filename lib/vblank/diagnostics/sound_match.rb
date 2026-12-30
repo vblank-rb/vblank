@@ -272,8 +272,18 @@ module VBlank
       SPECTRUM_TOP_SHARE = 0.45
 
       # A window is read by its bands where either recording is within this of its loudest there,
-      # and no band is read further than this under the window's loudest band.
+      # and no band is read further than this under the window's level.
       SPECTRUM_FLOOR_DB = HISS_BAND_FLOOR_DB
+
+      # A window differs where its bands are TONE_DB apart taken together, or one of them this far
+      # apart by itself: a fault in a narrow part of the sound is a small part of the average over
+      # every band.
+      BAND_APART_DB = 6.0
+
+      # No band is read under this much over what rounding the samples of the coarser recording to
+      # their step puts in it. The rounding of a tone gathers in its harmonics, well over an even
+      # share of each band.
+      ROUNDING_MARGIN_DB = 10.0
 
       # One recording is silent where the other sounds: held this long, and this far over silence.
       # Two recordings that place a note's end OFFSET_APART_SECONDS apart differ so for a block or
@@ -691,24 +701,52 @@ module VBlank
       end
 
       # Each window read as part of a whole mix (+spectrum:+): sound that only one of the two has,
-      # and the bands of each window where either has sound. A window where a note starts or ends is
-      # passed over, since the two place it a little apart, and the start or end is compared by
-      # itself.
+      # and the bands of each window where either has sound. The windows are laid from each note's
+      # start in each recording (#note_stretches), so a note's start or end is in the same place of
+      # both windows, and every stretch is read however short the notes are.
       def compare_spectrum
         top = @sides.map(&:rate).min * SPECTRUM_TOP_SHARE
-        edges = SPECTRUM_BAND_EDGES.take_while { |hertz| hertz <= top }
-        stop = [@sides[0].seconds, @sides[1].seconds - @lag].min - WINDOW_SECONDS
-        (0..(stop / WINDOW_SECONDS).floor).filter_map do |index|
-          at = index * WINDOW_SECONDS
-          next if (at + @lag).negative? # the second has not started
-
-          windows = [@sides[0].window(at), @sides[1].window(at + @lag)]
-          next if windows.any?(&:note_starts?) || windows.any?(&:note_stops?)
-          next Difference.new(at: at, kind: :loudness, expected: windows[0].level_db, got: windows[1].level_db) if sound_in_one_alone?(*windows)
+        edges = SPECTRUM_BAND_EDGES.take_while { |hertz| hertz < top } + [top]
+        note_stretches.flat_map { |stretch| window_starts(*stretch) }.filter_map do |one, two, seconds|
+          windows = [@sides[0].window(one, seconds), @sides[1].window(two, seconds)]
+          next Difference.new(at: one, kind: :loudness, expected: windows[0].level_db, got: windows[1].level_db) if sound_in_one_alone?(*windows)
           next if windows.none?(&:loud?)
 
-          distance = windows[0].spectrum_distance(windows[1], edges, @gain_db)
-          Difference.new(at: at, kind: :tone, expected: TONE_DB, got: distance) if distance > TONE_DB
+          compare_bands(one, windows, edges)
+        end
+      end
+
+      # The bands of two windows against each other, together (TONE_DB) and each by itself
+      # (BAND_APART_DB).
+      def compare_bands(at, windows, edges)
+        gaps = windows[0].band_gaps(windows[1], edges, @gain_db, band_floors(edges, windows))
+        return if gaps.empty?
+
+        together = Math.sqrt(gaps.sum { |gap| gap * gap } / gaps.size)
+        return Difference.new(at: at, kind: :tone, expected: TONE_DB, got: together) if together > TONE_DB
+
+        apart = gaps.map(&:abs).max
+        Difference.new(at: at, kind: :tone, expected: BAND_APART_DB, got: apart) if apart > BAND_APART_DB
+      end
+
+      # How quiet each band of two windows is still read, in decibels of full scale:
+      # SPECTRUM_FLOOR_DB under the louder window, and never near what rounding the samples of the
+      # coarser recording to their step puts in the band (ROUNDING_MARGIN_DB).
+      def band_floors(edges, windows)
+        under_window = windows.map(&:level_db).max - SPECTRUM_FLOOR_DB
+        edges.each_cons(2).map do |low, high|
+          rounding = @sides.map { |side| side.rounding_power * (high - low) / (side.rate / 2.0) }.max
+          rounding.positive? ? [under_window, (10 * Math.log10(rounding)) + ROUNDING_MARGIN_DB].max : under_window
+        end
+      end
+
+      # A stretch cut into windows of WINDOW_SECONDS, the last drawn back to end with it, so every
+      # part of it is in one.
+      def window_starts(one, two, seconds)
+        size = [WINDOW_SECONDS, seconds].min
+        Array.new((seconds / WINDOW_SECONDS).ceil) do |index|
+          offset = [index * WINDOW_SECONDS, seconds - size].min
+          [one + offset, two + offset, size]
         end
       end
 
@@ -1070,6 +1108,12 @@ module VBlank
 
         def seconds = @samples.size.fdiv(@rate)
 
+        # The mean square of what rounding the samples to their step leaves out, spread evenly over
+        # the recording's frequencies: a twelfth of the step's square.
+        def rounding_power
+          @rounding_power ||= rounding_db > -200.0 ? (4 * (10**(rounding_db / 10.0))) / 12 : 0.0
+        end
+
         # The level, in decibels of full scale, of the most that rounding the samples to their step
         # can be out: half a step. The step is the power of two every sample is a whole number of:
         # 256 in a recording of eight bits read as sixteen, and one in a recording of sixteen,
@@ -1319,11 +1363,6 @@ module VBlank
         # The loudest point of the envelope, in decibels.
         def loudest_db = @loudest_db ||= decibels(envelope.max || 0.0)
 
-        # Whether a note ends in the window, or within ONSET_APART_SECONDS either side of it.
-        def has_stop_between?(from, to)
-          note_spans.any? { |note| note.stop&.between?(from - ONSET_APART_SECONDS, to + ONSET_APART_SECONDS) }
-        end
-
         def samples_between(from, to) = @samples[(from * @rate).round...(to * @rate).round] || []
         attr_reader :rate
 
@@ -1376,9 +1415,6 @@ module VBlank
           levels = @side.block_levels(@at, @to)
           levels.empty? ? 0.0 : levels.max - levels.min
         end
-
-        # Whether a note ends in the window or beside it.
-        def note_stops? = @side.has_stop_between?(@at, @to)
 
         # Whether the window has sound that is not far under its recording's loudest.
         def loud? = level_db > @side.loudest_db - SPECTRUM_FLOOR_DB
@@ -1572,8 +1608,17 @@ module VBlank
 
         # How far apart the two windows' power is in the bands between +edges+ (+gain_db+ is what
         # the second is expected to be over the first), as band_distance reads it.
-        def spectrum_distance(other, edges, gain_db)
-          band_distance(band_powers(edges), other.band_powers(edges), Array.new(edges.size - 1, gain_db))
+        # How far each band of this window is over +other+'s less +gain_db+, in decibels, over the
+        # bands either window has over its floor. A band under its floor is held at it.
+        def band_gaps(other, edges, gain_db, floors)
+          decibels = ->(power) { power.positive? ? 10 * Math.log10(power) : -200.0 }
+          ours = band_powers(edges).map(&decibels)
+          theirs = other.band_powers(edges).map { |power| decibels.call(power) - gain_db }
+          ours.each_index.filter_map do |band|
+            next unless ours[band] > floors[band] || theirs[band] > floors[band]
+
+            [ours[band], floors[band]].max - [theirs[band], floors[band]].max
+          end
         end
 
         # The power in each band between +edges+. The window is padded to four times the next power
