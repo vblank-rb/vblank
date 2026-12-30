@@ -307,6 +307,22 @@ class TestCartridgeCache < Minitest::Test
     end
   end
 
+  # A cartridge no run has read for longer than the cache keeps one is removed, its lock with it,
+  # as a later cartridge is stored.
+  def test_an_expired_cartridge_is_removed_with_its_lock
+    Dir.mktmpdir do |folder|
+      ask(VBlank::Testing::CartridgeCache.new(folder), dot_game(:red))
+      library_folder = Dir.glob(File.join(folder, "*")).find { File.basename(it).match?(/\A\h{16}\z/) }
+      old = %w[old.marshal old.marshal.lock].map { File.join(library_folder, it) }
+      long_ago = Time.now - (30 * 86_400)
+      old.each { File.write(it, "") }
+      File.utime(long_ago, long_ago, *old)
+
+      assert_equal :miss, ask(VBlank::Testing::CartridgeCache.new(folder), dot_game(:blue))
+      old.each { refute_path_exists it }
+    end
+  end
+
   # A half-written record of what the last build was made from is a fault of the cache's files and
   # not of the game, so the game is built on the next ask and not refused for ever.
   def test_a_damaged_cache_file_is_not_kept_as_the_games_failed_build

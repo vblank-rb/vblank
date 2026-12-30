@@ -318,7 +318,7 @@ module VBlank
           next unless modified_before?(entry, expired_before)
 
           FileUtils.rm_f(Dir.glob("#{entry.delete_suffix('.marshal')}.*").reject { it.end_with?(".lock") })
-          remove_unheld_lock("#{entry}.lock")
+          Cartridge::FileLock.delete_unheld("#{entry}.lock")
         end
         # A cartridge a run stopped before renaming into place, a day or more ago.
         stale_before = Time.now - SECONDS_A_DAY
@@ -340,12 +340,6 @@ module VBlank
         File.readlines(log).map { Ask.new(**JSON.parse(it, symbolize_names: true)) }
       rescue Errno::ENOENT
         []
-      end
-
-      def remove_unheld_lock(path)
-        File.open(path, File::RDWR) { |lock| File.delete(path) if lock.flock(File::LOCK_EX | File::LOCK_NB) }
-      rescue Errno::ENOENT
-        nil
       end
     end
   end

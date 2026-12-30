@@ -57,6 +57,21 @@ module SnapshotStartTests
   # What a person reads of a result: where each drift began, what differed, and the moments.
   private def outcome(result) = [result.drifts.map { |drift| [drift.frame, drift.moment, drift.differed] }, result.moments]
 
+  # A snapshot no run has read for longer than the cache keeps one is removed, its lock with it, as
+  # a later one is written.
+  def test_an_expired_snapshot_is_removed_with_its_lock
+    with_snapshots do |snapshots, folder|
+      old = %w[old.state old.state.lock].map { File.join(folder, it) }
+      long_ago = Time.now - (30 * 86_400)
+      old.each { File.write(it, "") }
+      File.utime(long_ago, long_ago, *old)
+
+      tape.compare(walker, walker(late: true), starting_after: START_AFTER, snapshots: snapshots)
+
+      old.each { refute_path_exists it }
+    end
+  end
+
   def test_a_start_from_a_snapshot_finds_what_power_on_finds
     ours = walker
     late = walker(late: true)

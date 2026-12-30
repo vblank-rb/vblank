@@ -226,21 +226,14 @@ module VBlank
           FileUtils.rm_f(kept)
           FileUtils.rm_f("#{kept}#{PASSES}")
           FileUtils.rm_f("#{kept}#{LEAD_IN}")
-          remove_unheld_lock("#{kept}#{LOCK}")
+          Cartridge::FileLock.delete_unheld("#{kept}#{LOCK}")
         end
         stale_before = Time.now - SECONDS_A_DAY
         Dir.glob(File.join(@folder, "*#{EXTENSION}.*.*")).each { |left| FileUtils.rm_f(left) if modified_before?(left, stale_before) }
         # A lock whose snapshot is gone, removed with it by another run or never written.
         Dir.glob(File.join(@folder, "*#{EXTENSION}#{LOCK}")).each do |lock|
-          remove_unheld_lock(lock) if !File.file?(lock.delete_suffix(LOCK)) && modified_before?(lock, stale_before)
+          Cartridge::FileLock.delete_unheld(lock) if !File.file?(lock.delete_suffix(LOCK)) && modified_before?(lock, stale_before)
         end
-      end
-
-      # A lock nobody holds, so nobody waiting on it makes the snapshot a second time.
-      def remove_unheld_lock(path)
-        File.open(path, File::RDWR) { |lock| File.delete(path) if lock.flock(File::LOCK_EX | File::LOCK_NB) }
-      rescue Errno::ENOENT
-        nil
       end
 
       # Another process can remove a file between the glob that found it and this read.
