@@ -275,14 +275,15 @@ module VBlank
 
             # The loop's routines, a section of their own after the face routines'. +variants+ is
             # which of VARIANTS the game draws with.
-            def section(memory, variants:, retextures: false, kept: nil)
+            def section(memory, variants:, retextures: false, kept: nil, counted_lights: false)
               asm = R3000.new("runtime place loop", gte: true)
               places = Places.new(
                 face: Memory.distance_from_scratchpad(memory[Faces::FACE]),
                 stack: Memory.distance_from_scratchpad(memory[Faces::FILL_STACK]),
                 place: Memory.distance_from_scratchpad(memory[PLACE]),
                 state: DrawList::StatePlace.for_address(memory[DrawList::STATE_BLOCK]),
-                lit: variants.any?(&:lit), retextures: retextures, pieces: variants.any?(&:pieces?),
+                lit: variants.any?(&:lit), counted_lights: counted_lights, retextures: retextures,
+                pieces: variants.any?(&:pieces?),
                 kept: kept, memory: memory, fog: variants.any?(&:fog)
               )
               emit_draw_routine(asm, memory, places, variants)
@@ -301,7 +302,7 @@ module VBlank
               emit_send_face(asm, memory, places)
               emit_cut_corner_routine(asm, places)
               emit_position_routine(asm, places)
-              emit_relight_routine(asm) if variants.any?(&:lit)
+              emit_relight_routine(asm, places) if places.lit
               emit_retexture_routine(asm) if retextures
               PlacePieces.emit(asm, memory, places) if places.pieces
               kept_loops.each { |variant| emit_loop(asm, memory, places, variant) }
@@ -314,7 +315,8 @@ module VBlank
             # with other pictures as the game runs, and +kept+ where a run's faces are kept
             # (PlaceKept::Places), or nil: the code for each is in the routines only then, so that
             # a game without it pays nothing for it.
-            Places = Data.define(:face, :stack, :place, :state, :lit, :retextures, :pieces, :kept, :memory, :fog)
+            Places = Data.define(:face, :stack, :place, :state, :lit, :counted_lights, :retextures, :pieces, :kept,
+                                 :memory, :fog)
 
             # rt_place_draw: a0 = the line's record. The window, the matrix, the points, and on into
             # the loop.
@@ -359,12 +361,31 @@ module VBlank
             # :lights_copy, a word a point), every face's colours are written again
             # (PlaceFaces.corner_colors). The copy starts at nought, as the light and the records'
             # colours do. Changes t0 to t2, t9 and s0 to s5.
-            def emit_relight_routine(asm)
+            def emit_relight_routine(asm, places)
               asm.label("rt_place_relight")
+              emit_changes_compared(asm) if places.counted_lights
               emit_numbers_compared(asm, "rt_place_relight", %i[lights lights_copy light_count])
+              asm.label("rt_place_relight_changed")
               emit_relit_faces(asm)
               asm.label("rt_place_relight_done")
               asm.jr(:ra)
+            end
+
+            # A line whose light's changes are counted (Lowering#light_changes_counted?) has no
+            # count of words, and :lights_copy is two words: the count its records were written
+            # at, and where the count is. Changes t0, t1 and s1.
+            def emit_changes_compared(asm)
+              asm.lw(:t0, line_offset(:light_count), :s7)
+              asm.lw(:s1, line_offset(:lights_copy), :s7)
+              asm.bne(:t0, :zero, "rt_place_relight_words")
+              asm.lw(:t0, 4, :s1)
+              asm.lw(:t1, 0, :s1)
+              asm.lw(:t0, 0, :t0)
+              asm.nop
+              asm.beq(:t0, :t1, "rt_place_relight_done")
+              asm.sw(:t0, 0, :s1)
+              asm.b("rt_place_relight_changed")
+              asm.label("rt_place_relight_words")
             end
 
             # The game's numbers a line's records were written from compared with what they were

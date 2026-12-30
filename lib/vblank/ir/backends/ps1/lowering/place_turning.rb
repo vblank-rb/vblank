@@ -21,6 +21,12 @@ module VBlank
           # bits (psx-spx, "GTE Coordinate Calculation Commands"). The processor keeps the sums
           # exact.
           #
+          # A lit shaped place's faces are coloured again where its points' light has changed
+          # (Runtime::PlaceLoop, rt_place_relight). A line finds that by comparing a word a point,
+          # which every line of the place pays, changed or not. Where the game adds no light to
+          # the points, the sides routine alone writes them and it runs only when the way to the
+          # light has changed, so it counts its runs and a line compares that one word.
+          #
           # The variables the statements would set are set here too, to what they would hold.
           # The routines are listed, with why, in IR::PlaceDrawing::OWN_WAYS.
           module PlaceTurning
@@ -28,7 +34,46 @@ module VBlank
             ARROW_REGISTERS = %i[t0 t1 t2 t3 t4 t5 t6 t7 t8].freeze
             VECTOR_REGISTERS = %i[a0 a1 a2].freeze
 
+            # Is there a line whose colours are written again by a count of its light's changes
+            # (#light_changes_counted?) rather than by comparing the light?
+            def loop_counts_light_changes? = place_faces.lines.any? { |line| line.lit && light_changes_counted?(line.place) }
+
             private
+
+            # Does the sides routine of +place+ count its runs: it lights the points on the maths
+            # chip, runs only when the light changes (the game adds none, and no timer's handler
+            # draws the place), nothing else writes them, and every line the loop draws lit reads
+            # them, rather than a run's copy?
+            def light_changes_counted?(place)
+              (@light_changes_counted ||= {}).fetch(place) do
+                lines = place_faces.lines.select { _1.place == place && _1.lit && place_faces.takes?(_1) }
+                lights = PlaceDrawing.name_of(place, :point_lights)
+                @light_changes_counted[place] = !lines.empty? && lines.all? { _1.point_lights&.to_sym == lights.to_sym } &&
+                                                light_by_points?(place) && !game_adds_light?(place) &&
+                                                !sides_run_by_handler?(place) && written_by_sides_alone?(place, lights)
+              end
+            end
+
+            # Does the game add light of its own to the points of +place+'s declared place?
+            def game_adds_light?(place) = list_written?(light_point_lists(place).last)
+
+            def sides_run_by_handler?(place)
+              handlers = @tick_handlers.values
+              Reach.routines_called_from(@program, handlers).include?(PlaceDrawing.light_sides_routine_of(place))
+            end
+
+            def written_by_sides_alone?(place, lights)
+              sides = {}.compare_by_identity
+              @funcs.fetch(PlaceDrawing.light_sides_routine_of(place)).walk { sides[_1] = true }
+              others = @program.walk.reject { |node| node.kind == :list_new || sides.key?(node) }
+              !Accesses.names(*others.map(&:own_lists_written)).include?(lights.to_sym)
+            end
+
+            # Where the runs of +place+'s sides routine are counted: a word that starts at nought,
+            # as the light and the colours of the records do.
+            def light_changes(place)
+              (@light_changes ||= {})[place] ||= @memory.reserve("the changes to the light of #{place}", 4)
+            end
 
             # The body that stands in for the statements of the routine +name+, or nil.
             def turned_sums_of(name)
@@ -203,6 +248,7 @@ module VBlank
               points = @tables.fetch(part.call(:light_table)).values.length / ShapeLight::POINT_ROW
               emit_ways_lit(place, ways)
               emit_points_lit(place, points)
+              emit_change_counted(light_changes(place)) if light_changes_counted?(place)
               @asm.li(:v0, points - 1)
               emit_store(part.call(:light_index), :v0)
               @asm.li(:v0, (points - 1) * ShapeLight::POINT_ROW)
@@ -298,42 +344,63 @@ module VBlank
 
             # Each of +points+ points given the light of its side's way less the light its faces
             # hold, and the light the game adds to the point it was made from; a point of no
-            # shape's lit side only the last.
+            # shape's lit side only the last. Where the game adds none, the last is nought.
             def emit_points_lit(place, points)
               levels, lights, added = light_point_lists(place).map { first_slot_at(@lists.fetch(_1)) }
-              emit_table_address(:a0, PlaceDrawing.name_of(place, :light_table))
+              table = PlaceDrawing.name_of(place, :light_table)
+              emit_table_address(:a0, table)
               @asm.li(:a1, lights)
-              @asm.li(:a2, added)
               @asm.li(:a3, levels)
               @asm.li(:t9, points)
-              emit_each_point
+              adds = game_adds_light?(place)
+              @asm.li(:a2, added) if adds
+              unlit = @tables.fetch(table).values.each_slice(ShapeLight::POINT_ROW).any? { |way, _, _| way.negative? }
+              emit_each_point(added: adds, unlit: unlit)
             end
 
             # a0 the point's row (its way, the point it was made from, the light its faces hold),
-            # a1 its light's slot, a2 the game's lights, a3 the ways' levels, t9 the points left.
-            def emit_each_point
+            # a1 its light's slot, a2 the game's lights where it adds any (+added+), a3 the ways'
+            # levels, t9 the points left. +unlit+ is whether a point is of no shape's lit side.
+            def emit_each_point(added:, unlit:)
               top = fresh_label("light point")
-              unlit = fresh_label("light point unlit")
+              not_lit = fresh_label("light point unlit")
               @asm.label(top)
               @asm.lw(:t0, 0, :a0)
-              @asm.lw(:t1, 4, :a0)
               @asm.lw(:t2, 8, :a0)
-              @asm.sll(:t1, :t1, 2)
-              @asm.addu(:t1, :t1, :a2)
-              @asm.lw(:t1, 0, :t1)
-              @asm.bltz(:t0, unlit)
+              added ? emit_game_light : @asm.move(:t1, :zero)
+              @asm.bltz(:t0, not_lit) if unlit
               @asm.sll(:t0, :t0, 2)
               @asm.addu(:t0, :t0, :a3)
               @asm.lw(:t0, 0, :t0)
-              @asm.nop
+              @asm.addiu(:a0, :a0, ShapeLight::POINT_ROW * 4) # in the load's wait
               @asm.subu(:t0, :t0, :t2)
               @asm.addu(:t1, :t1, :t0)
-              @asm.label(unlit)
+              if unlit
+                @asm.b("#{not_lit} lit")
+                @asm.label(not_lit)
+                @asm.addiu(:a0, :a0, ShapeLight::POINT_ROW * 4)
+                @asm.label("#{not_lit} lit")
+              end
               @asm.sw(:t1, 0, :a1)
-              @asm.addiu(:a0, :a0, ShapeLight::POINT_ROW * 4)
-              @asm.addiu(:a1, :a1, 4)
               @asm.addiu(:t9, :t9, -1)
-              @asm.bgtz(:t9, top)
+              @asm.bgtz(:t9, top) { @asm.addiu(:a1, :a1, 4) }
+            end
+
+            # t1 = the light the game adds to the point the one at a0 was made from.
+            def emit_game_light
+              @asm.lw(:t1, 4, :a0)
+              @asm.nop
+              @asm.sll(:t1, :t1, 2)
+              @asm.addu(:t1, :t1, :a2)
+              @asm.lw(:t1, 0, :t1)
+            end
+
+            def emit_change_counted(count)
+              @asm.li(:v0, count)
+              @asm.lw(:v1, 0, :v0)
+              @asm.nop
+              @asm.addiu(:v1, :v1, 1)
+              @asm.sw(:v1, 0, :v0)
             end
 
             def emit_table_address(register, table)

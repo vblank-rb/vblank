@@ -311,9 +311,17 @@ module VBlank
               slot = slot_place(list)
               raise LoweringError, "a place's point lights are not words" unless slot.width == 4 && slot.stride == 4
 
+              words = words.merge(lights: first_slot_at(list))
+              if light_changes_counted?(line.place)
+                # The count the records were written at, and where the count is: in the place of
+                # the copy, and no count of words, which no line that compares its light has.
+                records_label[:counted] ||= "#{records_label[:label]} light changes"
+                return words.merge(lights_copy: records_label[:counted], light_count: 0)
+              end
+
               count = table_values(PlaceDrawing.name_of(line.place, :points)).length / PlaceDrawing::POINT_STRIDE
               records_label[:copy] ||= @memory.reserve("the light written into #{records_label[:label]}", count * 4)
-              words.merge(lights: first_slot_at(list), lights_copy: records_label[:copy], light_count: count)
+              words.merge(lights_copy: records_label[:copy], light_count: count)
             end
 
             def shading_levels(line) = shading_named(line.shading).levels.length
@@ -421,7 +429,13 @@ module VBlank
                 asm.data_words(*loop_line_words(line, packed, records))
               end
               packed.each { |key, label| emit_points_data(asm, label, key) }
-              records.each_value { |made| emit_face_records(asm, made[:label], made[:line]) }
+              records.each_value do |made|
+                emit_face_records(asm, made[:label], made[:line])
+                next unless made[:counted]
+
+                asm.label(made[:counted])
+                asm.data_words(0, light_changes(made[:line].place))
+              end
               [asm.section]
             end
 

@@ -119,7 +119,8 @@ module VBlank
                        count_at: nil, timer: nil, effects_cut_notes: false, disc: false, fogged: false,
                        channel_fades: false, camera: false, columns: false, pixelates: false,
                        gte: false,
-                       place_loop: [], place_retextures: false, place_kept: nil, plays_on: false)
+                       place_loop: [], place_retextures: false, place_kept: nil, plays_on: false,
+                       place_counted_lights: false)
             asm = R3000.new("runtime", gte: gte)
             Faces.reserve_pieces(memory) if faces
             PlacePieces.reserve(memory) if place_loop.any?(&:pieces?)
@@ -161,15 +162,15 @@ module VBlank
             # screen it starts on keeps. Its `screen` lines and scenes ask for two as tiles come up.
             emit_start(asm, sound: sound, tiles: !tiled.nil? && !tiled.crosses)
             emit_frame_begins(asm, frame_begins)
-            [asm.section, *(faces ? face_sections(memory, place_loop, place_retextures, place_kept, fogged) : [])]
+            loop = { variants: place_loop, retextures: place_retextures, kept: place_kept, counted_lights: place_counted_lights }
+            [asm.section, *(faces ? face_sections(memory, loop, fogged) : [])]
           end
 
           # The sections of a game that fills faces, the face routines last (#sections): the
           # reciprocal table, and the maths chip's loop where the game calls it.
-          def face_sections(memory, variants, retextures, kept, fogged)
-            loop = []
-            loop = [PlaceLoop.section(memory, variants: variants, retextures: retextures, kept: kept)] unless variants.empty?
-            [Faces.reciprocals_section(Lowering::TABLES_HOLDING), *loop, Faces.section(memory, fogged: fogged)]
+          def face_sections(memory, loop, fogged)
+            made = loop.fetch(:variants).empty? ? [] : [PlaceLoop.section(memory, **loop)]
+            [Faces.reciprocals_section(Lowering::TABLES_HOLDING), *made, Faces.section(memory, fogged: fogged)]
           end
 
           # The runtime's sections placed after the game's: for a game that fills faces (+faces+),
