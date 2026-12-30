@@ -66,6 +66,12 @@ class TestPS1Fog < Minitest::Test
     PS1::CheckedRun.new.run(program, frames: 8)
   end
 
+  # A face the viewer cuts leaves the maths chip's loop for a slower way, and that way must draw a
+  # line in no fog with none of the fog of the line before it, and take none along to the next.
+  def test_a_cut_face_in_no_fog_between_fogged_lines_shows_no_fog
+    PS1::CheckedRun.new.run(cut_boxes_in_and_out_of_fog, frames: 8)
+  end
+
   # Cards facing the viewer, so that each corner of a card is as far off as its middle: the
   # console's color there is the interpreter's to within a step of each of red, green and blue.
   # Fog over a short way and over a long one, since a share of the fog taken from one over the
@@ -92,8 +98,6 @@ class TestPS1Fog < Minitest::Test
     PS1::CheckedRun.new.run(picture_wall({ fog: false }), frames: 2)
   end
 
-  # A tiled floor seen at a slant, a box close up and a ball, each against a sky. A face cut into
-  # pieces for its fog would meet its neighbor's cuts nowhere, and the sky would show through
   def test_the_refusal_of_a_picture_in_fog_names_its_line
     findings = VBlank::IR::Guardrails::Checks::ConsoleAnswers.new.detect(picture_wall({}))
 
@@ -108,6 +112,8 @@ class TestPS1Fog < Minitest::Test
     assert_match(/fog: false/, error.message)
   end
 
+  # A tiled floor seen at a slant, a box close up and a ball, each against a sky. A face cut into
+  # pieces for its fog would meet its neighbor's cuts nowhere, and the sky would show through
   # between them. Each shape is convex, so in a row no sky lies between two pixels of it.
   def test_faces_side_by_side_show_no_gap_in_fog
     { floor: [0.0, 0.0, 6.0], box: [0.3, 0.2, 2.6], ball: [-0.2, 0.0, 3.0] }.each do |name, at|
@@ -246,6 +252,25 @@ class TestPS1Fog < Minitest::Test
         draw_place :hall, seen_by: eye, faces: walls, both_sides: true
         draw_place :crate, seen_by: eye, at: [1.0, 0.0, 6.0], facing: spin.facing
         draw_place :crate, seen_by: eye, at: [-0.8, -0.5, 1.2]
+      end
+    end.program(console: :ps1)
+  end
+
+  def cut_boxes_in_and_out_of_fog
+    VBlank.game("PS1 CUT FOG", consoles: %i[ps1]) do
+      screen :bitmap, tear_free: true
+      fog from: 1.0, to: 7.0, color: :blue
+      place(:red_box) { box size: 1.5, color: :red }
+      place(:yellow_box) { box size: 1.5, color: :yellow }
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      spin = viewer :spin, at: [0.0, 0.0, 0.0]
+      game_loop do
+        spin.turn :left, by: 11
+        draw_place :red_box, seen_by: eye, at: [-0.7, 0.0, 4.0], facing: spin.facing
+        draw_place :red_box, seen_by: eye, at: [0.5, 0.0, 5.0], facing: spin.facing, fog: false
+        draw_place :yellow_box, seen_by: eye, at: [0.9, -0.6, 1.0], facing: spin.facing
+        draw_place :yellow_box, seen_by: eye, at: [-1.0, 0.6, 1.1], facing: spin.facing, fog: false
+        draw_place :red_box, seen_by: eye, at: [0.0, 0.9, 2.0]
       end
     end.program(console: :ps1)
   end
