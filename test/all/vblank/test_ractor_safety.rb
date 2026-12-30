@@ -97,15 +97,20 @@ class TestRactorSafety < Minitest::Test
     end
   end
 
-  # The one a worker never reaches, and it is not a tidy-up somebody has been putting off.
-  # Both censuses skip it; the build at the bottom does not, so if a worker ever did reach it
+  # The ones a worker never reaches, and they are not a tidy-up somebody has been putting off.
+  # Both censuses skip them; the build at the bottom does not, so if a worker ever did reach one
   # it would raise there rather than pass quietly.
   #
   #   @registered_games   a declared game keeps the author's own block so it can be built
   #                       later, and a block carries the surroundings it was written in —
   #                       which is the one thing a Ractor may never share. Declaring a game
   #                       is a top-level act in a script; what a worker does is build one.
-  MAIN_RACTOR_ONLY = %i[@registered_games].freeze
+  #
+  #   @watches_in_front   how many watched calls of the main Ractor's threads have MachineReads'
+  #                       methods in front of ENV now: a count, not a cache. A call in any other
+  #                       Ractor is watched by a trace instead (MachineReads.reason_to_trace asks
+  #                       that first), so only the main Ractor writes it.
+  MAIN_RACTOR_ONLY = %i[@registered_games @watches_in_front].freeze
 
   # The same question asked of the source rather than of the loaded library, which is the only
   # way to see a cache nothing has built yet.
