@@ -525,5 +525,31 @@ class TestSNESSongs < Minitest::Test
     SNES::CheckedRun.new.run(program, frames: frames).dsp_registers
   end
 
+  # A note's fade and the speaker it plays from are its own: a noise or a wave the game plays after
+  # it takes neither.
+  def test_the_games_noise_and_wave_after_a_songs_note_take_neither_its_fade_nor_its_side
+    [{ decay: :slow }, { pan: :left }].each do |named|
+      run = SNES::CheckedRun.new.run(sounding_after_a_note(**named).program(console: :snes), frames: 20) # raises where the two part
+
+      assert_equal 1, run.audio.count { |entry| entry.first == :noise }, "the noise was asked for"
+    end
+  end
+
+  # A square note with +named+ held, then on passes after it a noise and a wave of the game's own.
+  private def sounding_after_a_note(**named)
+    note = VBlank::Audio::Score::Note.new(at: 0, key: :C4, length: 8, **named)
+    tune = VBlank::Audio::Score.new(tempo: 125, length: 32, parts: [VBlank::Audio::Score::Part.new(notes: [note])])
+    VBlank.game("AFTER A NOTE", consoles: %i[snes]) do
+      music = songs :music, [tune]
+      pass = 0
+      game_loop do
+        pass += 1
+        music.play 0
+        noise :hit if pass == 4
+        wave :triangle, :A4 if pass == 6
+      end
+    end
+  end
+
   private def played(frames:) = SNES::CheckedRun.new.run(TUNE.program(console: :snes), frames: frames).dsp_registers
 end

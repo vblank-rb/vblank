@@ -581,6 +581,7 @@ module VBlank
             effect_voices = 0 # the voices a sound effect holds, a bit each
             side = nil # the speaker the note just logged plays from, nil for both
             fade = nil # the fade it named
+            own_entry_channel = nil # the channel whose own entry (the wave's or noise's) that note is yet to log
             sounding = {} # what each channel's last note is, for a wobble of it
             rising = {} # whether each channel's last note is a song's that swells
             sides = {} # the speaker each channel's last note plays from, nil for both
@@ -613,6 +614,11 @@ module VBlank
               if entry.first == :voice
                 side = entry[SIDE_OF_VOICE_ENTRY]
                 fade = entry[FADE_OF_VOICE_ENTRY]
+                own_entry_channel = entry[1]
+              elsif voice_own_entry?(entry) && own_entry_channel != CHANNEL_OF_OWN_ENTRY.fetch(entry.first)
+                side = fade = nil # a sound of the game's own takes nothing from the song's note before it
+              elsif entry.first != :loudness
+                own_entry_channel = nil
               end
               writes = for_entry(played, voicing, song: song, effect_voices: effect_voices)
               writes = writes.reject { |register, *| loudness.include?(register) } if voice_own_entry?(entry)
@@ -634,6 +640,9 @@ module VBlank
 
           # A [:noise ...] entry that plays a note: a drum's fade is given in the [:voice ...] before it.
           def noise_note?(entry) = entry.first == :noise && entry.last.is_a?(Hash)
+
+          # The channel (Reference::Player) a note logs each of its own entries for.
+          CHANNEL_OF_OWN_ENTRY = { wave: 3, stop_wave: 3, noise: 4 }.freeze
 
           # Where a [:voice ...] entry holds its side (IR::Tunes.voice_entry).
           SIDE_OF_VOICE_ENTRY = 8
