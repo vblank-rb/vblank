@@ -536,12 +536,26 @@ module VBlank
           # An event of a square, wave or noise part as its voice plays it, in a game that sets the
           # music volume where +follows_level+.
           def self.part_sound(part, event, waves, follows_level: false)
-            case IR::Tunes.part_kind(part)
-            when :square then square_sound(part, event, follows_level: follows_level)
-            when :wave then wave_sound(part, event, waves)
-            when :noise then noise_sound(part, event)
-            else raise ArgumentError, "a part of kind #{IR::Tunes.part_kind(part).inspect} is not played from the sound unit's program"
-            end
+            sound = case IR::Tunes.part_kind(part)
+                    when :square then square_sound(part, event, follows_level: follows_level)
+                    when :wave then wave_sound(part, event, waves)
+                    when :noise then noise_sound(part, event)
+                    else raise ArgumentError, "a part of kind #{IR::Tunes.part_kind(part).inspect} is not played from the sound unit's program"
+                    end
+            # A note at a volume of nought moves no pitch, and on the wave voice the log cannot tell
+            # its volume from another that is as quiet, so its row keeps it.
+            return sound unless note_unsounding?(part, event)
+
+            kept = IR::Tunes.part_kind(part) == :wave ? { named_volume: event[3] || part.volume } : {}
+            sound.with(prefix: SILENT, steps: nil, **kept)
+          end
+
+          # Whether +event+ of a square, wave or noise +part+ is a note that sounds nothing: it has
+          # a pitch, at a volume of nought, or on the wave voice at one it cannot play, and does not
+          # swell up from there (IR::Tunes.note_sounds?). It is logged as a note and holds no voice.
+          def self.note_unsounding?(part, event)
+            event[1].positive? &&
+              !IR::Tunes.note_sounds?(IR::Tunes.part_kind(part), event[1], event[3] || part.volume, IR::Tunes.said_fade(part, event))
           end
 
           # A wave note as DSPWrites.wave plays it: the part's waveform at the note's volume (its own, or
@@ -1186,6 +1200,21 @@ module VBlank
           # rising gain.
           def drum_swells? = CompactSongs.drums_swell?(@songs)
 
+          # Whether a square, wave or noise part has a note that sounds nothing (.note_unsounding?).
+          def unsounding_notes? = CompactSongs.unsounding_notes?(@songs)
+
+          # The same of +songs+, without the build that lays them out.
+          def self.unsounding_notes?(songs)
+            songs.any? do |song|
+              song.voices.any? do |part|
+                IR::Tunes.part_kind(part) != :recorded && part.events.any? { |event| note_unsounding?(part, event) }
+              end
+            end
+          end
+
+          # Whether a sound effect keeps its voices through its rests (`keeps_voices:`).
+          def kept_voices? = @songs.any?(&:keeps_voices)
+
           # Whether a noise part of +songs+ has a hit that swells in (#drum_swells?).
           def self.drums_swell?(songs)
             songs.any? do |song|
@@ -1204,7 +1233,7 @@ module VBlank
           # event. +left+ is the first wait, +level+ and +envelope+ what those commands set (nought
           # where none did), +channel+, +own_volume+ and +loudness+ the part's row, and +event+ the
           # event due on the first frame: :rest, a pitch table row, or nil for none.
-          PartOpening = Data.define(:stream, :left, :level, :envelope, :channel, :own_volume, :loudness, :event)
+          PartOpening = Data.define(:stream, :left, :level, :envelope, :channel, :own_volume, :loudness, :event, :unsounding)
 
           # Each song's PartOpenings, in the order the player numbers the songs, laid out from +origin+,
           # as far as the last song that is not a sound effect: no effect is ever switched to, and one
@@ -1257,15 +1286,18 @@ module VBlank
                 else break
                 end
               end
-              event = case bytes[read]
+              unsounding = bytes[read] == SILENT
+              at_row = read + (unsounding ? 1 : 0)
+              event = case bytes[at_row]
                       when STOP then nil
                       when REST then :rest
-                      when LONG_ROW then ROW_LIMIT + bytes[read + 1]
-                      else bytes[read]
+                      when LONG_ROW then ROW_LIMIT + bytes[at_row + 1]
+                      else bytes[at_row]
                       end
             end
             PartOpening.new(stream: at + read, left: left, level: level, envelope: envelope, channel: placed.part.channel,
-                            own_volume: placed.part.own_volume, loudness: placed.loudness_at, event: event)
+                            own_volume: placed.part.own_volume, loudness: placed.loudness_at, event: event,
+                            unsounding: unsounding || false)
           end
 
           # A placed lane's LaneOpening, its stream's +bytes+ placed at +at+: its first wait read, and
@@ -1332,7 +1364,7 @@ module VBlank
                 next unless frame.zero? || frame < song.total_frames
 
                 row = sound.pitch ? @rows.fetch(sound.row) : 0
-                kind = (index << 1) | (sound.pitch ? program::EVENT_SOUNDS : 0)
+                kind = (index << 1) | event_flags(song, sound, channel)
                 above = row >> 8
                 above |= CompactSongs.script_glide(event, sound) if pans? && !channel
                 due[frame] << [kind, plays_on, row & 0xFF, above, level, pans? && !channel ? pan : envelope]
@@ -1344,6 +1376,22 @@ module VBlank
               voices = due[frame].reject { |event| event[1].anybits?(EVENT_LANE) }.map { |event| 1 << event[1] }.reduce(0, :|)
               [due[frame].size, voices, *due[frame].flatten, idle & 0xFF, idle >> 8]
             end + [program::SCRIPT_END]
+          end
+
+          # What a script's event of +song+ whose sound is +sound+ says in its kind, beside its
+          # part's number (Runtime::SoundProgram, "EVENT_SOUNDS"). +channel+ is nil for a recorded
+          # part's, whose note at nought its own byte tells (#script_glide).
+          def event_flags(song, sound, channel)
+            program = Runtime::SoundProgram
+            return sound.pitch ? program::EVENT_SOUNDS : 0 unless channel
+
+            unsounding = sound.prefix == SILENT
+            flags = if unsounding then program::EVENT_UNSOUNDING
+                    else sound.pitch ? program::EVENT_SOUNDS : 0
+                    end
+            return flags unless song.keeps_voices && flags != program::EVENT_SOUNDS
+
+            flags | program::EVENT_KEPT
           end
 
           # Every part of +song+ (a Part each), with the channel the interpreter's player names it by.

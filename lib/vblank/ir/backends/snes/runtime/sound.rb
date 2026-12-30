@@ -326,7 +326,7 @@ module VBlank
                                                             swells: (0 if songs.swells?), drum_swells: songs.drum_swells?,
                                                             lanes: SoundProgram.lanes_at(songs, 0), ends: songs.song_ends, sides: (0 if songs.voice_sides?),
                                                             timer: songs.timer, keeps_last: songs.keeps_last, at_rows: songs.at_rows, closes_groups: songs.closes_groups?,
-                                                            own_sounds: songs.own_sounds))
+                                                            own_sounds: songs.own_sounds, unsounding_notes: songs.unsounding_notes?, kept_voices: songs.kept_voices?))
               table_at = [TABLE_AT, (DRIVER_AT + program.size + 0xFF) & ~0xFF].max
               padding = Array.new(table_at - DRIVER_AT - program.size, 0)
               unless scenes
@@ -347,7 +347,7 @@ module VBlank
                                               drum_swells: songs.drum_swells?, lanes: SoundProgram.lanes_at(songs, songs_at), ends: songs.song_ends,
                                               sides: (songs.sides_at(songs_at) if songs.voice_sides?), timer: songs.timer,
                                               keeps_last: songs.keeps_last, at_rows: songs.at_rows, closes_groups: songs.closes_groups?,
-                                              own_sounds: songs.own_sounds))
+                                              own_sounds: songs.own_sounds, unsounding_notes: songs.unsounding_notes?, kept_voices: songs.kept_voices?))
                 raise ArgumentError, "the sound program changed its length" unless placed.size == program.size
 
                 return Image.new(bytes: placed + padding + table + songs.bytes_at(songs_at), table_at: table_at, scene_area: nil,
@@ -439,10 +439,11 @@ module VBlank
             # and noise notes all play from both speakers. +own_sounds+ is the game's own sounds
             # (CompactSongs#own_sounds), which the program makes when asked.
             SongsAt = Data.define(:rows, :levels, :effects, :scripts, :first_voices, :started, :wobbles, :shapes, :openings, :fades, :slides,
-                                  :alone, :swells, :drum_swells, :lanes, :ends, :sides, :timer, :keeps_last, :at_rows, :closes_groups, :own_sounds) do
+                                  :alone, :swells, :drum_swells, :lanes, :ends, :sides, :timer, :keeps_last, :at_rows, :closes_groups, :own_sounds,
+                                  :unsounding_notes, :kept_voices) do
               def initialize(rows:, levels:, effects:, scripts:, first_voices:, started:, wobbles:, shapes:, openings:, fades: false,
                              slides: nil, alone: false, swells: nil, drum_swells: false, lanes: nil, ends: nil, sides: nil, timer: nil, keeps_last: false,
-                             at_rows: false, closes_groups: false, own_sounds: []) = super
+                             at_rows: false, closes_groups: false, own_sounds: [], unsounding_notes: false, kept_voices: false) = super
             end
 
             # A note told whole. The two chips talk a byte at a time, and a note is nine registers, so
@@ -605,6 +606,7 @@ module VBlank
                                              scripts: player.scripts, first_voices: player.first_voices, started: player.started, wobbles_at: player.wobbles, shapes_at: player.shapes, openings: player.openings,
                                              fades: player.fades, slides_at: player.slides, alone: player.alone, swells_at: player.swells,
                                              drum_swells: player.drum_swells, lanes: player.lanes, ends: player.ends, sides_at: player.sides,
+                                             unsounding_notes: player.unsounding_notes, kept_voices: player.kept_voices,
                                              timer: player.timer, keeps_last: player.keeps_last, at_rows: player.at_rows,
                                              closes_groups: player.closes_groups, own_sounds: player.own_sounds) if player
               emit_scene_load_commands(spc, scene_sources_from, returns: strikes, told: told) if scene_sources_from

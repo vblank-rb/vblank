@@ -249,7 +249,7 @@ module VBlank
             # A score's +tick_rate+ and the timer's own settings (+timer_rate+, +interrupt_rate+, +laid_in_ticks+ and +tick_rates+)
             # are read only on a sound driver's timer, and a game names one only where #timer_on_program? lets it.
             PLAIN_SONG_SETTINGS = %i[name voices total_frames loop_frame low_notes_intended priority group tick_rate cuts_own_notes note_fade_out
-                                     plays_once timer_rate interrupt_rate laid_in_ticks tick_rates starts_on_tick tick_count_at_song_start first_wake_at keeps_last_request silent_music_stops_ticks on_tune_tempo effects_at_once].freeze
+                                     plays_once timer_rate interrupt_rate laid_in_ticks tick_rates starts_on_tick tick_count_at_song_start first_wake_at keeps_last_request silent_music_stops_ticks on_tune_tempo effects_at_once keeps_voices].freeze
 
             # Whether +program+'s sound effects, each in one list, all have room in the sound program
             # (EffectPlan#fits?), and, on the blank clock, every one of them asked in one pass still
@@ -311,9 +311,9 @@ module VBlank
             PLAIN_SONG_PARTS = { square: DSPWrites::SQUARE_VOICES.size, wave: 1, noise: 1 }.freeze
 
             # A song of #sound_program?'s kind: square, wave and noise parts, plain notes, nothing set but
-            # its frames. A setting left nil or false is one not set. A wave part's volume is one the voice
-            # can be heard at. Its recorded parts are #recorded_parts_played?'s to judge. +levels+ for a game
-            # that sets the music volume (#plain_part?).
+            # its frames. A setting left nil or false is one not set. Its recorded parts are
+            # #recorded_parts_played?'s to judge. +levels+ for a game that sets the music volume
+            # (#plain_part?).
             #
             # A song has as many parts of each kind as the console has voices for, at most: more are refused
             # before a build (Guardrails::Checks::SongTooManyParts), as the interpreter names a third square
@@ -329,13 +329,16 @@ module VBlank
               song.voices.zip(kinds).all? { |part, kind| kind == :recorded || plain_part?(part, kind, levels: levels) }
             end
 
-            # A part of #plain_song?'s, of kind +kind+: no chip envelope or file of its own, no slide but a
-            # square part's, no fade but one #fade_played?, a wave part loud enough to hear, and each event a
-            # plain note or rest: no instrument, envelope or anything after them of its own
-            # (Music::Part::FADE_SLOT on) but a fade #fade_played?, a vibrato and a square note's shape and
-            # slide, a pan, and no note at a volume of nought, which the console plays as a rest. A square or
-            # wave part's notes can wobble, and a square part's can step their shapes (CompactSongs,
-            # "Wobbles"), fade or swell ("Fades") and slide ("Slides"); the noise voice has no pitch to wobble.
+            # A part of #plain_song?'s, of kind +kind+: no chip envelope or file of its own, no
+            # slide but a square part's, no fade but one #fade_played?, and each event a plain note
+            # or rest: no instrument, envelope or anything after them of its own
+            # (Music::Part::FADE_SLOT on) but a fade #fade_played?, a vibrato and a square note's
+            # shape and slide, and a pan. A square or wave part's notes can wobble, and a square
+            # part's can step their shapes (CompactSongs, "Wobbles"), fade or swell ("Fades") and
+            # slide ("Slides"); the noise voice has no pitch to wobble. A note at a volume of nought
+            # is logged and holds no voice (CompactSongs.note_unsounding?). In a game that sets the
+            # music volume, the wave part is loud enough to hear: its new level is written by
+            # changing the waveform, and a level of nought has none recorded.
             #
             # A part and its notes can pan, and a note can name a volume of its own: a wave note one the voice
             # can be heard at (CompactSongs, "Sides and volumes of the console's voices"). Not in a game that
@@ -348,7 +351,7 @@ module VBlank
               return false if part.slide && kind != :square
               return false unless part.fade.nil? || fade_played?(part.fade, kind)
               return false if part.duties && kind != :square
-              return false if kind == :wave && VBlank::Audio::Sound.wave_level(part.volume) == :mute
+              return false if kind == :wave && levels && VBlank::Audio::Sound.wave_level(part.volume) == :mute
               return false if kind == :noise && part.vibrato
 
               part.events.all? do |event|
@@ -359,19 +362,17 @@ module VBlank
                 said[VBlank::Audio::Music::Part::DUTY_SLOT - VBlank::Audio::Music::Part::FADE_SLOT] = nil if kind == :square
                 said[VBlank::Audio::Music::Part::PAN_SLOT - VBlank::Audio::Music::Part::FADE_SLOT] = nil unless levels
                 said.compact.empty? && event[2].nil? && event[4].nil? &&
-                  (event[3].nil? || own_volume_played?(kind, event, levels)) &&
-                  (event[1].zero? || (event[3] || part.volume).positive?) # a note at nought is the console's rest
+                  (event[3].nil? || own_volume_played?(kind, event, levels))
               end
             end
 
             # Whether the sound program plays the volume note +event+ of a part of kind +kind+ names of its
             # own (#plain_part?): a square note's, or a wave or noise note's in a game that does not set the
-            # music volume (+levels+), on the wave voice one it can be heard at. A rest there names none.
+            # music volume (+levels+). A rest there names none.
             def self.own_volume_played?(kind, event, levels)
               return true if kind == :square
-              return false if levels || event[1].zero?
 
-              kind == :noise || VBlank::Audio::Sound.wave_level(event[3]) != :mute
+              !levels && !event[1].zero?
             end
 
             # Whether the sound program plays +fade+ (an Audio::NoteFade) on a part of kind +kind+: a

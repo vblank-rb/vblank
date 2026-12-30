@@ -603,9 +603,15 @@ module VBlank
             SONG_ROW_LOW = 0xAF
             SONG_ROW_HIGH = 0xB3
             SONG_SOUNDS = 0x80
+            # ...and in SONG_ROW_HIGH, a note at nought for the wave or noise voice: written to it,
+            # and holding nothing (a row's number is under 512, so the bit is free).
+            ROW_UNSOUNDING = 0x80
             GROUP_LAST = 0xB7
             VOICE_NOTE = 1
             VOICE_OFF = 2
+            # ...or a note at nought written to the noise or wave voice, which holds it for nothing:
+            # what the voice is claimed for after is written after it (voices_claimed_over).
+            VOICE_UNHELD = 3
             # ...and, while a wake walks the effects, the asks of no group taken in at the mark and
             # not yet reached: whether there are any, the next word's place in asks_free, and the bits
             # of this word's left, the next effect's lowest.
@@ -646,6 +652,11 @@ module VBlank
             # sounds, and the step that ends the script.
             EVENT_BYTES = 6
             EVENT_SOUNDS = 0x01
+            # ...the bit set where it is a note that sounds nothing (CompactSongs.note_unsounding?),
+            # and the one where an effect with `keeps_voices:` holds the voice through an event that
+            # sounds nothing.
+            EVENT_UNSOUNDING = 0x80
+            EVENT_KEPT = 0x40
             SCRIPT_END = 0xFF
             # The most effects, numbered in a byte with one for who the log's entries are of.
             MOST_EFFECTS = 0xFE
@@ -2050,6 +2061,7 @@ module VBlank
             # voice stepped at the end of every wake.
             def emit_player(spc, rows_at:, plan:, levels: false, scripts: [], first_voices: [], started: [], wobbles_at: nil, shapes_at: nil, openings: [],
                             fades: false, slides_at: nil, alone: false, swells_at: nil, drum_swells: false, lanes: nil, ends: nil, sides_at: nil,
+                            unsounding_notes: false, kept_voices: false,
                             timer: nil, keeps_last: false, at_rows: false, closes_groups: false, own_sounds: [])
               ports = Sound::PORTS
               effected = !plan.effects.empty?
@@ -2058,7 +2070,8 @@ module VBlank
                                                     ends: !ends.nil?, closes_groups: closes_groups, own_sounds: !own_sounds.empty?)
               opened = opening_bytes(openings, levels)
               emit_switch(spc, opened, steps, lanes&.songs?, ends: !ends.nil?, lane_levels: lanes&.levels?, timer: !timer.nil?)
-              emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: drum_swells, lanes: lanes, ends: !ends.nil?, sides_at: sides_at,
+              emit_part_walk(spc, rows_at, levels, plan: plan, steps: steps, fades: fades, drum_swells: drum_swells, lanes: lanes, ends: !ends.nil?, sides_at: sides_at,
+                              unsounding_notes: unsounding_notes, kept_voices: kept_voices,
                               timer: timer)
               emit_lanes(spc, rows_at, lanes, timer: timer) if lanes
               emit_log_routine(spc)
@@ -2071,9 +2084,10 @@ module VBlank
                                                                       timer: !timer.nil?, closes_groups: closes_groups)
                 emit_groups_closed(spc, plan, first_voices) if closes_groups
                 emit_effect_bits_decided(spc, plan, first_voices, timer: timer, weighs_at_wake: weighs_at_wake)
-                emit_effect_frame(spc, steps, effect_lanes: lanes&.effects?)
+                emit_effect_frame(spc, steps, effect_lanes: lanes&.effects?, flagged: unsounding_notes || kept_voices)
               end
               emit_voice_writes_planned(spc, plan, levels, effect_lanes: lanes&.effects?, timer_songs: !timer&.song_steps.nil?,
+                                                    unsounding_notes: unsounding_notes, kept_voices: kept_voices,
                                                     effects_tick_gated: !!(timer&.tick_can_miss_its_forecast?))
               emit_claims(spc, levels, alone: alone, lane_levels: lanes&.levels?)
               emit_own_sounds(spc, ports, own_sounds, steps: steps) unless own_sounds.empty?
@@ -2459,9 +2473,11 @@ module VBlank
                   next if part.event.nil?
 
                   row = part.event == :rest ? 0 : part.event
-                  bytes[SONG_DUE + voice][song] = (PARTS + (number * PART_BYTES)) | (part.event == :rest ? 0 : SONG_SOUNDS)
+                  sounds = part.event != :rest && !part.unsounding
+                  bytes[SONG_DUE + voice][song] = (PARTS + (number * PART_BYTES)) | (sounds ? SONG_SOUNDS : 0)
                   bytes[SONG_ROW_LOW + voice][song] = row & 0xFF
-                  bytes[SONG_ROW_HIGH + voice][song] = row >> 8
+                  marked = part.unsounding && voice >= DSPWrites::WAVE_VOICE
+                  bytes[SONG_ROW_HIGH + voice][song] = (row >> 8) | (marked ? ROW_UNSOUNDING : 0)
                 end
               end
               # An address moves as the songs are placed, so it is kept in a table wherever it is: the
@@ -4627,7 +4643,8 @@ module VBlank
               end
             end
 
-            def emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: false, lanes: nil, ends: false, sides_at: nil, timer: nil)
+            def emit_part_walk(spc, rows_at, levels, plan:, steps:, fades:, drum_swells: false, lanes: nil, ends: false, sides_at: nil, timer: nil,
+                               unsounding_notes: false, kept_voices: false)
               emit_ranked_walk(spc, plan, steps, lanes: lanes, timer: timer)
               spc.label("song_frame")
               level_routine = timer&.song_steps && levels
@@ -4650,7 +4667,7 @@ module VBlank
               end
               SoundProgram.emit_song_count_stepped(spc, timer) if timer&.song_steps
               SoundProgram.emit_effects_marked_late(spc, plan.effects.size) if timer&.song_start_can_add_tick?
-              emit_part(spc, rows_at, levels, steps, fades, drum_swells: drum_swells, sides_at: sides_at)
+              emit_part(spc, rows_at, levels, steps: steps, fades: fades, drum_swells: drum_swells, sides_at: sides_at, unsounding_notes: unsounding_notes)
               emit_noise_note(spc, levels, drum_swells: drum_swells, sides: !sides_at.nil?)
               emit_reads(spc)
               emit_swell_rises(spc) if fades || drum_swells
@@ -5616,7 +5633,7 @@ module VBlank
             #
             # With +plan+ the event takes its voice first (player_claim), and plays nothing where it may
             # not; and an effect's note is played at its own volume, never the music's.
-            def emit_part(spc, rows_at, levels, steps, fades, drum_swells: false, sides_at: nil)
+            def emit_part(spc, rows_at, levels, steps:, fades:, drum_swells: false, sides_at: nil, unsounding_notes: false)
               compact = CompactSongs
               spc.instance_eval do
                 label "player_part"
@@ -5669,18 +5686,16 @@ module VBlank
                 call "player_rest_sounded"
                 jmp "player_wait"
                 label "player_note"
-                mov direct(ROW), :a
-                mov direct(ROW + 1), imm(0)
-                cmp :a, imm(compact::LONG_ROW)
-                bne "player_row"
-                call "player_read"
-                clrc
-                adc :a, imm(compact::ROW_LIMIT)
-                mov direct(ROW), :a
-                mov :a, imm(0)
-                adc :a, imm(0)
-                mov direct(ROW + 1), :a
-                label "player_row"
+                if unsounding_notes
+                  cmp :a, imm(compact::SILENT)
+                  bne "player_note_sounds"
+                  call "player_read"
+                  SoundProgram.emit_note_row(self, "player_row_unsounding")
+                  call "player_note_unsounding"
+                  jmp "player_wait"
+                  label "player_note_sounds"
+                end
+                SoundProgram.emit_note_row(self, "player_row")
                 call "player_note_sounded"
                 jmp "player_wait"
 
@@ -5720,8 +5735,14 @@ module VBlank
                 mov :y, imm(0)
                 jmp "player_log" # it returns from there
 
+                if unsounding_notes
+                  label "player_note_unsounding"
+                  mov direct(SOUNDS), imm(0)
+                  bra "player_note_claimed"
+                end
                 label "player_note_sounded"
                 mov direct(SOUNDS), imm(1)
+                label "player_note_claimed" if unsounding_notes
                 call "player_claim"
                 bcc "player_note_heard"
                 ret
@@ -5773,6 +5794,26 @@ module VBlank
                 sbc :a, imm(0)
                 mov direct_x(LEFT + 1), :a
                 ret
+              end
+            end
+
+            # ROW set from a note's first stream byte in A, a LONG_ROW's second read with
+            # player_read. +done+ is the label after, one of its own for each place this is written.
+            def emit_note_row(spc, done)
+              compact = CompactSongs
+              spc.instance_eval do
+                mov direct(ROW), :a
+                mov direct(ROW + 1), imm(0)
+                cmp :a, imm(compact::LONG_ROW)
+                bne done
+                call "player_read"
+                clrc
+                adc :a, imm(compact::ROW_LIMIT)
+                mov direct(ROW), :a
+                mov :a, imm(0)
+                adc :a, imm(0)
+                mov direct(ROW + 1), :a
+                label done
               end
             end
 
@@ -7053,7 +7094,7 @@ module VBlank
             # one effect's frame. Cut off, it lets go first; asked for, it starts, its start logged and its
             # script's first step played; at its end it lets go of the voices it still holds; and
             # sounding, the step due is played (effect_step), at the effect's rank.
-            def emit_effect_frame(spc, steps, effect_lanes: false)
+            def emit_effect_frame(spc, steps, effect_lanes: false, flagged: false)
               spc.instance_eval do
                 label "effect_frame"
                 mov :a, abs_y("player_effect_places")
@@ -7206,11 +7247,19 @@ module VBlank
                 label "effect_step_event"
                 mov :y, direct(SCRIPT_READ)
                 mov :a, direct_ind_y(SCRIPT_AT)
+                and_ :a, imm((EVENT_UNSOUNDING | EVENT_KEPT) ^ 0xFF) if flagged
                 lsr :a # its part's number, and whether it sounds in the carry
                 mov direct(PART), :a
                 mov :a, imm(0)
                 rol :a
                 mov direct(SOUNDS), :a
+                if flagged # a voice kept through quiet is held as a sounding note's is
+                  mov :a, direct_ind_y(SCRIPT_AT)
+                  and_ :a, imm(EVENT_KEPT)
+                  beq "effect_step_not_kept"
+                  mov direct(SOUNDS), imm(1)
+                  label "effect_step_not_kept"
+                end
                 inc :y
                 mov :a, direct_ind_y(SCRIPT_AT)
                 if effect_lanes # a recorded part's: its frame kept its entry (play_effect_lanes)
@@ -7241,7 +7290,13 @@ module VBlank
                   mov :a, direct_ind_y(SCRIPT_AT)
                   mov direct_x(field), :a
                 end
-                mov :a, direct(SOUNDS)
+                if flagged # a note or a rest, which its claim does not tell
+                  mov :y, direct(SCRIPT_READ)
+                  mov :a, direct_ind_y(SCRIPT_AT)
+                  and_ :a, imm(EVENT_SOUNDS | EVENT_UNSOUNDING)
+                else
+                  mov :a, direct(SOUNDS)
+                end
                 beq "effect_step_rest"
                 call "player_note_heard"
                 bra "effect_step_next"
@@ -7374,7 +7429,9 @@ module VBlank
             # same in for its song's first frame ("A song switched to"). So the voices' work reads no
             # song stream, as a driver's tick reads each track's next event and writes the voices
             # after (the SNESdev wiki, "Audio drivers").
-            def emit_voice_writes_planned(spc, plan, levels, effect_lanes: false, timer_songs: false, effects_tick_gated: false)
+            def emit_voice_writes_planned(spc, plan, levels, effect_lanes: false, timer_songs: false, effects_tick_gated: false,
+                                          unsounding_notes: false, kept_voices: false)
+              flagged = unsounding_notes || kept_voices
               word_bytes = (effect_words(plan.effects.size) + 7) / 8
               voices = DSPWrites::CHANNEL_VOICES.size
               compact = CompactSongs
@@ -7575,6 +7632,15 @@ module VBlank
                 bne "voices_write_some"
                 ret
                 label "voices_write_some"
+                if unsounding_notes
+                  mov :a, abs_x("under_pending")
+                  beq "voices_write_over"
+                  call "voices_write_under"
+                  label "voices_write_over"
+                  mov :a, direct_x(VOICE_DOES)
+                  cmp :a, imm(VOICE_UNHELD)
+                  beq "voices_write_note"
+                end
                 cmp :a, imm(VOICE_NOTE)
                 beq "voices_write_note"
                 mov :a, abs_x("player_voice_bits") # let go
@@ -7638,6 +7704,57 @@ module VBlank
                 end
                 mov direct(EFFECT_WALK), imm(1)
                 jmp "player_note_dsp"
+
+                if unsounding_notes
+                  # voices_claimed_over, X a voice and A what it is now claimed to do: kept in
+                  # VOICE_DOES, after the note at nought the voice was to be written, if any, is put
+                  # aside to be written first. A and Y are lost.
+                  label "voices_claimed_over"
+                  push :a
+                  mov :a, direct_x(VOICE_DOES)
+                  cmp :a, imm(VOICE_UNHELD)
+                  bne "voices_claim_kept"
+                  mov :a, direct_x(VOICE_LOW)
+                  mov abs_x("under_low"), :a
+                  mov :a, direct_x(VOICE_HIGH)
+                  mov abs_x("under_high"), :a
+                  mov :a, direct_x(VOICE_FROM)
+                  mov abs_x("under_from"), :a
+                  mov :a, imm(1)
+                  mov abs_x("under_pending"), :a
+                  label "voices_claim_kept"
+                  pop :a
+                  mov direct_x(VOICE_DOES), :a
+                  ret
+
+                  # voices_write_under, X a voice with a note put aside: that note written, and the
+                  # voice's own left as it was. X is kept.
+                  label "voices_write_under"
+                  mov :a, imm(0)
+                  mov abs_x("under_pending"), :a
+                  [VOICE_LOW, VOICE_HIGH, VOICE_FROM].each do |field|
+                    mov :a, direct_x(field)
+                    push :a
+                  end
+                  push :x
+                  mov :a, abs_x("under_low")
+                  mov direct_x(VOICE_LOW), :a
+                  mov :a, abs_x("under_high")
+                  mov direct_x(VOICE_HIGH), :a
+                  mov :a, abs_x("under_from")
+                  mov direct_x(VOICE_FROM), :a
+                  call "voices_write_note"
+                  pop :x
+                  [VOICE_FROM, VOICE_HIGH, VOICE_LOW].each do |field|
+                    pop :a
+                    mov direct_x(field), :a
+                  end
+                  ret
+                  %w[under_pending under_low under_high under_from].each do |table|
+                    label table
+                    data_bytes([0] * voices)
+                  end
+                end
 
                 unless word_bytes.zero? # what only a game with effects looks at
                   # voices_effect, Y an effect and A the voices it can change still in VOICES_UNSETTLED,
@@ -7762,8 +7879,13 @@ module VBlank
                   mov :a, direct(RANK)
                   cmp :a, direct_x(VOICE_HOLDERS)
                   bcc "voices_step_next" # a holder above keeps it
-                  mov :a, direct(SOUNDS)
-                  beq "voices_step_rest"
+                  if flagged # what its kind says (voices_step_kind), out of line: the loop's branches are short
+                    jmp "voices_step_kind"
+                    label "voices_step_note"
+                  else
+                    mov :a, direct(SOUNDS)
+                    beq "voices_step_rest"
+                  end
                   mov :a, direct(RANK)
                   mov direct_x(VOICE_HOLDERS), :a
                   mov direct(LAST_KEYED), :x
@@ -7778,7 +7900,13 @@ module VBlank
                   mov direct_x(VOICE_HOLDERS), :a
                   mov :a, imm(VOICE_OFF)
                   label "voices_step_does"
-                  mov direct_x(VOICE_DOES), :a
+                  if unsounding_notes
+                    push :y
+                    call "voices_claimed_over"
+                    pop :y
+                  else
+                    mov direct_x(VOICE_DOES), :a
+                  end
                   mov :a, imm(0)
                   mov direct_x(VOICE_FROM), :a
                   mov :a, :y # the event's voice byte, where voices_write_effect reads it
@@ -7797,6 +7925,49 @@ module VBlank
                   label "voices_effect_done"
                   SoundProgram.emit_phase_mark(self, :looked)
                   ret
+                  if flagged
+                    # voices_step_kind, X the event's voice and Y the place of its voice byte, its
+                    # voice not held above the effect. A sounding note and a rest go back to the
+                    # loop's own ends. For one that sounds nothing, the voice is held where the
+                    # effect keeps its voices, and a note at nought is written to the wave or noise
+                    # voice (DSPWrites.for_entry).
+                    label "voices_step_kind"
+                    dec :y
+                    mov :a, direct_ind_y(SCRIPT_AT)
+                    inc :y
+                    and_ :a, imm(EVENT_SOUNDS | EVENT_UNSOUNDING | EVENT_KEPT)
+                    bne "voices_step_heard"
+                    jmp "voices_step_rest" # with A nought, the holder a rest leaves
+                    label "voices_step_heard"
+                    cmp :a, imm(EVENT_SOUNDS)
+                    bne "voices_step_quiet"
+                    jmp "voices_step_note"
+                    label "voices_step_quiet"
+                    mov direct(SOUNDS), :a
+                    and_ :a, imm(EVENT_KEPT)
+                    beq "voices_step_unheld"
+                    mov :a, abs_x("player_voice_bits")
+                    tclr1 abs(VOICES_UNSETTLED)
+                    mov :a, direct(RANK)
+                    label "voices_step_unheld"
+                    mov direct_x(VOICE_HOLDERS), :a
+                    mov :a, direct(SOUNDS)
+                    bpl "voices_step_off" # EVENT_UNSOUNDING is the top bit
+                    cmp :x, imm(DSPWrites::WAVE_VOICE)
+                    bcc "voices_step_off"
+                    mov direct(LAST_KEYED), :x
+                    mov :a, direct(SOUNDS)
+                    and_ :a, imm(EVENT_KEPT) # held where the effect keeps its voices, and else by nothing
+                    beq "voices_step_written_unheld"
+                    mov :a, imm(VOICE_NOTE)
+                    jmp "voices_step_does"
+                    label "voices_step_written_unheld"
+                    mov :a, imm(VOICE_UNHELD)
+                    jmp "voices_step_does"
+                    label "voices_step_off"
+                    mov :a, imm(VOICE_OFF)
+                    jmp "voices_step_does"
+                  end
                 end
 
                 # voices_song, RANK the song's rank place: each song part due (voices_songs) taking its
@@ -7841,6 +8012,14 @@ module VBlank
                 bra "voices_song_does"
                 label "voices_song_rest"
                 mov direct_x(VOICE_HOLDERS), :a
+                if unsounding_notes # a note at nought on the wave or noise voice: written, and held by nothing
+                  mov :a, direct_x(SONG_ROW_HIGH)
+                  bpl "voices_song_off"
+                  mov direct(LAST_KEYED), :x
+                  mov :a, imm(VOICE_UNHELD)
+                  bra "voices_song_does"
+                  label "voices_song_off"
+                end
                 if rested # heard at nought: kept apart from VOICE_FROM, which a rest of an effect's after it clears
                   mov :a, :y
                   and_ :a, imm(SONG_SOUNDS ^ 0xFF)
@@ -7848,13 +8027,20 @@ module VBlank
                 end
                 mov :a, imm(VOICE_OFF)
                 label "voices_song_does"
-                mov direct_x(VOICE_DOES), :a
+                if unsounding_notes
+                  push :y
+                  call "voices_claimed_over"
+                  pop :y
+                else
+                  mov direct_x(VOICE_DOES), :a
+                end
                 mov :a, :y
                 and_ :a, imm(SONG_SOUNDS ^ 0xFF)
                 mov direct_x(VOICE_FROM), :a
                 mov :a, direct_x(SONG_ROW_LOW)
                 mov direct_x(VOICE_LOW), :a
                 mov :a, direct_x(SONG_ROW_HIGH)
+                and_ :a, imm(ROW_UNSOUNDING ^ 0xFF) if unsounding_notes
                 mov direct_x(VOICE_HIGH), :a
                 label "voices_song_lost"
                 ret
@@ -7968,6 +8154,34 @@ module VBlank
                 ret
                 label "voices_part_event"
                 mov direct(SOUNDS), imm(0)
+                if unsounding_notes
+                  mov direct(ROW + 1), imm(0) # a rest's row is not read, and its high byte must hold no mark
+                  cmp :a, imm(compact::SILENT)
+                  bne "voices_part_sounds"
+                  inc :y
+                  mov :a, direct_ind_y(READ_AT)
+                  mov direct(ROW), :a
+                  cmp :a, imm(compact::LONG_ROW)
+                  bne "voices_part_unsounding"
+                  inc :y
+                  mov :a, direct_ind_y(READ_AT)
+                  clrc
+                  adc :a, imm(compact::ROW_LIMIT)
+                  mov direct(ROW), :a
+                  mov :a, imm(0)
+                  adc :a, imm(0)
+                  mov direct(ROW + 1), :a
+                  label "voices_part_unsounding"
+                  # The wave and noise voices are written such a note, and a square voice a rest
+                  # (DSPWrites.for_entry), so its row is marked where the voice is one of the first
+                  # two.
+                  mov :a, direct_x(VOICE)
+                  cmp :a, imm(DSPWrites::WAVE_VOICE)
+                  bcc "voices_part_claim"
+                  or_ direct(ROW + 1), imm(ROW_UNSOUNDING)
+                  bra "voices_part_claim"
+                  label "voices_part_sounds"
+                end
                 cmp :a, imm(compact::REST)
                 beq "voices_part_claim"
                 inc direct(SOUNDS)

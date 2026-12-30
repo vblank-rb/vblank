@@ -190,6 +190,11 @@ module VBlank
           KEY_WRITE_SIDES = 39       # ...and in a game whose square, wave or noise notes pan, each voice's note's side read and its two volumes written from it
           KEY_WRITE_FADE_SIDES = 16  # ...and each square voice's note swelling in, its two volumes at the top written from its side
           KEY_WRITE_DRUM_SWELL_SIDES = 16 # ...and the noise voice's hit swelling in, the same
+          # ...in a game with a note at a volume of nought, or an effect that keeps its voices: each
+          # event and song part a wake can take, its kind looked at by the voices' work and by the
+          # walk, and the note it may put aside (SoundProgram, "voices_claimed_over")
+          KEY_MARKED_EVENT = 200
+          KEY_WRITE_UNDER = 100 # ...and on the noise and wave voices, a note put aside written too
 
           # ### Recorded parts
           #
@@ -853,7 +858,19 @@ module VBlank
              switch_cycles(song_parts, levels, steps, slides, swells) + (ends ? KEY_SWITCH_ENDS : 0),
              KEY_VOICES,
              KEY_LOOKS + (words * KEY_SCAN_WORD) + (passed * KEY_PASS) + looked,
-             KEY_WRITES + (effect_voices * [KEY_WRITE, song_write].max) + ((voices - effect_voices) * song_write)]
+             KEY_WRITES + (effect_voices * [KEY_WRITE, song_write].max) + ((voices - effect_voices) * song_write) +
+               marked_cycles(effect_songs, tunes.map(&:first), song_write)]
+          end
+
+          # What a game with a note at a volume of nought, or an effect that keeps its voices, adds
+          # to the voices' work: nought for any other.
+          def marked_cycles(effect_songs, tunes, song_write)
+            unsounding = CompactSongs.unsounding_notes?(effect_songs + tunes.compact)
+            return 0 unless unsounding || effect_songs.any?(&:keeps_voices)
+
+            events = effect_songs.sum { |song| steps_of(song).map { |step| step.events.size }.max }
+            under = unsounding ? 2 * ([KEY_WRITE, song_write].max + KEY_WRITE_UNDER) : 0
+            ((events + Runtime::SoundProgram::SONG_PARTS) * KEY_MARKED_EVENT) + under
           end
 
           # The most the voices' work's weighing, looks and song claims cost, +song+ (nil for none)
@@ -970,7 +987,8 @@ module VBlank
               part.events.each do |event|
                 next unless event.first.zero? || event.first < song.total_frames
 
-                due[event.first] << [voice, event[1].to_i.positive?]
+                sounds = event[1].to_i.positive? && !(voice && CompactSongs.note_unsounding?(part, event))
+                due[event.first] << [voice, sounds || (voice && song.keeps_voices)]
               end
             end
             bits = ->(events) { events.filter_map(&:first).uniq.sum { |voice| 1 << voice } }
