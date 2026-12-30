@@ -31,7 +31,7 @@ module VBlank
 
             # Whether the game fills a face anywhere, so its build carries Runtime::Faces. Known once
             # Lowering#sections has made every routine, since a picture is registered as its fill is made.
-            def fills_faces? = face_pictures.any?
+            def fills_faces? = face_pictures.any? || loop_lines.any?
 
             # Whether the game draws a place, which is what turns the maths chip on for it
             # (PS1::GTE).
@@ -75,7 +75,13 @@ module VBlank
               end
               face_picture_lists.each do |(names, shading), label|
                 tables.label(label)
-                records = names.map { |name| shading == :fog ? FOG_RECORD : face_pictures.fetch([name, shading]).label }
+                records = names.map do |name|
+                  case shading
+                  when :fog then Runtime::Faces::FOG_RECORD
+                  when :loop_fog then loop_fog_colors.fetch(one_color_picture(name))
+                  else face_pictures.fetch([name, shading]).label
+                  end
+                end
                 tables.data_words(records)
               end
               emit_fog_tables(tables)
@@ -84,19 +90,24 @@ module VBlank
 
             # A fogged face's record (face_record's fields): no window, no colour table or page, and
             # masks of 256 with no origin, so an amount from nought to 128 is sent as it is.
-            FOG_RECORD = "face fog record"
             FOG_RECORD_WORDS = [0, 0, -256 & 0xFFFF_FFFF, -256 & 0xFFFF_FFFF, 0, 0].freeze
 
             private
 
             def emit_fog_tables(tables)
-              return if fog_color_tables.empty?
+              return if fog_color_tables.empty? && loop_fog_colors.empty?
 
-              tables.label(FOG_RECORD)
+              tables.label(Runtime::Faces::FOG_RECORD)
               tables.data_words(Console::PS1Hardware::GP0_TEXTURE_WINDOW, *FOG_RECORD_WORDS)
               fog_color_tables.each do |names, label|
                 tables.label(label)
                 tables.data_words(names.map { |name| FaceFog.color_word(one_color_picture(name)) })
+              end
+              # A fogged line of the loop's picks a colour as it picks a picture: a record of three
+              # words a colour, where the loop reads a picture's window, table and page.
+              loop_fog_colors.each do |color, label|
+                tables.label(label)
+                tables.data_words(FaceFog.node_color_word(color), 0, 0)
               end
             end
 
@@ -228,6 +239,9 @@ module VBlank
             end
 
             def fog_color_tables = (@fog_color_tables ||= {})
+
+            # The labels of the colour records of the loop's fogged lines, by colour.
+            def loop_fog_colors = (@loop_fog_colors ||= {})
 
             # The game's shading named +name+ (Nodes::Shading).
             def shading_named(name)

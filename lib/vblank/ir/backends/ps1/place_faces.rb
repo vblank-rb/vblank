@@ -251,7 +251,8 @@ module VBlank
           MOST_BORDERED_SIDE_TEXELS = 64
 
           # +borders+ false, no picture is kept with a border (#bordered_pictures).
-          def initialize(program, polygon_fill: PolygonFill.new, borders: true)
+          def initialize(program, polygon_fill: PolygonFill.new, borders: true, fog: FaceFog.new)
+            @fog = fog
             @polygon_fill = polygon_fill
             @borders = borders
             tables = program.walk.select { |node| node.kind == :table }
@@ -365,8 +366,6 @@ module VBlank
             end
             reasons = self.class.slow_reasons(line, points, faces)
             reasons << :point_lights if point_lights_move?(line)
-            # The maths chip's loop draws no fog yet, so a fogged line is filled by the statements.
-            reasons << :fog if line.fog
             reasons
           end
 
@@ -376,6 +375,10 @@ module VBlank
             line.lit && line.point_lights && @resized_lists.include?(line.point_lights)
           end
 
+          # The view the loop draws +line+ through: its own, but never in perspective into fog,
+          # where a face is drawn as one (PS1::FaceFog).
+          def view_of(line) = line.fog ? line.view.with(perspective: Nodes::FillFace::PERSPECTIVE_NONE) : line.view
+
           # Draws one `draw_place` on +screen+ (a Reference::Framebuffer), held to its window and to
           # the area drawing is held to, as the graphics chip's drawing area holds it.
           def draw_place(screen, request)
@@ -383,12 +386,20 @@ module VBlank
             left, top, right, bottom = clip_within(request.clip, area)
             return if left >= right || top >= bottom
 
-            request = request.with(clip: [left, top, right, bottom])
+            request = in_fog(request.with(clip: [left, top, right, bottom]))
             paint(screen, request, triangles(request), [left, top, right - 1, bottom - 1])
+          end
+
+          private def in_fog(request)
+            return request unless request.line.fog
+
+            request.with(view: request.view.with(perspective: Nodes::FillFace::PERSPECTIVE_NONE, fogged: 1))
           end
 
           private def paint(screen, request, sent_triangles, drawing_area)
             sent_triangles.each do |sent|
+              next @polygon_fill.paint_blended(screen, sent.corners, drawing_area) if request.line.fog
+
               picture, pixels = request.pictures[sent.picture]
               @polygon_fill.paint(screen, sent.corners, drawing_area, picture, pixels,
                                   bordered: bordered?(request, sent.picture))
@@ -444,7 +455,7 @@ module VBlank
             left, top, right, bottom = clip_within(request.clip, area)
             return if left >= right || top >= bottom
 
-            request = request.with(clip: [left, top, right, bottom])
+            request = in_fog(request.with(clip: [left, top, right, bottom]))
             turned = turn_points(request, viewer_in_shape(request))
             caps = caps_of(request)
             # The faces kept are sent under one drawing area, so those of a shape whose window
@@ -526,7 +537,7 @@ module VBlank
           # On a lit line word 3 is the command with corner 1's colour, and words 8 to 10 are the
           # colours of corners 0, 2 and 3 (.corner_colors), each with no light the game adds.
           def records(line, faces:, points:, pictures:, levels: 0)
-            vectors = packed_vectors(line.view, points)
+            vectors = packed_vectors(view_of(line), points)
             caps = face_caps(line, faces: faces, points: points, sizes: pictures)
             (0...(faces.length / PlaceDrawing::FACE_STRIDE)).map do |number|
               face = Face.read(faces, number)
@@ -644,6 +655,9 @@ module VBlank
           # that may be of another size, or its places on the picture running further than the
           # chip's texels reach?
           def always_clipped?(line, face, picture)
+            # A fogged face shows no picture.
+            return false if line.fog
+
             changes = slot_changes?(line, face.slot) && !one_pixel_slot?(line, face.slot)
             return true if changes && !one_picture_size?(line)
 
@@ -669,7 +683,7 @@ module VBlank
             shape = shape_of(request, number)
             corners = face.points.map { |point| turned.points[point] }
             if sent_as_one?(request, face, shape, turned, caps)
-              quad_triangles(request, face, corners, texels(face, shape), number)
+              quad_triangles(request, face, corners, texels(face, shape), number, turned.bits)
             elsif cut_in_pieces?(request, face, turned, caps)
               piece_triangles(request, face, turned, caps)
             else
@@ -686,8 +700,9 @@ module VBlank
             corner.mark.nil? && corner.x.between?(left, right) && corner.y.between?(top, bottom)
           end
 
-          def quad_triangles(request, face, corners, texels, number)
+          def quad_triangles(request, face, corners, texels, number, bits)
             return [] unless front?(request.view, corners)
+            return fogged_quad(request, face, corners, number, bits) if request.line.fog
 
             sent = corners.zip(texels).map { |corner, texel| [corner.x, corner.y, *texel] }
             levels = levels_of(request)
@@ -717,6 +732,7 @@ module VBlank
             lights = levels.zero? ? [0, 0, 0, 0] : self.class.corner_lights(face, request.point_lights)
             list = clipped_corners(request.view, face, corners, lights, bits)
             return [] if list.length < 3
+            return fogged_pieces(request, list, number, bits) if request.line.fog
 
             pieces = FacePieces.triangles(corners: list, edges: request.clip,
                                           spans: request.view.perspective, width: picture.width,
@@ -724,6 +740,37 @@ module VBlank
                                           bordered: picture.bordered)
             pieces.map { |triangle| SentTriangle.new(picture: number, corners: triangle.corners) }
           end
+
+          # A face the loop draws into fog: each corner's colour from its own depth, in the two
+          # triangles of one quadrangle.
+          def fogged_quad(request, face, corners, number, bits)
+            reach = fog_reach(request, bits)
+            levels = levels_of(request)
+            grays = levels.zero? ? [] : self.class.corner_colors(face, request.point_lights, levels)
+            c0, c1, c2, c3 = corners.each_with_index.map do |corner, k|
+              [corner.x, corner.y, @fog.amount_at(corner.depth, reach), 0, grays[k]]
+            end
+            [[c1, c0, c2], [c0, c2, c3]].map { |triangle| fogged_triangle(request, number, triangle) }
+          end
+
+          # The corners a slower face of a fogged line is cut to, +list+, holding their depths
+          # where a face in perspective has its nearness: each given its amount for its place
+          # across a picture, and the face filled as the statements fill one (PS1::FaceFog).
+          def fogged_pieces(request, list, number, bits)
+            reach = fog_reach(request, bits)
+            corners = list.map { |x, y, _, _, depth, light| [x, y, @fog.amount_at(depth, reach) << 16, 0, depth, light] }
+            FacePieces.triangles(corners: corners, edges: request.clip, spans: Nodes::FillFace::PERSPECTIVE_NONE,
+                                 width: 256, height: 256, levels: levels_of(request), box: BOX)
+                      .map { |triangle| fogged_triangle(request, number, triangle.corners) }
+          end
+
+          def fogged_triangle(request, number, corners)
+            pixels = request.pictures[number].last
+            color = pixels.getbyte(0) | (pixels.getbyte(1) << 8)
+            SentTriangle.new(picture: number, corners: @fog.mixed(corners, color, request.line.fog[2]))
+          end
+
+          def fog_reach(request, bits) = @fog.reach(request.line.fog[0], request.line.fog[1], bits)
 
           # The corners a slower face is cut to, as the corner list holds them ([x, y, u, v, w,
           # light], x and y in sixteenths of a pixel), or none for a face seen from behind.
@@ -743,7 +790,8 @@ module VBlank
           end
 
           def nearness_of(view, depth, bits)
-            return 0 if view.perspective == Nodes::FillFace::PERSPECTIVE_NONE
+            # Into fog, the loop's corners carry their depths, for their amounts.
+            return (view.fogged == 1 ? depth : 0) if view.perspective == Nodes::FillFace::PERSPECTIVE_NONE
 
             self.class.nearness(depth, bits)
           end

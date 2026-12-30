@@ -25,9 +25,11 @@ class TestPS1Fog < Minitest::Test
   # it is ahead, so that it lands at the same spot of the screen from any distance.
   SPOTS = Ractor.make_shareable([0.2, -0.2].product([-0.6, -0.3, 0.0, 0.3, 0.6]).map(&:reverse))
 
-  # The fog a step late.
+  # The fog a step late, for the faces the statements fill and for those the maths chip's loop
+  # draws.
   class OneStepLate < PS1::FaceFog
     def amount(w, from, per_amount) = [super - 1, 0].max
+    def amount_at(depth, reach) = [super - 1, 0].max
   end
 
   # Each corner's fog given to its neighbour.
@@ -51,6 +53,17 @@ class TestPS1Fog < Minitest::Test
 
       assert_match(/picture differs/, error.message, model.name)
     end
+  end
+
+  # The maths chip's loop draws every line here, by each of its ways: faces both ways round that
+  # are listed, lit with light the game adds, showing a color the game changes, reaching far off
+  # the screen or behind the viewer, and shapes sorted by how far they are.
+  def test_the_loop_fogs_faces_every_way_it_draws_them
+    program = every_way
+    faces = PS1::PlaceFaces.new(program)
+
+    assert_empty faces.lines.reject { |line| faces.takes?(line) }, "the loop draws every line"
+    PS1::CheckedRun.new.run(program, frames: 8)
   end
 
   # Cards facing the viewer, so that each corner of a card is as far off as its middle: the
@@ -190,6 +203,49 @@ class TestPS1Fog < Minitest::Test
         clear_screen :black
         draw_place :floor, seen_by: eye
         draw_place :crate, seen_by: eye, at: [3.0, 0.0, 8.0], facing: spin.facing
+      end
+    end.program(console: :ps1)
+  end
+
+  # A color for each picture, so that the fog shows each as a face of that color.
+  GREEN = Ractor.make_shareable({ width: 1, height: 1, data: [0x03E0].freeze })
+  YELLOW = Ractor.make_shareable({ width: 1, height: 1, data: [0x03FF].freeze })
+  private_constant :GREEN, :YELLOW
+
+  def every_way
+    VBlank.game("PS1 FOG WAYS", consoles: %i[ps1]) do
+      screen :bitmap, tear_free: true
+      fog from: 3.0, to: 12.0, color: :blue
+      shading :fade, colors: SHADES, levels: LEVELS
+      image :green, GREEN
+      image :yellow, YELLOW
+      walls = Array.new(capacity: 8)
+      hall = place :hall, shading: :fade do
+        pictures :green, :yellow
+        [[-40.0, 40.0, 14.0, 9.0], [-3.0, 3.0, 9.0, 5.0], [-3.0, 3.0, 5.0, -4.0]].each do |left, right, far, near|
+          walls << face(point(left, -1.5, far), point(right, -1.5, far), point(right, -1.5, near),
+                        point(left, -1.5, near), picture: :green, on_picture: [[0, 0], [1, 0], [1, 1], [0, 1]],
+                                                 light: [1.0, 0.5, 0.2, 0.8])
+        end
+        walls << face(point(-4.0, 2.0, 7.0), point(-2.0, 2.0, 11.0), point(-2.0, -1.0, 11.0), point(-4.0, -1.0, 7.0),
+                      color: :red)
+      end
+      place(:crate) { box size: 1.5, color: :white }
+      eye = viewer :eye, at: [0.0, 0.0, 0.0]
+      spin = viewer :spin, at: [0.0, 0.0, 0.0]
+      frame = 0
+      once_a_frame do
+        frame += 1
+        eye.turn :left, by: 7
+        spin.turn :right, by: 11
+        hall.point_lights[1] = (frame % 4) * 0.25
+        change_picture :hall, slot: :green, to: frame / 2 % 2
+      end
+      game_loop do
+        clear_screen :black
+        draw_place :hall, seen_by: eye, faces: walls, both_sides: true
+        draw_place :crate, seen_by: eye, at: [1.0, 0.0, 6.0], facing: spin.facing
+        draw_place :crate, seen_by: eye, at: [-0.8, -0.5, 1.2]
       end
     end.program(console: :ps1)
   end

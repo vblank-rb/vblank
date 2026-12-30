@@ -214,6 +214,8 @@ module VBlank
             # The colour of the fogged face being filled (FaceFog.color_word), nought for a face
             # with no fog: only a game with fog has the word, and the code that reads it.
             FOG_FACE = "rt face fog"
+            # The label of the record a fogged face is filled with (Lowering#emit_fog_tables).
+            FOG_RECORD = "face fog record"
 
             # IR::Reciprocals::TABLE, as the processor reads it.
             RECIPROCALS = "rt face reciprocals"

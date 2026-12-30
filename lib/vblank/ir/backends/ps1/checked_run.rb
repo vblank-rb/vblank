@@ -87,6 +87,7 @@ module VBlank
           # Colour faces fading into fog on the interpreter's side by +model+ (a PS1::FaceFog), a
           # wrong one showing the run catches it. Returns self.
           def use_fog_model(model)
+            @fog_model = model
             @faces = FacesByChip.new(@polygon_fill, fog: model)
             self
           end
@@ -105,7 +106,8 @@ module VBlank
           def build_before_playing(program)
             super
             borders = !@built_for.equal?(program) || @rom.built.picture_borders
-            @place_faces = PlaceFaces.new(program, polygon_fill: @polygon_fill, borders: borders)
+            @place_faces = PlaceFaces.new(program, polygon_fill: @polygon_fill, borders: borders,
+                                                   fog: @fog_model || FaceFog.new)
             names = @place_faces.bordered_pictures
             bordered = program.walk.select { |node| node.kind == :bitmap && names.include?(node.name) }
             @faces.bordered_pixels = bordered.map(&:pixels)
@@ -409,11 +411,7 @@ module VBlank
                                                width: 256, height: 256, levels: shade ? shade.level_count : 0, box: @clip_box)
               area = [held[0], held[1], held[2] - 1, held[3] - 1]
               triangles.each do |triangle|
-                amounts = @fog.triangle(triangle.corners.map { |corner| corner[2] })
-                mixed = triangle.corners.zip(amounts).map do |(x, y, _, _, gray), amount|
-                  [x, y, @fog.color(color, fog_color, gray || FaceFog::FULL_GRAY, amount)]
-                end
-                @polygon_fill.paint_blended(screen, mixed, area)
+                @polygon_fill.paint_blended(screen, @fog.mixed(triangle.corners, color, fog_color), area)
               end
             end
 

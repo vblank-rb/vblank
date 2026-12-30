@@ -70,7 +70,7 @@ module VBlank
                       keeps_step: false, place_loop: false)
             Faces.reserve(memory) if faces
             Faces.reserve_fog(memory) if fogged
-            PlaceLoop.reserve(memory) if place_loop
+            PlaceLoop.reserve(memory, fog: fogged) if place_loop
             Frame.reserve(memory, counted: counted)
             Pads.reserve(memory, pads: pads)
             Paint.reserve(memory, shown_apart: by_number || over_picture, camera: camera, pixelates: pixelates)

@@ -118,7 +118,7 @@ module VBlank
 
             def retextures?(line)
               list_written?(slot_list_name(line)) &&
-                (place_faces.one_picture_size?(line) || !line.one_pixel_slots_from.nil?)
+                (!line.fog.nil? || place_faces.one_picture_size?(line) || !line.one_pixel_slots_from.nil?)
             end
 
             # The routines the program needs: those it reaches, less the drawing of a place whose
@@ -204,11 +204,23 @@ module VBlank
             # The label of +line+'s record, its pictures made textures the first time.
             def loop_line_label(line)
               loop_lines[line] ||= begin
-                pictures = line.pictures.to_a
-                pictures.each { |name| register_face_picture(name, nil) }
-                face_picture_lists[[pictures, nil]] ||= "face picture list #{face_picture_lists.length}"
+                line.pictures.to_a.each { |name| register_loop_picture(line, name) }
+                face_picture_lists[loop_list_key(line)] ||= "face picture list #{face_picture_lists.length}"
                 "place line #{loop_lines.length}"
               end
+            end
+
+            # The list +line+ picks its pictures from: of their records, or, for a fogged line,
+            # which draws no picture, of their colours'.
+            def loop_list_key(line) = [line.pictures.to_a, (:loop_fog if line.fog)]
+
+            def register_loop_picture(line, name)
+              return register_face_picture(name, nil) unless line.fog
+
+              color = one_color_picture(name)
+              raise LoweringError, "the picture #{name.inspect} is drawn into fog" unless color
+
+              loop_fog_colors[color] ||= "loop fog color #{loop_fog_colors.length}"
             end
 
             def table_values(name) = @tables.fetch(name).values
@@ -216,7 +228,7 @@ module VBlank
             # A line's record (Runtime::PlaceLoop::LINE_FIELDS), with the labels of its packed
             # points and its faces' records, which #place_loop_sections makes.
             def loop_line_words(line, packed, records)
-              view = line.view
+              view = place_faces.view_of(line)
               points = table_values(PlaceDrawing.name_of(line.place, :points))
               bits = PlaceFaces.point_bits(points, near: view.near, focal: view.focal)
               distance = PlaceFaces.projection_distance(view.focal)
@@ -239,7 +251,7 @@ module VBlank
                 faces: table_label(PlaceDrawing.name_of(line.place, :faces)),
                 records: records_label[:label], records_end: "#{records_label[:label]} end",
                 slots: slots.address + Runtime::Lists::HEADER,
-                pictures: face_picture_lists.fetch([line.pictures.to_a, nil]),
+                pictures: face_picture_lists.fetch(loop_list_key(line)),
                 last_picture: line.pictures.to_a.length - 1, middle_x: view.middle_x,
                 middle_y: view.middle_y, focal: distance * PlaceDrawing::SUBPIXEL,
                 both_sides: view.both_sides,
@@ -251,13 +263,28 @@ module VBlank
                 list: line.faces ? @lists.fetch(line.faces).address : 0,
                 listed: line.faces ? listed_records_address(line.faces) : 0,
                 turn_view: turn_view_number(line, bits),
-                **line_piece_words(line, records_label), **line_kept_words(line, packed) }
+                **line_piece_words(line, records_label), **line_kept_words(line, packed),
+                **line_fog_words(line, bits) }
                 .fetch_values(*line_fields)
             end
 
             def line_fields
               loop = Runtime::PlaceLoop
-              loop_kept ? loop::LINE_FIELDS + loop::KEPT_LINE_FIELDS : loop::LINE_FIELDS
+              fogged = loop_variants.any?(&:fog)
+              fields = loop_kept || fogged ? loop::LINE_FIELDS + loop::KEPT_LINE_FIELDS : loop::LINE_FIELDS
+              fogged ? fields + loop::FOG_LINE_FIELDS : fields
+            end
+
+            # A line's words for its fog (Runtime::PlaceLoop::FOG_LINE_FIELDS), its points packed
+            # with +bits+ fraction bits.
+            def line_fog_words(line, bits)
+              return Runtime::PlaceLoop::FOG_LINE_FIELDS.to_h { |field| [field, 0] } unless line.fog
+
+              from, to, color = line.fog
+              reach = FaceFog.reach(from, to, bits)
+              red, green, blue = FaceFog.parts(color).map { |part| part << 4 }
+              { fog_from: reach.from, fog_span: reach.span, fog_slope: reach.slope,
+                fog_red: red, fog_green: green, fog_blue: blue }
             end
 
             # A line's words for keeping its faces (Runtime::PlaceLoop::KEPT_LINE_FIELDS): the
@@ -340,11 +367,11 @@ module VBlank
             # What makes two lines read the same records: their place and pictures, and in
             # perspective what the depths in them are worked out from.
             def records_key(line, bits)
-              view = line.view
+              view = place_faces.view_of(line)
               straight = view.perspective == Nodes::FillFace::PERSPECTIVE_NONE
               seen = [bits, view.middle_x, view.middle_y, view.focal, view.perspective]
               seen = [] if straight
-              [line.place, line.pictures.to_a, seen, line.lit ? line.shading : nil]
+              [line.place, line.pictures.to_a, seen, line.lit ? line.shading : nil, !line.fog.nil?]
             end
 
             # A number, from one, for all that a line turns its place's points by: lines with the
@@ -407,6 +434,13 @@ module VBlank
               asm.data_halves(*packed)
             end
 
+            # What a fogged face's record holds of the picture +name+: its colour, where a textured
+            # one has its window.
+            def fogged_picture(name)
+              PlaceFaces::Picture.new(width: 1, height: 1, window: FaceFog.node_color_word(one_color_picture(name)),
+                                      table: 0, page: 0)
+            end
+
             # The points data +key+ names: a place's packed for the chip, or, for a line that keeps
             # its faces, its points as the game has them or those each face takes its depth from.
             def emit_points_data(asm, label, key)
@@ -450,6 +484,8 @@ module VBlank
 
             def emit_face_records(asm, label, line)
               pictures = line.pictures.to_a.map do |name|
+                next fogged_picture(name) if line.fog
+
                 picture = face_pictures.fetch([name, nil])
                 window, table, page, _, _, u, v = face_record(picture)
                 PlaceFaces::Picture.new(width: picture.width, height: picture.height, window: window,

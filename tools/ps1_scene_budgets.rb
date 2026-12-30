@@ -21,13 +21,15 @@ module PS1SceneBudgets
   SMALL = 1.0
   LARGE = 3.0
 
-  # The rows of faces: how large each face is, and the perspective its drawing names (nil for none
-  # named, which is the default).
+  # The rows of faces: how large each face is, the perspective its drawing names (nil for none
+  # named, which is the default), and whether it is in fog.
   FACE_ROWS = {
     small_faces: [SMALL, :none],
     large_faces: [LARGE, :none],
     small_faces_in_perspective: [SMALL, nil],
-    large_faces_in_perspective: [LARGE, nil]
+    large_faces_in_perspective: [LARGE, nil],
+    small_faces_in_fog: [SMALL, :none, true],
+    large_faces_in_fog: [LARGE, :none, true]
   }.freeze
 
   # The faces lie in a lattice this many across and deep, each layer of it a little off the last.
@@ -60,9 +62,10 @@ module PS1SceneBudgets
 
   # +count+ faces of side +side+, lit by a shading, all turned to a camera above and in front that
   # circles them.
-  def self.faces(count, side, bend)
+  def self.faces(count, side, bend, fogged = false)
     VBlank.build("FACES", console: :ps1, out: StringIO.new, err: StringIO.new, profile: false) do
       screen :bitmap, tear_free: true
+      fog from: 6.0, to: 16.0, color: :gray if fogged
       shading :dusk, colors: %i[black orange white], levels: [[0, 0, 0], [0, 1, 2]]
       place :floor, shading: :dusk do
         count.times do |i|

@@ -91,9 +91,8 @@ module VBlank
                           "nothing as the game runs."),
           fog: works("the maths chip mixes each corner's colour toward the fog's, and the graphics chip " \
                      "blends the corners across the face. To make a long floor fade smoothly, " \
-                     "make it of shorter faces. A line with fog takes much more time to draw than a " \
-                     "line with `fog: false`. If a game runs slowly, give `fog: false` to each line that does " \
-                     "not need fog.", limits: [
+                     "make it of shorter faces. A line with fog draws about as fast as a line with " \
+                     "`fog: false`. A line that `rom.profile` lists as slower takes much more time with fog.", limits: [
             refused_part(:fog_over_pictures,
                          "this build does not fade a face that shows a picture into fog yet. To fix this, give " \
                          "that `draw_place` line `fog: false`, or give its faces colors.", because: :not_made)

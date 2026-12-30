@@ -19,12 +19,26 @@ class TestPs1SceneBudgets < Minitest::Test
   MOST_UNLIT_BOARD_WORK = 0.56
   MOST_LIT_BOARD_WORK = 0.63
 
+  # The most work a scene in fog may take, as a share of the work it takes without.
+  MOST_WORK_IN_FOG = 1.25
+
   def test_a_board_of_turning_pieces_keeps_sixty_pictures_a_second_within_its_work
     { turning_board_unlit: MOST_UNLIT_BOARD_WORK, turning_board: MOST_LIT_BOARD_WORK }.each do |scene, most|
       result = PS1SceneBudgets.measure(scene, BOARD_PIECES)
 
       assert_equal [1], result.passes_by_frames.keys, "#{scene}: passes by frames #{result.passes_by_frames}"
       assert_operator result.frames_of_work, :<=, most, "frames of work a pass of #{scene}"
+    end
+  end
+
+  # The maths chip's loop draws a line in fog as it draws one without, so the same faces cost
+  # about the same work, small ones and large ones near the viewer.
+  def test_faces_in_fog_cost_about_what_they_cost_without
+    { small_faces: 500, large_faces: 180 }.each do |scene, count|
+      clear = PS1SceneBudgets.measure(scene, count).frames_of_work
+      fogged = PS1SceneBudgets.measure(:"#{scene}_in_fog", count).frames_of_work
+
+      assert_operator fogged, :<=, clear * MOST_WORK_IN_FOG, "frames of work a pass of #{count} #{scene} in fog"
     end
   end
 

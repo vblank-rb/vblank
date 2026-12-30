@@ -19,6 +19,13 @@ module VBlank
         # less fog than the game asked for. So the processor works each corner's amount from its
         # distance, and the chip only mixes the colours.
         #
+        # ### The lines the maths chip's loop draws
+        #
+        # The loop has each corner's depth from the chip, in the units its points are packed in, so
+        # it works the amount from that in one multiply (Reach), and the chip mixes the colour with
+        # DPCS, or for a lit face with DCPL, which multiplies by the light and fades at once and
+        # gives what GPF and INTPL give (psx-spx, "GTE Color Calculation Commands").
+        #
         # ### One face, never cut
         #
         # A fogged face is sent as the one face it is, with no perspective: its corners are those of
@@ -38,6 +45,30 @@ module VBlank
           # A face not lit is drawn at this light: its own colour as it is.
           FULL_GRAY = 0x80
 
+          # The most fog a corner takes: the fog's colour whole.
+          FULL_AMOUNT = 0x80
+
+          # How far up the slope of a Reach is moved, for its fraction.
+          SLOPE_SHIFT = 16
+
+          # A Gouraud quadrangle's command code, which the colour of a face the loop draws carries
+          # in its top byte (psx-spx, "GPU Render Polygon Commands").
+          QUADRANGLE_CODE = 0x3800_0000
+
+          # Where a line's fog starts and how far on it is full, in the chip's units of depth, and
+          # what each unit past the start adds to a corner's amount, moved up SLOPE_SHIFT.
+          Reach = Data.define(:from, :span, :slope)
+
+          # The Reach of fog from +from+ to +to+ (fractions with sixteen bits) for a shape whose
+          # points are packed with +bits+ fraction bits.
+          def self.reach(from, to, bits)
+            span = [(Fog.distance_per_amount(from, to) * Fog::FULL) >> (16 - bits), 1].max
+            Reach.new(from: from >> (16 - bits), span: span, slope: (FULL_AMOUNT << SLOPE_SHIFT) / span)
+          end
+
+          # A face's colour (+color+, fifteen bits) as a line the loop draws keeps it.
+          def self.node_color_word(color) = (color_word(color) & 0xFF_FFFF) | QUADRANGLE_CODE
+
           # A face's colour (+color+, fifteen bits) as the runtime keeps it: red, green and blue,
           # eight bits each, and a mark so that a black face is not taken for no fog.
           def self.color_word(color)
@@ -56,6 +87,27 @@ module VBlank
           # in a corner's place across its picture, which a face of one colour has no other use for.
           def amount(w, from, per_amount)
             Fog.amount(Reciprocals.distance(w), from, per_amount) >> 1
+          end
+
+          # Fog from +from+ to +to+ as a loop's line works it out (.reach).
+          def reach(from, to, bits) = FaceFog.reach(*ends(from, to), bits)
+
+          # The amount at a corner +depth+ of the chip's ahead, in the fog +reach+.
+          def amount_at(depth, reach)
+            past = depth - reach.from
+            return 0 if past <= 0
+            return FULL_AMOUNT if past >= reach.span
+
+            (past * reach.slope) >> SLOPE_SHIFT
+          end
+
+          # +corners+ ([x, y, amount, v, gray], gray nil on a face not lit) as a face of colour
+          # +color+ in fog of colour +fog+ is drawn: [x, y, [red, green, blue]] for each.
+          def mixed(corners, color, fog)
+            amounts = triangle(corners.map { |corner| corner[2] })
+            corners.zip(amounts).map do |(x, y, _, _, gray), amount|
+              [x, y, self.color(color, fog, gray || FULL_GRAY, amount)]
+            end
           end
 
           # The face's corners as FacePieces takes them, from +corners+ as the list holds them

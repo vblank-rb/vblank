@@ -77,6 +77,13 @@ module VBlank
             # a point's place in the list of depths.
             KEPT_LINE_FIELDS = %i[keeps real_points points_count face_points].freeze
 
+            # More words of each record on a game with a line the loop draws into fog, after
+            # KEPT_LINE_FIELDS' (nought on a game that keeps no faces): where the fog starts and how
+            # far it takes to be full, in the chip's units (PS1::FaceFog::Reach), what a unit past
+            # the start adds, and the fog's colour as the chip's far colour takes it. A line with no
+            # fog has nought for each.
+            FOG_LINE_FIELDS = %i[fog_from fog_span fog_slope fog_red fog_green fog_blue].freeze
+
             # A face's record (PlaceFaces#records) and its node in the drawing list: a header, the
             # picture's window, and the nine words of a textured quadrangle. A lit line's record has
             # three words of colours more, and its quadrangle is shaded: twelve words.
@@ -84,6 +91,11 @@ module VBlank
             NODE_BYTES = 44
             LIT_RECORD_BYTES = 44
             LIT_NODE_BYTES = 56
+            # A fogged face, lit or not, is a Gouraud quadrangle with no picture: a header, and
+            # each corner's colour and place (GP0 38h). Its record is as long as any other, with
+            # the face's colour where a textured one has its window.
+            FOG_NODE_BYTES = 36
+            FOG_COLOR_WORD = 2
             unless LIT_NODE_BYTES <= DrawList::MOST_NODE_BYTES
               raise "a lit face's node is longer than the list keeps room for"
             end
@@ -141,6 +153,22 @@ module VBlank
             # names them.
             LISTED_CORNERS_OFFSET_BYTES = 32
             BYTES = 40
+            # The line's fog, on a game with a fogged line: nought for the span on a line with none.
+            FOG_FROM_OFFSET_BYTES = 40
+            FOG_SPAN_OFFSET_BYTES = 44
+            FOG_SLOPE_OFFSET_BYTES = 48
+            FOG_BYTES = 52
+
+            # The maths chip's commands that fade a corner's colour toward its far colour by the
+            # amount in IR0 (psx-spx, "GTE Color Calculation Commands"): DPCS the colour as it is,
+            # and DCPL the colour multiplied first by the light in IR1 to IR3.
+            DEPTH_CUE = GTE::COMMAND_PREFIX | GTE::SF_BIT | 0x10
+            LIT_DEPTH_CUE = GTE::COMMAND_PREFIX | GTE::SF_BIT | 0x29
+
+            # The registers a face's corners are in as the node is written: the address of each
+            # one's kept point, its place on the screen, and the record's word that holds its light
+            # on a lit line (PlaceFaces#records).
+            NODE_CORNERS = Ractor.make_shareable([[:v0, :t2, 3], [:v1, :t3, 8], [:a0, :t4, 9], [:a1, :t5, 10]])
 
             # What a line hands over, at the bottom of FILL_STACK: nothing else is there between
             # one statement and the next, and it is read before the first face is filled.
@@ -188,28 +216,34 @@ module VBlank
 
             # A loop for each way a line draws: leaving out faces seen from behind or drawing from
             # both sides, in perspective or not, every face of the place or those of a list, lit or
-            # not, and keeping its faces to be sent in their order (PlaceKept) or not.
-            Variant = Data.define(:both_sides, :perspective, :listed, :lit, :keep) do
+            # not, keeping its faces to be sent in their order (PlaceKept) or not, and fading into
+            # fog or not. A fogged face is never put in perspective or cut (PS1::FaceFog).
+            Variant = Data.define(:both_sides, :perspective, :listed, :lit, :keep, :fog) do
               def self.of(line)
                 new(both_sides: line.view.both_sides == 1,
-                    perspective: line.view.perspective != Nodes::FillFace::PERSPECTIVE_NONE,
+                    perspective: !line.fog && line.view.perspective != Nodes::FillFace::PERSPECTIVE_NONE,
                     listed: !line.faces.nil?,
                     lit: line.lit ? true : false,
-                    keep: line.keeps ? true : false)
+                    keep: line.keeps ? true : false,
+                    fog: !line.fog.nil?)
               end
 
               def suffix
                 "#{'_both' if both_sides}#{'_deep' if perspective}#{'_listed' if listed}" \
-                  "#{'_lit' if lit}#{'_keep' if keep}"
+                  "#{'_lit' if lit}#{'_keep' if keep}#{'_fog' if fog}"
               end
 
               # The number rt_place_draw picks the loop by.
               def code
-                (both_sides ? 1 : 0) + (perspective ? 2 : 0) + (listed ? 4 : 0) + (lit ? 8 : 0) + (keep ? 16 : 0)
+                (both_sides ? 1 : 0) + (perspective ? 2 : 0) + (listed ? 4 : 0) + (lit ? 8 : 0) + (keep ? 16 : 0) + (fog ? 32 : 0)
               end
 
               def record_bytes = lit ? LIT_RECORD_BYTES : RECORD_BYTES
-              def node_bytes = lit ? LIT_NODE_BYTES : NODE_BYTES
+              def node_bytes
+                return FOG_NODE_BYTES if fog
+
+                lit ? LIT_NODE_BYTES : NODE_BYTES
+              end
 
               # From one face's node to the next: a node kept has a word more, its face's record.
               def step_bytes = node_bytes + (keep ? 4 : 0)
@@ -223,16 +257,17 @@ module VBlank
               def pieces? = perspective && !keep
             end
             VARIANTS = Ractor.make_shareable(
-              [false, true].product([false, true], [false, true], [false, true], [false, true])
-                           .map { |keep, lit, listed, deep, both| Variant.new(both, deep, listed, lit, keep) }
+              [false, true].product([false, true], [false, true], [false, true], [false, true], [false, true])
+                           .reject { |fog, _, _, _, deep, _| fog && deep }
+                           .map { |fog, keep, lit, listed, deep, both| Variant.new(both, deep, listed, lit, keep, fog) }
             )
 
             module_function
 
-            def line_offset(field) = (LINE_FIELDS.index(field) || (LINE_FIELDS.length + KEPT_LINE_FIELDS.index(field))) * 4
+            def line_offset(field) = (LINE_FIELDS + KEPT_LINE_FIELDS + FOG_LINE_FIELDS).index(field) * 4
 
-            def reserve(memory)
-              memory.reserve_scratchpad(PLACE, BYTES)
+            def reserve(memory, fog:)
+              memory.reserve_scratchpad(PLACE, fog ? FOG_BYTES : BYTES)
               return if Memory.scratchpad?(memory[PLACE])
 
               raise LoweringError, "#{PLACE} is not in the scratchpad"
@@ -248,7 +283,7 @@ module VBlank
                 place: Memory.distance_from_scratchpad(memory[PLACE]),
                 state: DrawList::StatePlace.for_address(memory[DrawList::STATE_BLOCK]),
                 lit: variants.any?(&:lit), retextures: retextures, pieces: variants.any?(&:pieces?),
-                kept: kept, memory: memory
+                kept: kept, memory: memory, fog: variants.any?(&:fog)
               )
               emit_draw_routine(asm, memory, places, variants)
               # The loops that keep faces come last, so the others stay close to the routines
@@ -279,7 +314,7 @@ module VBlank
             # with other pictures as the game runs, and +kept+ where a run's faces are kept
             # (PlaceKept::Places), or nil: the code for each is in the routines only then, so that
             # a game without it pays nothing for it.
-            Places = Data.define(:face, :stack, :place, :state, :lit, :retextures, :pieces, :kept, :memory)
+            Places = Data.define(:face, :stack, :place, :state, :lit, :retextures, :pieces, :kept, :memory, :fog)
 
             # rt_place_draw: a0 = the line's record. The window, the matrix, the points, and on into
             # the loop.
@@ -293,6 +328,7 @@ module VBlank
               emit_lights_checked(asm) if places.lit
               emit_slots_checked(asm) if places.retextures
               emit_matrix(asm, places)
+              emit_line_fog(asm, places) if places.fog
               emit_points_turned(asm, places)
               emit_keeping_line_branch(asm, places) if places.kept
               emit_drawing_set(asm, memory, places)
@@ -543,6 +579,21 @@ module VBlank
               asm.ctc2(:zero, :dqb)
             end
 
+            # The line's fog put where its faces and the slower way read it, and its colour made the
+            # chip's far colour, which nothing else the loop runs changes. s7 = the line.
+            def emit_line_fog(asm, places)
+              offsets = [FOG_FROM_OFFSET_BYTES, FOG_SPAN_OFFSET_BYTES, FOG_SLOPE_OFFSET_BYTES]
+              %i[fog_from fog_span fog_slope].zip(%i[t0 t1 t2], offsets) do |field, register, offset|
+                asm.lw(register, line_offset(field), :s7)
+                asm.sw(register, places.place + offset, :fp)
+              end
+              %i[fog_red fog_green fog_blue].zip(%i[rfc gfc bfc]) do |field, register|
+                asm.lw(:t0, line_offset(field), :s7)
+                asm.nop
+                asm.ctc2(:t0, register)
+              end
+            end
+
             def emit_translation(asm, places, arrow)
               asm.lw(:s1, line_offset(:rounding), :s7)
               asm.lw(:s2, line_offset(:shift), :s7)
@@ -767,6 +818,7 @@ module VBlank
               asm.lw(:s2, line_offset(:kept), :a0)
               asm.lw(:t9, line_offset(:both_sides), :a0)
               asm.lw(:t8, line_offset(:spans), :a0)
+              asm.lw(:t5, line_offset(:fog_span), :a0) if places.fog
               asm.sw(:t0, places.place + END_OFFSET_BYTES, :fp)
               asm.li(:s4, 0x8000_8000)
               asm.li(:s5, BOX_BIAS)
@@ -798,6 +850,11 @@ module VBlank
               asm.sltu(:t7, :zero, :t7)
               asm.sll(:t7, :t7, 2)
               asm.or(:t9, :t9, :t7) # the variant's code
+              if places.fog
+                asm.sltu(:t5, :zero, :t5)
+                asm.sll(:t5, :t5, 5)
+                asm.or(:t9, :t9, :t5)
+              end
               if places.lit
                 asm.sltu(:t6, :zero, :t6)
                 asm.sll(:t6, :t6, 3)
@@ -1013,7 +1070,7 @@ module VBlank
               asm.andi(:t4, :t1, 0xFFFF)
               asm.srl(:t5, :t1, 16)
               corners = %i[t2 t3 t4 t5]
-              addresses = variant.perspective ? %i[v0 v1 a0 a1] : corners
+              addresses = variant.perspective || variant.fog ? NODE_CORNERS.map(&:first) : corners
               corners.zip(addresses) { |offset, address| asm.addu(address, offset, :s2) }
               corners.zip(addresses) { |register, address| asm.lw(register, 0, address) }
               biased = %i[t6 t7 t8 t9]
@@ -1051,7 +1108,7 @@ module VBlank
               asm.and(:a2, :a2, :s4)
               asm.bne(:a2, :zero, "rt_place_next#{suffix}")
               emit_one_piece_test(asm, variant) if variant.perspective
-              emit_node(asm, variant)
+              variant.fog ? emit_fog_node(asm, variant, places) : emit_node(asm, variant)
               if variant.listed
                 asm.lw(:v0, places.place + LIST_RUN_END_OFFSET_BYTES, :fp)
                 asm.nop
@@ -1117,6 +1174,66 @@ module VBlank
               asm.sw(:t1, 40, :s3)
               emit_node_record(asm, variant) if variant.keep
             end
+
+            # A fogged face's node: each corner's colour, faded by its own amount (#emit_fog_amount)
+            # from the face's colour, or on a lit line from that colour in the corner's light, and
+            # its place. v0, v1, a0 and a1 hold the corners' kept points, whose second words are
+            # their depths. The chip's answer for each corner carries the command's code in its top
+            # byte, which the first corner's colour word is sent with and the others' ignore.
+            def emit_fog_node(asm, variant, places)
+              record = ->(word) { (word * 4) - variant.record_bytes }
+              asm.lw(:t0, places.place + FOG_FROM_OFFSET_BYTES, :fp)
+              asm.lw(:t1, places.place + FOG_SPAN_OFFSET_BYTES, :fp)
+              asm.lw(:t9, places.place + FOG_SLOPE_OFFSET_BYTES, :fp)
+              asm.lw(:t8, record.call(FOG_COLOR_WORD), :s0)
+              asm.lw(:t6, 4, :v0)
+              asm.mtc2(:t8, :rgbc)
+              NODE_CORNERS.each_with_index do |(_, sxy, light), k|
+                emit_fog_amount(asm, from: :t0, span: :t1, slope: :t9, into: :a2)
+                asm.sw(:t7, 4 + ((k - 1) * 8), :s3) unless k.zero?
+                asm.mtc2(:a2, :ir0)
+                emit_corner_light(asm, record.call(light)) if variant.lit
+                asm.sw(sxy, 8 + (k * 8), :s3)
+                after = NODE_CORNERS[k + 1]
+                after ? asm.lw(:t6, 4, after.first) : asm.addiu(:t6, :s3, variant.step_bytes)
+                asm.nop if variant.lit
+                asm.gte(variant.lit ? LIT_DEPTH_CUE : DEPTH_CUE)
+                asm.mfc2(:t7, :rgb2)
+              end
+              asm.or(:t6, :t6, :s1)
+              asm.sw(:t7, 4 + (3 * 8), :s3)
+              asm.sw(:t6, 0, :s3)
+              emit_node_record(asm, variant) if variant.keep
+            end
+
+            # A corner's light, the gray at +offset+ from s0 (three bytes alike), into IR1 to IR3
+            # where 1000h is its colour as it is: the light's 80h. Changes a3.
+            def emit_corner_light(asm, offset)
+              asm.lw(:a3, offset, :s0)
+              asm.nop
+              asm.andi(:a3, :a3, 0xFF)
+              asm.sll(:a3, :a3, 5)
+              %i[ir1 ir2 ir3].each { |register| asm.mtc2(:a3, register) }
+            end
+
+            # t6 = a corner's depth, into +into+ the amount of fog it takes (PS1::FaceFog#amount_at)
+            # as IR0 takes it, 1000h the fog's colour whole. +from+, +span+ and +slope+ are the
+            # registers holding the line's. Changes t6 and HI and LO.
+            def emit_fog_amount(asm, from:, span:, slope:, into:)
+              done = "rt_place_fog_amount#{asm.here}"
+              asm.subu(:t6, :t6, from)
+              asm.blez(:t6, done) { asm.move(into, :zero) }
+              asm.slt(into, :t6, span)
+              asm.beq(into, :zero, done) { asm.addiu(into, :zero, FaceFog::FULL_AMOUNT << FOG_AMOUNT_SHIFT) }
+              asm.multu(:t6, slope)
+              asm.mflo(into)
+              asm.srl(into, into, FaceFog::SLOPE_SHIFT)
+              asm.sll(into, into, FOG_AMOUNT_SHIFT)
+              asm.label(done)
+            end
+
+            # IR0 holds an amount of fog moved up by this: 80h, the fog's colour whole, is 1000h.
+            FOG_AMOUNT_SHIFT = 5
 
             # A node kept (PlaceKept) ends with a word more, its face's record's address with the
             # top byte nought, which the chip takes as a command that does nothing.
@@ -1995,6 +2112,7 @@ module VBlank
               asm.addu(:t0, :t0, :t1)
               asm.lw(:t0, 0, :t0)
               asm.nop
+              emit_slower_face_fogged(asm, places) if places.fog
               asm.sw(:t0, face + Faces::PICTURE_OFFSET_BYTES, :fp)
 
               asm.lui(:t0, places.state.high)
@@ -2006,12 +2124,41 @@ module VBlank
               asm.sw(:zero, DrawList.face_window_offset_bytes(memory), :fp)
               asm.label("rt_place_send_fill")
               asm.jal("rt_fill_face")
+              asm.sw(:zero, Runtime.at(memory, Faces::FOG_FACE), :gp) if places.fog
               # The list may have been sent, so the run is worked out afresh.
               asm.lui(:t0, places.state.high)
               asm.lw(:t1, places.state.at(DrawList::CURSOR_OFFSET_BYTES), :t0)
               asm.lw(:t0, places.place + RUN_OFFSET_BYTES, :fp)
               asm.sw(:t1, places.place + PORT_CURSOR_OFFSET_BYTES, :fp)
               asm.jr(:t0)
+            end
+
+            # A fogged line's face that the slower way draws is made ready for rt_fill_face's fog,
+            # as the statements make one (Runtime::Faces): the face's colour in FOG_FACE, the record
+            # with no window for its picture, and each corner's amount, from its depth, for its
+            # place across a picture. t0 = the record of the picture the face shows, whose first
+            # word is that colour, and is left the one to fill with. v0 is not changed.
+            def emit_slower_face_fogged(asm, places)
+              face = places.face
+              asm.lw(:t9, places.place + FOG_SPAN_OFFSET_BYTES, :fp)
+              asm.nop
+              asm.beq(:t9, :zero, "rt_place_send_clear")
+              asm.lw(:t1, 0, :t0)
+              asm.lw(:t3, places.place + FOG_FROM_OFFSET_BYTES, :fp)
+              asm.lw(:t4, places.place + FOG_SLOPE_OFFSET_BYTES, :fp)
+              asm.sw(:t1, Runtime.at(places.memory, Faces::FOG_FACE), :gp)
+              asm.la(:t0, Faces::FOG_RECORD)
+              asm.lw(:t2, face + Faces::COUNT_OFFSET_BYTES, :fp)
+              asm.addiu(:t5, :fp, face + Faces::CORNERS_OFFSET_BYTES)
+              asm.label("rt_place_send_fog_corner")
+              asm.lw(:t6, 16, :t5) # its depth, a straight line's nearness
+              emit_fog_amount(asm, from: :t3, span: :t9, slope: :t4, into: :t7)
+              asm.sll(:t7, :t7, 16 - FOG_AMOUNT_SHIFT)
+              asm.sw(:t7, 8, :t5)
+              asm.sw(:zero, 12, :t5)
+              asm.addiu(:t2, :t2, -1)
+              asm.bne(:t2, :zero, "rt_place_send_fog_corner") { asm.addiu(:t5, :t5, Faces::LIST_CORNER_BYTES) }
+              asm.label("rt_place_send_clear")
             end
 
             # A face drawn alone (PlaceKept) comes after faces handed over to the chip and not
