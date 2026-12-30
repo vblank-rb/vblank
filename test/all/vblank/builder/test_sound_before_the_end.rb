@@ -35,6 +35,52 @@ module SoundBeforeTheEndGames
     driver_beep_then_halt: { driver: true, waits: 1, asks: :beep, halts: true }
   })
 
+  # A game that asks for a song (+asks+ :song) or a sound effect and is over, by running off its end
+  # or, with +halts+, by saying `halt`. It waits for one frame first, and `ticks` counts the frames
+  # it lives through, to show whether it goes on.
+  private def over_after_asking(asks, halts:)
+    b = Builder.new
+    b.instance_eval do
+      screen :bitmap
+      ticks = 0
+      once_a_frame { ticks += 1 }
+      wait_vblank
+      if asks == :song
+        songs(:music, [TUNE]).play 0
+      else
+        sound_effects(:sfx, { hit: TUNE }).play :hit
+      end
+      clear_screen :red
+      halt if halts
+    end
+    b.finalize_program
+    b.program
+  end
+
+  # A game that asks for a song, waits for +waits+ frames, and asks for it again and is over. With
+  # +recorded+ the song's part plays a recording, and with +beeps+ the game's last line is a beep.
+  private def over_after_a_song(waits, recorded: false, beeps: false)
+    b = Builder.new
+    b.instance_eval do
+      screen :bitmap
+      define_sound :ping, frequency: 1500 if beeps
+      if recorded
+        instrument :tone, pcm: (0...2000).map { |n| ((n % 23) * 9) - 100 }, rate: 8000, note: :C4
+        song(:tune) { |s| s.voice(:keys, plays: :tone) { |v| v.note :C4, :whole } }
+      else
+        song(:tune) { |s| s.voice(:lead) { |v| v.note :C4, :whole } }
+      end
+      if waits.positive?
+        play_song :tune
+        waits.times { wait_vblank }
+      end
+      play_song :tune
+      beep :ping if beeps
+    end
+    b.finalize_program
+    b.program
+  end
+
   private def ends_after(name, games = GAMES)
     driver, waits, asks, halts = games.fetch(name).values_at(:driver, :waits, :asks, :halts)
     waits ||= 0
@@ -79,4 +125,34 @@ class TestSoundBeforeTheEnd < Minitest::Test
   include SoundBeforeTheEndGames
 
   SoundBeforeTheEndTests.define_in(self, SoundBeforeTheEndGames::GAMES)
+
+  # A song or a sound effect goes on being played after the program that asked for it is over, but
+  # the program does not: its last picture stays up and it counts no more frames. Each console's
+  # own cartridge is listened to in test/lowering/<console>/ (SoundAtTheEnd).
+  %i[song effect].product([false, true]).each do |asks, halts|
+    define_method(:"test_a_program_that_asks_for_#{asks == :song ? "a_song" : "an_effect"}_and_#{halts ? "halts" : "ends"}_is_over") do
+      i = game_player.run(over_after_asking(asks, halts: halts), frames: 8)
+
+      assert_equal 1, i[:ticks]
+      assert_equal Color.resolve(:red), i.screen.pixel(10, 10)
+    end
+  end
+
+  # The run ends where the program does, before the song it asked for last has begun, so a checked
+  # run holds a cartridge to what sounds there and not to what it goes on to play.
+  [0, 1, 3].each do |waits|
+    define_method(:"test_a_beep_beside_a_song_at_the_end_is_logged_after_#{waits}_waits") do
+      i = game_player.run(over_after_a_song(waits, beeps: true), frames: 8)
+
+      assert_equal :beep, i.audio.last.first, i.audio.inspect
+    end
+
+    define_method(:"test_a_recorded_song_sounds_at_the_end_only_if_begun_before_it_after_#{waits}_waits") do
+      skip_on_gbc "a Game Boy Color plays no recorded part"
+      i = game_player.run(over_after_a_song(waits, recorded: true), frames: 8)
+
+      assert_equal waits.zero? ? [] : [:tone], i.active_samples
+      assert_equal waits.zero? ? [] : [[:song, 0]], i.sound_owners
+    end
+  end
 end

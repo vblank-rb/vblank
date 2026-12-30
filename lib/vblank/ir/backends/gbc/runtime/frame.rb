@@ -173,7 +173,8 @@ module VBlank
             # +songs+ means the game plays music (GBC::Music#any?): a frame of it the game waits for
             # is then played after the blank's copies (#emit_wait_with_songs), with the display's
             # interrupt let in where +rows_bent+ means it bends a background's rows.
-            def emit(asm, memory, together: false, count_at: nil, songs: false, rows_bent: false)
+            # +plays_on+ means its songs and sound effects play on once it is over (#emit_playing_on).
+            def emit(asm, memory, together: false, count_at: nil, songs: false, rows_bent: false, plays_on: false)
               raise ArgumentError, "a game that counts its dark frames needs count_at:" if dark?(memory) && count_at.nil?
 
               clips = Clips.any?(memory)
@@ -314,6 +315,7 @@ module VBlank
               asm.xor_a(:a)
               asm.load_high(vblank, :a)
               asm.call("rt_frame_begins_unless_last")
+              asm.label("rt_wait_vblank_after_end") if plays_on # where a game that is over comes in (#emit_playing_on)
               asm.call("rt_tint_owed") # the colours the pass changed, walked once (Picture#emit_tint)
               asm.call("rt_paint_scan")
               pass_sleep = DriverTimer.requests?(memory) ? "rt_sleep_until_pass_blank" : "rt_sleep_until_vblank"
@@ -472,7 +474,7 @@ module VBlank
               emit_timer_tick(asm, memory) if dark?(memory) && timer_after_dark(memory)
               emit_increment(asm)
               emit_buttons(asm, memory)
-              emit_stopping(asm, memory)
+              emit_stopping(asm, memory, plays_on)
               emit_groups_together(asm, memory) if together
               emit_music_owed(asm, memory, rows_bent) if songs
             end
@@ -981,13 +983,20 @@ module VBlank
             # for a game that never got as far as a frame), SHOWN marks that the end is on the screen, and
             # the processor sleeps from then on. Going wrong is the same, with what went wrong written
             # down first.
-            def emit_stopping(asm, memory)
+            #
+            # With +plays_on+ a game that is over goes on to #emit_playing_on instead.
+            def emit_stopping(asm, memory, plays_on)
               h = Console::GBCHardware
               asm.label("rt_halt")
               asm.load(:a, HALTED)
               asm.label("rt_stop_with_state")
               asm.load([memory[STATE]], :a)
               asm.call("rt_rumble_stop") if Rumble.any?(memory) # a game that has stopped shakes nothing
+              if plays_on
+                asm.load(:a, [memory[STATE]])
+                asm.cp_a(HALTED)
+                asm.jump_relative(:z, "rt_playing_on")
+              end
               asm.call("rt_tint_owed")
               asm.call("rt_paint_scan")
               asm.load_high(:a, h::LCDC)
@@ -1000,12 +1009,11 @@ module VBlank
               asm.call("rt_sleep_until_vblank")
               asm.call("rt_upload_whole")
               asm.label("rt_stop_shown")
-              asm.load(:hl, memory[SHOWN])
-              asm.load(:a, 0xFF)
-              4.times { asm.load([:hli], :a) }
+              emit_mark_end_shown(asm, memory)
               asm.label("rt_stopped")
               asm.halt
               asm.jump_relative("rt_stopped")
+              emit_playing_on(asm, memory) if plays_on
 
               # rt_fault: A = what went wrong, and the list and the two numbers already in FAULT.
               asm.label("rt_fault")
@@ -1042,6 +1050,28 @@ module VBlank
               asm.ret(:z)
               asm.load(:a, PICTURE_NOT_UP)
               asm.jump("rt_fault")
+            end
+
+            def emit_mark_end_shown(asm, memory)
+              asm.load(:hl, memory[SHOWN])
+              asm.load(:a, 0xFF)
+              4.times { asm.load([:hli], :a) }
+            end
+
+            # The end of a program with songs or sound effects and no game loop
+            # (IR::Tunes.plays_past_end?). The screen's interrupt only counts the frames of music
+            # owed. They are played, and what the game asked for is handed to the player, by the
+            # wait that ends a pass. So a program that is over makes that wait for ever: the first
+            # shows its last picture and starts what it asked for, on the frame a game loop's first
+            # wait would, and the rest play it on.
+            #
+            # It comes in past the count of passes and the game's timers. No pass ends here, and the
+            # program's own code has stopped.
+            def emit_playing_on(asm, memory)
+              asm.label("rt_playing_on")
+              asm.call("rt_wait_vblank_after_end")
+              emit_mark_end_shown(asm, memory)
+              asm.jump_relative("rt_playing_on")
             end
 
             # Two picture groups up together that up_together does not allow stop the game, as

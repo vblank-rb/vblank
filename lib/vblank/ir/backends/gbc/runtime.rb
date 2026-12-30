@@ -179,7 +179,8 @@ module VBlank
           # (Lowering::Picture#switches_display_off_after_start?).
           # +shadow_map+ means it keeps a copy of each map in work memory (Lowering::Picture#shadow_map?), which every
           # cell it changes and every map put up is stored into (Picture::SHADOW_BANK).
-          def sections(memory, main:, art:, music_level: nil, songs: false, rows_bent: false, music: nil, frame_begins: nil, runs: [],
+          # +plays_on+ means its songs and sound effects play on once it is over (IR::Tunes.plays_past_end?).
+          def sections(memory, main:, art:, music_level: nil, songs: false, plays_on: false, rows_bent: false, music: nil, frame_begins: nil, runs: [],
                        drawn_palettes: nil, big_maps: nil, together: false, bar_rows: nil, bar_maps: false, clips: nil,
                        count_at: nil, banked_colors: false, fills: false, queues: false, half_queues: false,
                        queue_sets: false, half_queue_sets: false,
@@ -214,7 +215,7 @@ module VBlank
             Boot.emit_clear(asm)
             Int32.emit(asm, memory, byte_divides: byte_divides)
             Calls.emit(asm, memory, clamps_outside: clamps_outside, clamps_to_floor: clamps_to_floor, far_words: far_words)
-            Frame.emit(asm, memory, together: together, count_at: count_at, songs: songs, rows_bent: rows_bent)
+            Frame.emit(asm, memory, together: together, count_at: count_at, songs: songs, rows_bent: rows_bent, plays_on: plays_on)
             Lists.emit(asm, memory, fills: fills, queues: queues, half_queues: half_queues,
                                     save_moves: save_list_moves, packs: list_packs, queue_sets: queue_sets,
                                     half_queue_sets: half_queue_sets, far_copies: far_copies, loads: loads,

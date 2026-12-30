@@ -452,6 +452,7 @@ module VBlank
           clips = lowering.clips if lowering.clips.any?
           runtime = Runtime.sections(memory, main: Lowering::MAIN, art: lowering.art, frame_begins: lowering.frame_begins,
                                              music_level: lowering.music_level, songs: lowering.music.any?,
+                                             plays_on: IR::Tunes.plays_past_end?(program),
                                              rows_bent: !cache.plan.row_bends.empty?,
                                              music: lowering.music, runs: runs, drawn_palettes: lowering.drawn_palettes,
                                              big_maps: lowering.big_map_places, together: lowering.groups_up_together?,

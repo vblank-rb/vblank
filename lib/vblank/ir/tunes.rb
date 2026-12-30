@@ -77,6 +77,13 @@ module VBlank
       # how a reader of a running game turns the number a player keeps back into the song's name.
       def declared_songs(program) = program.walk.select { |node| node.kind == :song }.uniq(&:name)
 
+      # Whether +program+ can be over with its sound still to be heard: it has songs or sound
+      # effects (each effect is declared as a song) and no game loop to keep it going. A console
+      # whose player is worked by the wait at the end of a pass must go on working it then. A
+      # program with a game loop is over only if it says `halt`, and is not counted here: those
+      # consoles build it as a game that never ends, and its sound stops at the `halt`.
+      def plays_past_end?(program) = declared_songs(program).any? && program.walk.none? { |node| node.kind == :loop }
+
       # The name of the song a player keeps as +number+, its place in #declared_songs counted from
       # 1, or nil for nought (no song).
       def song_numbered(program, number) = number.zero? ? nil : declared_songs(program).fetch(number - 1).name
