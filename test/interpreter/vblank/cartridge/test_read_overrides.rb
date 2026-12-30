@@ -40,8 +40,10 @@ class TestReadOverrides < Minitest::Test
     "ir/remembered.rb" => %w[:vblank_remembered],
     "live/build_inputs.rb" => %w[QUIET],
     "live/sdl.rb" => %w[:vblank_sdl_bindings],
+    "messages/build_stats.rb" => %w[CURRENT],
     "messages/phase_log.rb" => %w[OPEN],
     "original/files_read.rb" => %w[READ_HERE UNRECORDED],
+    "original/plain_unpacking.rb" => %w[OFF ANY_BUILDER STOPPED_FOR switch], # either way gives the same bytes
     "original/routine_build.rb" => %w[PACKS KEPT MADE PLAYED],
     "playthroughs/playthrough.rb" => %w[:vblank_registered_playthroughs],
     "ruby_compiler.rb" => %w[KEPT :vblank_building :vblank_compiled_builds],
@@ -54,6 +56,7 @@ class TestReadOverrides < Minitest::Test
                                            :vblank_ruby_compiler_symbol_calls :vblank_ruby_compiler_method_calls],
     "ruby_compiler/initialize_watch.rb" => %w[WATCH Source::BUILD_MEMO],
     "ruby_compiler/kept_traces.rb" => %w[TRACES],
+    "ruby_compiler/machine_reads.rb" => %w[WATCHING :vblank_machine_reads_logged],
     "ruby_compiler/outside_changes.rb" => ['#{key.inspect}'], # the name of a variable of the game's own, in words
     "ruby_compiler/reading_verbs.rb" => %w[:ruby_compiler_reading_files],
     "ruby_compiler/seed_watch.rb" => %w[IN_SETUP],
