@@ -229,6 +229,37 @@ class TestFrameSync < Minitest::Test
     assert_operator game_player.run(program, frames: LONG_RUN)[:seen], :>=, 5
   end
 
+  Noted = Struct.new(:at)
+
+  # A name the game never changes is left reading the count, which moves on with no line that
+  # writes it: a local, a field, an item, and a number worked out from the count alone. A title that
+  # times itself from such a name would otherwise stand on its first frame.
+  def test_a_frame_count_held_above_the_loop_and_never_changed_reads_the_count
+    program, = build do
+      screen :bitmap
+      at = frames_since_power_on
+      later = frames_since_power_on + 100
+      noted = Noted.new(frames_since_power_on)
+      listed = [frames_since_power_on]
+      local = 0
+      worked = 0
+      field = 0
+      item = 0
+      game_loop do
+        local = at
+        worked = later
+        field = noted.at
+        item = listed[0]
+      end
+    end
+    run = game_player.run(program, frames: LONG_RUN)
+
+    assert_operator run[:local], :>=, 5
+    assert_operator run[:worked], :>=, 105
+    assert_operator run[:field], :>=, 5
+    assert_operator run[:item], :>=, 5
+  end
+
   def test_a_timer_s_ticks_noted_above_the_loop_are_the_ticks_of_its_line
     program, = build do
       screen :bitmap

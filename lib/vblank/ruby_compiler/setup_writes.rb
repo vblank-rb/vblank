@@ -219,8 +219,9 @@ module VBlank
         handed = [variable&.handle&.name, held.name].any? { |name| @ruby_compiler_handed&.key?(name) }
         return if SetupWrites.draw?(held) && !handed && !before
         # A count or a clock moves on by itself. A name the game never changes is left reading it.
-        # A worked-out number is worked out once. A variable's handle is that variable.
-        worked_out = !held.handle? && !variables_read(held.node).empty?
+        # A number worked out from a variable is worked out once. A variable's handle is that
+        # variable.
+        worked_out = !held.handle? && reads_variable_of_game?(held.node)
         return unless before || worked_out || reads_number_that_changes?(held.node) || (@ruby_compiler_places.written_last_build?(key) && reads_counter?(held.node))
 
         symbol = symbol_copied_from(held)
@@ -391,8 +392,8 @@ module VBlank
       # here? A variable's own handle is that variable, which the setting up's copies cover.
       private def worked_from_variables?(value)
         case value
-        when DSL::Value then !value.handle? && !held_copy_read?(value.node) && !variables_read(value.node).empty?
-        when DSL::Condition then !held_copy_read?(value.node) && !variables_read(value.node).empty?
+        when DSL::Value then !value.handle? && !held_copy_read?(value.node) && reads_variable_of_game?(value.node)
+        when DSL::Condition then !held_copy_read?(value.node) && reads_variable_of_game?(value.node)
         else false
         end
       end
@@ -427,6 +428,11 @@ module VBlank
 
       # The variables +node+ reads.
       private def variables_read(node) = node.walk.filter_map { |each| each.name if each.kind == :var_ref }
+
+      # Does +node+ read a variable a line of the game can write? The count of frames is read as a
+      # variable but moves on by itself, as a clock and a timer do, so a field or a name that holds
+      # it takes no copy (#reads_counter?).
+      private def reads_variable_of_game?(node) = variables_read(node).any? { |name| name != IR::Frames::COUNT }
 
       private def note_fixed_holder(value)
         (@ruby_compiler_fixed_holders ||= {}.compare_by_identity)[value] = true
