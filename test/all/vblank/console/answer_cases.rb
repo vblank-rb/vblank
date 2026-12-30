@@ -281,6 +281,11 @@ module AnswerCases
     flunk "#{what} is answered works, and this run compares no sound. Hold it on the console's run." unless VBlank::Testing.checked?
 
     game_player.run(game.program.call, frames: frames)
+  rescue Minitest::Skip => e
+    # A computer build can lack what the console's own build has. The console's own cannot.
+    raise if VBlank::Testing.computer_run?
+
+    flunk "#{what} is answered works, and the #{game_console} build does not make it. Change the answer to refused: #{e.message}"
   rescue *BUILD_STOPS => e
     flunk "#{what} is answered works, and the #{game_console} build stops. Change the answer to refused. It said: #{e.message}"
   rescue Minitest::Assertion => e

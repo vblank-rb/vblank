@@ -604,10 +604,9 @@ module VBlank
               raise LoweringError, "the native backend has no writer for #{unknown.map(&:inspect).join(', ')}"
             end
 
-            raise LoweringError,
-                  "this program uses #{missing.map(&:inspect).join(', ')}, which #{build_name} " \
-                  "cannot make yet (#{NOT_LOWERED_YET.select { |_, kinds| kinds.intersect?(missing) }.keys.join(', ')}). " \
-                  "The cartridge build can."
+            parts = NOT_LOWERED_YET.select { |_, kinds| kinds.intersect?(missing) }.keys.join(", ")
+            raise NotMadeYet.new("this program uses #{missing.map(&:inspect).join(', ')}, which #{build_name} " \
+                                 "cannot make yet (#{parts}). The cartridge build can.", part: parts)
           end
 
           # --- statements ---
