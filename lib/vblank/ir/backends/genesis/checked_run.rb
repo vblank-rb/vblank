@@ -483,7 +483,23 @@ module VBlank
               wrong += sliding_difference(logged_entries.take(logged), voicing, psg, fm, slide_wakes.fetch(i), struck_in)
               return "the wait at the end of pass #{i + 1}: the sound chips: #{wrong.join(', ')}" unless wrong.empty?
             end
-            nil
+            end_chip_difference(voicing)
+          end
+
+          # A sentence for the registers of the game's own sounds of a program that plays on
+          # (#end_chip_read) that do not hold what its whole log says once the end is shown.
+          def end_chip_difference(voicing)
+            read = end_chip_read or return nil
+            log = audio_as_logged
+            own = [log.find { |entry| entry.first == :enabled }, *read.own].compact
+            held = ChipWrites.after(log, voicing)
+            psg, fm = read.chips
+            wrong = ChipWrites.after(own, voicing).keys.filter_map do |(chip, register)|
+              got = chip == :psg ? psg.fetch(register) : fm.getbyte(register)
+              value = held.fetch([chip, register], got)
+              format("%<chip>s register $%<register>02X holds $%<got>02X, the log says $%<value>02X", chip: chip, register: register, got: got, value: value) if got != value
+            end
+            "the end of the run: the sound chips: #{wrong.join(', ')}" unless wrong.empty?
           end
         end
       end

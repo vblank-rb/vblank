@@ -240,7 +240,9 @@ module VBlank
             # +samples+ for a game that plays recordings, +falls+ for one with a note that falls:
             # the blank's steps (Sound's rt_sound_fades and rt_sound_falls, Recordings's
             # rt_recordings_frame).
-            def emit(asm, memory, plan, effects:, level_from:, samples:, falls:, songs: true)
+            # +plays_on+ for a game whose songs and sound effects play on once it is over
+            # (Frame#emit_playing_on).
+            def emit(asm, memory, plan, effects:, level_from:, samples:, falls:, songs: true, plays_on: false)
               clock_driver = !samples && ClockDriver.wanted?
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
               level = memory.reserved?(LEVEL)
@@ -254,7 +256,7 @@ module VBlank
               emit_calls(asm, at, plan, level_from, clock_driver: clock_driver, songs: songs, effects: effects.positive?) if calls?(memory)
               emit_line(asm, at, plan)
               emit_set_line(asm, at, plan)
-              emit_begin(asm, at, plan, clock_driver: clock_driver)
+              emit_begin(asm, at, plan, clock_driver: clock_driver, plays_on: plays_on)
               emit_stopping(asm, at, clock_driver: clock_driver)
               emit_song_step(asm, at, plan)
               emit_wake(asm, at, memory, plan, effects: effects, level: level, falls: falls && !fall_count(plan).nil?)
@@ -691,11 +693,17 @@ module VBlank
             # rt_wakes_begin, where the first pass is shown, after the blank that ends it: the clock
             # starts a frame behind the first wake's place (the first pass spans blank 0 to blank
             # 1), the first blank's work is done (#emit_boundary) and the line interrupt is switched
-            # on.
-            def emit_begin(asm, at, plan, clock_driver: !samples)
+            # on. A game that stopped before its first pass is shown has no wakes, unless it is one
+            # that is over and plays on (+plays_on+), whose clock starts here all the same.
+            def emit_begin(asm, at, plan, clock_driver: !samples, plays_on: false)
               asm.label("rt_wakes_begin")
-              asm.tst(:w, at.call(Frame::STATE)) # a game that stopped before its first pass is shown has no wakes
-              asm.branch(:ne, "rt_wakes_begin_stopped")
+              if plays_on
+                asm.cmp(:w, asm.imm(Frame::WENT_WRONG), at.call(Frame::STATE))
+                asm.branch(:eq, "rt_wakes_begin_stopped")
+              else
+                asm.tst(:w, at.call(Frame::STATE))
+                asm.branch(:ne, "rt_wakes_begin_stopped")
+              end
               asm.movem_push(:l, *WAKE_REGISTERS)
               asm.move_from_sr(asm.pre(M68000::SP))
               asm.ori_to_sr(Frame::INTERRUPTS_OFF_BITS)

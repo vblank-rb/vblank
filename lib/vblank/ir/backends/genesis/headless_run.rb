@@ -15,6 +15,7 @@ module VBlank
         # Nintendo's emulator, and the base run reads it there.
         class HeadlessRun < CartridgeHeadlessRun
           include UnendedPassSounds
+          include RunEndPlaces
 
           # The buttons a Genesis pad has, as the emulator names them: the same names as a game's.
           PAD_BUTTONS = Console::GENESIS.buttons
@@ -42,6 +43,11 @@ module VBlank
           # oldest first. A checked run holds them to the interpreter's sound log as far as those
           # entries (ChipWrites.after). Empty for a game that makes no sound.
           attr_reader :chip_reads
+
+          # The game's own sounds a program that plays on made after its halt, and what the chips
+          # held once its end was shown; nil where it made none (#sounds_of_playing_on).
+          EndChipRead = Data.define(:own, :chips)
+          attr_reader :end_chip_read
 
           # For each of #chip_reads, how many ticks of a song the Z80 had walked by then, for a
           # game whose songs the Z80 plays; nil in a read of any other game. A falling voice's
@@ -187,15 +193,7 @@ module VBlank
           # Whose the recording sounding was as the run ended (Reference#sound_owners): :game for
           # the game's own,
           # [:song, part] for a song's recorded part, [effect, part] for a sound effect's.
-          def sound_owners
-            return [] unless playing_recordings? && !half(place_of_recording + Runtime::Recordings::HELD).zero?
-
-            owner = half(place_of_recording + Runtime::Recordings::OWNER)
-            if owner.zero? then [:game]
-            elsif owner < Runtime::Recordings::EFFECT_OWNER then [[:song, owner - 1]]
-            else [[@places.sound_voicing.effects.fetch((owner >> 8) - 1), (owner & 0xFF) - 1]]
-            end
-          end
+          def sound_owners = @owners || []
 
           # The plays and notes that found the place busy, and whether a song's held it at one of
           # those moments (Reference#sound_drops), as the cartridge counted them.
@@ -1050,11 +1048,30 @@ module VBlank
             return [] unless playing_recordings?
 
             number = if frame == :end
-                       half(place_of_recording + Runtime::Recordings::HELD)
+                       run_end_place.recording
                      else
                        half(runtime_place(Runtime::Recordings::KEPT_BY_PASS) + ((frame % Runtime::Frame::STEPS_KEPT) * 2))
                      end
             number.zero? ? [] : [@places.recording_names.fetch(number - 1)]
+          end
+
+          # The recording the place holds as the run ends (RunEndPlaces).
+          def run_end_place = merge_run_end_places([place_now], @place_at_halt && [@place_at_halt]).first
+
+          def place_now
+            PlaceState.new(recording: half(place_of_recording + Runtime::Recordings::HELD),
+                           owner: half(place_of_recording + Runtime::Recordings::OWNER))
+          end
+
+          # Whose the recording +place+ holds is, in the interpreter's words (#sound_owners).
+          def owners_of(place)
+            return [] if place.recording.zero?
+
+            owner = place.owner
+            if owner.zero? then [:game]
+            elsif owner < Runtime::Recordings::EFFECT_OWNER then [[:song, owner - 1]]
+            else [[@places.sound_voicing.effects.fetch((owner >> 8) - 1), (owner & 0xFF) - 1]]
+            end
           end
 
           # The buttons are the ones held from power-on for the first emulated frame, which is where
@@ -1084,6 +1101,10 @@ module VBlank
             @direct_entries = Set.new
             @unheard_entries_dropped = 0
             @sounds = 0
+            @place_at_halt = nil
+            @owners = nil
+            @played_on = false
+            @end_chip_read = nil
             @chiming = []
             @chiming_by_pass = {}
             @audio = []
@@ -1120,7 +1141,8 @@ module VBlank
             @screen = picture
             @sounds = sounds_at_moment(frame, sounds)
             read_sound_entries(@sounds) if sound?
-            add_queued_own_sounds if frame == :end
+            add_queued_own_sounds if frame == :end && !@played_on
+            @owners = owners_of(run_end_place) if frame == :end && playing_recordings?
             @sounding = recordings_at(frame)
             @chiming = @chiming_by_pass[frame] = chiming_at(frame)
             @drops = [half(runtime_place(Runtime::Recordings::DROPS)), half(runtime_place(Runtime::Recordings::DROPS_MUSIC))] if playing_recordings?
@@ -1190,13 +1212,14 @@ module VBlank
           end
 
           # The same of the pass the game halted in: what was logged since the last pass's count,
-          # by the wakes before the game stopped (Runtime::Wakes::STOP_FROM) or by the blank
-          # interrupt's frames of the sound. How many there were.
-          def drop_entries_of_halting_pass(sounds)
+          # by the wakes before the game stopped (as far as entry +wakes_until+, or
+          # Runtime::Wakes::STOP_FROM for nil) or by the blank interrupt's frames of the sound. How
+          # many there were.
+          def drop_entries_of_halting_pass(sounds, wakes_until: nil)
             return 0 unless sound? && sounds_counted?(passes)
 
             from = logged_by_pass(passes)
-            left_out = on_timer? ? wake_entry_numbers(from, half(runtime_place(Runtime::Wakes::STOP_FROM))) : blank_tick_entry_numbers(from, sounds)
+            left_out = on_timer? ? wake_entry_numbers(from, wakes_until || half(runtime_place(Runtime::Wakes::STOP_FROM))) : blank_tick_entry_numbers(from, sounds)
             drop_entries_of_unended_pass(left_out, passes)
           end
 
@@ -1234,7 +1257,14 @@ module VBlank
 
           # The game halted: its last picture is shown by the blank that marks it, and the moment is
           # the end of the run.
+          #
+          # A game whose songs play on once it is over (IR::Tunes.plays_past_end?) goes on logging
+          # sound, and the interpreter's run is over where the game is. So the state as it is found
+          # halted is the end of the run (#read_at_halt), and its sounds are counted once the end is
+          # shown, from what the program logged (#sounds_of_playing_on).
           def finish_after_halt
+            plays_on = IR::Tunes.plays_past_end?(@rom.built.source_program)
+            read = read_at_halt if plays_on
             (1..passes).last(Runtime::Frame::STEPS_KEPT).each { |pass| note_frames_took(pass) unless @frames_took.key?(pass) }
             frames = 0
             until shown_pass == Runtime::Frame::END_SHOWN || frames > LONGEST_PASS_FRAMES
@@ -1242,9 +1272,54 @@ module VBlank
               frames += 1
             end
             @sprites = read_sprites
-            sounds = read_sounds
-            sounds -= drop_entries_of_halting_pass(sounds)
+            sounds = plays_on ? sounds_of_playing_on(read) : sounds_of_halting_pass
             record_moment(:end, read_variables, read_lists, picture_now(read_camera), sounds)
+          end
+
+          # What is read as a game that plays on is found halted, before it goes on: its recording,
+          # and how many entries its sound log holds.
+          def read_at_halt
+            @place_at_halt = place_now if playing_recordings?
+            @played_on = true
+            read_sounds
+          end
+
+          # How many entries the sound log held as the game halted.
+          def sounds_of_halting_pass
+            sounds = read_sounds
+            sounds - drop_entries_of_halting_pass(sounds)
+          end
+
+          # How many entries of the log belong to the run of a game that plays on, once its end is
+          # shown: those made before it reached its halt (+read+, the count as it was found halted,
+          # where no clock says), and the game's own sounds of its last pass, which are queued
+          # then and made as the program goes on. An entry is the program's own where it was made
+          # outside every wake and frame of the sound, so a queued sound the program never made is
+          # missing from the count, and the interpreter has it. What the chips hold of those is
+          # kept too, for a checked run to hold to the log (#end_chip_read).
+          def sounds_of_playing_on(read)
+            return read if z80_plays? || !sound?
+
+            play_frame if playing_recordings? # the Z80 makes the writes queued for it
+            total = half(runtime_place(Runtime::Sound::LOGGED))
+            read_sound_entries(total)
+            clock = @sound_clock || @frame_clock
+            halted = clock ? clock.arrivals.take_while { |arrival| arrival.kind != :halt }.count { |arrival| arrival.kind == :entry } : read
+            own = clock ? own_entry_numbers_after_halt(halted, total, clock.arrivals) : []
+            @end_chip_read = EndChipRead.new(own: own.map { |number| @logged_entries[number] }, chips: chips_now) unless own.empty?
+            drop_unheard_entries((halted...total).to_a - own)
+            drop_entries_of_halting_pass(halted, wakes_until: halted)
+            @logged_entries.size
+          end
+
+          # The entries from +halted+ up to +total+ that the program made itself, not a wake of the
+          # sound driver's timer, and with no driver those made before the sound next moved on.
+          def own_entry_numbers_after_halt(halted, total, arrivals)
+            return (halted...total).to_a - entry_numbers_made_between(arrivals, begins: %i[wake], ends: %i[wake_returns]) if on_timer?
+
+            unstepped = arrivals.drop_while { |arrival| arrival.kind != :halt }
+                                .take_while { |arrival| !%i[wake sound_step blank_tick_begins].include?(arrival.kind) }
+            (halted...[halted + unstepped.count { |arrival| arrival.kind == :entry }, total].min).to_a
           end
 
           def play_frame

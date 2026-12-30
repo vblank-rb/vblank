@@ -106,12 +106,14 @@ module VBlank
           # its plays of recordings and the recordings themselves (Lowering::Sound#recordings_sections), for a
           # game that plays them, which then carries their count and the sound processor's program
           # (Recordings), and +recorded_parts+ when a song or effect has a part that plays one.
+          # +plays_on+ for a game whose songs and sound effects play on once it is over
+          # (IR::Tunes.plays_past_end?).
           def sections(memory, main:, registers:, frame_begins: nil, picture: :none, columns: 32, collision: false, fractions: false, camera: false,
                          colors: false, sound: false, music: nil, music_level_at: nil, effects: 0, plays: nil, recorded_parts: false,
                          backdrop: false, scene_backdrops: false, sprites_over_picture: false, scene_tiles: false, scene_colors: false, runs: false,
                          poses: false, blocks: false, bends: false, narrow_maps: false, count_at: nil, effect_clock_step: nil, effect_tempo_step: nil, effect_count_at_song_start: nil, tune_tempo_steps: nil, saves: false, list_moves: false, six_buttons: false, packs_lists: false, narrow_song_notes: false,
                          wakes: nil, level_from: nil, own_sounds: false, z80_recordings: false, channel_fades: false, chip: nil, chip_voices: 0, lent_channel: nil,
-                         only_channel_fades: false, tick_handlers: false, bound_drawn: false, big_maps: nil)
+                         only_channel_fades: false, tick_handlers: false, bound_drawn: false, big_maps: nil, plays_on: false)
             entry = M68000.new("runtime entry")
             Boot.emit_vectors(entry)
             asm = M68000.new("runtime")
@@ -120,7 +122,7 @@ module VBlank
                            team_player: Frame.team_player?(memory))
             Int32.emit(asm, fractions: fractions)
             Frame.emit(asm, memory, sound: sound, samples: !plays.nil?, count_at: count_at, six_buttons: six_buttons,
-                                    tick_handlers: tick_handlers)
+                                    tick_handlers: tick_handlers, plays_on: plays_on)
             Lists.emit(asm, memory, pack: packs_lists)
             Picture.emit(asm, memory, picture: picture, columns: columns, camera: camera, colors: colors, backdrop: backdrop,
                                       scene_backdrops: scene_backdrops,
@@ -142,7 +144,7 @@ module VBlank
                                     count_at_song_start: effect_count_at_song_start, tune_tempo_steps: tune_tempo_steps,
                                     narrow_notes: narrow_song_notes, wakes: wakes, lent_channel: lent_channel) if music
             Wakes.emit(asm, memory, wakes, effects: effects, level_from: level_from, samples: !plays.nil?,
-                                           falls: memory.reserved?(Sound::FALL_STEPS), songs: !music.nil?) if wakes && music
+                                           falls: memory.reserved?(Sound::FALL_STEPS), songs: !music.nil?, plays_on: plays_on) if wakes && music
             Wakes.emit_held(asm, memory, songs: !music.nil?, effects: effects) if sound && Sound.blank_ticks?(memory)
             Recordings.emit(asm, memory) if plays
             ChipSounds.emit(asm, memory, chip_voices, direct: !plays) if chip

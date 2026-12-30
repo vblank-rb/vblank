@@ -279,16 +279,19 @@ module VBlank
             # +count_at+ is where a game that reads how many frames it has shown since power-on keeps that
             # count, and nil for any other. +six_buttons+ for a game that reads X or Y (#emit_pad_now).
             # +tick_handlers+ for a game with a timer that runs code of the game's own on its ticks.
-            def emit(asm, memory, sound: false, samples: false, count_at: nil, six_buttons: false, tick_handlers: false)
+            # +plays_on+ for a game whose songs and sound effects play on once it is over
+            # (#emit_playing_on).
+            def emit(asm, memory, sound: false, samples: false, count_at: nil, six_buttons: false, tick_handlers: false,
+                     plays_on: false)
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
               emit_interrupt(asm, at, samples, counting: !count_at.nil?, wakes: Wakes.queued?(memory), ticks: Sound.blank_ticks?(memory),
                                          clock_driver: ClockDriver.wanted? && !samples && Wakes.queued?(memory))
               emit_wait(asm, at, sound, memory.reserved?(LAST_PASS), held: Sound.blank_ticks?(memory),
                                                                      tick_handlers: tick_handlers, samples: samples,
-                                                                     timers: memory.reserved?(TIMERS_MOVED))
+                                                                     timers: memory.reserved?(TIMERS_MOVED), plays_on: plays_on)
               emit_show_pass(asm, at, count_at && asm.disp(5, Memory.displacement(count_at)), wakes: Wakes.queued?(memory), samples: samples)
               emit_buttons(asm, memory, at, six_buttons, samples: samples)
-              emit_stopping(asm, at, memory, samples: samples)
+              emit_stopping(asm, at, memory, samples: samples, plays_on: plays_on)
             end
 
             # The routine the interrupt reads the controllers with: the asking of a game whose blank
@@ -390,13 +393,15 @@ module VBlank
             # Where requests wait in the queue (+held+), a timer's handler asks after the queue was
             # applied, since it runs as part of what moves on here. With +tick_handlers+ the queue
             # is applied again, so a sound made on a tick is heard at the tick, not a pass later.
-            def emit_wait(asm, at, sound, numbered, held: false, tick_handlers: false, samples: false, timers: false)
+            def emit_wait(asm, at, sound, numbered, held: false, tick_handlers: false, samples: false, timers: false,
+                          plays_on: false)
               asm.label("rt_wait_vblank")
               emit_apply_held_requests(asm, at, "rt_wait_vblank_nothing_held") if held
               asm.addq(:l, 1, at.call(PASSES))
               asm.jsr(asm.abs_l("rt_frame_begins_unless_last"))
               emit_apply_held_requests(asm, at, "rt_wait_vblank_no_tick_asks") if held && tick_handlers
               asm.move(:w, at.call(PASSES, 2), at.call(TIMERS_MOVED)) if timers
+              asm.label("rt_wait_vblank_after_end") if plays_on # where a game that is over comes in (#emit_playing_on)
               asm.jsr(asm.abs_l("rt_tint_prepare"))
               asm.jsr(asm.abs_l("rt_picture_prepare"))
               asm.move(:w, asm.imm(1), at.call(WAITING))
@@ -924,12 +929,17 @@ module VBlank
             # copied to the console in the next blank (or with the screen switched on, for a game
             # that never got as far as a frame), SHOWN marks that the end is on the screen, and the
             # processor sleeps from then on. Going wrong is the same, with what went wrong written
-            # down first (rt_fault, D0 = what went wrong, the list and the numbers already in FAULT).
-            def emit_stopping(asm, at, memory, samples: false)
+            # down first (rt_fault, D0 = what went wrong, the list and the numbers already in
+            # FAULT). With +plays_on+ a game that is over goes on to #emit_playing_on instead.
+            def emit_stopping(asm, at, memory, samples: false, plays_on: false)
               asm.label("rt_halt")
               asm.moveq(HALTED, asm.d(0))
               asm.label("rt_stop_with_state")
               asm.move(:w, asm.d(0), at.call(STATE))
+              if plays_on
+                asm.cmp(:w, asm.imm(HALTED), asm.d(0))
+                asm.branch(:eq, "rt_playing_on")
+              end
               asm.jsr(asm.abs_l("rt_wakes_stopping")) if Wakes.queued?(memory)
               # A game that stops ends its pass, so what it asked of its sound is made now, as its
               # wait would make it.
@@ -944,6 +954,7 @@ module VBlank
               asm.label("rt_stopped")
               asm.stop(INTERRUPTS_ON)
               asm.bra("rt_stopped")
+              emit_playing_on(asm, at, held: Sound.blank_ticks?(memory)) if plays_on
 
               asm.label("rt_fault")
               asm.move(:w, asm.d(0), at.call(FAULT))
@@ -955,6 +966,25 @@ module VBlank
               asm.label("rt_exception")
               asm.moveq(CPU_EXCEPTION, asm.d(0))
               asm.bra("rt_fault")
+            end
+
+            # The end of a program with songs or sound effects and no game loop
+            # (IR::Tunes.plays_past_end?). The sound chips hold a note until they are told of the
+            # next, and the wait that ends a pass is what tells them, and what starts the clock of a
+            # sound driver that keeps its own. So a program that is over makes that wait for ever:
+            # the first shows its last picture and starts what it asked for, on the frame a game
+            # loop's first wait would, and the rest play it on.
+            #
+            # It comes in past the count of passes and the game's timers. No pass ends here, and the
+            # program's own code has stopped. What it asked for last is taken from the queue first
+            # (+held+), as the start of a wait does (#emit_apply_held_requests).
+            def emit_playing_on(asm, at, held:)
+              asm.label("rt_playing_on")
+              emit_apply_held_requests(asm, at, "rt_playing_on_nothing_held") if held
+              asm.label("rt_playing_on_wait")
+              asm.jsr(asm.abs_l("rt_wait_vblank_after_end"))
+              asm.move(:l, asm.imm(END_SHOWN), at.call(SHOWN))
+              asm.bra("rt_playing_on_wait")
             end
           end
         end
