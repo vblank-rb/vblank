@@ -29,7 +29,7 @@ class TestRubySpeedTool < Minitest::Test
     assert_equal ["game", "no JIT", "YJIT", "ZJIT"], header
     assert_equal "pong", row[0]
     assert_match(/\A[\d.]+\z/, row[1], "with no JIT")
-    assert_match(/\A[\d.]+\z/, row[2], "with YJIT")
+    assert_match(defined?(RubyVM::YJIT) ? /\A[\d.]+\z/ : /\Anot YJIT\z/, row[2], "with YJIT, where this Ruby has it")
     assert_match(/\A([\d.]+|no ZJIT)\z/, row[3], "with ZJIT, where this Ruby has it")
   end
 
