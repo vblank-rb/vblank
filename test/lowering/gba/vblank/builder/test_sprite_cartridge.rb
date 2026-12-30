@@ -78,7 +78,7 @@ class TestSpriteCartridge < Minitest::Test
     end
     up = { green: WHOLE - 20, red: WHOLE, white: WHOLE - 18 }
     gone = { green: 0, red: WHOLE, white: WHOLE - 15 }
-    assert_equal [up, gone], (CHANGE..CHANGE + 4).map(&shown).drop_while { |counts| counts != up }.uniq, "round the change"
+    assert_equal [up, up, gone, gone, gone], (CHANGE..(CHANGE + 4)).map(&shown), "round the change"
     assert_equal({ green: 0, red: WHOLE, white: WHOLE }, shown.call(PARTED + 7), "parted")
   end
 end

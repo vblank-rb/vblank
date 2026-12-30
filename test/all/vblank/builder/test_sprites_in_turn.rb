@@ -14,9 +14,9 @@ module SceneSpriteInTurnGames
   PARTED = 13
 
   # A green sprite of scene :one's own behind a red one every scene shows. The scene changes on
-  # pass CHANGE, said in the game loop or in the scene itself (+change_in+), and back on +back_on+.
-  # The red one leaves on pass 9. +others+ adds a white one: { white: :all } for one every scene
-  # shows, { white: :two } for scene :two's own. +stack+ is the layers, back to front.
+  # pass CHANGE, written in the game loop or in the scene itself (+change_in+), and back on
+  # +back_on+. The red one leaves on pass 9. +others+ adds a white one: { white: :all } for one
+  # every scene shows, { white: :two } for scene :two's own. +stack+ is the layers, back to front.
   private def handover_program(change_in, stack: %i[green red], others: {}, back_on: nil)
     VBlank.game("HANDOVER", consoles: [game_console]) do
       screen :bitmap
@@ -139,12 +139,12 @@ module ScreenKindInTurnGames
   end
 
   # The pixels of each colour after each of +passes+, against what +wanted+ gives for the pass.
-  private def assert_pixels_by_pass(program, passes, colors, told)
+  private def assert_pixels_by_pass(program, passes, colors, label)
     shown = passes.map do |pass|
       screen = game_player.run(program, frames: pass).screen
       [pass, *colors.map { |color| count(screen, color) }]
     end
-    assert_equal passes.map { |pass| [pass, *yield(pass)] }, shown, "pass, #{colors.join(', ')}: #{told}"
+    assert_equal passes.map { |pass| [pass, *yield(pass)] }, shown, "pass, #{colors.join(', ')}: #{label}"
   end
 
   private def count(screen, color)
@@ -222,12 +222,12 @@ class TestSpritesInTurn < Minitest::Test
     end
   end
 
-  private def assert_shown(screen, wanted, told)
-    wanted.each { |color, pixels| assert_equal pixels, count(screen, color), "pixels of #{color}, #{told}" }
+  private def assert_shown(screen, wanted, label)
+    wanted.each { |color, pixels| assert_equal pixels, count(screen, color), "pixels of #{color}, #{label}" }
   end
 
-  private def assert_color(color, screen, at, told)
-    assert_equal Color.resolve(color), screen.pixel(*at), told
+  private def assert_color(color, screen, at, label)
+    assert_equal Color.resolve(color), screen.pixel(*at), label
   end
 
   # A sprite painted into the picture is not on a screen of tiles.
@@ -365,7 +365,7 @@ class TestSpritesInTurn < Minitest::Test
     end
   end
 
-  # The hide and the show are each on the picture of the pass that says them.
+  # The hide and the show are each on the picture of the pass they are written for.
   def test_the_front_sprite_stays_whole_as_the_back_one_goes_and_comes
     hide_and_show = proc do |blobs, pass|
       blobs[:green].hide if pass == 3
@@ -374,10 +374,10 @@ class TestSpritesInTurn < Minitest::Test
     played_each_way(%i[green red], hide_and_show) do |way, after|
       { 2 => true, 3 => false, 4 => false, 5 => true, 6 => true }.each do |pass, shown|
         screen = after.call(pass)
-        told = "#{way}, pass #{pass}"
-        assert_shown screen, { red: WHOLE }, told
-        assert_color :red, screen, OVERLAP, "the front one is on top, #{told}"
-        assert_color(shown ? :green : :black, screen, GREEN_ALONE, "the back one #{shown ? "shows" : "is hidden"}, #{told}")
+        label = "#{way}, pass #{pass}"
+        assert_shown screen, { red: WHOLE }, label
+        assert_color :red, screen, OVERLAP, "the front one is on top, #{label}"
+        assert_color(shown ? :green : :black, screen, GREEN_ALONE, "the back one #{shown ? "shows" : "is hidden"}, #{label}")
       end
     end
   end
@@ -526,7 +526,7 @@ class TestSpritesInTurn < Minitest::Test
     end
   end
 
-  # A change said in the loop is on the picture of that pass, and one said in the scene, which has
+  # A change written in the loop is on the picture of that pass, and one in the scene, which has
   # run by then, on the next.
   private def assert_leaves_on_its_pass(change_in, program)
     gone_on = change_in == :loop ? CHANGE : CHANGE + 1

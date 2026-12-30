@@ -4,8 +4,8 @@ module VBlank
   class Builder
     # Sprites hidden and shown among others that overlap them, on a painted screen.
     #--
-    # A concern of Builder. `hide` and `show` change the picture on the line that says them, not at
-    # the next frame boundary, so each is a rub-out or a paint of one sprite while the rest stand.
+    # A concern of Builder. `hide` and `show` change the picture on their own line, not at the next
+    # frame boundary, so each is a rub-out or a paint of one sprite while the rest stand.
     # So is a scene's sprite going as another scene takes over (Sprites#sprites_taken_down_by).
     # A sprite remembers the pixels of those behind it, so one behind others cannot be rubbed out
     # or painted by itself: its patch would go over the sprites in front, and theirs would still
@@ -18,7 +18,9 @@ module VBlank
     #
     # Which touch it is asked as the game runs, for two reasons. Taking a sprite off costs a
     # restore, a save and a blit. And whatever the game painted over a sprite on this pass goes
-    # with it, which a sprite somewhere else on the screen must not lose.
+    # with it. The test is one box, round the sprite that changes, which grows to hold each
+    # sprite taken off. So a sprite clear of that box keeps what was painted over it, and one
+    # touching it loses it until the game paints it again, even where it touches none of them.
     #
     # The work is two routines, a pair for each screen mode the game hides and shows in, shared
     # by every line that hides or shows a sprite and every scene that takes one off, since the
@@ -28,10 +30,10 @@ module VBlank
     # in front of it.
     #++
     module SpritesInTurn
-      # A sprite the two routines take off and put back: +place+ is its place in the order the
-      # sprites are painted in, and +always+ whether it is in front of every sprite they are called
-      # for.
-      SpriteInFront = Data.define(:sprite, :place, :width, :height, :always)  # :nodoc:
+      # A sprite the two routines take off and put back: +paint_rank+ is where it comes in the
+      # order the sprites are painted in, and +always+ whether it is in front of every sprite they
+      # are called for.
+      SpriteInFront = Data.define(:sprite, :paint_rank, :width, :height, :always)  # :nodoc:
 
       # One `hide` or `show` in the program, or one rub-out as a scene takes over: its +sprite+, the
       # +region+ statement that puts back or saves what is under it, beside which the rest of its
@@ -57,9 +59,9 @@ module VBlank
         in_front.each { |sprite| keep_drawn_pose(sprite) }
         ranked = !in_front_by_mode.values.flatten.all?(&:always)
         changes.each do |change|
-          place = order.index(change.sprite) if ranked
+          paint_rank = order.index(change.sprite) if ranked
           mode = mode_for.call(change.region)
-          write_change_in_turn(change, sizes.fetch(change.sprite.buffer), place, mode)
+          write_change_in_turn(change, sizes.fetch(change.sprite.buffer), paint_rank, mode)
         end
         in_front.each { |sprite| share_painting(sprite, mode_for) }
         in_front_by_mode.each { |mode, sprites| declare_turn_routines(sprites, mode) }
@@ -86,8 +88,8 @@ module VBlank
       # scene that goes are taken off front first, and the new scene's are not painted yet.
       def sprite_changes_in_turn(order)
         states = shown_states
-        order.each_with_index.flat_map do |sprite, place|
-          in_front = order.drop(place + 1).select { |other| states[other.shown_variable].include?(1) }
+        order.each_with_index.flat_map do |sprite, paint_rank|
+          in_front = order.drop(paint_rank + 1).select { |other| states[other.shown_variable].include?(1) }
           hidden_and_shown = states[sprite.shown_variable] == [0, 1] ? sprite.change_regions : []
           leaving = states[sprite.shown_variable].include?(1) ? sprite.leave_regions : []
           changes_among(sprite, hidden_and_shown, in_front.select { |other| up_together?(sprite, other) }) +
@@ -101,7 +103,7 @@ module VBlank
         regions.select { |region| in_program?(region) }.map { |region| ChangeInTurn.new(sprite:, region:, in_front:) }
       end
 
-      # Whether each sprite is ever hidden (0) or shown (1), by the variable that says so: what the
+      # Whether each sprite is ever hidden (0) or shown (1), by the variable that holds it: what the
       # power-on and the statements of the program set it to. A number not written in the program
       # can be either.
       def shown_states
@@ -118,11 +120,11 @@ module VBlank
       def sprites_taken_off(order, changes, sizes)
         in_front = changes.flat_map(&:in_front).uniq
         last = changes.map { |change| order.index(change.sprite) }.max
-        order.each_with_index.filter_map do |sprite, place|
+        order.each_with_index.filter_map do |sprite, paint_rank|
           next unless in_front.include?(sprite)
 
           width, height = sizes.fetch(sprite.buffer)
-          SpriteInFront.new(sprite:, place:, width:, height:, always: place > last)
+          SpriteInFront.new(sprite:, paint_rank:, width:, height:, always: paint_rank > last)
         end
       end
 
@@ -134,10 +136,10 @@ module VBlank
         insert_beside(sprite.first_paint.last, 1, [sprite.drawn_pose_node]) if sprite.first_paint
       end
 
-      # The names of the routines and of what they are told: the edges of the part of the picture
-      # that changes, and the place in the order of the sprite that changes it. The routine that
-      # tests a touch is told the edges of one sprite in front.
-      TOUCHED, PLACE = %i[touched place].map do |part|
+      # The names of the routines and of the variables they are given: the edges of the part of
+      # the picture that changes, and the paint rank of the sprite that changes it. The routine
+      # that tests a touch is given the edges of one sprite in front.
+      TOUCHED, PAINT_RANK = %i[touched paint_rank].map do |part|
         Messages::MadeNames.make(:sprites_in_turn, part: part)
       end
       LEFT, TOP, RIGHT, BOTTOM = %i[left top right bottom].map { |edge| Messages::MadeNames.make(:sprites_in_turn, part: edge) }
@@ -152,7 +154,7 @@ module VBlank
 
       def declare_turn_routines(in_front, mode)
         EDGES.each { |name| ensure_var(name) }
-        ensure_var(PLACE) unless in_front.all?(&:always)
+        ensure_var(PAINT_RANK) unless in_front.all?(&:always)
         marks = in_front.one? ? [mark_if_touched(in_front.first)] : marks_of_several(in_front, turn_routine_name(:touch, mode))
         sprites = in_front.map(&:sprite)
         declare_turn_routine(turn_routine_name(:take_off, mode), marks + sprites.reverse.map { |sprite| sprite.take_off_marked_node(mode) })
@@ -196,7 +198,7 @@ module VBlank
 
       # The same for several, back to front. The part that changes grows by each one marked, for a
       # sprite further in front that touches only that one: its patch holds that one's pixels. The
-      # test and the growing are one routine, told the edges of a sprite and answering in TOUCHED.
+      # test and the growing are one routine, which is given the edges of a sprite and sets TOUCHED.
       def marks_of_several(in_front, touch)
         [*SPRITE_EDGES, TOUCHED].each { |name| ensure_var(name) }
         edges = SPRITE_EDGES.map { |name| Build.var_ref(name) }
@@ -206,7 +208,7 @@ module VBlank
         declare_made_routine(touch, [Build.set(TOUCHED, Build.int(0)),
                                      Build.if_(touching(*edges.map(&:copy)), Build.set(TOUCHED, Build.int(1)), *growing)])
         in_front.map do |each|
-          tests = [each.sprite.on_picture, *(Build.binop(:<, Build.var_ref(PLACE), Build.int(each.place)) unless each.always)]
+          tests = [each.sprite.on_picture, *(Build.binop(:<, Build.var_ref(PAINT_RANK), Build.int(each.paint_rank)) unless each.always)]
           Build.if_(all_of(*tests), *SPRITE_EDGES.zip(edges_of(each)).map { |name, edge| Build.set(name, edge) }, Build.call(touch),
                     Build.if_(Build.binop(:==, Build.var_ref(TOUCHED), Build.int(1)), each.sprite.mark_node))
         end
@@ -227,15 +229,15 @@ module VBlank
 
       def past(at, size) = Build.binop(:+, at.copy, Build.int(size))
 
-      # Put the calls round the work of one change: told the part of the picture it
+      # Put the calls round the work of one change: given the part of the picture it
       # changes, the sprites in front are taken off before it and put back after.
-      def write_change_in_turn(change, size, place, mode)
+      def write_change_in_turn(change, size, paint_rank, mode)
         region = change.region
-        told = [Build.set(LEFT, region.x.copy), Build.set(TOP, region.y.copy),
-                Build.set(RIGHT, past(region.x, size[0])), Build.set(BOTTOM, past(region.y, size[1]))]
-        told << Build.set(PLACE, Build.int(place)) if place
+        inputs = [Build.set(LEFT, region.x.copy), Build.set(TOP, region.y.copy),
+                  Build.set(RIGHT, past(region.x, size[0])), Build.set(BOTTOM, past(region.y, size[1]))]
+        inputs << Build.set(PAINT_RANK, Build.int(paint_rank)) if paint_rank
         insert_beside(region.parent.children.last, 1, [Build.call(turn_routine_name(:put_back, mode))])
-        insert_beside(region, 0, [*told, Build.call(turn_routine_name(:take_off, mode))])
+        insert_beside(region, 0, [*inputs, Build.call(turn_routine_name(:take_off, mode))])
       end
     end
   end

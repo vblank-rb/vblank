@@ -27,9 +27,9 @@ module VBlank
       # A note on its way from one set to the other.
       NOTE_TRADED = :__sprites_note_traded  # :nodoc:
 
-      # How many pages the screen up now has: 1, 2, or 0 for a screen drawn from tiles, which no
+      # How many pages the current screen has: 1, 2, or 0 for a screen drawn from tiles, which no
       # sprite is painted on. Kept only by a game whose screens are not all tear-free.
-      PAGES_UP = :__sprites_pages_up  # :nodoc:
+      SCREEN_PAGE_COUNT = :__sprites_screen_page_count  # :nodoc:
 
       private
 
@@ -51,7 +51,7 @@ module VBlank
         [PATCH_IN_USE, *others].each { |name| start_at_boot(name, 0) }
         ensure_var(NOTE_TRADED)
         keep_patch_for_each_page
-        follow_pages_up unless two_pages_from_first_wait?
+        track_screen_page_count unless two_pages_from_first_wait?
         waits.each { |wait| insert_beside(wait, 1, trade_notes_nodes) }
         ticks.each { |tick| trade_notes_around(tick) }
       end
@@ -82,7 +82,7 @@ module VBlank
       def trade_notes_nodes
         trade = [*@sprites.flat_map { |sprite| trade_notes_of(sprite) },
                  Build.set(PATCH_IN_USE, Build.binop(:-, Build.int(1), Build.var_ref(PATCH_IN_USE)))]
-        @pages_up_followed ? [Build.if_(pages_up_are(2), *trade)] : trade
+        @screen_page_count_tracked ? [Build.if_(screen_page_count_is(2), *trade)] : trade
       end
 
       # Each carries the line the sprite was declared on, as its repaint does.
@@ -127,19 +127,19 @@ module VBlank
         setting_up.any? { |statement| statement.kind == :screen }
       end
 
-      # Keep in PAGES_UP how many pages the screen up has: after each `screen` line, and as a scene
-      # with no such line takes over from a screen of tiles, which puts its own kind back
-      # (IR::SceneHandover).
-      def follow_pages_up
-        @pages_up_followed = true
-        start_at_boot(PAGES_UP, IR::SceneHandover.tiles?(@default_screen_mode || :bitmap) ? 0 : 1)
+      # Keep in SCREEN_PAGE_COUNT how many pages the current screen has: after each `screen` line,
+      # and as a scene with no such line takes over from a screen of tiles, which puts its own kind
+      # back (IR::SceneHandover).
+      def track_screen_page_count
+        @screen_page_count_tracked = true
+        start_at_boot(SCREEN_PAGE_COUNT, IR::SceneHandover.tiles?(@default_screen_mode || :bitmap) ? 0 : 1)
         @program.walk.select { |node| node.kind == :screen }.each do |line|
-          insert_beside(line, 1, pages_up_nodes(pages_of(line.mode, line.buffered)))
+          insert_beside(line, 1, screen_page_count_nodes(pages_of(line.mode, line.buffered)))
         end
-        follow_scenes_without_screen_line
+        track_inherited_page_counts
       end
 
-      def follow_scenes_without_screen_line
+      def track_inherited_page_counts
         modes = IR::Modes.resolve(@program)
         routines = @program.children.select { |node| node.kind == :func }.to_h { |func| [func.name, func] }
         modes.scene_funcs.each do |name|
@@ -148,8 +148,8 @@ module VBlank
 
           mode = modes.mode_of(name)
           pages = pages_of(IR::Modes::SCREEN_OF_MODE.fetch(mode), mode == IR::Modes::BUFFERED)
-          arrival = pages_up_nodes(pages)
-          arrival = [Build.if_(pages_up_are(0), *arrival)] unless pages.zero?
+          arrival = screen_page_count_nodes(pages)
+          arrival = [Build.if_(screen_page_count_is(0), *arrival)] unless pages.zero?
           arrival.reverse_each { |node| routine.insert_child(0, node) }
         end
       end
@@ -160,17 +160,17 @@ module VBlank
         tear_free ? 2 : 1
       end
 
-      # Note that a screen of +pages+ is up. One that becomes tear-free goes on drawing on the page
-      # it has and starts the other black, with no sprite on it.
-      def pages_up_nodes(pages)
-        up = Build.set(PAGES_UP, Build.int(pages))
-        return [up] unless pages == 2
+      # Record that the screen now has +pages+. One that becomes tear-free goes on drawing on the
+      # page it has and starts the other black, with no sprite on it.
+      def screen_page_count_nodes(pages)
+        set_count = Build.set(SCREEN_PAGE_COUNT, Build.int(pages))
+        return [set_count] unless pages == 2
 
         forgotten = @sprites.map { |sprite| Build.set(other_page(sprite.painting_notes.first), Build.int(0)) }
-        [Build.if_(Build.binop(:!=, Build.var_ref(PAGES_UP), Build.int(2)), up, *forgotten)]
+        [Build.if_(Build.binop(:!=, Build.var_ref(SCREEN_PAGE_COUNT), Build.int(2)), set_count, *forgotten)]
       end
 
-      def pages_up_are(pages) = Build.binop(:==, Build.var_ref(PAGES_UP), Build.int(pages))
+      def screen_page_count_is(pages) = Build.binop(:==, Build.var_ref(SCREEN_PAGE_COUNT), Build.int(pages))
     end
   end
 end

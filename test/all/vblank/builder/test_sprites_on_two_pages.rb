@@ -27,15 +27,15 @@ class TestSpritesOnTwoPages < Minitest::Test
 
   # Every frame from +first+ on, as many as are read at rest, holds +squares+ on black and nothing
   # else: each is a colour and where it is, back to front, with a size where it is no sprite's.
-  private def assert_rests(program, from, squares, told = nil)
-    (from...(from + FRAMES_AT_REST)).each { |frame| assert_frame(program, frame, squares, told) }
+  private def assert_rests(program, from, squares, label = nil)
+    (from...(from + FRAMES_AT_REST)).each { |frame| assert_frame(program, frame, squares, label) }
   end
 
-  private def assert_frame(program, frame, squares, told = nil)
+  private def assert_frame(program, frame, squares, label = nil)
     screen = game_player.run(program, frames: frame).screen
     wanted = picture_of(squares)
     wrong = (0...DOWN).to_a.product((0...ACROSS).to_a).reject { |y, x| screen.pixel(x, y) == wanted[[x, y]] }
-    assert_empty wrong.first(3).map { |y, x| [x, y] }, "#{wrong.size} pixels are wrong on frame #{frame}#{", #{told}" if told}"
+    assert_empty wrong.first(3).map { |y, x| [x, y] }, "#{wrong.size} pixels are wrong on frame #{frame}#{", #{label}" if label}"
   end
 
   private def picture_of(squares)
@@ -189,9 +189,9 @@ class TestSpritesOnTwoPages < Minitest::Test
     end
   end
 
-  # A scene's own sprite goes on the pass its scene does. A change said in the loop is on the frame
-  # of that pass, and one said in the scene, which has run by then, on the next. The new scene's
-  # sprite comes a frame after the old one goes.
+  # A scene's own sprite goes on the pass its scene does. A change written in the loop is on
+  # the frame of that pass, and one in the scene, which has run by then, on the next. The new
+  # scene's sprite comes a frame after the old one goes.
   def test_a_scenes_own_sprite_as_the_scene_changes_and_changes_back
     %i[loop scene].each do |change_in|
       program = tear_free_game do
@@ -220,11 +220,11 @@ class TestSpritesOnTwoPages < Minitest::Test
       end
 
       gone = change_in == :loop ? 5 : 6
-      told = "changed in the #{change_in}"
-      assert_frame(program, gone - 1, [[:white, 20, 20], [:red, 40, 40]], told)
-      assert_frame(program, gone, [[:white, 20, 20]], told)
-      assert_rests(program, gone + 1, [[:white, 20, 20], [:green, 44, 43]], told)
-      assert_rests(program, gone + 8, [[:white, 20, 20], [:red, 40, 40]], "back, #{told}")
+      label = "changed in the #{change_in}"
+      assert_frame(program, gone - 1, [[:white, 20, 20], [:red, 40, 40]], label)
+      assert_frame(program, gone, [[:white, 20, 20]], label)
+      assert_rests(program, gone + 1, [[:white, 20, 20], [:green, 44, 43]], label)
+      assert_rests(program, gone + 8, [[:white, 20, 20], [:red, 40, 40]], "back, #{label}")
     end
   end
 
@@ -284,9 +284,10 @@ class TestSpritesOnTwoPages < Minitest::Test
       game_loop { frames += 0 }
     end
 
-    { "a timer" => timed, "once_a_frame" => each_frame }.each do |told, program|
-      assert_rests(program, 7, [], "hidden by #{told}")
-      assert_rests(program, 15, [[:red, 60, 40]], "shown by #{told}")
+    { "a timer" => timed, "once_a_frame" => each_frame }.each do |label, program|
+      (2..4).each { |frame| assert_frame(program, frame, [[:red, 40, 40]], "before, #{label}") }
+      (5..12).each { |frame| assert_frame(program, frame, [], "hidden by #{label}") }
+      (13..18).each { |frame| assert_frame(program, frame, [[:red, 60, 40]], "shown by #{label}") }
     end
   end
 
@@ -326,9 +327,11 @@ class TestSpritesOnTwoPages < Minitest::Test
       end
     end
 
-    { "a timer" => timed, "once_a_frame" => each_frame }.each do |told, program|
-      assert_frame(program, 5, [], "hidden, then shown by #{told}")
-      assert_rests(program, 11, [[:red, 60, 40]], "shown by #{told}")
+    { "a timer" => timed, "once_a_frame" => each_frame }.each do |label, program|
+      assert_frame(program, 5, [], "hidden, then shown by #{label}")
+      (6..9).each { |frame| assert_frame(program, frame, [[:red, 40, 40]], "shown by #{label}") }
+      assert_frame(program, 10, [[:red, 60, 40]], "moved, shown by #{label}")
+      assert_rests(program, 11, [[:red, 60, 40]], "shown by #{label}")
     end
   end
 
@@ -357,8 +360,10 @@ class TestSpritesOnTwoPages < Minitest::Test
       end
     end
 
-    assert_rests(program, 9, [[:red, 60, 40]], "on the plain screen")
-    assert_rests(program, 17, [[:red, 70, 40]], "tear-free again")
+    (3..4).each { |frame| assert_frame(program, frame, [[:red, 40, 40]], "tear-free") }
+    (5..8).each { |frame| assert_frame(program, frame, [[:red, 50, 40]], "as the screen becomes plain") }
+    (9..15).each { |frame| assert_frame(program, frame, [[:red, 60, 40]], "plain, then tear-free again") }
+    (16..20).each { |frame| assert_frame(program, frame, [[:red, 70, 40]], "tear-free again") }
   end
 
   # A screen drawn from tiles has no painted sprite, and the painted one that follows starts black.

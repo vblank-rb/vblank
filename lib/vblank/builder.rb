@@ -887,6 +887,7 @@ module VBlank
       drop_waits_in_handler_funcs # before the finalize passes that fill in what follows each boundary
       finalize_scene_sprite_handover # first: it settles what each sprite waits for before it is painted
       finalize_shows_on_two_pages
+      # Must run after the two passes above, and before any pass that paints a sprite.
       finalize_sprite_changes
       finalize_first_paints
       finalize_sprite_repaints
@@ -931,7 +932,8 @@ module VBlank
       finalize_pool_colors
       finalize_place_light # before the runs, which keep a copy of each list the game writes
       finalize_place_runs # after every pass that adds drawing: each one ends a run of shapes
-      finalize_sprite_pages # after every pass that puts work after a wait: it goes in ahead of that work
+      # Must run after every pass that puts work after a wait: it goes in ahead of that work.
+      finalize_sprite_pages
       verify_targets_defined!
       verify_instance_routines!
       refuse_unlayered_when_scenery_in_front!
