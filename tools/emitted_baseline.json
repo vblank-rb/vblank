@@ -50,7 +50,7 @@
       "data": 555
     },
     "cave": {
-      "code": 38592,
+      "code": 38672,
       "data": 0
     },
     "chip_band": {
@@ -214,7 +214,7 @@
       "data": 0
     },
     "lake": {
-      "code": 4870,
+      "code": 4950,
       "data": 0
     },
     "lake@snes": {

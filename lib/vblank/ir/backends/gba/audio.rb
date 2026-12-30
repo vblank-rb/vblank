@@ -2804,13 +2804,6 @@ module VBlank
             # is live can change frame to frame, so the flip is decided at run time.
             @drawing.emit_flip_if_buffered if @any_buffered.call
 
-            # This is the safe moment to point the copier back at the top of the table it
-            # just walked down, ready for the frame that starts when we leave. It goes
-            # before the table is refilled, and not after: stopping and restarting the
-            # engine is only harmless while nothing is being drawn, and a heavy fill can run
-            # on past the end of this gap.
-            @raster.emit_rearm_row_bend_copiers if @raster.copies_row_bends?
-
             # Nothing is being drawn now, so this is where a frame is settled: work out
             # where every row of a bending background sits, from the game's variables as
             # they stand — the same ones the sprites are about to be placed from, so the

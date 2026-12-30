@@ -1284,6 +1284,7 @@ module VBlank
           @rumble.emit_at_power_on # the motor's pin an output, and the motor still, before the interrupt steps it
           @palette_shadow.emit_boot_copy # the copy of the colour memory, before any colour is written
           @audio.emit_request_setup # nothing asked of the sound program yet, before the interrupt looks
+          emit_boot_row_feeds if @raster.row_bend_tables? # the tables of rows, before the interrupt reads them
           emit_irq_setup if uses_irq? # arm the interrupts the program needs (VBlank and/or timers)
           emit_input_init if @uses_pressed
           @clock_chip.emit_call_at_power_on # whether the cartridge has a clock, and its first reading
@@ -1303,10 +1304,10 @@ module VBlank
             @drawing.emit_clear_used_scene_markers # no scene's scenery or sprite pictures are up yet
             @layer_blend.emit_boot_layer_blend if @layer_blend.see_through? # ...and which layer you can see through
           end
-          # Clear each bending layer's table of row offsets, and start the engine that feeds
-          # it to the display. Set up wherever the program starts out, since a bend is fed a
-          # table rather than a picture — there is nothing here for a bitmap scene to
-          # overwrite.
+          # What a game whose rows are fed to the display needs once its screen is set up: the
+          # light's window, and the scroll notes. Set up wherever the program starts out, since
+          # a bend is fed a table rather than a picture — there is nothing here for a bitmap
+          # scene to overwrite.
           emit_boot_row_bends if @raster.row_bend_tables?
           @effects.emit_whole_screen_window # a game that holds a fade to a rectangle starts with none
           @border&.emit_at_power_on # ...and a game in a border has its window, and its painted screen's corner
@@ -1564,6 +1565,7 @@ module VBlank
         def emit_save_signature = @save.emit_save_signature
 
         # Forwards to @raster (see {Raster}).
+        def emit_boot_row_feeds = @raster.emit_boot_row_feeds
         def emit_boot_row_bends = @raster.emit_boot_row_bends
         def emit_row_bend_handler = @raster.emit_row_bend_handler
         def interrupts_rows? = @raster.interrupts_rows?
@@ -1757,6 +1759,11 @@ module VBlank
           emit_irq_source(IRQ_VBLANK, bios_ack: true) do
             emit_mixer_handover if @mixer.plays_samples?
             emit_frame_count
+            # The rows fed to the display a line at a time, started again from the top before
+            # anything here that takes long, however far the game's pass has got (see
+            # Raster#emit_rearm_row_feeds). The display asks for row 1 at the end of its first
+            # line, a whole gap away.
+            @raster.emit_rearm_row_feeds if @raster.copies_row_bends?
             # The layers (backgrounds and sprites) a sending that ran into the last picture held
             # off, on now that it is drawn, whatever the game is doing (see
             # BackgroundDrawing::LAYERS_HELD).

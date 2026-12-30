@@ -2350,7 +2350,7 @@ module VBlank
         # Where row +py+ of a bending background sits, as the gap between frames last worked it
         # out. Before the first gap there is nothing kept, and then it is the console's two
         # answers: a program that waits for the screen has its table at nought until that gap
-        # (GBA::Raster#emit_boot_row_bends), so every row sits flat; one that never waits has no
+        # (GBA::Raster#emit_boot_row_feeds), so every row sits flat; one that never waits has no
         # gap at all, and the console works each row out as it draws it, so this does too.
         def bend_offset_at(name, py)
           rows = @bend_rows[name]

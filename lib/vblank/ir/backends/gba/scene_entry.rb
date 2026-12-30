@@ -47,6 +47,13 @@ module VBlank
             end
           end
 
+          # Note +scene+'s +marker+ things as up, part way through the arrival that puts them up,
+          # for what reads the note from an interrupt (Raster#emit_bends_on_arrival). The arrival
+          # writes it again as it ends.
+          def emit_note_up(marker, scene)
+            @primitives.store_word_immediate(scene_number(scene), @primitives.var_addr(MARKERS.fetch(marker)))
+          end
+
           # Run the block, +scene+'s copy of its sprite pictures and colors, where they are not in
           # memory already, and note the scene up either way. A scene whose ScreenLayout::SceneCopy
           # has no bit is copied each time it takes over.

@@ -50,10 +50,15 @@ module VBlank
         #
         # Two details make the table line up. The engine's first move happens at the end of
         # LINE 0, so what it moves is row 1's offset, and the table it walks starts one
-        # entry in; row 0 is written straight to the register by the frame instead. And an
-        # engine keeps walking forward, so at the frame boundary it has to be pointed back
-        # at the top — which is done in the gap between frames, where it is idle (the
-        # display raises no line-ends while it is not drawing).
+        # entry in; row 0 is written straight to the register instead. And an engine keeps
+        # walking forward, so before each picture it has to be pointed back at the top, in
+        # the gap between frames, where it is idle (the display raises no line-ends while it
+        # is not drawing). The screen's interrupt does that as each gap starts
+        # (#emit_rearm_row_feeds), whether or not the game has got as far as its wait.
+        #
+        # A bend's table is worked out again in the gap, in place, ahead of the display. Work
+        # that lasts a whole frame is still going as the next gap starts, and the pictures drawn
+        # then join the rows written so far to the rows not yet written.
         #
         # The interrupt is what answers when there is no engine left. The display can raise
         # an interrupt at the start of that same pause: the handler reads the next line's
@@ -363,11 +368,11 @@ module VBlank
           # while the source walks forward through the table.
           COPIER_CONTROL = DMA_ENABLE | DMA_AT_HBLANK | DMA_REPEAT | DMA_DEST_FIXED | 1
 
-          # Set the tables up once, at boot. Each starts flat, because quick memory does not
-          # come up as zeroes and a table of leftovers would show as a scrambled first frame.
-          # Then, where an engine is feeding one, it is aimed at the layer's scroll register
-          # and started.
-          def emit_boot_row_bends
+          # Set the tables up once, at boot, before the screen's interrupt is armed, since from
+          # then on it reads them. Each starts flat, because quick memory does not come up as
+          # zeroes and a table of leftovers would show as a scrambled first frame. Each engine
+          # is told here which register it feeds, and the first gap starts it.
+          def emit_boot_row_feeds
             scratch = @primitives.var_addr(:_bend_clear)
             @primitives.store_word_immediate(0, scratch)
             @row_bend_table.each do |name, base|
@@ -378,11 +383,14 @@ module VBlank
 
               @primitives.store_word_immediate(register_fed(name), COPIER_DAD[engine_for(name)])
             end
-            # ...and no scroll noted beside any table yet, for a background put up before the
-            # first gap has worked its rows out (#emit_bend_put_up).
+          end
+
+          # ...and the rest of what boot does for the rows, once the screen is set up.
+          def emit_boot_row_bends
+            # No scroll noted beside any table yet, for a background put up before the first
+            # gap has worked its rows out (#emit_bend_put_up).
             @scroll_in_table.each_value { |note| @primitives.store_word_immediate(0, note) }
             emit_boot_light if @light
-            emit_rearm_row_bend_copiers if copies_row_bends?
           end
 
           # The register a row's number goes into: a bending layer's sideways scroll, or the
@@ -472,23 +480,74 @@ module VBlank
             @emitter.emit(ASM.store_halfword(TMP, ADDR))
           end
 
-          # Point the engine back at the top of the table, in the gap between frames. It
-          # walks forward as it feeds the display and there is no telling it to start over,
-          # so this is how a table gets read again: stop it, aim it, start it.
+          # Run from the screen's interrupt as each gap between frames starts: put each thing's
+          # row 0 in its register and point its engine back at the top of its table. In the
+          # interrupt, not in the game's wait, because a pass that runs long reaches its wait
+          # after the display has started the next picture, and an engine that walks on past
+          # its table feeds the display whatever memory follows (GBATEK, "GBA DMA Transfers":
+          # a repeating copy goes on from where its source got to, and only switching it off
+          # and on again reads the address anew).
           #
-          # It aims one entry in, because the engine's first move of a frame lands on row 1
-          # — the end of line 0 is the first line-end there is. Row 0 is the frame's own to
-          # write (see #emit_fill_row_bend_tables).
+          # So this is how a table gets read again: stop the engine, aim it, start it. It aims
+          # one row past the one it puts in the register, because the engine's first move of a
+          # frame lands on row 1 — the end of line 0 is the first line-end there is.
+          #
+          # An interrupt answered late, after another that ran long, can find the display part
+          # way down a picture. Then it starts at the first row still to be fed
+          # (#emit_row_still_to_feed) and not at the top, so each line still to come shows its
+          # own row. While the last line is drawn, the one copy still to come is for the next
+          # picture, so the engine is aimed at the top of the table (#emit_rearm_row_feed). And
+          # a line's pause that begins while the engines are being started asks for a copy none
+          # of them hears, so the row is asked again afterwards and they are started over where
+          # it has moved on.
           #
           # An engine whose bend is not up is stopped and left stopped (see #emit_if_bend_up).
-          def emit_rearm_row_bend_copiers
-            @row_bend_table.each do |name, base|
-              engine = engine_for(name)
-              @primitives.store_word_immediate(0, COPIER_CNT[engine])
-              emit_if_bend_up(name) do
-                @primitives.store_word_immediate(base + 2, COPIER_SAD[engine])
-                @primitives.store_word_immediate(COPIER_CONTROL, COPIER_CNT[engine])
-              end
+          # Where the interrupt on each line carries the rows there is no engine: the handler
+          # reads the row of the line it is on, and nothing is done here.
+          def emit_rearm_row_feeds
+            aim = @emitter.gensym
+            @emitter.place_label(aim)
+            emit_row_still_to_feed(SPARE)
+            @emitter.emit(ASM.lsl_imm(SPARE, SPARE, 1)) # two bytes a row
+            feed_keys.each { |name| emit_rearm_row_feed(name) }
+            emit_row_still_to_feed(TMP)
+            @emitter.emit(ASM.lsl_imm(TMP, TMP, 1))
+            @emitter.emit(ASM.cmp_reg(SPARE, TMP))
+            @emitter.emit_branch(:bcond, aim, cond: :ne)
+          end
+
+          # Into +register+, the first row the display has not been fed yet: the line it is
+          # drawing, or the one after once that line's pause has begun, since the copy the pause
+          # asks for has been missed. Nought in the gap between pictures. The line's number and
+          # the pause's flag are read at once, as the two halves of one word.
+          def emit_row_still_to_feed(register)
+            @emitter.emit_number(ADDR, REG_DISPSTAT)
+            @emitter.emit(ASM.ldr(ACC, ADDR))
+            @emitter.emit(ASM.lsr_imm(register, ACC, 16)) # REG_VCOUNT's half
+            @emitter.emit(ASM.tst_imm(ACC, DISPSTAT_IN_HBLANK))
+            @emitter.emit(ASM.add_imm_cond(:ne, register, register, 1))
+            @emitter.emit(ASM.cmp_imm(register, VISIBLE_LINES))
+            @emitter.emit(ASM.mov_imm_cond(:ge, register, 0))
+          end
+
+          # One engine stopped, its register given the row SPARE names, and started on the row
+          # after that: the next line-end's copy. After the picture's last row, that is row 0, for
+          # the next picture's first line.
+          def emit_rearm_row_feed(name)
+            engine = engine_for(name)
+            @primitives.store_word_immediate(0, COPIER_CNT[engine])
+            emit_if_bend_up(name) do
+              @emitter.emit_number(ADDR, @row_bend_table.fetch(name))
+              @emitter.emit(ASM.add_reg(ADDR, ADDR, SPARE))
+              @emitter.emit(ASM.load_halfword(ACC, ADDR))
+              @primitives.store_halfword_acc(register_fed(name))
+              @emitter.emit(ASM.add_imm(TMP, SPARE, 2))
+              @emitter.emit(ASM.cmp_imm(TMP, VISIBLE_LINES * 2))
+              @emitter.emit(ASM.add_imm(ADDR, ADDR, 2))
+              @emitter.emit(ASM.sub_imm_cond(:eq, ADDR, ADDR, VISIBLE_LINES * 2))
+              @emitter.emit_number(TMP, COPIER_SAD[engine])
+              @emitter.emit(ASM.str(ADDR, TMP))
+              @primitives.store_word_immediate(COPIER_CONTROL, COPIER_CNT[engine])
             end
           end
 
@@ -620,7 +679,7 @@ module VBlank
             return emit_first_row(key) unless @scene_of[key]
 
             emit_first_row_into_table(key)
-            emit_if_bend_up(key) { emit_table_top_into_register(key) }
+            emit_if_bend_up(key) { emit_between_pictures { emit_table_top_into_register(key) } }
           end
 
           # The row 0 a bend's table holds, into its layer's register.
@@ -642,6 +701,9 @@ module VBlank
             layers = @scene_of.select { |_, owner| owner == scene }.keys.map { |name| bg_number(name) }
             sharing = @row_bends.keys.select { |name| @scene_of[name] && layers.include?(bg_number(name)) }
             arriving, leaving = sharing.partition { |name| @scene_of[name] == scene }
+            # The note goes up here, before the arrival is over, so a gap's interrupt that comes
+            # from now feeds this scene's bends and not the last one's (#emit_rearm_row_feeds).
+            @scene_entry.emit_note_up(:scenery, scene) unless sharing.empty?
             leaving.each { |name| @primitives.store_word_immediate(0, COPIER_CNT[engine_for(name)]) } if copies_row_bends?
             arriving.each do |name|
               emit_table_top_into_register(name)
@@ -669,13 +731,7 @@ module VBlank
             scroll ? emit_table_moved_to_scroll(name, scroll.x) : emit_scroll_out_of_table(name)
             return if @scene_of[name]
 
-            drawing = @emitter.gensym
-            @emitter.emit_number(ADDR, REG_VCOUNT)
-            @emitter.emit(ASM.load_halfword(TMP, ADDR))
-            @emitter.emit(ASM.cmp_imm(TMP, VISIBLE_LINES))
-            @emitter.emit_branch(:bcond, drawing, cond: :lt)
-            emit_table_top_into_register(name)
-            @emitter.place_label(drawing)
+            emit_between_pictures { emit_table_top_into_register(name) }
           end
 
           # Whether a background's sideways place comes from its bend's table on every line, so that
@@ -810,18 +866,12 @@ module VBlank
           def emit_light_now(_node = nil)
             return unless light_rows_routine?
 
-            drawing = @emitter.gensym
             emit_light_darkness
             emit_stage_light_rows
             emit_if_light_rows_staged do
               @emitter.emit_number(ADDR, @row_bend_table.fetch(LIGHT))
               @emitter.emit(ASM.load_halfword(ACC, ADDR))
-              @emitter.emit_number(ADDR, REG_VCOUNT)
-              @emitter.emit(ASM.load_halfword(TMP, ADDR))
-              @emitter.emit(ASM.cmp_imm(TMP, VISIBLE_LINES))
-              @emitter.emit_branch(:bcond, drawing, cond: :lt)
-              @primitives.store_halfword_acc(register_fed(LIGHT))
-              @emitter.place_label(drawing)
+              emit_between_pictures { @primitives.store_halfword_acc(register_fed(LIGHT)) }
             end
           end
 
@@ -831,7 +881,7 @@ module VBlank
             emit_if_light_rows_staged {}
             @emitter.emit_number(ADDR, @row_bend_table.fetch(LIGHT))
             @emitter.emit(ASM.load_halfword(ACC, ADDR))
-            @primitives.store_halfword_acc(register_fed(LIGHT))
+            emit_between_pictures { @primitives.store_halfword_acc(register_fed(LIGHT)) }
           end
 
           # Where rows are waiting in the second table: copy them into the table the display is
@@ -875,7 +925,19 @@ module VBlank
           # BackgroundDrawing#emit_scroll_background).
           def emit_first_row(key)
             emit_first_row_into_table(key)
-            @primitives.store_halfword_acc(register_fed(key))
+            emit_between_pictures { @primitives.store_halfword_acc(register_fed(key)) }
+          end
+
+          # Run the block only between pictures. Once one is being drawn the register is fed a
+          # line at a time from the table, and a write would land on the line being drawn.
+          def emit_between_pictures
+            drawing = @emitter.gensym
+            @emitter.emit_number(ADDR, REG_VCOUNT)
+            @emitter.emit(ASM.load_halfword(TMP, ADDR))
+            @emitter.emit(ASM.cmp_imm(TMP, VISIBLE_LINES))
+            @emitter.emit_branch(:bcond, drawing, cond: :lt)
+            yield
+            @emitter.place_label(drawing)
           end
 
           # ...into the table alone, its value left in r0.
