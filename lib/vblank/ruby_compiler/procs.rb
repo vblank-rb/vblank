@@ -25,7 +25,9 @@ module VBlank
       # `def` opens no block where it is written, but a method made by `define_method` has a
       # block's code, so that one is told by being written where a method of the Proc's `self` is,
       # while none of the locals around it is in the Proc's binding. A block or lambda the game
-      # wrote has those locals, or is written where no method of its `self` is.
+      # wrote has those locals, or is written where no method of its `self` is. The methods are
+      # asked for by Kernel's own `methods`, `private_methods` and `method`, since an object of the
+      # game's may have its own by those names (a Struct's field, say).
       #
       # Must not compare compiled code by dumping it (`InstructionSequence#to_a`): Ruby 4.1.0 can
       # crash when Ractors dump the code of one method at once.
@@ -39,9 +41,10 @@ module VBlank
         receiver = binding.receiver
         return false unless Object === receiver
 
-        names = [*receiver.methods, *receiver.private_methods].uniq
+        names = [*Kernel.instance_method(:methods).bind_call(receiver), *Kernel.instance_method(:private_methods).bind_call(receiver)].uniq
+        method_of = Kernel.instance_method(:method)
         written = written_at(block)
-        names.any? { |name| written_at(receiver.method(name)) == written }
+        names.any? { |name| written_at(method_of.bind_call(receiver, name)) == written }
       end
 
       # Where the code of +made+, a Proc or a Method, is written: its file, and where it starts and

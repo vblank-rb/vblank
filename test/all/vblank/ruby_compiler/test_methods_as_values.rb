@@ -47,6 +47,15 @@ class MethodValueKept
   def self.add = ->(v) { v + 2 }
 end
 
+# An object with a `method`, `methods` and `private_methods` of its own, and a lambda made where
+# there is no local.
+class MethodValueNamed
+  def method = 5
+  def methods = 5
+  def private_methods = 5
+  def adder = ->(v) { v + 6 }
+end
+
 # A box that moves the holder on to the other box when it is called.
 class MethodValueBox
   attr_reader :total
@@ -219,6 +228,16 @@ class TestMethodsAsValues < Minitest::Test
   def test_a_lambda_made_where_there_is_no_local_builds
     agrees("MethodValueKept.add.call(n)", reads: %i[n], passes: 3) do
       add = MethodValueKept.add
+      n = 0
+      game_loop { n = add.call(n) }
+    end
+  end
+
+  # To tell its lambda from a method, the build asks the object for its methods. It must not call
+  # the ones the game gave those names.
+  def test_a_lambda_of_an_object_with_a_method_and_methods_of_its_own_builds
+    agrees("MethodValueNamed.new.adder", reads: %i[n], passes: 3) do
+      add = MethodValueNamed.new.adder
       n = 0
       game_loop { n = add.call(n) }
     end
