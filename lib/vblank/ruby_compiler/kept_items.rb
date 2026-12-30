@@ -32,6 +32,8 @@ module VBlank
       # on the paths from +mark+. The key is taken out again when the build ends (#put_back_items).
       def note_made_item(hash, name, record, mark)
         @once_items << [hash, name.key, hash.key?(name.key), hash[name.key]]
+        # The HolderIndex needs no drop here: what goes into the Hash is what #note_made was handed
+        # just before, which dropped it, or is a handle of the framework's, which no count is of.
         hash[name.key] = record.made
         (@made_items[hash.__id__] ||= []) << name
         note_setup_make_once(name, record, mark)

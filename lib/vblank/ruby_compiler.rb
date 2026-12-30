@@ -39,6 +39,7 @@ require_relative "ruby_compiler/row_liveness"     # Which rows of a pool hold Ar
 require_relative "ruby_compiler/array_facts"      # What a whole Array holds, asked of its items once
 require_relative "ruby_compiler/array_table"      # What an Array per-frame code never changes is on the console
 require_relative "ruby_compiler/path_search"      # One search for where setup's objects are, asked of many
+require_relative "ruby_compiler/holder_index"     # Who holds setup's objects, one walk for every Array
 require_relative "ruby_compiler/kept_items"       # The items of Hashes that `||=` keeps
 require_relative "ruby_compiler/places"           # The places per-frame code writes
 require_relative "ruby_compiler/arithmetic"       # Ruby's division, and what a played number answers

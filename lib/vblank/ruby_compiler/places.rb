@@ -489,6 +489,7 @@ module VBlank
         @made_items = {}
         @hash_uses = {}
         @array_fields = {}.compare_by_identity
+        @holder_index = nil
         @routine_reads = []
         @write_stamps = Hash.new(0)
         @known_field_reads = {}
@@ -648,13 +649,48 @@ module VBlank
       private :array_key_of
 
       # Forgets what a walk learnt of where objects are, since a root, a part or a local changed.
-      def forget_unreached
+      # With +holders+ false the HolderIndex stays, where what changed holds nothing it answers
+      # for (#note_root_names).
+      def forget_unreached(holders: true)
         @unreached.clear
         @rivals_stale = true
         @array_key_index = nil
         @path_search = nil
+        forget_holders if holders
       end
       private :forget_unreached
+
+      # Who holds the objects setup made (HolderIndex). In a build #refuse_shared_setup_things! and
+      # #fields_holding ask it; it is public for the test of when it goes stale. It is kept while no
+      # line of setup runs between one question and the next, which is while a walk runs
+      # (#while_walking) and once the game block has ended. Before that, setup runs between walks,
+      # and each question makes a new one. A kept one is dropped where a place comes to hold
+      # something else (#forget_holders).
+      def holder_index
+        return HolderIndex.new(self) unless walking? || setup_finished?
+
+        @holder_index ||= HolderIndex.new(self)
+      end
+
+      # Drops the kept HolderIndex, since a place holds something else: a root, a part or a local
+      # changed (#forget_unreached), or the build wrote an item of a Hash the walk made, kept the
+      # answer of a call or of a library's `||=`, or put parts back.
+      def forget_holders = @holder_index = nil
+
+      # A verb of the library's own kept +made+ in a field with `||=`. It can be an object the game
+      # handed the verb (`camera_follows` keeps what it follows), so it can be one more holder. A
+      # number, a name, a flag or a handle of the framework's is none.
+      def note_library_memo(made)
+        forget_holders unless holds_no_parts?(made)
+      end
+
+      # Is +value+ one that holds no object: a number, a Symbol, a String, nil, true, false or a
+      # handle of the framework's? An object with no Kernel answers no such question, so it is not.
+      private def holds_no_parts?(value)
+        return false unless ::Kernel === value # rubocop:disable Style/CaseEquality -- any object, a BasicObject too
+
+        holds_nothing?(value) || true.equal?(value) || false.equal?(value) || never_holds_parts?(value)
+      end
 
       # The room of +array+, which the line at +place+ changes; +sized+ where it changes the size.
       def changed_array_room(array, place, sized:)
@@ -714,6 +750,7 @@ module VBlank
       # setup made, and a part made outside the game block is the same object in the next build.
       def note_once_field(object, name, was) = @once_fields << [object, name, was]
 
+      # Drops no HolderIndex: the build has ended, and nothing asks who holds what after it.
       def put_back_once_fields
         @once_fields.each { |object, name, was| Places.set_field(object, name, was) }
         @once_fields.clear
@@ -1179,7 +1216,23 @@ module VBlank
         @root_names[binding] = binding.local_variables.to_set
         @objects_by_local_name && add_objects_by_local_name(@objects_by_local_name, binding)
         @owned_stale = true
-        forget_unreached
+        forget_unreached(holders: may_change_holders?(binding))
+      end
+
+      # Can the locals of +binding+, one more root, change who holds what setup made? Not where
+      # each holds a number, a name, a flag, a handle of the framework's or a list of recorded
+      # statements, as the locals of a block of the library's own do, and one is met at each walk
+      # of a pool.
+      private def may_change_holders?(binding)
+        @root_names.fetch(binding).any? do |name|
+          object = binding.local_variable_get(name)
+          !holds_no_parts?(object) && !statement_list?(object)
+        end
+      end
+
+      # Is +object+ a list of statements the build recorded? No Array of the game's holds one.
+      private def statement_list?(object)
+        ::Array === object && !object.empty? && object.all?(IR::Node) # rubocop:disable Style/CaseEquality -- any object, a BasicObject too
       end
 
       # Runs the block, a walk of game code. No line of setup runs while it does, so setup's locals hold what they held
@@ -1697,8 +1750,8 @@ module VBlank
       # setup: a thing of a drawn Array is its slot in the pool, so a name for it elsewhere would
       # not be the thing that is drawn.
       def refuse_shared_setup_things!(array, kind, written, place)
-        holdings = setup_holdings_of(array)
-        return if array.all? { |thing| holdings[thing] == 1 }
+        holders = holder_index
+        return if array.all? { |thing| holders.times_held(thing) == 1 }
 
         raise Refused.at(place, "The Array `#{written}` of #{kind.name} things drawn as sprites, which setup fills with a thing put in twice or held by another place too,",
                          why: "A thing of such an Array is its slot in the console's sprites, so another name for it would not be the thing that is drawn.",
@@ -2301,14 +2354,21 @@ module VBlank
       # Every field of a part, or of the game block, that holds +array+.
       def fields_holding(array)
         found = builder_fields_holding { |value| value.equal?(array) }.map { |name| FieldHolding.new(owner: @builder, field: name) }
-        reach_everything.each do |object, reached|
+        found.concat(holder_index.fields_holding(array))
+      end
+
+      # Gives the block each field of a part, and of each object a part holds, as the object, the
+      # field's name and what it holds; the nearest object first. An Array's and a Hash's items are
+      # no fields, and nor is what a Module or a Proc keeps.
+      public def each_field_reached
+        roots = [*root_objects, *builder_parts.map { |name, part| [part, [:self, name]] }, *@made]
+        reach_uncached(roots, copy: false).each_key do |object|
           next if object.is_a?(Array) || object.is_a?(Hash) || object.is_a?(Module) || object.is_a?(Proc)
 
-          each_part(object, reached.held) do |step, part|
-            found << FieldHolding.new(owner: object, field: step) if step.is_a?(Symbol) && part.equal?(array)
+          each_part(object, held_copy(object, copy: false)) do |step, part|
+            yield object, step, part if step.is_a?(Symbol)
           end
         end
-        found
       end
 
       # The part and the field at the end of +path+, or nil where it does not end at a part's field.
@@ -2977,6 +3037,7 @@ module VBlank
 
           put_parts_back(object, reached.held)
         end
+        forget_holders
       end
 
       # The path setup's locals reach +object+ by (#path_to), or nil where none reaches it.
@@ -3009,17 +3070,12 @@ module VBlank
         @path_search = nil
       end
 
-      # How many times setup's places hold each of +things+: once for each Array slot, field or
-      # local that reaches it, however many paths lead to that place. An Array of drawn things
-      # that setup fills holds each once. Each of +things+ is an object with places of its own,
-      # an Array or a Struct: the walk passes over a number, a Symbol, nil, true and false.
-      def setup_holdings_of(things)
-        counts = {}.compare_by_identity
-        things.each { |thing| counts[thing] = 0 }
+      # Gives the block what setup's locals, its parts and the objects made since hold, once for
+      # each place that holds it: each Array slot, field or local, however many paths lead to it.
+      def each_object_held_by_setup(&)
         roots = [*root_objects, *builder_parts.map { |name, part| [part, [:self, name]] }, *@made,
                  *block_self_objects].map(&:first)
-        each_object_reached(roots) { |object| counts[object] += 1 if counts.key?(object) }
-        counts
+        each_object_reached(roots, &)
       end
 
       # Each object +roots+ hold, once for each place that holds it: the roots, then what every

@@ -482,10 +482,15 @@ module VBlank
         return NOT_KEPT unless proved
         return NOT_KEPT if receiver.frozen? || !keywords.empty?
 
+        called = false
         hidden = @builder.kept_calls.field_for(receiver, method.name, arguments) do
+          called = true
           answer = applied_for_keeping(receiver, method, arguments, keywords)
           holdable_answer?(answer) ? answer : NOT_KEPT
         end
+        # A new answer is kept in a field of the receiver's own, one more place that holds what it
+        # holds (Places#holder_index).
+        @places.forget_holders if called
         return NOT_KEPT if hidden.nil?
 
         kept = @builder.kept_calls.answer_at(receiver, hidden)
@@ -1425,6 +1430,9 @@ module VBlank
 
       def write_builder_note(node, given)
         stop_on_frozen!(node, @self)
+        # The HolderIndex stays. A note is a number, a name, a flag, a rectangle of numbers or an
+        # object VBlank's own code made: no thing of the game's, so no count changes. The game
+        # block's fields are read afresh at each question, and no walk goes into a handle's.
         Places.set_field(@self, node.name, given)
         given
       end

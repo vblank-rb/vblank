@@ -181,6 +181,8 @@ module VBlank
       def start_made_hash_items(node, hash, site)
         @places.note_made_hash(hash, [made_hash_path_name(node, site)])
         items = hash.dup
+        # No holder changes here (Places#holder_index): only a value the game works out is
+        # replaced, by nil, 0 or false, and no such value holds a Struct.
         hash.each_key { |key| hash[key] = made_item_start(node, items.fetch(key)) }
         # An Array item is a room the literal made: it is not a variable, and a line that changes it
         # changes the room (ArrayRoom).
@@ -618,7 +620,7 @@ module VBlank
       def hash_delete(node, hash, key)
         site = @builder.hash_made_site(hash)
         unless site && made_hash_kept?(site)
-          return hash.delete(key) if hash_made_in_walk?(hash) && !hash.frozen? && @played_depth.zero?
+          return delete_walk_made_item(hash, key) if hash_made_in_walk?(hash) && !hash.frozen? && @played_depth.zero?
 
           if site
             @places.note_found(Places::MadeHashKey.new(site: site))
@@ -752,8 +754,8 @@ module VBlank
         unless site && made_hash_kept?(site)
           # A Hash the walk made itself, from a literal or `to_h`, lives only while its pass is
           # built: a key added to it is Ruby's own work, and costs the console nothing.
-          return hash[key] = given if hash_made_in_walk?(hash) && !hash.frozen? && !played?(given) && key_found_by_value?(key) &&
-                                      @played_depth.zero?
+          return set_walk_made_item(hash, key, given) if hash_made_in_walk?(hash) && !hash.frozen? && !played?(given) &&
+                                                         key_found_by_value?(key) && @played_depth.zero?
           return note_made_hash_written(node, hash, key, given, site) if site
         end
 
@@ -765,6 +767,21 @@ module VBlank
         mark_key_present(node, hash, key) if !hash.key?(key) || @places.played_field?(hash, Places::HashPresent.new(key))
         note_handle_made_by_body(node, key, given, named_anyway: true, owner: hash)
         give_handle_or_value(@places.write_field(hash, key, place(node)), given, node)
+      end
+
+      # Ruby's own `[]=` and `delete`, done while building on a Hash the walk made. A place then
+      # holds something else, and such a Hash can be one the walk of setup's objects reaches: the
+      # one made ahead for a loop to bring round is (Choices#make_stand_in).
+      private def set_walk_made_item(hash, key, given)
+        hash[key] = given
+        @places.forget_holders
+        given
+      end
+
+      private def delete_walk_made_item(hash, key)
+        item = hash.delete(key)
+        @places.forget_holders
+        item
       end
 
       # +key+ of +hash+ is held from here on: its flag is set, so a key the game adds is a slot and a flag, as
