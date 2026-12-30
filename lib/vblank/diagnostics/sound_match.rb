@@ -795,20 +795,22 @@ module VBlank
         together = Math.sqrt(gaps.sum { |gap| gap * gap } / gaps.size)
         return Difference.new(at: at, kind: :tone, expected: TONE_DB, got: together) if together > TONE_DB
 
-        near = windows.flat_map { |window| window.band_levels(edges) }.max - BAND_APART_RANGE_DB
+        near = windows.zip([0.0, @gain_db]).map { |window, gain| window.band_levels(edges).max - gain }.max - BAND_APART_RANGE_DB
         apart = windows[0].band_gaps(windows[1], edges, @gain_db, floors.map { |floor| [floor, near].max }).map(&:abs).max
         return unless apart
 
         Difference.new(at: at, kind: :tone, expected: BAND_APART_DB, got: apart) if apart > BAND_APART_DB
       end
 
-      # How quiet each band of two windows is still read, in decibels of full scale:
-      # SPECTRUM_FLOOR_DB under the louder window, and never near what rounding the samples of the
-      # coarser recording to their step puts in the band (ROUNDING_MARGIN_DB).
+      # How quiet each band of two windows is still read, in decibels of the first's full scale (the
+      # second's level with the known gain taken off): SPECTRUM_FLOOR_DB under the louder window,
+      # and never near what rounding the samples of the coarser recording to their step puts in the
+      # band (ROUNDING_MARGIN_DB).
       def band_floors(edges, windows)
-        under_window = windows.map(&:level_db).max - SPECTRUM_FLOOR_DB
+        under_window = [windows[0].level_db, windows[1].level_db - @gain_db].max - SPECTRUM_FLOOR_DB
+        gains = [1.0, 10**(@gain_db / 10.0)]
         edges.each_cons(2).map do |low, high|
-          rounding = @sides.map { |side| side.rounding_power * (high - low) / (side.rate / 2.0) }.max
+          rounding = @sides.zip(gains).map { |side, gain| side.rounding_power * (high - low) / (side.rate / 2.0) / gain }.max
           rounding.positive? ? [under_window, (10 * Math.log10(rounding)) + ROUNDING_MARGIN_DB].max : under_window
         end
       end
@@ -830,7 +832,9 @@ module VBlank
       # one does not move. Read from each note's start in each recording (#note_stretches), so two
       # recordings that run a little apart are not read across each other's edges.
       def compare_silences
-        floors = @sides.map { |side| [side.silence_level, *@sides.map(&:rounding_db)].max }
+        # Each in its own recording's decibels: the other's rounding moved by the known gain.
+        floors = [[@sides[0].silence_level, @sides[0].rounding_db, @sides[1].rounding_db - @gain_db].max,
+                  [@sides[1].silence_level, @sides[1].rounding_db, @sides[0].rounding_db + @gain_db].max]
         length = (SILENCE_APART_SECONDS / ENVELOPE_SECONDS).round
         note_stretches.flat_map do |one, two, seconds|
           levels = Array.new((seconds / ENVELOPE_SECONDS).floor) do |block|

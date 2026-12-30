@@ -503,6 +503,17 @@ class TestSoundMatch < Minitest::Test
     assert_match_of(heard(under_a_loud_note), heard(louder), spectrum: true, gain_db: 6.02)
   end
 
+  # The bands are read so far under the loudest of the first, the second's level brought back by the
+  # known gain: a second recording louder by its make must not raise what counts as quiet.
+  def test_a_quiet_voice_is_still_read_after_a_known_gain
+    [[6.02, 2.0, 1.5], [12.04, 4.0, 1.5]].each do |gain_db, louder_by, volume|
+      held = [Note.new(start: 0.10, length: 1.0, volume: 12 / louder_by)]
+      voice = Note.new(start: 0.10, length: 1.0, hertz: 247.0, volume: volume)
+
+      assert_difference :tone, heard(held), heard([held.first.with(volume: 12), voice]), spectrum: true, gain_db: gain_db
+    end
+  end
+
   # A noise has no pitch, and its bands are otherwise read only where a caller says the recordings
   # are of a noise alone (+hiss:+).
   def test_a_noise_at_another_rate_does_not_match_with_the_spectrum_read
