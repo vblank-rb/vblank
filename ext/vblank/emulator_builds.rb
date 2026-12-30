@@ -102,7 +102,9 @@ module EmulatorBuilds
       with_copy_of_source(folder, "#{name}_ext") do |copy|
         run(copy, RbConfig.ruby, "extconf.rb")
         run(copy, "make")
-        run(copy, "make", "install-so", "RUBYARCHDIR=#{installed}")
+        # Copied from here, since `make install-so` splits a folder's name at a space.
+        library = File.join(copy, "#{name}_ext.#{RbConfig::CONFIG['DLEXT']}")
+        FileUtils.install(library, installed, mode: 0o755)
       end
     end
   rescue StandardError

@@ -55,6 +55,24 @@ class TestEmulatorBuilds < Minitest::Test
     end
   end
 
+  # A space in a folder's name splits the words make is given, and a gem can be installed under
+  # such a folder, so this one compiles a real extension.
+  def test_an_extension_is_installed_where_a_folder_has_a_space
+    Dir.mktmpdir do |root|
+      folder = File.join(root, "a folder", "ruby-tiny-emulator")
+      source = File.join(folder, "ext", "tiny_ext")
+      FileUtils.mkdir_p([source, File.join(folder, "lib")])
+      File.write(File.join(source, "extconf.rb"),
+                 %(require "mkmf"\ncreate_makefile("tiny/tiny_ext")\n))
+      File.write(File.join(source, "tiny.c"), "#include <ruby.h>\nvoid\nInit_tiny_ext(void) {}\n")
+
+      EmulatorBuilds.build_extension(folder, "tiny", "built for")
+
+      library = "tiny_ext.#{RbConfig::CONFIG['DLEXT']}"
+      assert_path_exists File.join(folder, "lib", "built for", "tiny", library)
+    end
+  end
+
   # A tool is asked for by its name alone, whatever ending its file has (ruby.exe on Windows).
   # Ruby is on the PATH of any machine playing this.
   def test_a_tool_on_the_path_is_found_by_its_name
