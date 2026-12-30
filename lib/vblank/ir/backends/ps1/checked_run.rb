@@ -330,7 +330,22 @@ module VBlank
               where = @stopped_pass_frames && i == spu_reads.size - 1 ? "the end of the run" : "the wait at the end of pass #{i + 1}"
               return "#{where}: the sound chip: #{wrong.join(', ')}"
             end
-            nil
+            end_chip_difference(voicing)
+          end
+
+          # A sentence for the registers of the game's own sounds of a program that plays on
+          # (#end_chip_read) that do not hold what its whole log says once the end is shown.
+          def end_chip_difference(voicing)
+            read = end_chip_read or return nil
+            log = audio_as_logged
+            own = [log.find { |entry| entry.first == :enabled }, *read.own].compact
+            held = SPUWrites.after(log, voicing)
+            wrong = SPUWrites.after(own, voicing).keys.filter_map do |register|
+              got = read.registers.fetch(register)
+              value = held.fetch(register, got)
+              format("register %<register>03Xh holds %<got>04Xh, the log says %<value>04Xh", register: register, got: got, value: value) if got != value
+            end
+            "the end of the run: the sound chip: #{wrong.join(', ')}" unless wrong.empty?
           end
 
           # Reference#fill_columns_with's filler: one stretched column as the chip fills the shapes

@@ -152,7 +152,9 @@ module VBlank
             # meanwhile (DrawList::HELD_BACK); +crosses+ for one that hands over between painted screens and
             # screens drawn from tiles (Tiles::TILES_UP). +count_at+ is where a game that reads how many frames
             # it has shown since power-on keeps that count (#emit_setting_up_counted), nil for any other.
-            def emit(asm, memory, sound: false, tiles: false, shown_by: nil, ticks_paint_ahead: false, crosses: false, count_at: nil)
+            # +plays_on+ for a game whose songs and sound effects play on once it is over (#emit_playing_on).
+            def emit(asm, memory, sound: false, tiles: false, shown_by: nil, ticks_paint_ahead: false, crosses: false, count_at: nil,
+                     plays_on: false)
               at = ->(name) { Runtime.at(memory, name) }
               stack_top = memory[INTERRUPT_STACK] + INTERRUPT_STACK_BYTES if memory.reserved?(INTERRUPT_STACK)
               emit_interrupt(asm, at, counting: !count_at.nil?, timer: DriverTimer.any?(memory), sound: sound,
@@ -166,7 +168,7 @@ module VBlank
               emit_show_pass(asm, at, count_at && count_place(count_at), column: memory.reserved?(Paint::SHOWN_PAGE_X),
                                                                         copied: !shown_by.nil?, sound: sound)
               emit_read_buttons(asm, memory, at)
-              emit_stopping(asm, at, tiles, shown_by, sound, crosses)
+              emit_stopping(asm, at, tiles, shown_by, sound, crosses, plays_on)
             end
 
             # The interrupt. Every register the handler or the routines it calls may change is kept first,
@@ -664,7 +666,10 @@ module VBlank
             # again, in the colours of the fade in force as it stops, with the sprites over it: on one page the
             # page the stopping pass drew on, and on a tear-free screen the other, which the stopping pass never
             # trades for it.
-            def emit_stopping(asm, at, tiles, shown_by, sound, crosses)
+            #
+            # With +plays_on+ a game that is over goes on to #emit_playing_on once its last picture
+            # is drawn.
+            def emit_stopping(asm, at, tiles, shown_by, sound, crosses, plays_on)
               asm.label("rt_halt")
               if tiles
                 asm.jal("rt_tiles_draw")
@@ -674,11 +679,21 @@ module VBlank
               asm.li(:t0, HALTED)
               asm.label("rt_stop_with_state")
               asm.sw(:t0, at.call(STATE), :gp)
+              if plays_on # a game that goes wrong is silent from here, and one that is over is not
+                asm.li(:t1, HALTED)
+                asm.beq(:t0, :t1, "rt_stop_sound_plays_on")
+              end
               asm.jal("rt_sound_stopping") if sound
+              asm.label("rt_stop_sound_plays_on") if plays_on
               asm.jal("rt_draw_list_finish") # what the stopping pass drew, drawn before it is shown
               if shown_by
                 emit_stopping_page_shown(asm, at, shown_by, tiles && crosses)
                 asm.jal("rt_draw_list_wait_sent")
+              end
+              if plays_on
+                asm.lw(:t0, at.call(STATE), :gp)
+                asm.li(:t1, HALTED)
+                asm.beq(:t0, :t1, "rt_playing_on")
               end
               asm.sw(:zero, at.call(VBLANK), :gp)
               asm.jal("rt_show_pass")
@@ -686,10 +701,32 @@ module VBlank
               asm.sw(:t0, at.call(SHOWN), :gp)
               asm.label("rt_stopped")
               asm.b("rt_stopped")
+              emit_playing_on(asm, at, sound) if plays_on
 
               asm.label("rt_fault")
               asm.sw(:a0, at.call(FAULT), :gp)
               asm.b("rt_stop_with_state") { asm.li(:t0, WENT_WRONG) }
+            end
+
+            # The end of a program with songs or sound effects and no game loop
+            # (IR::Tunes.plays_past_end?). The sound chip hears what the game asked for only at the
+            # wait that ends a pass, and a song moves on only at a blank the game has said it is
+            # ready for. So a program that is over goes on waiting for blanks for ever, and does the
+            # sound's work of each: the first shows its last picture and starts what it asked for,
+            # on the frame a game loop's first wait would, and the rest play it on.
+            #
+            # This is the part of #emit_wait that waits and moves the sound on, and no more of it.
+            # The rest counts a pass, runs the game's timers and trades a painted screen's two
+            # pages, and a program that is over does none of those.
+            def emit_playing_on(asm, at, sound)
+              asm.label("rt_playing_on")
+              emit_end_lines_store(asm, at, sound)
+              asm.jal("rt_show_pass")
+              asm.jal("rt_read_buttons") # and how many frames the sound is to move on
+              asm.jal("rt_sound_frame")
+              asm.li(:t0, END_SHOWN)
+              asm.sw(:t0, at.call(SHOWN), :gp)
+              asm.b("rt_playing_on")
             end
 
             # The page a stopping game shows, copied again by Paint's routine +shown_by+: PAGE_Y, or

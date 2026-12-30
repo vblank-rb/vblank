@@ -112,13 +112,14 @@ module VBlank
           # frames it has shown since power-on keeps that count, which then counts setting up too
           # (Boot#emit), and nil for any other. +disc+ is whether it keeps tables in groups on a
           # disc, so carries Disc. +channel_fades+ is whether it fades by steps of a channel (`fade
-          # ..., by:`), which Colors then works out too.
+          # ..., by:`), which Colors then works out too. +plays_on+ is whether its songs and sound
+          # effects play on once it is over (IR::Tunes.plays_past_end?).
           def sections(memory, main:, frame_begins: nil, faces: false, sound: false, songs: false, effects: 0, music_level_at: nil,
                        samples: false, tiled: nil, colors: false, collides: false, by_number: false, over_picture: false,
                        count_at: nil, timer: nil, effects_cut_notes: false, disc: false, fogged: false,
                        channel_fades: false, camera: false, columns: false, pixelates: false,
                        gte: false,
-                       place_loop: [], place_retextures: false, place_kept: nil)
+                       place_loop: [], place_retextures: false, place_kept: nil, plays_on: false)
             asm = R3000.new("runtime", gte: gte)
             Faces.reserve_pieces(memory) if faces
             PlacePieces.reserve(memory) if place_loop.any?(&:pieces?)
@@ -135,7 +136,8 @@ module VBlank
                                       copies: !shown_by.nil?)
             Int32.emit(asm)
             Frame.emit(asm, memory, sound: sound, tiles: !tiled.nil?, shown_by: shown_by, ticks_paint_ahead: ticks_paint_ahead,
-                                    crosses: tiled ? tiled.crosses : false, count_at: count_at)
+                                    crosses: tiled ? tiled.crosses : false, count_at: count_at,
+                                    plays_on: plays_on)
             Pads.emit(asm, memory)
             Lists.emit(asm, memory)
             # The wait places the sprites over a tear-free picture before the timers
