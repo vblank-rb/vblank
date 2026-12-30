@@ -2170,15 +2170,18 @@ module VBlank
         def several_players? = max_players.to_i > 1
 
         # What the console this program was built for can do, as the build reads it. A computer's
-        # build differs in two things. Its controllers are as many players as any build reads
-        # (IR::Buttons::MOST_PLAYERS), since a computer has no ports to count. And its beep plays on
-        # the voice of a song's second square part, whichever console the game is for, since the
-        # computer's sound runtimes have no voice kept for it.
+        # build differs in three things, whichever console the game is for. Its controllers are as
+        # many players as any build reads (IR::Buttons::MOST_PLAYERS), since a computer has no
+        # ports to count. Its beep plays on the voice of a song's second square part, since the
+        # computer's sound runtimes have no voice kept for it. And its square voices go no lower
+        # than 64 Hz: a note's wave is SQUARE_LONGEST_WAVE ticks at most, whether the build works
+        # it out (Audio::Sound.square_wave_ticks) or the runtime does (rg_square_ticks).
         def described_build
           console = described_console
           return console unless for_computer
 
-          console.with(controllers: IR::Buttons::MOST_PLAYERS, beep_has_own_voice: false)
+          console.with(controllers: IR::Buttons::MOST_PLAYERS, beep_has_own_voice: false,
+                       lowest_square_hz: VBlank::Audio::Sound::SQUARE_LOWEST_HZ)
         end
 
         # The width variable +name+ is kept at, or nil for the whole number.

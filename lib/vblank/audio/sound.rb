@@ -183,6 +183,7 @@ module VBlank
       # reaches an octave lower, which is most of why a tune puts its bass there.)
       SQUARE_CLOCK_HZ = 131_072
       SQUARE_LONGEST_WAVE = 2048
+      SQUARE_LOWEST_HZ = SQUARE_CLOCK_HZ / SQUARE_LONGEST_WAVE # Lowest square pitch, 64 Hz
 
       # How many ticks one wave of a +hz+ note lasts on a square voice.
       def self.square_wave_ticks(hz)

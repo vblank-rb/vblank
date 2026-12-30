@@ -20,6 +20,18 @@ module VBlank
         # When the part has several such notes, the message also says "This part has <number>
         # notes that are too low."
         #
+        # In a game built for a computer, the lowest note of a square-wave voice is 64 Hz. This is
+        # the same for every console. Where the console's cartridge has a different lowest note, or
+        # none, the message is about the computer version:
+        #
+        # > <The part> of <the song> plays a note at <number> Hz (MIDI key <number>). The computer
+        # > version of this game cannot play a square-wave note lower than 64 Hz. It plays this
+        # > note at 64 Hz, so you hear a different note there. The lowest note that it plays
+        # > correctly is :C2 (MIDI key 36). <The console's build> checks its notes separately. To
+        # > change only the computer version, use `built_for_computer?` to give it a higher note.
+        # > If the note comes from a Score and is correct as it is, write
+        # > `low_notes_intended: true` on the Score. The build then does not give this warning.
+        #
         # The note still sounds, but at the lowest pitch the voice has, so the tune is wrong and
         # nothing else shows it. A song block's note names never go that low; a pitch written
         # in Hz, or a MIDI key in a Score, can. Play the note an octave or more higher, or move
@@ -30,10 +42,12 @@ module VBlank
         #
         # A sound chip can tune a square-wave voice with a number that has a bottom, which the
         # console sets (Console::Description#lowest_square_hz; one with none is not asked). On the
-        # Game Boys it is 64 Hz — between the B and the C two octaves below middle C. A lower note is played
-        # AT the bottom: it still sounds, it is just a different note, and nothing about the
-        # music shows it. A song block's note names start at C2 and never reach it, but a pitch
-        # written in Hz can, and a Score's MIDI keys go all the way down to 0.
+        # Game Boys it is 64 Hz — between the B and the C two octaves below middle C. A build for a
+        # computer has the bottom of the computer's own sound code, 64 Hz too, whichever console
+        # the game is for (IR::Nodes::Program#described_build). A lower note is played AT the
+        # bottom: it still sounds, it is just a different note, and nothing about the music shows
+        # it. A song block's note names start at C2 and never reach it, but a pitch written in
+        # Hz can, and a Score's MIDI keys go all the way down to 0.
         #
         # A part that plays an instrument has no such bottom — a recording is simply read more
         # slowly — which is one of the two ways out the message offers.
@@ -48,7 +62,7 @@ module VBlank
           TOPIC = :sound
 
           def detect(program)
-            lowest = program.described_console.lowest_square_hz or return []
+            lowest = program.described_build.lowest_square_hz or return []
 
             program.walk.select { |node| node.kind == :song && !node.low_notes_intended }.flat_map do |song|
               song.voices.each_with_index.filter_map do |part, index|
@@ -67,11 +81,13 @@ module VBlank
           private
 
           def message(program, song, index, low, floor)
-            part = SongWords.part_phrase(program, song, index)
-            count = low.size == 1 ? "" : " This part has #{low.size} notes that are too low."
+            # A bottom that is not the console's own is the computer's, and the cartridge's words
+            # about the console's voice and its games would be untrue of it.
+            return computer_message(program, song, index, low, floor) if program.described_console.lowest_square_hz != floor
+
+            count = several_notes_sentence(low)
             notes = low.size == 1 ? "this note" : "these notes"
-            "#{part.sub(/\A./, &:upcase)} of #{SongWords.song_phrase(program, song)} plays a note at " \
-              "#{low.min.round} Hz (MIDI key #{midi_key(low.min)}). The square-wave voice cannot play a note lower " \
+            "#{note_heard_sentence(program, song, index, low)} The square-wave voice cannot play a note lower " \
               "than #{floor} Hz. It plays this note at #{floor} Hz, so you hear a different note.#{count} " \
               "The lowest note that the voice plays correctly is :#{note_name(lowest_key(floor))} (MIDI key " \
               "#{lowest_key(floor)}). To fix this, play #{notes} one or more octaves higher. Or write `plays: :wave` " \
@@ -80,6 +96,27 @@ module VBlank
               "played these notes at #{floor} Hz. For that music, write `low_notes_intended: true` on its " \
               "Score. The build then does not give this warning."
           end
+
+          def computer_message(program, song, index, low, floor)
+            build = program.described_console.build_name.sub(/\A./, &:upcase)
+            higher = low.size == 1 ? "a higher note" : "higher notes"
+            "#{note_heard_sentence(program, song, index, low)} The computer version of this game cannot play a " \
+              "square-wave note lower than #{floor} Hz. It plays this note at #{floor} Hz, so you hear a different " \
+              "note there.#{several_notes_sentence(low)} The lowest note that it plays correctly is " \
+              ":#{note_name(lowest_key(floor))} (MIDI key #{lowest_key(floor)}). #{build} checks its notes " \
+              "separately. To change only the computer version, use `built_for_computer?` to give it #{higher}. " \
+              "If the note comes from a Score and is correct as it is, write `low_notes_intended: true` on the " \
+              "Score. The build then does not give this warning."
+          end
+
+          # Which part plays the lowest of the notes +low+, and how low.
+          def note_heard_sentence(program, song, index, low)
+            part = SongWords.part_phrase(program, song, index)
+            "#{part.sub(/\A./, &:upcase)} of #{SongWords.song_phrase(program, song)} plays a note at " \
+              "#{low.min.round} Hz (MIDI key #{midi_key(low.min)})."
+          end
+
+          def several_notes_sentence(low) = low.size == 1 ? "" : " This part has #{low.size} notes that are too low."
 
           def midi_key(hz) = (69 + (12 * Math.log2(hz / 440.0))).round
 
