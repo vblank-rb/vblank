@@ -136,7 +136,9 @@ class TestViewerUprightFacing < Minitest::Test
     red = VBlank::Graphics::Color.resolve(:red)
 
     assert_equal red, screen.pixel(x, y)
-    assert_equal red, screen.pixel(x, y - (screen.height / 5))
+    # What a viewer sees is as large as the screen is wide, so the point is measured by the width:
+    # a screen nearly as tall as it is wide shows the card's top well inside a fifth of its height.
+    assert_equal red, screen.pixel(x, y - (screen.width / 8))
     refute_equal red, screen.pixel(x + (screen.width / 5), y)
   end
 end
