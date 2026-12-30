@@ -289,6 +289,11 @@ module VBlank
       # share of each band.
       ROUNDING_MARGIN_DB = 10.0
 
+      # A note dies away, and has no edge to place its end by, where DIES_AWAY_LOOKBACK_SECONDS
+      # before it falls silent it is already this far under its loudest.
+      DIES_AWAY_DB = 20.0
+      DIES_AWAY_LOOKBACK_SECONDS = 0.040
+
       # One recording is silent where the other sounds: held this long, and this far over silence.
       # Two recordings that place a note's end OFFSET_APART_SECONDS apart differ so for a block or
       # two of the envelope, which is not this long.
@@ -607,14 +612,45 @@ module VBlank
           @note_pairs << [span, own[near]]
           other = heard[near]
           differences << Difference.new(at: at, kind: :onset, expected: at, got: other.start) if (other.start - at).abs > ONSET_APART_SECONDS
-          if span.stop && other.stop && (other.stop - span.stop).abs > OFFSET_APART_SECONDS
-            differences << Difference.new(at: span.stop, kind: :offset, expected: span.stop, got: other.stop)
-          end
+          differences.concat(compare_note_ends(span, own[near], other))
         end
         heard.each_index.reject { |index| taken[index] }.each do |index|
           differences << Difference.new(at: heard[index].start, kind: :extra_note, expected: nil, got: heard[index].start)
         end
         differences
+      end
+
+      # The ends of two matched notes: +second+ in its own recording's time, +heard+ the same note
+      # in the first's. A note that stops is held to the moment it stops. Two that die away are held
+      # to how they fall (#compare_dying_notes): the moment such a note reaches silence moves by
+      # milliseconds with a part of a decibel.
+      def compare_note_ends(span, second, heard)
+        return [] unless span.stop && heard.stop
+        return compare_dying_notes(span, second) if @sides[0].dies_away?(span) && @sides[1].dies_away?(second)
+        return [] if (heard.stop - span.stop).abs <= OFFSET_APART_SECONDS
+
+        [Difference.new(at: span.stop, kind: :offset, expected: span.stop, got: heard.stop)]
+      end
+
+      # Two notes that each die away, block by block from their starts, down to RECORDED_TAIL_DB
+      # under the first recording's loudest: the level all the way down, and so the rate of the fall
+      # and where it ends. The two may differ by LOUDNESS_DB, and by what the fall covers in
+      # ONSET_APART_SECONDS, which is how far apart their starts may be placed.
+      def compare_dying_notes(span, second)
+        floor = [@sides[0].loudest_db - RECORDED_TAIL_DB, @sides[0].rounding_db, @sides[1].rounding_db - @gain_db].max
+        last = nil
+        blocks = ([span.stop - span.start, second.stop - second.start].max / ENVELOPE_SECONDS).floor
+        (0..blocks).each do |block|
+          after = block * ENVELOPE_SECONDS
+          levels = [@sides[0].level_at(span.start + after), @sides[1].level_at(second.start + after) - @gain_db]
+          levels = levels.map { |level| [level, floor].max }
+          fall = last ? levels.zip(last).map { |now, before| (now - before).abs / ENVELOPE_SECONDS }.max : nil
+          last = levels
+          next if fall.nil? || (levels[1] - levels[0]).abs <= LOUDNESS_DB + (fall * ONSET_APART_SECONDS)
+
+          return [Difference.new(at: span.start + after, kind: :loudness, expected: levels[0], got: levels[1])]
+        end
+        []
       end
 
       # The pitch of each note of a recording, against the same note of the other (PitchFit): parted
@@ -1139,6 +1175,15 @@ module VBlank
         def level_at(moment)
           at = (((moment * @rate) - (@length / 2.0)) / @hop).round
           decibels(envelope[at.clamp(0, envelope.size - 1)] || 0.0)
+        end
+
+        # Whether the note +span+ starts falls silent by dying away, rather than stopping.
+        def dies_away?(span)
+          last = span.stop - DIES_AWAY_LOOKBACK_SECONDS
+          return false if last <= span.start + ENVELOPE_LENGTH_SECONDS
+
+          peak = block_levels(span.start, span.stop).max
+          !peak.nil? && level_at(last) <= peak - DIES_AWAY_DB
         end
 
         # Whether every block of the recording after SETTLING_SECONDS is under +level_db+.

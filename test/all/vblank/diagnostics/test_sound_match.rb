@@ -549,6 +549,41 @@ class TestSoundMatch < Minitest::Test
     assert_difference :tone, heard(held), clicked, spectrum: true
   end
 
+  # A struck note dies away and has no edge: the moment it falls silent moves by milliseconds with
+  # a part of a decibel, so it is held by how it falls.
+  def test_notes_that_die_away_match_at_another_rate
+    [0.03, 0.05, 0.07].product([98.0, 440.0]).each do |tau, hertz|
+      assert_match_of(struck_notes(tau, hertz), struck_notes(tau, hertz, rate: 22_050), spectrum: true)
+    end
+  end
+
+  def test_a_note_that_dies_away_at_another_rate_of_fall_does_not_match
+    assert_difference :loudness, struck_notes(0.05, 440.0), struck_notes(0.06, 440.0)
+    assert_difference :loudness, struck_notes(0.05, 440.0), struck_notes(0.042, 440.0)
+  end
+
+  # Cut while it still sounds, a dying note has an edge, held to its moment as ever.
+  def test_a_note_cut_short_as_it_dies_away_does_not_match
+    assert_difference :offset, struck_notes(0.05, 440.0), struck_notes(0.05, 440.0, seconds: 0.12)
+  end
+
+  # Three notes, each a square wave of its harmonics under 8 kHz alone, so both rates carry the
+  # same sound, falling by a factor of e every +tau+ seconds until it is cut after +seconds+.
+  def struck_notes(tau, hertz, rate: 44_100, seconds: 0.45)
+    samples = Array.new((1.75 * rate).round, 0)
+    [[0.1, 1.0], [0.6, 1.5], [1.1, 1.25]].each { |start, ratio| strike(samples, start, hertz * ratio, tau, rate, seconds) }
+    Heard.new(samples, rate)
+  end
+
+  def strike(samples, start, hertz, tau, rate, seconds)
+    harmonics = (1..).step(2).take_while { |harmonic| harmonic * hertz < 8_000 }
+    first = (start * rate).round
+    (seconds * rate).round.times do |at|
+      wave = harmonics.sum { |harmonic| Math.sin(2 * Math::PI * harmonic * hertz * at / rate) / harmonic }
+      samples[first + at] += (wave * 6_000 * Math.exp(-at.fdiv(rate) / tau)).round
+    end
+  end
+
   # A square wave from 0.1 s to 0.6 s that changes pitch at +change+, its phase unbroken.
   def changing(first_hertz, second_hertz, change)
     samples = Array.new(35_280, 0)
