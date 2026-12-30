@@ -143,7 +143,7 @@ class TestSharedReads < Minitest::Test
   # The settings of the library's own that change what a read gives or says
   # (VBlank::Cartridge::ReadOverrides).
   OVERRIDES = %i[refusals_lifted image_adapter keeping_calls pack_folder known_seed copies_hidden files_recording
-                 logger notice_interval effect_bound].freeze
+                 logger notice_interval build_record effect_bound].freeze
 
   # Runs the block with the override named +override+ in force in this Ractor.
   def self.under(override)
@@ -155,10 +155,13 @@ class TestSharedReads < Minitest::Test
     when :copies_hidden then VBlank::Original.without_copies { yield }
     when :files_recording then VBlank::Original::FilesRead.recording { yield }.last
     when :notice_interval then VBlank::RubyCompiler::SetupNotice.every(90) { yield }
+    when :build_record then VBlank::Messages::BuildStats.recording(record_path, console: :gba, made_by: "test", setting: "on") { yield }
     when :effect_bound then VBlank::IR::Backends::SNES::EffectWakeCost.passing_over { yield }
     when :keeping_calls, :logger then under_setting(override) { yield }
     end
   end
+
+  def self.record_path = VBlank.root.join("build", "test", "shared-reads-stats-#{Process.pid}.txt").to_s
 
   # The two that are set and put back, with no block of their own.
   def self.under_setting(override)
@@ -175,7 +178,7 @@ class TestSharedReads < Minitest::Test
   end
 
   # What is only heard of a build stops the sharing, and leaves a Ractor's own earlier read good.
-  ONLY_HEARD = %i[logger notice_interval].freeze
+  ONLY_HEARD = %i[logger notice_interval build_record].freeze
 
   def test_each_override_is_in_force_while_it_is_set_and_no_longer
     said = in_ractor(OVERRIDES) do |overrides|

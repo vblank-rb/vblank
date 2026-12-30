@@ -14,6 +14,7 @@ class TestReadOverrides < Minitest::Test
     "graphics/image.rb" => %w[GIVEN_ADAPTER_KEY],
     "ir/backends/snes/effect_wake_cost.rb" => %w[PASSED_OVER],
     "logger.rb" => %w[:vblank_logger :vblank_default_logger],
+    "messages/build_stats.rb" => %w[CURRENT],
     "original/files_read.rb" => %w[RECORDING],
     "original/game.rb" => %w[COPIES_HIDDEN_KEY],
     "original/pack_cache.rb" => %w[:vblank_pack_cache_default],
@@ -40,7 +41,6 @@ class TestReadOverrides < Minitest::Test
     "ir/remembered.rb" => %w[:vblank_remembered],
     "live/build_inputs.rb" => %w[QUIET],
     "live/sdl.rb" => %w[:vblank_sdl_bindings],
-    "messages/build_stats.rb" => %w[CURRENT],
     "messages/phase_log.rb" => %w[OPEN],
     "original/files_read.rb" => %w[READ_HERE UNRECORDED],
     "original/plain_unpacking.rb" => %w[OFF ANY_BUILDER STOPPED_FOR switch], # either way gives the same bytes

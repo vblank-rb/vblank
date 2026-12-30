@@ -16,7 +16,8 @@ module VBlank
       def self.in_force?
         result_changed? ||
           VBlank.logger_given? ||                    # what the build logs is to be heard
-          RubyCompiler::SetupNotice.interval_given?  # its notices come at other times
+          RubyCompiler::SetupNotice.interval_given? || # its notices come at other times
+          !Messages::BuildStats.current.nil?         # an open record keeps each reading
       end
 
       # Whether what a read gives can differ here from what it gave before.
