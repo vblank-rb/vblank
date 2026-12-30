@@ -54,10 +54,13 @@ module VBlank
       # boom.play                              # once, at full volume
       # ```
       #
-      # A console sounds only so many recordings at once: sixteen on the Advance, one on the Genesis
-      # and the Color. A play past that is not heard, even of the recording that is sounding. Where
-      # there is room, a second play sounds over the first. To start the recording again on any
-      # console, stop it first:
+      # A console sounds only so many recordings at once: sixteen on the Advance and the
+      # PlayStation, eight on DOS, and one on the Color and the Genesis. Where a song's part plays
+      # a recording, it takes one of the same number. On the Super Nintendo eight is the most: each
+      # of the square, wave and noise voices that the game sounds, in a song, a `beep`, a `wave`
+      # or a `noise`, leaves one fewer, down to four. A play past that is not heard, even of the
+      # recording that is sounding. Where there is room, a second play sounds over the first. To
+      # start the recording again on any console, stop it first:
       #
       # ```ruby
       # boom.stop

@@ -110,9 +110,11 @@ module VBlank
 
       # Finalize the ROM: write entry branch, header checksum, and validate.
       #
+      # A game too big for a cartridge raises ROMError, even with `validate: false`.
+      #
       # @param validate [Boolean] run the ROM-image validation (structural header /
       #   image checks) after finalizing (default: true). Raises ROMError on a
-      #   structural problem. Pass false to skip.
+      #   structural problem. Pass false to skip these checks.
       def finalize!(validate: true)
         refuse_too_big!
 
@@ -260,8 +262,9 @@ module VBlank
       def refuse_too_big!
         return if @code_offset <= ROM_MAX_SIZE
 
-        raise ROMError, "This game does not fit in a Game Boy Advance cartridge. A cartridge holds #{ROM_MAX_SIZE} bytes. " \
-                        "The game needs #{@code_offset} bytes. To fix this, use fewer or smaller pictures, recordings or tables."
+        raise ROMError, "This game does not fit in a Game Boy Advance cartridge. A cartridge holds " \
+                        "#{Messages::SizeWords.size_in_words(ROM_MAX_SIZE)}, and this game is #{Messages::SizeWords.size_in_words(@code_offset - ROM_MAX_SIZE)} " \
+                        "too big. To fix this, use fewer or smaller pictures, recordings or tables."
       end
 
       def grow_if_needed(min_size)

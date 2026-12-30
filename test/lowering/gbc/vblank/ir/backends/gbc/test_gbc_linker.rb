@@ -29,7 +29,7 @@ class TestGBCLinker < Minitest::Test
 
     assert_kind_of GBC::LoweringError, error
     assert_match(/does not fit in a Game Boy Color cartridge/, error.message)
-    assert_match(/the game's tables take 14000 bytes/, error.message)
+    assert_match(/the game's tables take 13\.7 KB/, error.message)
     assert_match(/To fix this, make its tables shorter\./, error.message)
   end
 
@@ -44,7 +44,7 @@ class TestGBCLinker < Minitest::Test
   def test_a_game_part_bigger_than_a_bank_is_named_with_its_fix
     error = assert_raises(Linker::TooBig) { link(section("tiles", 17_000, home: :banked, holds: PICTURES)) }
 
-    assert_match(/the game's pictures needs 17000 bytes in one bank/, error.message)
+    assert_match(/A bank of the cartridge holds 16 KB, and part of the game's pictures needs 16\.7 KB in one bank/, error.message)
     assert_match(/To fix this, use fewer pictures\./, error.message)
   end
 
@@ -60,7 +60,7 @@ class TestGBCLinker < Minitest::Test
     error = assert_raises(Linker::TooBig) { link(*pictures) }
 
     assert_match(/does not fit in a Game Boy Color cartridge/, error.message)
-    assert_match(/the game's pictures take #{256 * 10_000} bytes/, error.message)
+    assert_match(/the game's pictures take 2\.5 MB/, error.message)
     assert_match(/To fix this, use fewer pictures\./, error.message)
   end
 

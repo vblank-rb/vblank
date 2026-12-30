@@ -91,18 +91,20 @@ module VBlank
           def refuse_bigger_than_bank!(section)
             raise Error, "section #{section.name} is #{section.size} bytes, more than a bank holds" unless section.holds
 
-            raise TooBig, "#{DOES_NOT_FIT} A bank of the cartridge holds #{BANK_SIZE} bytes, and part of " \
-                          "#{section.holds.what} needs #{section.size} bytes in one bank. To fix this, " \
+            raise TooBig, "#{DOES_NOT_FIT} A bank of the cartridge holds #{size_words(BANK_SIZE)}, and part of " \
+                          "#{section.holds.what} needs #{size_words(section.size)} in one bank. To fix this, " \
                           "#{section.holds.fix}."
           end
 
           def refuse_too_many_banks!(sections)
             raise Error, "the framework's own code needs more than #{@most_banks} banks" if sections.none?(&:holds)
 
-            raise TooBig, "#{DOES_NOT_FIT} A cartridge holds #{@most_banks} banks of #{BANK_SIZE} bytes. Of what " \
-                          "goes in them, #{Sections.taken_words(sections)}. To fix this, " \
+            raise TooBig, "#{DOES_NOT_FIT} A cartridge holds #{@most_banks} banks of #{size_words(BANK_SIZE)}. Of what " \
+                          "goes in them, #{Sections.taken_words(sections) { |bytes| size_words(bytes) }}. To fix this, " \
                           "#{Sections.biggest(sections).fix}."
           end
+
+          def size_words(bytes) = Messages::SizeWords.size_in_words(bytes)
 
           def label_places(placed)
             placed.each_with_object({}) do |p, places|

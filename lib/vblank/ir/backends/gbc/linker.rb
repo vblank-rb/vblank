@@ -221,8 +221,8 @@ module VBlank
             raise FrameworkFillsView, "the part of the cartridge always in view is #{needed} bytes, over #{BANK_SIZE}" if own > BANK_SIZE
 
             raise TooBigForView.new("#{DOES_NOT_FIT} The part of the cartridge that is always in view holds " \
-                                    "#{BANK_SIZE} bytes. The game needs #{needed} bytes there. Of those, " \
-                                    "#{Sections.taken_words(placed.map(&:section))}, and the framework's own code " \
+                                    "#{size_words(BANK_SIZE)}. The game needs #{size_words(needed)} there. Of those, " \
+                                    "#{Sections.taken_words(placed.map(&:section)) { |bytes| size_words(bytes) }}, and the framework's own code " \
                                     "takes the rest. To fix this, #{Sections.biggest(placed.map(&:section)).fix}.",
                                     needed: needed)
           end
@@ -232,8 +232,8 @@ module VBlank
           def refuse_bigger_than_bank!(section)
             raise Error, "section #{section.name} is #{section.size} bytes, more than a bank holds" unless section.holds
 
-            raise TooBig, "#{DOES_NOT_FIT} A bank of the cartridge holds #{BANK_SIZE} bytes, and part of " \
-                          "#{section.holds.what} needs #{section.size} bytes in one bank. To fix this, " \
+            raise TooBig, "#{DOES_NOT_FIT} A bank of the cartridge holds #{size_words(BANK_SIZE)}, and part of " \
+                          "#{section.holds.what} needs #{size_words(section.size)} in one bank. To fix this, " \
                           "#{section.holds.fix}."
           end
 
@@ -242,7 +242,7 @@ module VBlank
             raise Error, "the framework's own code needs more than #{@most_banks} banks" if banked.none?(&:holds)
 
             raise TooBig, "#{DOES_NOT_FIT} A cartridge#{' with a clock chip' if @clock} holds #{@most_banks} banks " \
-                          "of #{BANK_SIZE} bytes. Of what goes in them, #{Sections.taken_words(banked)}. To fix " \
+                          "of #{size_words(BANK_SIZE)}. Of what goes in them, #{Sections.taken_words(banked) { |bytes| size_words(bytes) }}. To fix " \
                           "this, #{Sections.biggest(banked).fix}."
           end
 
@@ -255,6 +255,8 @@ module VBlank
               end
             end
           end
+
+          def size_words(bytes) = Messages::SizeWords.size_in_words(bytes)
 
           def label_places(placed)
             places = {}

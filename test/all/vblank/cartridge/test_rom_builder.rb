@@ -14,7 +14,7 @@ class TestRomBuilder < Minitest::Test
 
   def test_invalid_maker_code_raises
     assert_raises(ArgumentError) do
-      VBlank.build("TEST", console: :gba, code: "ABCD", maker: "X", out: nil, err: nil) { entry { loop_forever } }
+      VBlank.build("TEST", console: :gba, maker: "X", out: nil, err: nil) { entry { loop_forever } }
     end
   end
 
@@ -24,7 +24,7 @@ class TestRomBuilder < Minitest::Test
   MOST_BYTES = VBlank::Console::Hardware::ROM_MAX_SIZE
 
   # A cartridge whose code and data end +size+ bytes from its start.
-  private def cartridge_of(size, **) = ROM.assemble("\x01".b * (size - ROM::ENTRY_OFFSET), title: "BIG", code: "ZBIG", maker: "01", **)
+  private def cartridge_of(size, **) = ROM.assemble("\x01".b * (size - ROM::ENTRY_OFFSET), title: "BIG", maker: "01", **)
 
   def test_a_game_that_fills_the_cartridge_builds
     assert_equal MOST_BYTES, cartridge_of(MOST_BYTES).size
@@ -34,8 +34,17 @@ class TestRomBuilder < Minitest::Test
     error = assert_raises(VBlank::ROMError) { cartridge_of(MOST_BYTES + 1) }
 
     assert_includes error.message, "does not fit in a Game Boy Advance cartridge"
-    assert_includes error.message, MOST_BYTES.to_s
-    assert_includes error.message, (MOST_BYTES + 1).to_s
+    assert_includes error.message, "A cartridge holds 32 MB, and this game is 1 byte too big."
+  end
+
+  # How far over is rounded up, so a game cut by that much fits.
+  def test_the_amount_over_is_in_the_largest_unit_and_rounded_up
+    { 2 => "2 bytes", 1536 => "1.5 KB", 1537 => "1.6 KB", 3 * 1024 * 1024 => "3 MB",
+      (1024 * 1024) - 1 => "1 MB", (1024 * 1024) - 52 => "1 MB", (1024 * 1023) + 1 => "1023.1 KB" }.each do |over, words|
+      error = assert_raises(VBlank::ROMError) { cartridge_of(MOST_BYTES + over) }
+
+      assert_includes error.message, "this game is #{words} too big", "#{over} bytes over"
+    end
   end
 
   # Leaving out the checks of the header does not make the cartridge fit.

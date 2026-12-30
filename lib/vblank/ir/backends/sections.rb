@@ -71,9 +71,12 @@ module VBlank
         end
 
         # What the game's parts among +sections+ take, in words: "the game's tables take 900 bytes
-        # and the game's songs take 40 bytes".
+        # and the game's songs take 40 bytes". A block gives the words for a number of bytes,
+        # where a linker does not count in bytes.
         def self.taken_words(sections)
-          shares = game_parts(sections).map { |holding, bytes| "#{holding.what} take #{bytes} bytes" }
+          shares = game_parts(sections).map do |holding, bytes|
+            "#{holding.what} take #{block_given? ? yield(bytes) : "#{bytes} bytes"}"
+          end
           shares.length == 1 ? shares.first : "#{shares[0...-1].join(', ')} and #{shares.last}"
         end
 
