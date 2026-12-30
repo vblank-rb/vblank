@@ -264,7 +264,8 @@ module VBlank
             File.rename(@path, "#{@path.delete_suffix(ending)}.previous#{ending}")
           end
           # Only a file this build makes: one another build made a moment ago is that build's.
-          @file = File.open(@path, File::WRONLY | File::CREAT | File::EXCL)
+          # In binary, as #write counts bytes: Windows would make two of each line ending.
+          @file = File.open(@path, File::WRONLY | File::CREAT | File::EXCL | File::BINARY)
           @file.sync = true
         end
         write(*head_lines)
