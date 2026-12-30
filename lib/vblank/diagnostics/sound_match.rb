@@ -273,12 +273,16 @@ module VBlank
 
       # A window is read by its bands where either recording is within this of its loudest there,
       # and no band is read further than this under the window's level.
-      SPECTRUM_FLOOR_DB = HISS_BAND_FLOOR_DB
+      SPECTRUM_FLOOR_DB = 40.0
 
       # A window differs where its bands are TONE_DB apart taken together, or one of them this far
       # apart by itself: a fault in a narrow part of the sound is a small part of the average over
       # every band.
       BAND_APART_DB = 6.0
+
+      # A band is held by itself only where it is this near the loudest band of the two windows. One
+      # short window reads a band of a quiet noise several decibels high or low by chance.
+      BAND_APART_RANGE_DB = 25.0
 
       # No band is read under this much over what rounding the samples of the coarser recording to
       # their step puts in it. The rounding of a tone gathers in its harmonics, well over an even
@@ -719,13 +723,17 @@ module VBlank
       # The bands of two windows against each other, together (TONE_DB) and each by itself
       # (BAND_APART_DB).
       def compare_bands(at, windows, edges)
-        gaps = windows[0].band_gaps(windows[1], edges, @gain_db, band_floors(edges, windows))
+        floors = band_floors(edges, windows)
+        gaps = windows[0].band_gaps(windows[1], edges, @gain_db, floors)
         return if gaps.empty?
 
         together = Math.sqrt(gaps.sum { |gap| gap * gap } / gaps.size)
         return Difference.new(at: at, kind: :tone, expected: TONE_DB, got: together) if together > TONE_DB
 
-        apart = gaps.map(&:abs).max
+        near = windows.flat_map { |window| window.band_levels(edges) }.max - BAND_APART_RANGE_DB
+        apart = windows[0].band_gaps(windows[1], edges, @gain_db, floors.map { |floor| [floor, near].max }).map(&:abs).max
+        return unless apart
+
         Difference.new(at: at, kind: :tone, expected: BAND_APART_DB, got: apart) if apart > BAND_APART_DB
       end
 
@@ -740,12 +748,13 @@ module VBlank
         end
       end
 
-      # A stretch cut into windows of WINDOW_SECONDS, the last drawn back to end with it, so every
-      # part of it is in one.
+      # A stretch cut into windows of WINDOW_SECONDS, each half over the one before and the last
+      # drawn back to end with the stretch, so every part of it is near the middle of one: a window
+      # is read weighted to its middle, and hears little of a click at its edge.
       def window_starts(one, two, seconds)
         size = [WINDOW_SECONDS, seconds].min
-        Array.new((seconds / WINDOW_SECONDS).ceil) do |index|
-          offset = [index * WINDOW_SECONDS, seconds - size].min
+        Array.new(((seconds - size) / (size / 2)).ceil + 1) do |index|
+          offset = [index * size / 2, seconds - size].min
           [one + offset, two + offset, size]
         end
       end
@@ -1606,14 +1615,16 @@ module VBlank
 
         def hiss_band_distance(other, offsets) = band_distance(hiss_band_powers, other.hiss_band_powers, offsets)
 
-        # How far apart the two windows' power is in the bands between +edges+ (+gain_db+ is what
-        # the second is expected to be over the first), as band_distance reads it.
+        # The level of each band, in decibels of full scale.
+        def band_levels(edges)
+          @band_levels ||= band_powers(edges).map { |power| power.positive? ? 10 * Math.log10(power) : -200.0 }
+        end
+
         # How far each band of this window is over +other+'s less +gain_db+, in decibels, over the
         # bands either window has over its floor. A band under its floor is held at it.
         def band_gaps(other, edges, gain_db, floors)
-          decibels = ->(power) { power.positive? ? 10 * Math.log10(power) : -200.0 }
-          ours = band_powers(edges).map(&decibels)
-          theirs = other.band_powers(edges).map { |power| decibels.call(power) - gain_db }
+          ours = band_levels(edges)
+          theirs = other.band_levels(edges).map { |level| level - gain_db }
           ours.each_index.filter_map do |band|
             next unless ours[band] > floors[band] || theirs[band] > floors[band]
 

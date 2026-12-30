@@ -522,6 +522,33 @@ class TestSoundMatch < Minitest::Test
     made
   end
 
+  def test_a_noise_far_under_the_loudest_sound_is_held_to_its_rate_with_the_spectrum_read
+    right = note_then_quiet_noise(4_000)
+
+    assert_match_of(right, note_then_quiet_noise(4_000, rate: 22_050), spectrum: true)
+    assert_difference :tone, right, note_then_quiet_noise(8_000), spectrum: true
+    assert_difference :tone, right, note_then_quiet_noise(1_500), spectrum: true
+  end
+
+  # A note, then from 0.6 s to 1.6 s a noise of +step_hz+ steps a second some 33 dB under it.
+  def note_then_quiet_noise(step_hz, rate: 44_100)
+    made = heard([Note.new(start: 0.1, length: 0.4)], rate: rate)
+    made.samples.fill(0, made.samples.size...(1.8 * rate).round)
+    random = Random.new(5)
+    steps = Array.new(16_000) { random.rand < 0.5 ? -150 : 150 }
+    ((0.6 * rate).round...(1.6 * rate).round).each { |at| made.samples[at] += steps[((at.fdiv(rate) - 0.6) * step_hz).floor] }
+    made
+  end
+
+  # Twenty samples of a click in a held note: less than a thousandth of its window, and heard.
+  def test_a_click_in_a_held_note_is_a_difference_with_the_spectrum_read
+    held = [Note.new(start: 0.1, length: 1.0)]
+    clicked = heard(held)
+    20.times { |at| clicked.samples[26_460 + at] += 6_000 }
+
+    assert_difference :tone, heard(held), clicked, spectrum: true
+  end
+
   # A square wave from 0.1 s to 0.6 s that changes pitch at +change+, its phase unbroken.
   def changing(first_hertz, second_hertz, change)
     samples = Array.new(35_280, 0)
