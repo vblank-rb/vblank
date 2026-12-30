@@ -39,6 +39,8 @@ module CommentRewrap
   # A line that starts a row of its own: a tag, a label and a colon (one word, or a name of two or
   # three capitalized words), or a word and a dash.
   ROW_START = /\A(?:@|(?:[^\s:]+|[A-Z][^\s:]*(?: [A-Z][^\s:]*){1,2})::?(?: |\z)|\S+ [-\u2013\u2014](?: |\z))/
+  # The end of a sentence, or of a line that introduces rows.
+  SENTENCE_END = /[.:;!?][)"'`]*\z/
   CALL_SEQUENCE = /\A *# *:?call-seq:/
   # How commented-out code starts and a sentence does not: a name with its parenthesis, index or
   # method call, an assignment, a Symbol or keyword argument, a command with a text or a number, a
@@ -170,11 +172,21 @@ module CommentRewrap
 
   def filled_prose?(paragraph, width)
     texts = paragraph.map { |line| comment_text(line) }
-    return false if texts.any? { |text| ROW_START.match?(text) || code?(text) }
+    return false if rows?(texts) || texts.any? { |text| code?(text) }
 
     paragraph.zip(texts).each_cons(2).all? do |(line, _), (_, following)|
       line.length > width || line.rstrip.length + 1 + following[WORD].to_s.length > width - FILL_SLACK
     end
+  end
+
+  # Does a line of the paragraph start a row of its own? A sentence can carry over a line and put
+  # a word and its colon first on the next, so one such line alone is prose where the line before
+  # it ends inside a sentence.
+  def rows?(texts)
+    starts = texts.each_index.select { |at| ROW_START.match?(texts[at]) }
+    return starts.any? unless starts.one? && starts.first.positive? && !texts[starts.first].start_with?("@")
+
+    SENTENCE_END.match?(texts[starts.first - 1])
   end
 
   def comment_text(line) = line.sub(/\A *# /, "").rstrip

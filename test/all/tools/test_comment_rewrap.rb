@@ -127,6 +127,20 @@ class TestCommentRewrap < Minitest::Test
                  rewrap(source)
   end
 
+  # The sentence goes on over the line, so the word and colon that start the next are no label.
+  def test_wraps_a_sentence_whose_next_line_starts_with_a_word_and_a_colon
+    source = "# One two three four five six seven eight nine, and it would\n# show: ten eleven twelve.\n"
+
+    assert_equal "# One two three four five six seven\n# eight nine, and it would show: ten\n# eleven twelve.\n",
+                 rewrap(source)
+  end
+
+  def test_leaves_a_label_after_a_finished_sentence_on_a_line_of_its_own
+    source = "# One two three four five six seven eight nine.\n# GBA: ten eleven twelve.\n"
+
+    assert_equal "# One two three four five six seven\n#   eight nine.\n# GBA: ten eleven twelve.\n", rewrap(source)
+  end
+
   def test_leaves_commented_out_code_and_samples
     assert_untouched("# total = first_number + second_number + third_number\n# show(total)\n")
     assert_untouched("# screen :tiled\n# background :level, tiles: :dungeon, map: the_dungeon_map\n")
