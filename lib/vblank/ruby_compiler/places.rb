@@ -3011,7 +3011,8 @@ module VBlank
 
       # How many times setup's places hold each of +things+: once for each Array slot, field or
       # local that reaches it, however many paths lead to that place. An Array of drawn things
-      # that setup fills holds each once.
+      # that setup fills holds each once. Each of +things+ is an object with places of its own,
+      # an Array or a Struct: the walk passes over a number, a Symbol, nil, true and false.
       def setup_holdings_of(things)
         counts = {}.compare_by_identity
         things.each { |thing| counts[thing] = 0 }
@@ -3022,7 +3023,10 @@ module VBlank
       end
 
       # Each object +roots+ hold, once for each place that holds it: the roots, then what every
-      # object found holds, each object's own places read once.
+      # object found holds, each object's own places read once. The numbers, Symbols, nil, true
+      # and false an object holds are passed over (#each_changing_part). No caller asks how often
+      # one of those is held: #setup_arrays keeps only Arrays, and DrawnArray.refuse_other_things!
+      # refuses anything but the things of a drawn Array before they are counted.
       def each_object_reached(roots)
         seen = {}.compare_by_identity
         queue = []
@@ -3036,7 +3040,7 @@ module VBlank
           next if seen.key?(object) || !(Object === object)
 
           seen[object] = true
-          parts(object).each do |_step, part|
+          each_changing_part(object) do |_step, part|
             yield part
             queue << part unless holds_nothing?(part)
           end
