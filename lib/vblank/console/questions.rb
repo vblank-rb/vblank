@@ -75,6 +75,10 @@ module VBlank
         saves_keep_everything: WrittenVerb.new("This game checks that its saves keep everything (`saves_keep_everything`)", nil)
       })
 
+      # The written verbs that declare or set something the game has wherever the line is, in a
+      # routine no run calls too. Any other does its work only where its line runs.
+      DECLARING_VERBS = %i[instrument fog canvas tile_pictures save_var save_data save_list].freeze
+
       module_function
 
       # The Question each verb +program+ (the program's own step) notes as written asks: of that
@@ -182,6 +186,9 @@ module VBlank
 
       # The verb whose steps +verb+ is made of, or nil for a verb with steps of its own.
       def made_of(verb) = WRITTEN_VERBS[verb]&.made_of
+
+      # Whether +verb+ is asked wherever it is written (DECLARING_VERBS).
+      def declares?(verb) = DECLARING_VERBS.include?(verb)
 
       # The Question +node+ asks of +console+ (a Console::Description), or nil for a line that asks
       # for nothing a console could lack. +bars+ is #cell_written_now_question's.

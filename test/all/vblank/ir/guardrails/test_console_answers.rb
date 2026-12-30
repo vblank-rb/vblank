@@ -433,6 +433,67 @@ class TestConsoleAnswers < Minitest::Test
     flunk "the DOS build stopped: #{said.string}"
   end
 
+  # A verb written in other verbs leaves no step of its own, so it is asked by where the game
+  # wrote it.
+  def test_a_verb_made_of_others_in_a_routine_no_run_calls_is_not_asked
+    # A `pulse` and a `pixelate_out` keep a step in the loop whatever calls them, so only a console
+    # whose build makes that step builds their games.
+    %i[gbc snes genesis ps1].product([:iris_in]).concat([:dos].product(%i[iris_in pulse pixelate_out])).each do |console, verb|
+      said = StringIO.new
+      program = VBlank.build("UNRUN", consoles: [:gba, console], console: console, out: StringIO.new, err: said) do
+        screen :tiled
+        image(:dot, "#" => :white) { "########\n" * 8 }
+        dot = sprite :dot, at: [40, 40]
+        func(:show) do
+          case verb
+          when :iris_in then iris_in
+          when :pulse then pulse dot, to: 2
+          else pixelate_out
+          end
+        end
+        game_loop { call :show if built_for?(:gba) }
+      end
+
+      assert program, "#{console} #{verb}: #{said.string}"
+    rescue VBlank::StoppedByChecks
+      flunk "the #{console} build stopped on `#{verb}` in a routine it never calls: #{said.string}"
+    end
+  end
+
+  def test_a_verb_made_of_others_in_a_routine_a_run_calls_is_refused
+    said = StringIO.new
+    assert_raises(VBlank::StoppedByChecks) do
+      VBlank.build("RUN", consoles: %i[gba dos], console: :dos, out: StringIO.new, err: said) do
+        screen :tiled
+        image(:dot, "#" => :white) { "########\n" * 8 }
+        sprite :dot, at: [40, 40]
+        func(:close) { iris_in }
+        func(:show) { call :close }
+        game_loop { call :show }
+      end
+    end
+    assert_match(/`iris_in`/, said.string)
+  end
+
+  # An iris is a light underneath, and the game writes a light of its own on another line: the
+  # refusal of the iris names the line of the iris.
+  def test_a_verb_made_of_another_is_refused_at_its_own_line
+    iris_line = __LINE__ + 7 # the `iris_in` line below
+    game = VBlank.game("IRIS", consoles: %i[gba dos]) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      sprite :dot, at: [40, 40]
+      game_loop do
+        spotlight at: [40, 40], radius: 20 if held(:b)
+        iris_in if pressed(:a)
+      end
+    end
+
+    found = findings(game, :dos).find { |finding| finding.message.include?("`iris_in`") }
+
+    assert_equal "test_console_answers.rb:#{iris_line}", File.basename(found.source.to_s)
+  end
+
   def test_a_color_build_stops_on_a_refusal
     said = StringIO.new
     assert_raises(VBlank::StoppedByChecks) do

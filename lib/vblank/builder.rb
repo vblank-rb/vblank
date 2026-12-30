@@ -3801,7 +3801,17 @@ module VBlank
     # Note that the game wrote +verb+, for a verb that is written in other verbs and leaves no step
     # of its own (IR::Nodes::Program#verbs_written). Called by the verb itself, first thing.
     def note_verb_written(verb)
-      @program.verbs_written = (@program.verbs_written || []) | [verb]
+      @program.verbs_written = [*@program.verbs_written, verb] unless @program.verbs_written&.include?(verb)
+
+      site = IR::Nodes::Program::VerbSite.new(routine: open_routine_name, line: caller_source_location)
+      sites = @program.verb_sites.fetch(verb, [])
+      @program.verb_sites = @program.verb_sites.merge(verb => [*sites, site]) unless sites.include?(site)
+    end
+
+    # The routine that holds the line being built, or nil where it runs whatever the game calls.
+    private def open_routine_name
+      holder = @container_stack.reverse_each.find { |node| %i[func on_timer scroll_rows].include?(node.kind) }
+      holder.name if holder&.kind == :func
     end
 
     # Attach a freshly built IR node to the open container and return it — the route

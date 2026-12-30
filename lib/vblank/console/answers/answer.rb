@@ -267,19 +267,24 @@ module VBlank
         fixed = nodes.select { |node| node.kind == :layers }.flat_map(&:see_through)
                      .select { |layer| IR::SeeThrough.fixed?(layer) }.map(&:name)
         nodes = nodes.reject { |node| node.kind == :see_through && fixed.include?(node.layer) }
+        routines = nodes.select { |node| node.kind == :func }.map(&:name)
         written = nodes.select { |node| node.kind == :program }.flat_map do |program|
           Questions.verb_questions(program).filter_map do |question|
+            sites = program.verb_sites.fetch(question.verb, [])
+            run = sites.select { |site| !site.routine || routines.include?(site.routine) }
+            next if run.empty? && !sites.empty? && !Questions.declares?(question.verb)
+
             refusal = refusal_of(Questions.line_asking(program, question), question, console) or next
-            [question.verb, refusal]
+            [question.verb, refusal, (run.first || sites.first)&.line]
           end
         end
-        written = written.reject { |_, refusal| refusal.because == :not_made } if leaves_unmade
+        written = written.reject { |_, refusal, _| refusal.because == :not_made } if leaves_unmade
         # A lifted written verb stands in for its lines too, so lifting it lifts them.
         lifted = nodes.select { |node| node.kind == :program }.flat_map { |program| program.verbs_written || [] }
                       .select { |verb| Answers.refusal_lifted?(verb, nil) }
         stood_in_for = (written.map(&:first) + lifted).filter_map { |verb| Questions.made_of(verb) }
         bars = {}.compare_by_identity
-        found = written.map { |verb, refusal| at_stood_in_line(refusal, Questions.made_of(verb), nodes, console) } +
+        found = written.map { |_, refusal, line| at_written_line(refusal, line, nodes) } +
                 nodes.filter_map do |node|
           question = Questions.question_for(node, console, bars) or next
           next if stood_in_for.include?(question.verb)
@@ -289,17 +294,12 @@ module VBlank
         leaves_unmade ? found.reject { |refusal| refusal.because == :not_made } : found
       end
 
-      # A written verb leaves no line of its own, so +refusal+ is given the first line of the verb
-      # underneath (+made_of+) that the console refuses, which is where the game wrote it.
-      #
-      # Tiles a game paints are copied by steps the build writes itself, which have no line of
-      # the game's, so those keep none.
-      def at_stood_in_line(refusal, made_of, nodes, console)
-        line = made_of && made_of != :tiles && nodes.find do |node|
-          question = Questions.question_for(node, console) or next
-          question.verb == made_of && refusal_of(node, question, console)
-        end
-        line ? refusal.with(node: line) : refusal
+      # A written verb leaves no step of its own, so +refusal+ is given a step of +nodes+ written on
+      # +line+, a line that wrote the verb (IR::Nodes::Program#verb_sites). With none there, it
+      # names no line, since a step of the verb underneath can be from another line of the game.
+      def at_written_line(refusal, line, nodes)
+        step = line && refusal.node.kind == :program && nodes.find { |node| node.kind != :program && node.source == line }
+        step ? refusal.with(node: step) : refusal
       end
 
       # The Refusal of +node+, which asks +question+ of +console+, or nil where the console plays

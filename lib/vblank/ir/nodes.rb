@@ -2150,6 +2150,18 @@ module VBlank
 
         def given_setting_kinds = @given_setting_kinds || {}
 
+        # One place the game wrote a verb of +verbs_written+: the +line+, and the +routine+ that
+        # holds it, nil where the line runs whatever the game calls (outside every routine, or in a
+        # timer's handler or a bend).
+        VerbSite = ::Data.define(:routine, :line)
+
+        # The VerbSites of each of +verbs_written+, by verb, in the order they were written. It
+        # says where to look, for a check and its message, and is no part of what the program does,
+        # so it is not an operand: a program's dump and fingerprint are the same from any folder.
+        attr_writer :verb_sites
+
+        def verb_sites = @verb_sites || {}
+
         def copy
           super.tap do |made|
             made.game_folder = game_folder
@@ -2160,6 +2172,7 @@ module VBlank
             made.array_parts = array_parts
             made.fixed_width_lists = fixed_width_lists
             made.given_setting_kinds = given_setting_kinds
+            made.verb_sites = verb_sites
           end
         end
 
