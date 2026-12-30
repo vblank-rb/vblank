@@ -1577,21 +1577,37 @@ module VBlank
             return nil if sizes.fetch(name).to_i.zero?
 
             nodes = placeable_nodes(program, name)
-            return generated_routine_work(name)&.fdiv(sizes.fetch(name)) if nodes.empty?
+            return generated_routine_work(program, name)&.fdiv(sizes.fetch(name)) if nodes.empty?
 
             capacities = list_capacities(program)
             nodes.sum { |node| static_work(node, 1, capacities) }.fdiv(sizes.fetch(name))
           end
 
-          # How many statements one row of a light's rows is worth: the width its shape has on that row, and the
-          # stores that put it in the table the display reads.
-          STATIC_LIGHT_ROW_STATEMENTS = 8
+          # The work a routine the build writes as a loop of its own is estimated to do in a frame,
+          # in the statements #static_work counts, and nil where no verb gives it. It is read off
+          # the verb that made it (the routine has no lines in the program): a light runs its
+          # statement, which works out a row's width, once for every visible row of its table. A
+          # light nothing in a frame writes has its rows worked out once and then kept, so it is
+          # given none.
+          def generated_routine_work(program, name)
+            return unless name == Raster::LIGHT_ROWS_ROUTINE
 
-          # The work a routine the build writes as a loop of its own is estimated to do in a frame, in the
-          # statements #static_work counts, and nil where the verb gives none. It is read off the verb that made it
-          # (the routine has no lines in the program): a light fills every visible row of its table.
-          def generated_routine_work(name)
-            Raster::VISIBLE_LINES * STATIC_LIGHT_ROW_STATEMENTS if name == Raster::LIGHT_ROWS_ROUTINE
+            light = program.walk.find { |node| node.kind == :shade_outside }
+            return unless frame_writes_light_shape?(program, light)
+
+            Raster::VISIBLE_LINES * static_work(light, 1, list_capacities(program))
+          end
+
+          # Whether anything that runs while the game plays writes a number +light+'s rows are
+          # worked out from: the loop, every timer's tick handler (one that waits too), every bent
+          # background's block, and what any of those calls. The rows are worked out again only when
+          # one of those numbers has changed. Raw instructions can write any of them.
+          def frame_writes_light_shape?(program, light)
+            handlers = program.walk.select { |node| %i[on_timer scroll_rows].include?(node.kind) }
+            routines = IR::LightScenes.routines_of(program)
+            run = IR::LightScenes.statements_run_by(routines, [frame_body(program), *handlers], [])
+            written = IR::Accesses.names(*run.map(&:own_variables_written))
+            written.intersect?(IR::LightScenes.span_vars(light))
           end
 
           def static_work(node, turns, capacities)
