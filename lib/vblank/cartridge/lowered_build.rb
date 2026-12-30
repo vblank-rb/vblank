@@ -41,7 +41,7 @@ module VBlank
         answer = kit.answers.answer(:dump_func)
         if answer.refused? && !Console::Answers.refusal_lifted?(:dump_func, nil)
           what = "This game lists a routine's code (`dump_func #{dumps.first.inspect}`)"
-          sentence = Console::Answers.refusal_sentence(what, title: kit.title, because: answer.because,
+          sentence = Console::Answers.refusal_sentence(what, console: kit.description, because: answer.because,
                                                              words: kit.answers.words_of(:dump_func))
           raise ROMError, "#{sentence} Take out `dump_func`, or build for the Game Boy Advance alone to see it."
         end

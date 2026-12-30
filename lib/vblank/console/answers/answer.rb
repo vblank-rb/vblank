@@ -188,12 +188,12 @@ module VBlank
 
       def wrong_part(key, words) = Limit.new(key: key, part: PARTS.fetch(key), verdict: :wrong, words: words, because: nil)
 
-      # +what+ a game asks for, refused on the console titled +title+ in +words+: what the console
+      # +what+ a game asks for, refused on +console+ (a Description) in +words+: what the console
       # cannot do, or, for +because+ :not_made, what its build does not make yet.
-      def self.refusal_sentence(what, title:, words:, because:)
-        return "#{what}. On a #{title}, #{words}" if because == :not_made
+      def self.refusal_sentence(what, console:, words:, because:)
+        return "#{what}. On #{console.indefinite_name}, #{words}" if because == :not_made
 
-        "#{what}, and a #{title} cannot: #{words}"
+        "#{what}, and #{console.indefinite_name} cannot: #{words}"
       end
 
       # The answer for +verb+, or nil for a verb nobody has decided yet.
@@ -321,7 +321,7 @@ module VBlank
       def refusal_words(question, console)
         verdict = answer(question.verb)
         limit = question.part && verdict.limit(question.part)
-        Answers.refusal_sentence(question.words, title: console.title, because: limit&.because || verdict.because,
+        Answers.refusal_sentence(question.words, console: console, because: limit&.because || verdict.because,
                                                  words: limit&.words || question.reason || words_of(question.verb))
       end
 

@@ -532,6 +532,10 @@ module VBlank
       # that takes no "the" gives its own words.
       def sentence_name = own_sentence_name || "the #{title}"
 
+      # What a message calls a console of this kind, any one of them: "a Super Nintendo cannot".
+      # A title that takes no "the" takes no "a" either.
+      def indefinite_name = own_sentence_name || "a #{title}"
+
       # Several consoles as a sentence lists them, from their descriptions: "the Game Boy Advance,
       # the Super Nintendo and DOS".
       def self.listed(consoles)

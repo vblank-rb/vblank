@@ -46,6 +46,20 @@ class TestQuestions < Minitest::Test
     end
   end
 
+  # DOS is a name of its own and takes no "a".
+  def test_a_refusal_names_dos_without_an_article
+    printed = StringIO.new
+    error = assert_raises(VBlank::BuildError) do
+      VBlank.build("IRIS", consoles: %i[dos], console: :dos, out: StringIO.new, err: printed) do
+        game_loop { iris_out }
+      end
+    end
+
+    said = "#{printed.string} #{error.message}"
+    assert_match(/\. On DOS, /, said)
+    refute_match(/\ba DOS,/, said)
+  end
+
   private def consoles_whose_table_says_no
     VBlank::Console.kits.select { |kit| yield(kit.answers) }.map(&:name)
   end

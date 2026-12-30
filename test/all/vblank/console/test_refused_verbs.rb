@@ -102,7 +102,7 @@ class TestRefusedVerbs < Minitest::Test
 
         assert_includes said, "`#{verb}", "#{kit.title}: the refusal of #{verb} names the verb. It said: #{said}"
         words = kit.answers.words_of(verb).gsub(/\s+/, " ")[0, 60]
-        lead = answer.because == :not_made ? "On a #{kit.title}, " : "cannot: "
+        lead = answer.because == :not_made ? "On #{kit.description.indefinite_name}, " : "cannot: "
         assert_includes said, "#{lead}#{words}",
                         "#{kit.title}: #{verb} is refused in the words of its own answer. It said: #{said}"
       end
