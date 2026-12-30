@@ -68,7 +68,9 @@ if [ -n "$staged" ]; then
     fi
   done
   if [ -n "$clean" ]; then
-    bundle exec ruby tools/lint.rb mend $clean
+    # Plain ruby, not bundle exec: another writer's line added to one of these files between the look
+    # above and the `git add` below goes into the commit, and Bundler's start would widen that gap.
+    ruby tools/lint.rb mend $clean
     git add -- $clean
   fi
   printf '%s\n' "$staged" | LC_ALL=C tr '\n' '\0' | xargs -0 bundle exec ruby tools/lint.rb check || {
