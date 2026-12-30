@@ -26,14 +26,14 @@ class TestGenesisFastRecordings < Minitest::Test
   DAC_GAIN_DB = 6.02
   DAC_GAIN_SLACK_DB = 0.5
 
-  # What the comparison reads of each 46 ms window that a cartridge's DAC moves: it holds each
+  # The kinds of difference a cartridge's DAC moves in each 46 ms window: it holds each
   # sample where the Ruby build's mix smooths it, and writes it when the sound processor's loop
   # comes round, so one wave is longer than the next. A window's pitch and tone follow that, and how
   # far depends on where in the sound processor's ticks the recording's start falls, which any
   # change to what a game does before the play moves. So neither is held window by window. The
   # pitch is held over each stretch of the recording (SoundMatch's +recorded:+), and the waves byte
   # by byte and write by write below, with a test of each.
-  READ_OFF_THE_DAC_STEPS = %i[pitch tone].freeze
+  DAC_STEPPED_DIFFERENCE_KINDS = %i[pitch tone].freeze
 
   Recordings = VBlank::IR::Backends::Genesis::Runtime::Recordings
   # The sound processor's cycle and the main processor's, in cycles of the console's master clock.
@@ -419,7 +419,7 @@ class TestGenesisFastRecordings < Minitest::Test
     match = VBlank::Diagnostics::SoundMatch.compare(cartridge, ruby, gain_db: DAC_GAIN_DB, recorded: true)
 
     assert_operator match.judged, :>, 0, "the pitch of the recording is read"
-    assert_empty match.differences.reject { |found| READ_OFF_THE_DAC_STEPS.include?(found.kind) }, match.report
+    assert_empty match.differences.reject { |found| DAC_STEPPED_DIFFERENCE_KINDS.include?(found.kind) }, match.report
     seconds = [cartridge, ruby].map { |heard| heard.samples.size.fdiv(heard.rate) }.min
     levels = [ruby, cartridge].map { |heard| VBlank::Diagnostics::SoundMatch.loudness_db(heard, from: 0.0, to: seconds) }
 

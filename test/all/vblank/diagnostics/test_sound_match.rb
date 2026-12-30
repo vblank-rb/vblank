@@ -485,6 +485,18 @@ class TestSoundMatch < Minitest::Test
     assert_difference :loudness, hummed, heard(notes), spectrum: true
   end
 
+  # A hiss 48 dB under the notes is just over silence (SILENCE_DB), so it fills the rests of the
+  # one recording that has it.
+  def test_a_hiss_just_over_silence_does_not_match_with_the_spectrum_read
+    notes = [Note.new(start: 0.10), Note.new(start: 0.80)]
+    hissed = heard(notes)
+    random = Random.new(2)
+    hissed.samples.map! { |sample| sample + random.rand(-45..45) }
+
+    assert_difference :loudness, heard(notes), hissed, spectrum: true
+    assert_difference :loudness, hissed, heard(notes), spectrum: true
+  end
+
   def test_the_spectrum_is_read_after_the_known_gain
     louder = under_a_loud_note.map { |note| note.with(volume: note.volume * 2) }
 
