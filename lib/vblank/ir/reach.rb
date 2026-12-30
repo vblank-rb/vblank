@@ -73,6 +73,23 @@ module VBlank
         funcs.keys & reached
       end
 
+      # Every statement and value a run of +program+ reaches, which is what a lowering builds: the
+      # program's own, and what runs from power-on wherever it is written, each timer's handler and
+      # each bend in force (+bends+, as RowBends names them), with the routines all of those call.
+      def running(program, bends:)
+        handlers = Nodes::OnTimer.of(program).values + bends
+        funcs = program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
+        called = routines(program, also: handlers).map { |name| funcs.fetch(name) }
+        statements_from(program, *called, *handlers)
+      end
+
+      # The nodes of +program+ that #running reaches, each once, in the order they are walked.
+      def reachable_nodes(program)
+        reached = {}.compare_by_identity
+        running(program, bends: Backends::RowBends.of(program).nodes).each { |node| reached[node] = true }
+        program.walk.select { |node| reached.key?(node) }
+      end
+
       # Every variable +program+ names, the framework's own included, in the order they first
       # appear. Which of its operands name a variable each kind says (IR::Accesses). The
       # interpreter keeps a variable that has never been written as 0, so a lowering keeps every

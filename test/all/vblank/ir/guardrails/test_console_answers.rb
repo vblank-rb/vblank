@@ -355,6 +355,84 @@ class TestConsoleAnswers < Minitest::Test
     assert_match(/:l button/, said.string)
   end
 
+  # A timer's handler is the timer's from power-on wherever it is written, in a routine nothing
+  # calls too, so what it asks for is asked.
+  def test_a_tick_written_in_a_routine_no_run_calls_is_asked
+    said = StringIO.new
+    assert_raises(VBlank::StoppedByChecks) do
+      VBlank.build("TICK", consoles: %i[gbc], console: :gbc, out: StringIO.new, err: said) do
+        count = 0
+        beat = timer :beat, per_second: 20
+        func(:never) { beat.on_tick { count += 1 if held(:l) } }
+        game_loop { count += 0 }
+      end
+    end
+    assert_match(/:l button/, said.string)
+  end
+
+  # The check asks of the very steps a lowering builds: what differs would be refused and never
+  # built, or built and never asked.
+  def test_the_nodes_asked_are_the_nodes_a_lowering_builds
+    tick = proc do
+      count = 0
+      beat = timer :beat, per_second: 20
+      func(:never) { beat.on_tick { count += 1 if held(:a) } }
+      game_loop { count += 0 }
+    end
+    called = proc do
+      count = 0
+      func(:add) { count += 1 }
+      func(:twice) { call :add }
+      func(:never) { call :add }
+      game_loop { call :twice }
+    end
+    bent = proc do
+      screen :tiled
+      image :dot, width: 8, height: 8, data: Array.new(64, :red)
+      tiles :ground, "#" => :dot
+      field = background :field, tiles: :ground, map: ["####"]
+      count = 0
+      func(:add) { count += 1 }
+      field.scroll_each_row do |row|
+        call :add
+        row
+      end
+      game_loop {}
+    end
+    [tick, called, bent].each do |game|
+      program = VBlank.game("STEPS", consoles: %i[gba], &game).program(console: :gba)
+      plan = VBlank::IR::Backends::LoweringPlan.new(program, console: VBlank::Console.described(:gba),
+                                                             error: VBlank::BuildError)
+      asked = {}.compare_by_identity
+      VBlank::IR::Reach.reachable_nodes(program).each { |node| asked[node] = true }
+
+      assert_empty plan.reachable.reject { |node| asked.key?(node) }.map(&:kind), "built and not asked"
+      assert_equal plan.reachable.uniq(&:object_id).size, asked.size, "asked and not built"
+    end
+  end
+
+  # A routine this console's build never calls never runs, so what it holds stops nothing.
+  def test_a_verb_in_a_routine_no_run_calls_is_not_asked
+    said = StringIO.new
+    program = VBlank.build("UNRUN", consoles: %i[gba dos], console: :dos, out: StringIO.new, err: said) do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      sprite :dot, at: [40, 40]
+      func(:buzz) { rumble frames: 4 }
+      func(:dark) { spotlight at: [120, 80], radius: 40, dark: 75 }
+      game_loop do
+        unless built_for?(:dos)
+          call :buzz
+          call :dark
+        end
+      end
+    end
+
+    assert program, said.string
+  rescue VBlank::StoppedByChecks
+    flunk "the DOS build stopped: #{said.string}"
+  end
+
   def test_a_color_build_stops_on_a_refusal
     said = StringIO.new
     assert_raises(VBlank::StoppedByChecks) do

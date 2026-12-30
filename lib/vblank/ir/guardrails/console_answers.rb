@@ -50,7 +50,7 @@ module VBlank
             # A build for a computer reads as many players as any build reads, not the console's
             # controllers (Nodes::Program#described_build).
             console = program.described_build
-            nodes = program.walk.to_a
+            nodes = Reach.reachable_nodes(program)
             refusals = Console.for(console.name).answers.refusals(nodes, console, leaves_unmade: @leaves_unmade)
             without_fills_of_drawn_places(refusals).map do |refusal|
               Finding.new(check: NAME, severity: :error, node: refusal.node, message: refusal.words)

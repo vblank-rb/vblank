@@ -131,8 +131,7 @@ module VBlank
           @row_bends = RowBends.of(program)
           @bend_roots = @row_bends.nodes
           @called = Reach.routines(program, also: @tick_handlers.values + @bend_roots)
-          @reachable = Reach.statements_from(program, *@called.map { |name| @funcs.fetch(name) }, *@tick_handlers.values,
-                                             *@bend_roots)
+          @reachable = Reach.running(program, bends: @bend_roots)
           @declared_lists = @reachable.reverse.select { |node| node.kind == :list_new }.to_h { |node| [node.name, node] }
           @tables = program.walk.select { |node| node.kind == :table }.to_h { |node| [node.name, node] }
           @handover = SceneHandover.of(program)
@@ -645,7 +644,7 @@ module VBlank
         def refuse_what_console_lacks!(parts_refused_by_lowering = [])
           return if @console_lacks_nothing
 
-          refused = Console.for(@console.name).answers.refusals(@program.walk.to_a, @console)
+          refused = Console.for(@console.name).answers.refusals(Reach.reachable_nodes(@program), @console)
                            .find { |refusal| !parts_refused_by_lowering.include?([refusal.verb, refusal.part]) }
           asked = @program.console == @console.name ? @program : @program.copy.tap { |copy| copy.console = @console.name }
           refusal = refused&.words || Guardrails::Checks::LayerRefusals.message(asked) ||

@@ -63,7 +63,7 @@ module VBlank
         return unless checked?(program)
 
         console = program.described_build
-        refusals = Console.for(console.name).answers.refusals(program.walk.to_a, console)
+        refusals = Console.for(console.name).answers.refusals(IR::Reach.reachable_nodes(program), console)
         return if refusals.empty? || !refusals.all? { |refusal| refusal.because == :not_made }
 
         unmade = refusals.map { |refusal| refusal.part ? "`#{refusal.verb}` (#{refusal.part})" : "`#{refusal.verb}`" }
