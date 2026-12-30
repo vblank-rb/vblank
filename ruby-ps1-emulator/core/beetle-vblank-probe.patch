@@ -782,7 +782,40 @@
  
     /*  Init memcard as formatted. */
     assert(sizeof(self->card_data) == (1 << 17));
-@@ -5354,7 +5358,7 @@
+@@ -5303,6 +5307,8 @@
+       SFVAR(self->transmit_count),
+ 
+       SFVAR(self->data_used),
++      /* VBlank probe: a state puts back an empty slot as it was. */
++      SFVAR(self->vblank_slot),
+ 
+       SFEND
+    };
+@@ -5317,7 +5323,8 @@
+    if(MDFNSS_StateAction(sm, load, data_only, StateRegs, section_name) != 0)
+    {
+       /* printf("%s data_used=%d\n", section_name, data_used); */
+-      if(self->data_used)
++      /* VBlank probe: the card's bytes go in every state. A frontend writes
++       * them without the program doing so, which data_used does not see. */
+       {
+          char tmp_name[64];
+          snprintf(tmp_name, sizeof(tmp_name), "%s_DT", section_name);
+@@ -5343,6 +5350,13 @@
+ 
+    if(!self->dtr && new_dtr)
+    {
++      /* VBlank probe: a card put in since the last command is new to the
++       * console until it is written to, as after power-on. */
++      if(self->vblank_slot == 2)
++      {
++         self->vblank_slot = 0;
++         self->presence_new = true;
++      }
+       self->command_phase = 0;
+       self->bitpos = 0;
+       self->transmit_count = 0;
+@@ -5354,7 +5368,7 @@
  {
     InputDevice_Memcard *self = (InputDevice_Memcard *)self_;
  
@@ -791,15 +824,15 @@
        return(0);
  
     if(!self->bitpos && self->transmit_count)
-@@ -5371,7 +5375,18 @@
+@@ -5371,7 +5385,18 @@
  
     *dsr_pulse_delay = 0;
  
 -   if(!self->dtr)
-+   /* VBlank probe: a card just put in is new to the console until it is
-+    * written to, as after power-on, and it has heard none of a command
-+    * under way. An empty slot answers nothing. */
-+   if(self->vblank_slot == 2)
++   /* VBlank probe: a card put in while a command is under way has heard
++    * none of it, and stays silent until the next one (SetDTR). An empty
++    * slot answers nothing. */
++   if(self->vblank_slot == 2 && self->dtr)
 +   {
 +      self->vblank_slot = 0;
 +      self->presence_new = true;
@@ -811,7 +844,7 @@
        return(1);
  
     if(self->transmit_count)
-@@ -5601,6 +5616,14 @@
+@@ -5601,6 +5626,14 @@
     return(ret);
  }
  

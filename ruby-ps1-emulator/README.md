@@ -21,6 +21,23 @@ core.colors.first # the top-left pixel: red in the low five bits, then green, th
 core.destroy
 ```
 
+## The memory card
+
+The console has a formatted memory card in its first slot. `core.memory_card` is its 128K, and
+`core.memory_card = bytes` writes it from the start, as a card that was in the slot all along.
+
+```ruby
+core.take_memory_card_out          # nothing answers in the slot
+core.put_memory_card_in(bytes)     # all 128K of a card, or nothing for the one taken out
+```
+
+A card put in tells the program it is new, by the FLAG byte of its first answer, as a real card does.
+A saved state carries the card and whether it is in the slot.
+
+A core made with `save_dir:` keeps the card in a file there, `game.srm` for `game.exe`: it starts
+with that card, and writes the file when it is destroyed if the card changed. The file is the 128K
+of the card, as RetroArch keeps it for this core. A core made without a folder writes no file.
+
 ## The core
 
 Beetle PSX is built as a libretro core with `core/beetle-vblank-probe.patch`, without its

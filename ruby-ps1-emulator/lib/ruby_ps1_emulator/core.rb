@@ -70,8 +70,13 @@ module RubyPS1Emulator
     # How many records the probe patch has allocated and not freed, for a test to ask of a closed
     # console.
     RECORDS_HELD = 0x800E
-    # One byte: 1 takes the card out of the first slot, 2 says a card was just put in.
+    # One byte, whether a card is in the first slot: nought for in, CARD_OUT, or CARD_JUST_PUT_IN
+    # until the program's next command to it.
     CARD_SLOT = 0x800F
+    CARD_OUT = "\x01".b.freeze
+    CARD_JUST_PUT_IN = "\x02".b.freeze
+
+    MEMORY_CARD_BYTES = 128 * 1024
 
     # What the core keeps a save folder's card as, beside the program's name: the 128K of the card,
     # as RetroArch keeps it for this core.
@@ -126,7 +131,9 @@ module RubyPS1Emulator
     attr_reader :sound_frames
 
     # +exe_path+ is the program. +save_dir+ is where the core is told to keep files; a core made without
-    # one keeps them in a folder of its own that is gone with it.
+    # one keeps them in a folder of its own that is gone with it. With one, the core starts with the
+    # memory card kept there for the program, and leaves it there when it is destroyed if it changed
+    # (CARD_FILE_EXTENSION, #memory_card).
     #
     # +bios+ is the path of a BIOS file to start the console under, the player's own (see "A BIOS FROM
     # SONY" above). Without one the console has OpenBIOS.
@@ -155,9 +162,13 @@ module RubyPS1Emulator
       return self if @multitap
       raise ArgumentError, "a Multitap is plugged in before the first frame, and #{@frames} have run" unless @frames.zero?
 
+      card = memory_card
+      slot = memory(CARD_SLOT)
       destroy
       power_on(SETTINGS.merge(MULTITAP_SETTINGS))
       @multitap = true
+      self.memory_card = card
+      @frontend.memory_write(CARD_SLOT, 0, slot)
       self
     end
 
@@ -445,8 +456,10 @@ module RubyPS1Emulator
 
     # --- the memory card ---
 
-    # The memory card in the first slot, all 128K of it, as the core keeps it. The core keeps it only
-    # in memory and writes no file of it: a frontend that wants it kept reads it here.
+    # The memory card in the first slot, all 128K of it (MEMORY_CARD_BYTES), as the core keeps it,
+    # in it or taken out. The core keeps it in memory and writes no file of it of its own: a
+    # frontend that wants it kept reads it here, or gives the core a save folder (#initialize),
+    # where this gem keeps it.
     def memory_card = memory(MEMORY_CARD)
 
     # The memory card in the first slot, written over from its start (for a console that starts from
@@ -459,15 +472,18 @@ module RubyPS1Emulator
 
     # Takes the card out of the first slot: nothing answers there until one is put in.
     def take_memory_card_out
-      @frontend.memory_write(CARD_SLOT, 0, "\x01".b)
+      @frontend.memory_write(CARD_SLOT, 0, CARD_OUT)
       self
     end
 
-    # Puts a card in the first slot, holding +bytes+ (or what it held before), and tells the program
-    # it is a card just put in, as the card's own flag does.
+    # Puts a card in the first slot, holding +bytes+, all 128K of a card (or what it held before),
+    # and tells the program it is a card just put in, as the card's own flag does.
     def put_memory_card_in(bytes = nil)
-      self.memory_card = bytes if bytes
-      @frontend.memory_write(CARD_SLOT, 0, "\x02".b)
+      if bytes
+        refuse_wrong_card_size!(bytes, "the card")
+        self.memory_card = bytes
+      end
+      @frontend.memory_write(CARD_SLOT, 0, CARD_JUST_PUT_IN)
       self
     end
 
@@ -475,10 +491,13 @@ module RubyPS1Emulator
     def destroy
       return unless @shutdown
 
-      write_card_file
-      ObjectSpace.undefine_finalizer(self)
-      @shutdown.call
-      @shutdown = nil
+      begin
+        write_card_file
+      ensure
+        ObjectSpace.undefine_finalizer(self)
+        @shutdown.call
+        @shutdown = nil
+      end
     end
 
     # A CONSOLE NOBODY DESTROYED IS SHUT BY RUBY when it collects the Core, the same way #destroy shuts
@@ -553,9 +572,30 @@ module RubyPS1Emulator
     def read_card_file
       return unless @opened.save_dir
 
-      @card_file = File.join(@opened.save_dir, "#{File.basename(@opened.exe_path, '.*')}#{CARD_FILE_EXTENSION}")
-      self.memory_card = File.binread(@card_file) if File.file?(@card_file)
+      path = File.join(@opened.save_dir, "#{File.basename(@opened.exe_path, '.*')}#{CARD_FILE_EXTENSION}")
+      load_card_file(path) if File.file?(path)
+      @card_file = path
       @card_at_power_on = memory_card
+    end
+
+    # A file that is not a card's size is refused before the core has a card file to write, so the
+    # file is left as it is.
+    def load_card_file(path)
+      bytes = File.binread(path)
+      begin
+        refuse_wrong_card_size!(bytes, path)
+      rescue ArgumentError
+        destroy
+        raise
+      end
+      self.memory_card = bytes
+    end
+
+    def refuse_wrong_card_size!(bytes, what)
+      return if bytes.bytesize == MEMORY_CARD_BYTES
+
+      raise ArgumentError, "a memory card is #{MEMORY_CARD_BYTES} bytes (128K), and #{what} is #{bytes.bytesize}. " \
+                           "To fix this, give all of a card's bytes."
     end
 
     def write_card_file
