@@ -118,4 +118,15 @@ class TestSpriteCartridge < Minitest::Test
 
     assert_equal [1] * 6, red_on_the_console(program, 8..13)
   end
+
+  def test_a_test_in_shown_is_read_as_the_line_runs_on_the_console
+    whole = LoopSpriteGames::SIDE**2
+    { [:bitmap, 0, 20] => [0, 0], [:bitmap, 20, 0] => [whole, whole],
+      [:tiled, 0, 20] => [0, whole], [:tiled, 20, 0] => [whole, 0] }.each do |(screen, from, to), (before, after)|
+      program = shown_by_a_number(screen, from: from, to: to)
+      # Nothing is on the console's screen before frame 3, and the number changes on frame 6.
+      red = red_on_the_console(program, 3..12)
+      assert_equal ([before] * 3) + ([after] * 7), red, "from #{from} to #{to} on :#{screen}"
+    end
+  end
 end

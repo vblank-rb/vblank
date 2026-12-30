@@ -126,7 +126,10 @@ module VBlank
       #   draws and not a box around it.
       # * `rate:` - how many frames each animation frame lasts. It is required with `frames:` and
       #   `frames_from:`.
-      # * `shown:` - `false` to start hidden until `show`. The default is `true`.
+      # * `shown:` - `false` to start hidden until `show`. The default is `true`. A test, such as
+      #   `score > 9`, is read one time for a painted sprite, the first time its line runs. For a
+      #   sprite the console draws (on a `screen :tiled`, or with `over_picture: true`) it is read
+      #   each time the line runs, so in the game loop the sprite follows the test.
       # * `colors:` - the list of colours every picture imported from a file is drawn from, as in
       #   `image ..., colors:`: a list, or the name of one declared with `colors`. It lets such a
       #   sprite be drawn with another list (Sprite#draw_with). It goes only with `frames_from:`,
@@ -265,6 +268,13 @@ module VBlank
       private def stop_walk_declaring_sprites(words: false, given: nil) = nil
 
       # The sprite itself, painted on a bitmap screen or the console's own on a tiled one (#sprite).
+      #
+      # The choice for a `shown:` that is a test the game works out, such as `score > 9`: it is read
+      # when the line makes the sprite, as `true` or `false` written there is. In setup Ruby reads
+      # it so, one time. A painted sprite is made the first time its line runs, in the game loop, a
+      # scene or a `func`, so the test is read then, and `hide` and `show` hold after. A sprite the
+      # console draws (on a tiled screen, or with `over_picture: true`) is made again each time
+      # its line runs (Builder#record_sprite_start_again), so the test is read each time.
       private def sprite_handle(name, at:, facing: nil, frames: nil, frames_from: nil, facing_from: nil,
                                 from_aseprite: nil, dirs: nil, tile: nil, transparent: false, rate: nil, shown: true,
                                 hitbox: nil, colors: nil, over_picture: false)
@@ -316,7 +326,8 @@ module VBlank
         # Hidden state, set at boot (console RAM isn't zero at power-on): the current
         # and last-drawn positions both start at `at`, the on/off flag records
         # whether the sprite starts visible, and a posed sprite starts on pose 0.
-        boot = { pos_x => start_x, pos_y => start_y, old_x => start_x, old_y => start_y, active => (shown ? 1 : 0) }
+        start = shown_at_start(shown)
+        boot = { pos_x => start_x, pos_y => start_y, old_x => start_x, old_y => start_y, active => (start.shown ? 1 : 0) }
         boot[pose_var] = 0 if has_poses
         boot[frame_var] = 0 if animated_facing
         boot.each do |var_name, value|
@@ -349,8 +360,9 @@ module VBlank
                                   **sprite_painting_state(id))
         # A new game moves it back the way move_to does, and shows or hides it with its own verbs.
         add_sprite_to_part([pos_x, pos_y, pose_var], counted: [frame_var],
-                                                     painted: Parts::SpriteShown.new(sprite: handle, shown: shown))
-        declare_software_sprite(handle, shown)
+                                                     painted: Parts::SpriteShown.new(sprite: handle, shown: start.shown))
+        show_first_time_if(start.test, handle) if start.test
+        declare_software_sprite(handle, start.shown)
       end
 
       # Keeps every sprite off the screen for one frame.
@@ -702,7 +714,8 @@ module VBlank
 
         # Boot the hidden state (console RAM isn't zero at power-on): its start
         # position, whether it begins shown, and (if posed) its starting pose.
-        boot = { pos_x => start_x, pos_y => start_y, active => (shown ? 1 : 0) }
+        start = shown_at_start(shown)
+        boot = { pos_x => start_x, pos_y => start_y, active => (start.shown ? 1 : 0) }
         boot[pose_var] = 0 if posed
         boot[frame_var] = 0 if animated_facing
         boot.each do |var_name, value|
@@ -734,6 +747,7 @@ module VBlank
                                                 active: gated_by_scene(Build.var_ref(active)),
                                                 scene: declaring_scene, declared: name, over_picture: over_picture)
         record(object_node)
+        show_each_time_if(start.test, active) if start.test
         handle = DSL::HardwareSprite.new(self, object_name: object_name, object_node: object_node, x: pos_x, y: pos_y,
                                           active: active, hitbox: box, poses: poses, pixel_perfect: hitbox.nil?,
                                           facing_var: pose_var, facing_dirs: facing_dirs,
@@ -963,7 +977,8 @@ module VBlank
         active = :"__spr#{id}_on"
         buffer = :"__spr#{id}_under"
 
-        { pos_x => start_x, pos_y => start_y, old_x => start_x, old_y => start_y, active => (shown ? 1 : 0) }.each do |var, value|
+        start = shown_at_start(shown)
+        { pos_x => start_x, pos_y => start_y, old_x => start_x, old_y => start_y, active => (start.shown ? 1 : 0) }.each do |var, value|
           at_boot(Build.set(var, DSL::Value.node_for(value)))
           ensure_var(var)
         end
@@ -976,8 +991,9 @@ module VBlank
                                   clips: clips, clip_off_var: off, clip_len_var: len, frame_var: frame,
                                   layer: current_layer, source: caller_source_location,
                                   **sprite_painting_state(id))
-        add_sprite_to_part([pos_x, pos_y], painted: Parts::SpriteShown.new(sprite: handle, shown: shown))
-        declare_software_sprite(handle, shown)
+        add_sprite_to_part([pos_x, pos_y], painted: Parts::SpriteShown.new(sprite: handle, shown: start.shown))
+        show_first_time_if(start.test, handle) if start.test
+        declare_software_sprite(handle, start.shown)
       end
 
       # The variable every scene writes as its body ends, saying it was the last one to run.
@@ -1022,6 +1038,39 @@ module VBlank
       # The number a scene writes to mark that its body was the last to run. Nought is no scene yet.
       def scene_number(name)
         @scene_numbers[name] ||= @scene_numbers.size + 1
+      end
+
+      # What a `shown:` gives: +shown+, whether the sprite starts shown, and +test+, the test its
+      # line reads as it runs, or nil.
+      ShownAtStart = Data.define(:shown, :test) # :nodoc:
+
+      # A sprite whose line reads a test as it runs starts hidden (#sprite_handle). A `shown:` in
+      # setup is passed on as it is.
+      def shown_at_start(shown)
+        runs = @building_routine || recording_in_game_loop?
+        return ShownAtStart.new(shown: false, test: shown) if shown.is_a?(DSL::Condition) && runs
+
+        ShownAtStart.new(shown: shown, test: nil)
+      end
+
+      # Show the painted sprite +handle+ where +test+ holds as its line first runs. A new game reads
+      # it again.
+      def show_first_time_if(test, handle)
+        made = handle.made_variable
+        start_at_boot(made, 0)
+        add_sprite_to_part([made])
+        push_container(Build.if_(Build.binop(:==, Build.var_ref(made), Build.int(0)))) do
+          record(Build.set(made, Build.int(1)))
+          test.record_branch { record(Build.set(handle.shown_variable, Build.int(1))) }
+        end
+      end
+
+      # Show the sprite the console draws, whose variable for it is +active+, where +test+ holds,
+      # and hide it where not, each time its line runs.
+      def show_each_time_if(test, active)
+        test.record_branch { record(Build.set(active, Build.int(1))) }
+            .else { record(Build.set(active, Build.int(0))) }
+        (@shown_by_test ||= Set.new) << active
       end
 
       # Remember a software sprite, and paint it where it is declared when that is a place
@@ -1277,7 +1326,8 @@ module VBlank
         pos_y = :"__obj#{id}_y"
         active = :"__obj#{id}_on"
 
-        { pos_x => start_x, pos_y => start_y, active => (shown ? 1 : 0) }.each do |var, value|
+        start = shown_at_start(shown)
+        { pos_x => start_x, pos_y => start_y, active => (start.shown ? 1 : 0) }.each do |var, value|
           at_boot(Build.set(var, DSL::Value.node_for(value)))
           ensure_var(var)
         end
@@ -1290,6 +1340,7 @@ module VBlank
                                                 active: gated_by_scene(Build.var_ref(active)),
                                                 scene: declaring_scene, declared: name, over_picture: over_picture)
         record(object_node)
+        show_each_time_if(start.test, active) if start.test
         handle = DSL::HardwareSprite.new(self, object_name: object_name, object_node: object_node, x: pos_x, y: pos_y,
                                           active: active, hitbox: box, poses: poses, pixel_perfect: hitbox.nil?,
                                           facing_dirs: {},

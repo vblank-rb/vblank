@@ -1385,7 +1385,7 @@ module VBlank
       last = nil
       starts = line_starts_of(sprite, booted)
       starts.each do |start|
-        next if beat.include?(start.var)
+        next if beat.include?(start.var) || @shown_by_test&.include?(start.var) # the line has read its test
 
         last = record_statement(start.copy)
         (@sprite_start_again ||= []) << last

@@ -32,6 +32,25 @@ module LoopSpriteGames
       end
     end
   end
+
+  # The number the sprite's test reads goes from +from+ to +to+ on pass 4, and the line of the
+  # sprite is in the loop or in a `func` the loop calls.
+  def shown_by_a_number(screen, from:, to:, line: :loop)
+    loop_sprite_game(screen: screen) do
+      score = from
+      pass = 0
+      func(:make) { sprite :red, at: [16, 16], shown: score > 9 } if line == :func
+      game_loop do
+        pass += 1
+        score = to if pass == 4
+        if line == :func
+          call :make
+        else
+          sprite :red, at: [16, 16], shown: score > 9
+        end
+      end
+    end
+  end
 end
 
 # A sprite whose `sprite` line stands in the game loop, on a painted screen: it is on the picture on
@@ -1144,6 +1163,148 @@ class TestSpritesMadeInTheLoop < Minitest::Test
 
       assert_frames(program, 3..6, [[:red, 16, 16], [:green, 20, 19]], "#{body}, line #{line} it, :#{screen}, tear_free: #{tear_free}")
     end
+  end
+
+  # --- a test in `shown:` ---
+
+  SPRITE_LINE_PLACES = %i[loop func].freeze
+
+  # Read as the line first runs, which makes the sprite.
+  def test_a_test_in_shown_is_read_one_time_on_a_painted_screen
+    SPRITE_LINE_PLACES.each do |line|
+      starts_false = shown_by_a_number(:bitmap, from: 0, to: 20, line: line)
+      starts_true = shown_by_a_number(:bitmap, from: 20, to: 0, line: line)
+
+      assert_frames(starts_false, 2..9, [], "false, then true, in the #{line}")
+      assert_frames(starts_true, 2..9, [[:red, 16, 16]], "true, then false, in the #{line}")
+    end
+  end
+
+  # As in setup, where Ruby reads it.
+  def test_a_test_in_shown_is_read_one_time_in_setup
+    %i[bitmap tiled].each do |screen|
+      { 0 => [], 20 => [[:red, 16, 16]] }.each do |start, squares|
+        program = loop_sprite_game(screen: screen) do
+          score = start
+          sprite :red, at: [16, 16], shown: score > 9
+          game_loop { score = 20 - start }
+        end
+
+        assert_frames(program, at_rest(4), squares, "#{start} on :#{screen}")
+      end
+    end
+  end
+
+  # There the line makes a new sprite each time it runs, so it reads the test each time.
+  def test_a_test_in_shown_is_read_each_pass_on_a_tiled_screen
+    SPRITE_LINE_PLACES.each do |line|
+      starts_false = shown_by_a_number(:tiled, from: 0, to: 20, line: line)
+      starts_true = shown_by_a_number(:tiled, from: 20, to: 0, line: line)
+
+      # The number changes on pass 4.
+      change = 4 + framework_drawing_lag
+      assert_frames(starts_false, 2...change, [], "false, in the #{line}")
+      assert_frames(starts_false, at_rest(change), [[:red, 16, 16]], "then true, in the #{line}")
+      assert_frames(starts_true, 2...change, [[:red, 16, 16]], "true, in the #{line}")
+      assert_frames(starts_true, at_rest(change), [], "then false, in the #{line}")
+    end
+  end
+
+  # The console draws such a sprite, so its line makes a new one each time it runs, as on a tiled
+  # screen.
+  def test_a_test_in_shown_of_a_sprite_over_the_picture_is_read_each_pass
+    program = loop_sprite_game do
+      pass = score = 0
+      game_loop do
+        pass += 1
+        score = 20 if pass == 4
+        score = 0 if pass == 8
+        sprite :red, at: [16, 16], shown: score > 9, over_picture: true
+      end
+    end
+    appears = 4 + framework_drawing_lag
+    goes = 8 + framework_drawing_lag
+
+    assert_frames(program, 2...appears, [], "false")
+    assert_frames(program, appears...goes, [[:red, 16, 16]], "then true")
+    assert_frames(program, at_rest(goes), [], "then false")
+  end
+
+  # The sprite is made on pass 3, when its test holds.
+  def test_a_test_in_shown_is_read_when_the_line_first_runs
+    %i[bitmap tiled].each do |screen|
+      program = loop_sprite_game(screen: screen) do
+        pass = 0
+        game_loop do
+          pass += 1
+          sprite :red, at: [16, 16], shown: pass > 2 if pass == 3
+        end
+      end
+
+      assert_frame(program, 2, [], "on :#{screen}")
+      assert_frames(program, at_rest(5), [[:red, 16, 16]], "on :#{screen}")
+    end
+  end
+
+  def test_one_with_a_test_in_shown_is_hidden_and_shown_by_the_game
+    TEAR_FREE_SETTINGS.each do |tear_free|
+      program = loop_sprite_game(tear_free: tear_free) do
+        pass = score = 0
+        game_loop do
+          pass += 1
+          dot = sprite :red, at: [16, 16], shown: score > 9
+          dot.show if pass == 4
+          dot.hide if pass == 9
+        end
+      end
+
+      assert_frames(program, 2..3, [], "tear_free: #{tear_free}")
+      assert_frames(program, 4..8, [[:red, 16, 16]], "shown, tear_free: #{tear_free}")
+      assert_frames(program, at_rest(9), [], "hidden, tear_free: #{tear_free}")
+    end
+  end
+
+  # The clear on the sixth pass takes the sprite off until its line runs, which is at once, and
+  # the line does not read the test in `shown:` a second time. So the sprite that started hidden
+  # stays hidden, and so does the one the game hid.
+  def test_a_clear_does_not_read_the_test_in_shown_again
+    TEAR_FREE_SETTINGS.product([:started_hidden, :hidden_by_hide]).each do |tear_free, told|
+      program = loop_sprite_game(tear_free: tear_free) do
+        pass = score = 0
+        limit = told == :started_hidden ? 9 : -1
+        game_loop do
+          pass += 1
+          score = 20 if pass == 4
+          clear_screen :blue if pass == 6
+          dot = sprite :red, at: [16, 16], shown: score > limit
+          dot.hide if told == :hidden_by_hide && pass == 3
+        end
+      end
+
+      (3..10).each do |frame|
+        ground = frame < 6 || (tear_free && frame.odd?) ? :black : :blue
+        assert_frame(program, frame, [], "#{told}, tear_free: #{tear_free}", ground: ground)
+      end
+    end
+  end
+
+  def test_a_new_game_reads_the_test_in_shown_again
+    program = VBlank.game("LOOPSPR", consoles: [game_console]) do
+      screen :bitmap
+      image(:red, "#" => :red) { SQUARE }
+      best = 0
+      part :play
+      pass = 0
+      game_loop do
+        pass += 1
+        sprite :red, at: [16, 16], shown: best > 9
+        best += 1
+        start_over :play if pass == 12
+      end
+    end.program(console: game_console, variant: VBlank::Testing.variant)
+
+    assert_frames(program, 8..11, [])
+    assert_frames(program, at_rest(14), [[:red, 16, 16]])
   end
 
   private def name_of(pixel) = %i[red green black].find { |name| Color.resolve(name) == pixel }
