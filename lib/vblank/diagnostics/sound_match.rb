@@ -129,6 +129,13 @@ module VBlank
       # A note starts where the loudness rises this much in one block, or from nothing.
       ONSET_RISE_DB = 9.0
 
+      # A block over a held sound that is not this much louder than the blocks before it has not
+      # risen itself: it is picked for the rise coming after it, which its stretch of the envelope
+      # is about to reach (Side#note_spans). A held sound's loudness still wavers by hundredths of a
+      # decibel to a few tenths, and a block holding the first millisecond of a note that rises
+      # ONSET_RISE_DB over it is past this.
+      ONSET_OWN_RISE_DB = 1.0
+
       # A block is silence this far under the loudest of the recording: a recording from an emulator
       # keeps a hum of its filter's drift, and a fade ends by 40 dB.
       SILENCE_DB = 50.0
@@ -267,6 +274,12 @@ module VBlank
       # A window is read by its bands where either recording is within this of its loudest there,
       # and no band is read further than this under the window's loudest band.
       SPECTRUM_FLOOR_DB = HISS_BAND_FLOOR_DB
+
+      # One recording is silent where the other sounds: held this long, and this far over silence.
+      # Two recordings that place a note's end OFFSET_APART_SECONDS apart differ so for a block or
+      # two of the envelope, which is not this long.
+      SILENCE_APART_SECONDS = 0.015
+      SOUND_OVER_SILENCE_DB = 6.0
 
       # How far the recordings may be from lined up, in seconds, unless a caller says: four of the
       # Advance's frames, three that the console spends in starting up and the desktop build does
@@ -477,7 +490,7 @@ module VBlank
         differences.concat(compare_windows)
         differences.concat(compare_notes_without_window)
         differences.concat(compare_recorded_pitch) if allowances.recorded
-        differences.concat(compare_spectrum) if allowances.spectrum
+        differences.concat(compare_spectrum, compare_silences) if allowances.spectrum
         differences << never_heard if @sides[0].onsets.empty? && differences.none? { |found| found.kind == :extra_note }
         @result = Result.new(lag_seconds: @lag, differences: differences.sort_by(&:at), notes: @sides[0].onsets.size,
                              windows: @windows, judged: @judged, not_compared: @not_compared)
@@ -696,6 +709,44 @@ module VBlank
 
           distance = windows[0].spectrum_distance(windows[1], edges, @gain_db)
           Difference.new(at: at, kind: :tone, expected: TONE_DB, got: distance) if distance > TONE_DB
+        end
+      end
+
+      # A run of SILENCE_APART_SECONDS through which one recording is silent and the other sounds
+      # well over silence: a voice held on after the other's last, or missing from a rest. A note's
+      # end is placed where its loudness drops, which the end of a quiet voice held past a loud
+      # one does not move. Read from each note's start in each recording (#note_stretches), so two
+      # recordings that run a little apart are not read across each other's edges.
+      def compare_silences
+        floors = @sides.map { |side| [side.silence_level, *@sides.map(&:rounding_db)].max }
+        length = (SILENCE_APART_SECONDS / ENVELOPE_SECONDS).round
+        note_stretches.flat_map do |one, two, seconds|
+          levels = Array.new((seconds / ENVELOPE_SECONDS).floor) do |block|
+            [@sides[0].level_at(one + (block * ENVELOPE_SECONDS)), @sides[1].level_at(two + (block * ENVELOPE_SECONDS))]
+          end
+          apart = levels.map { |first, second| silent_against?(first, second, floors) || silent_against?(second, first, floors.reverse) }
+          apart.each_cons(length).with_index.filter_map do |held, block|
+            next unless held.all? && (block.zero? || !apart[block - 1])
+
+            Difference.new(at: one + (block * ENVELOPE_SECONDS), kind: :loudness, expected: levels[block][0], got: levels[block][1])
+          end
+        end
+      end
+
+      # Whether a block at +level+ is silent where the other recording's, at +other+, sounds well
+      # over its own silence.
+      def silent_against?(level, other, floors) = level <= floors[0] && other >= floors[1] + SOUND_OVER_SILENCE_DB
+
+      # [from in the first, from in the second, seconds] of each stretch: from each matched note's
+      # start to just short of the next one's, and from the start both hold to the first note's.
+      def note_stretches
+        anchors = @note_pairs.map { |first, second| [first.start, second.start] }.sort
+        anchors.unshift([[0.0, -@lag].max, [0.0, @lag].max])
+        anchors.each_with_index.filter_map do |(one, two), index|
+          after = anchors[index + 1]
+          ends = after ? after.map { |start| start - ONSET_APART_SECONDS } : @sides.map(&:seconds)
+          seconds = [ends[0] - one, ends[1] - two].min
+          [one, two, seconds] if seconds >= ENVELOPE_LENGTH_SECONDS
         end
       end
 
@@ -1019,6 +1070,24 @@ module VBlank
 
         def seconds = @samples.size.fdiv(@rate)
 
+        # The level, in decibels of full scale, of the most that rounding the samples to their step
+        # can be out: half a step. The step is the power of two every sample is a whole number of:
+        # 256 in a recording of eight bits read as sixteen, and one in a recording of sixteen,
+        # whose rounding is nothing.
+        def rounding_db
+          @rounding_db ||= begin
+            bits = @samples.reduce(0) { |found, sample| found | (sample * 32_768).to_i }
+            step = bits & -bits
+            step > 1 ? decibels(step / 2 / 32_768.0) : -200.0
+          end
+        end
+
+        # The level of the envelope point whose stretch is centred nearest +moment+.
+        def level_at(moment)
+          at = (((moment * @rate) - (@length / 2.0)) / @hop).round
+          decibels(envelope[at.clamp(0, envelope.size - 1)] || 0.0)
+        end
+
         # Whether every block of the recording after SETTLING_SECONDS is under +level_db+.
         def quiet_after_settling?(level_db)
           first = (SETTLING_SECONDS / ENVELOPE_SECONDS).ceil
@@ -1157,6 +1226,7 @@ module VBlank
               rises = levels[at] > floor && levels[at] > before && (before <= floor || (!@about_zero && after - before >= ONSET_RISE_DB))
               rises && (@about_zero || !pop?(levels, at))
             end
+            started = without_blocks_before_their_rise(levels, started, floor)
             # A note's first block is often half empty, so the next block is louder by as much
             # again.
             started = started.reject { |at| started.include?(at - 1) }
@@ -1165,6 +1235,19 @@ module VBlank
               stop = quiet if quiet && (started[index + 1].nil? || quiet < started[index + 1])
               NoteSpan.new(start: refined_start(moment_of(at) + onset_offset), stop: stop && refined_stop((stop * @hop).fdiv(@rate)))
             end
+          end
+        end
+
+        # +started+ without each block over a held sound that has not risen itself
+        # (ONSET_OWN_RISE_DB) where a later block of the same rise is picked too, so the note starts
+        # once, at that one. Over a held sound a waver of a hundredth of a decibel otherwise picks
+        # such a block in one recording and not in the other, and one note is heard as two.
+        def without_blocks_before_their_rise(levels, started, floor)
+          started.reject do |at|
+            before = levels[[at - QUIET_BLOCKS, 0].max...at].max
+            next false if before.nil? || before <= floor || levels[at] - before >= ONSET_OWN_RISE_DB
+
+            started.any? { |later| later > at && later - at < QUIET_BLOCKS }
           end
         end
 

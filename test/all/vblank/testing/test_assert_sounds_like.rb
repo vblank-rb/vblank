@@ -134,6 +134,13 @@ class TestAssertSoundsLike < Minitest::Test
                        from: reference(with_a_quiet_voice(under_db: 12))
   end
 
+  # A voice held under the tune, through the starts of the tune's notes: the two right recordings
+  # pass at each loudness under it and at either depth, and the nearest wrong voices beside them
+  # fail.
+  def test_a_voice_12_decibels_under_the_tune_is_held_to_its_notes = assert_quiet_voice_held(12)
+  def test_a_voice_18_decibels_under_the_tune_is_held_to_its_notes = assert_quiet_voice_held(18)
+  def test_a_voice_24_decibels_under_the_tune_is_held_to_its_notes = assert_quiet_voice_held(24)
+
   # --- a noise ---
 
   def test_a_noise_at_a_lower_rate_and_eight_bits_is_heard_alike
@@ -178,14 +185,28 @@ class TestAssertSoundsLike < Minitest::Test
     message
   end
 
+  private def assert_quiet_voice_held(under_db)
+    from = reference(with_a_quiet_voice(under_db: under_db))
+    wrong = { "missing" => TUNE,
+              "35 cents off" => with_a_quiet_voice(under_db: under_db, hertz: 247.0 * (2**(35 / 1200.0))),
+              "a frame late" => with_a_quiet_voice(under_db: under_db, late: FRAME),
+              "3 decibels down" => with_a_quiet_voice(under_db: under_db + 3) }
+    [8, 16].each do |bits|
+      assert_sounds_like ours(with_a_quiet_voice(under_db: under_db), bits: bits), from, nil, "#{bits} bits"
+      wrong.each do |what, notes|
+        assert_raises(Minitest::Assertion, "#{what}, #{bits} bits") { assert_sounds_like ours(notes, bits: bits), from }
+      end
+    end
+  end
+
   private def changed(notes, changes) = notes.each_with_index.map { |note, at| note.with(**changes.fetch(at, {})) }
 
   # The tune with a second voice held under it, +under_db+ quieter than the tune's.
-  private def with_a_quiet_voice(under_db:, hertz: 247.0)
+  private def with_a_quiet_voice(under_db:, hertz: 247.0, late: 0.0)
     level = 10**(-under_db / 20.0)
 
-    TUNE + [Note.new(start: 0.0, length: 0.8, hertz: hertz, level: level),
-            Note.new(start: 1.0, length: 0.8, hertz: hertz * 1.335, level: level)]
+    TUNE + [Note.new(start: late, length: 0.8, hertz: hertz, level: level),
+            Note.new(start: 1.0 + late, length: 0.8, hertz: hertz * 1.335, level: level)]
   end
 
   private def reference(notes = TUNE) = recording(notes, rate: 44_100)
