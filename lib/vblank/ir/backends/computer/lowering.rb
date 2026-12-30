@@ -199,6 +199,10 @@ module VBlank
           # the list the day it joins STATEMENT_KINDS or VALUE_KINDS.
           NOT_LOWERED_YET = Ractor.make_shareable({ "a sound driver clock that changes" => %i[sound_clock] })
 
+          # For each kind of NOT_LOWERED_YET, the verb whose answer (Console::Answers) tells whether
+          # the console's own build makes it.
+          VERB_OF_UNLOWERED_KIND = Ractor.make_shareable({ sound_clock: :sound_driver_clock })
+
           # How many bytes a slot of a list takes, by the width it was declared with.
           SLOT_BYTES = Ractor.make_shareable({ byte: 1, half: 2, word: 4, nil => 4 })
 
@@ -606,7 +610,15 @@ module VBlank
 
             parts = NOT_LOWERED_YET.select { |_, kinds| kinds.intersect?(missing) }.keys.join(", ")
             raise NotMadeYet.new("this program uses #{missing.map(&:inspect).join(', ')}, which #{build_name} " \
-                                 "cannot make yet (#{parts}). The cartridge build can.", part: parts)
+                                 "cannot make yet (#{parts}).#{' The cartridge build can.' if cartridge_makes?(missing)}",
+                                 part: parts)
+          end
+
+          # Whether the cartridge build of the game's console makes each of +kinds+, of
+          # NOT_LOWERED_YET.
+          private def cartridge_makes?(kinds)
+            answers = Console.for(@program.described_console.name).answers
+            kinds.all? { |kind| answers.answer(VERB_OF_UNLOWERED_KIND.fetch(kind)).works? }
           end
 
           # --- statements ---

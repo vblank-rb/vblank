@@ -475,6 +475,22 @@ class TestConsoleAnswers < Minitest::Test
     assert_match(/`iris_in`/, said.string)
   end
 
+  # A computer build that lacks a part says the cartridge build makes it only for a console whose
+  # cartridge build does: the Color's alone changes a sound driver's clock.
+  def test_a_computer_build_names_the_cartridge_build_only_where_it_makes_the_part
+    words = %i[gba gbc].map do |console|
+      program = VBlank.game("CLOCK", consoles: [console]) do
+        sound_driver interrupts_per_second: 64
+        game_loop { sound_driver_clock :timer if pressed(:a) }
+      end.program(console: console)
+
+      assert_raises(VBlank::IR::Backends::NotMadeYet) { VBlank::IR::Backends::JS.new.lower(program) }.message
+    end
+
+    refute_match(/cartridge build/, words.first)
+    assert_match(/The cartridge build can\./, words.last)
+  end
+
   # An iris is a light underneath, and the game writes a light of its own on another line: the
   # refusal of the iris names the line of the iris.
   def test_a_verb_made_of_another_is_refused_at_its_own_line
