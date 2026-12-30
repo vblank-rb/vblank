@@ -640,6 +640,40 @@ class TestSoundMatch < Minitest::Test
     Heard.new(samples, 44_100)
   end
 
+  # How far a note has fallen under its loudest when it is near its end decides whether it has an
+  # edge to hold to: at 17 dB it has, and the other recording ending 10 ms later is a note that ends
+  # late.
+  def test_a_note_ending_before_it_has_died_away_is_held_to_its_end_with_the_spectrum_read
+    faded = faded_note(under_db: 17, held: 0.0)
+
+    assert_difference :offset, faded, faded_note(under_db: 17, held: 0.01), spectrum: true
+  end
+
+  # One band of a third of an octave 8 dB over, where no note of the sound is, is a small part of
+  # the average over every band: it is heard by itself (BAND_APART_DB), so long as it is near the
+  # loudest band (BAND_APART_RANGE_DB).
+  def test_one_band_apart_is_a_difference_with_the_spectrum_read
+    assert_difference :tone, note_with_a_sine(under_db: 20), note_with_a_sine(under_db: 12), spectrum: true
+    assert_match_of(note_with_a_sine(under_db: 20), note_with_a_sine(under_db: 16), spectrum: true)
+  end
+
+  # A band is read by itself down to 25 dB under the loudest and no further: a difference of 8 dB
+  # from 19 dB under it is heard, and one of 12 dB from 23 dB under, which leaves only the step from
+  # there to the floor, is not.
+  def test_a_band_is_held_by_itself_so_far_under_the_loudest_with_the_spectrum_read
+    assert_difference :tone, note_with_a_sine(under_db: 17), note_with_a_sine(under_db: 25), spectrum: true
+    assert_match_of(note_with_a_sine(under_db: 20), note_with_a_sine(under_db: 32), spectrum: true)
+  end
+
+  # A square note and a sine at 1800 Hz, a band no harmonic of the note is in, +under_db+ under the
+  # note's own level.
+  def note_with_a_sine(under_db:)
+    made = heard([Note.new(start: 0.1, length: 1.0)])
+    amplitude = 6_000 * (10**(-under_db / 20.0))
+    (4_410...48_510).each { |at| made.samples[at] += (amplitude * Math.sin(2 * Math::PI * 1800.0 * at / 44_100)).round }
+    made
+  end
+
   # A note struck over a held voice 4 dB under it rises too little to start a note in one recording,
   # and well over the limit where the voice is 10 dB under: that is no doubt, and no rise in the one
   # answers the other's start.
