@@ -253,10 +253,10 @@ module VBlank
       # in a few sizes and a .sav file is exactly one of them, so bytes of any other length
       # are something else. +from+ names where they came from, for the error to name.
       def self.from_sav(bytes, from: "These bytes")
-        kilobytes = SaveLayout::NAMEABLE.find { |size| bytes.bytesize == size * 1024 }
+        kilobytes = SaveLayout::SIZES.find { |size| bytes.bytesize == size * 1024 }
         unless kilobytes
           raise ArgumentError, "#{from} are #{bytes.bytesize} bytes long. A save file is as big as its cartridge's save " \
-                               "memory, which here is #{SaveLayout::NAMEABLE.map { |size| "#{size}K" }.join(', ')}."
+                               "memory, which here is #{SaveLayout::SIZES.map { |size| "#{size}K" }.join(', ')}."
         end
         held = bytes.each_byte.with_index.reject { |byte, _| byte == FRESH_BYTE }
         new(kilobytes: kilobytes, bytes: held.to_h { |byte, at| [at, byte] })

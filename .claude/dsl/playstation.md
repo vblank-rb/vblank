@@ -245,13 +245,13 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `text_width` — works: the same as on the Advance.
 - `text_height` — works: the same as on the Advance.
 - `menu` — works: the same as on the Advance.
-- `save_var` — **refused**: this build does not keep a save on the memory card yet. To fix this, take the saves out of the game, or leave `:ps1` out of `consoles:`.
-- `save_data` — **refused**: see `save_var`.
-- `save_list` — **refused**: see `save_var`.
+- `save_var` — works: kept on a memory card in the first slot, in a file of the game's own that takes one 8K block for each 8K of save it keeps. A game starts with what the card there holds. Only the first slot is used. With no card, a full one or one that was never formatted, the game plays on and keeps its saves while the console is on.
+- `save_data` — works: see `save_var`. `save_memory:` can be 32, 64 or 112K, and left out is the smallest that fits. A save is written to the card over the frames after it, a frame of the card each console frame.
+- `save_list` — works: see `save_data`.
 - `part` — works: the same as on the Advance.
 - `start_over` — works: the same as on the Advance.
 - `clock` — **refused**: this build does not read a clock on a PlayStation yet. Ask the player for the time on a screen of the game's own, if the game needs it.
-- `saves_keep_everything` — **refused**: see `save_var`.
+- `saves_keep_everything` — works: the same as on the Advance.
 - `list` — works: the same as on the Advance.
 - `func` — works: `fast:` means nothing on a PlayStation, which runs all of its code alike.
 - `call` — works: the same as on the Advance.
@@ -318,5 +318,4 @@ and a game that reaches one of these steps is refused, naming the step, until it
 
 - fades, lights and screen effects: the verbs `spotlight`, `iris_in`, `iris_out`, `iris_shut?`; the steps `shade_outside`
 - sprites and tiled backgrounds: the verbs `canvas`, `tile_pictures`, `pulse`, `tiles`; the steps `copy_tiles`, `box_background`, `copy_owed_tiles`, `load_sprite_tiles`, `affine_background`, `scroll_rows`, `show_held_tiles`, `show_picture_group`
-- save memory: the verbs `save_var`, `save_data`, `save_list`, `saves_keep_everything`; the steps `save_init`, `save_store`, `save_write`, `save_erase`, `save_read`, `save_sum`, `save_load_list`, `save_store_list`
 - a sound driver clock that changes: the verbs `sound_driver_clock`; the steps `sound_clock`

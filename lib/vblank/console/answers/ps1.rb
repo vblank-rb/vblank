@@ -290,14 +290,18 @@ module VBlank
 
           # --- numbers and logic ---
           var: works("a variable is the same 32-bit whole number as on the Advance."),
-          save_var: refused("this build does not keep a save on the memory card yet. To fix this, " \
-                            "take the saves out of the game, or leave `:ps1` out of `consoles:`.", because: :not_made),
-          save_data: refused("see `save_var`.", because: :not_made),
-          save_list: refused("see `save_var`.", because: :not_made),
+          save_var: works("kept on a memory card in the first slot, in a file of the game's own that takes one " \
+                          "8K block for each 8K of save it keeps. A game starts with what the card there holds. " \
+                          "Only the first slot is used. With no card, a full one or one that was never " \
+                          "formatted, the game plays on and keeps its saves while the console is on."),
+          save_data: works("see `save_var`. `save_memory:` can be 32, 64 or 112K, and left out is the smallest " \
+                           "that fits. A save is written to the card over the frames after it, a frame of the " \
+                           "card each console frame."),
+          save_list: works("see `save_data`."),
           part: works, start_over: works,
           clock: refused("this build does not read a clock on a PlayStation yet. Ask the player for the time " \
                          "on a screen of the game's own, if the game needs it.", because: :not_made),
-          saves_keep_everything: refused("see `save_var`.", because: :not_made),
+          saves_keep_everything: works,
           list: works,
           func: works("`fast:` means nothing on a PlayStation, which runs all of its code alike."),
           call: works,
@@ -504,7 +508,6 @@ module VBlank
         VERBS_NOT_MADE_YET = Ractor.make_shareable({
           "fades, lights and screen effects" => %i[spotlight iris_in iris_out iris_shut?],
           "sprites and tiled backgrounds" => [:canvas, :tile_pictures, :pulse, %i[tiles painted_array]],
-          "save memory" => %i[save_var save_data save_list saves_keep_everything],
           "a sound driver clock that changes" => %i[sound_driver_clock]
         })
 

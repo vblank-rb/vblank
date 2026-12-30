@@ -16,6 +16,7 @@ require_relative "console/gbc_hardware"      # The Game Boy Color's addresses, f
 require_relative "console/snes_hardware"     # The Super Nintendo's addresses, flags and memory map
 require_relative "console/genesis_hardware"  # The Sega Genesis's ports, registers, header and memory map
 require_relative "console/ps1_hardware"      # The PlayStation's ports, graphics commands and memory map
+require_relative "console/ps1_card"          # A PlayStation memory card's directory and files
 require_relative "console/dos_hardware"      # DOS's memory, video, sound and keyboard ports
 require_relative "console/questions"         # What a line of a game asks of its console
 require_relative "console/answers"           # What each console does with each verb

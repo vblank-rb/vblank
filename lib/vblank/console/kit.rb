@@ -769,6 +769,10 @@ module VBlank
       def every_voice_plays_recordings? = true # Its sound chip plays nothing but recordings
       def reading = Diagnostics::PS1Reading
       def open_core(path, save_dir:) = Diagnostics::Emulator.open_ps1(path, save_dir: save_dir)
+      # The card the emulator keeps, read and written by the game's own file on it
+      # (PS1Card::SaveFile); for a program that saves nothing, or one known only by its file, the
+      # whole card.
+      def save_file_of(cartridge) = (cartridge.respond_to?(:built) && cartridge.built&.save_file) || reading::SAVE_FILE
       def played_path(cartridge, path) = cartridge.played_path(path)
       def files_written(cartridge, path) = cartridge.files_written(path)
       def open_probe(_cartridge, path, save_dir:, multitap: false) = Diagnostics::PS1Probe.new(path, save_dir: save_dir, multitap: multitap)

@@ -84,36 +84,7 @@ class TestPS1KindCoverage < Minitest::Test
         background :ground, tiles: :field, map: ["ll"]
         game_loop { wait_vblank }
       end,
-      sound_driver_clock: on_tiles { sound_driver interrupts_per_second: 60; game_loop { sound_driver_clock :timer } },
-      save_var: on_tiles { best = save_var(:best, 0); game_loop { best += 1 } },
-      save_data: on_tiles do
-        hearts = 3
-        file = save_data(:file) { keep hearts }
-        game_loop do
-          hearts = 3 if pressed(:a) # a write, so that hearts is a number the game keeps
-          file[0].save
-        end
-      end,
-      save_list: on_tiles do
-        hearts = 3
-        to_save = save_list
-        to_save.keep hearts
-        file = save_data(:file)
-        to_save.keep_in file
-        game_loop do
-          hearts = 3 if pressed(:a) # a write, so that hearts is a number the game keeps
-          file[0].save
-        end
-      end,
-      saves_keep_everything: on_tiles do
-        hearts = 3
-        file = save_data(:file) { keep hearts }
-        saves_keep_everything
-        game_loop do
-          hearts = 3 if pressed(:a) # a write, so that hearts is a number the game keeps
-          file[0].save
-        end
-      end
+      sound_driver_clock: on_tiles { sound_driver interrupts_per_second: 60; game_loop { sound_driver_clock :timer } }
     }
   end
 

@@ -40,6 +40,7 @@ require_relative "ps1/lowering/faces"
 require_relative "ps1/lowering/place_loop"  # Lines the maths chip's loop draws
 require_relative "ps1/lowering/place_turning" # A turned shape's sums in the processor's own loops
 require_relative "ps1/lowering/sound"
+require_relative "ps1/lowering/saving" # Save memory and its steps
 require_relative "ps1/lowering/shown_sort"
 require_relative "ps1/lowering"
 require_relative "ps1/sound_clock" # where the program reached the routines that time its sound, for the checked run
@@ -93,7 +94,7 @@ module VBlank
         # another of the build's own numbers has too (SharedPlaces).
         Places = Data.define(:variables, :lists, :runtime, :source_program, :code, :bytes, :routines, :sound_entries,
                              :sound_voicing, :recording_names, :slot_places, :work_memory, :sharing_variables,
-                             :picture_borders) do
+                             :picture_borders, :save_file) do
           # The memories and what was claimed in them, worked out only when a listing asks.
           def memory_areas = work_memory.areas
 
@@ -171,6 +172,7 @@ module VBlank
           colors = by_number || Lowering::Picture.changes_colors?(program)
           counted = IR::Frames.counts_from_power_on?(program)
           place_faces = PlaceFaces.new(program)
+          card = Runtime::CardFile.file_of(program, title: title)
           fogged = program.walk.any? { |node| node.kind == :fill_face && node.fog }
           Runtime.reserve(memory, faces: program.walk.any? { |node| node.kind == :fill_face }, fogged: fogged, sound: sound, counted: counted,
                                   plays_on: Lowering::Sound.plays_past_end?(program),
@@ -188,7 +190,7 @@ module VBlank
                                   colors: colors, by_number: by_number, over_picture: over_picture, camera: camera,
                                   pixelates: pixelates,
                                   pads: Runtime::Pads.pads_read(program),
-                                  place_loop: place_faces.takes_any?)
+                                  place_loop: place_faces.takes_any?, card: card)
           Runtime::Frame.reserve_last_pass(memory) if cache.plan.keeps_last_pass_number?
           Runtime::Tiles.reserve_plane_mixes(memory) if Lowering::Picture.mixes_see_through?(program)
           Runtime::Tiles.reserve_front_memory(memory, **Lowering::Picture.front_parts(program))
@@ -197,7 +199,7 @@ module VBlank
           lowering = Lowering.new(program, memory: memory, cache: cache, rooms: rooms, picture_borders: picture_borders)
           game = lowering.sections
           runtime = Runtime.sections(memory, main: Lowering::MAIN, frame_begins: lowering.frame_begins,
-                                             faces: lowering.fills_faces?, fogged: fogged, gte: lowering.draws_places?,
+                                             faces: lowering.fills_faces?, fogged: fogged, gte: lowering.draws_places?, card: card,
                                              see_through_faces: lowering.see_through_faces?,
                                              place_loop: lowering.loop_variants,
                                              place_retextures: lowering.loop_retextures?,
@@ -222,7 +224,7 @@ module VBlank
                              routines: game_routines(lowering, linked), sound_entries: lowering.sound_entries,
                              sound_voicing: (lowering.sound_voicing if lowering.sound?), recording_names: lowering.recording_names,
                              slot_places: lowering.slot_places, work_memory: memory,
-                             sharing_variables: lowering.sharing_variables, picture_borders: picture_borders)
+                             sharing_variables: lowering.sharing_variables, picture_borders: picture_borders, save_file: card)
           Cartridge::PS1EXE.new(linked.image, title: title, entry: linked.address_of("rt_boot"), load_at: memory.program_at,
                                               built: built, disc_data: (rooms.disc_data if rooms.any?))
         end

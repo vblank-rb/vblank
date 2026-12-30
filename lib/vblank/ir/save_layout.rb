@@ -101,6 +101,19 @@ module VBlank
       # Every save memory a game can name with `save_memory:`.
       NAMEABLE = [SMALL_EEPROM, EEPROM, *MEMORIES].freeze
 
+      # A PLAYSTATION MEMORY CARD: 128K, fifteen blocks of 8K past the directory, read and written a
+      # frame of 128 bytes at a time (psx-spx, "Memory Card Data Format"). A game keeps its save
+      # memory whole in main memory, and a file on the card is written from it as it changes. These
+      # are the sizes it can have, the largest leaving the file room for its title and icon.
+      CARD_SIZES = [32, 64, 112].freeze
+
+      # A card frame. Each half of a record on a card starts on one and covers whole ones, so
+      # writing a half never writes a frame of the copy beside it.
+      CARD_FRAME = 128
+
+      # Every size a save memory has, so every size a .sav file can be.
+      SIZES = (NAMEABLE | CARD_SIZES).freeze
+
       # An EEPROM is written a block of eight bytes at a time, never a single byte.
       EEPROM_BLOCK = 8
 
@@ -128,10 +141,13 @@ module VBlank
       # Like flash it keeps its save_vars in a record, since it too wears out a little with every
       # write and a number changing every frame would wear it out.
       #
-      # +chip+ is :battery, :flash or :eeprom. Left out, it is the Advance's chip of that size: 8K
-      # is the EEPROM, 32K battery-backed memory, 64K and 128K flash. Battery-backed memory bigger
-      # than 32K is packed the way the 32K is, the first 32K of it laid out byte for byte the same:
-      # it is a longer run of the same memory, which some consoles' cartridges carry (a Super
+      # A memory card (:card) is packed the way battery-backed memory is, its save_vars written in
+      # place, but each half starts on a frame of the card and covers whole ones (CARD_FRAME).
+      #
+      # +chip+ is :battery, :flash, :eeprom or :card. Left out, it is the Advance's chip of that
+      # size: 8K is the EEPROM, 32K battery-backed memory, 64K and 128K flash. Battery-backed memory
+      # bigger than 32K is packed the way the 32K is, the first 32K of it laid out byte for byte the
+      # same: it is a longer run of the same memory, which some consoles' cartridges carry (a Super
       # Nintendo cartridge with a Super FX chip keeps 64K, Console::Description#save_memories).
       Memory = Data.define(:kilobytes, :chip) do
         def initialize(kilobytes:, chip: nil)
@@ -146,8 +162,12 @@ module VBlank
         # Advance's chip of this size, so a program built for the Advance names none.
         def named_chip = (chip unless self == Memory.new(kilobytes: kilobytes))
 
-        # Battery-backed memory: any byte, written in place, as often as the game likes.
-        def battery? = chip == :battery
+        # Memory that takes any byte, written in place, as often as the game likes: battery-backed
+        # memory, and a memory card's save memory, which is main memory the card is written from.
+        def battery? = chip == :battery || card?
+
+        # A PlayStation memory card.
+        def card? = chip == :card
 
         # Flash: a byte only once between two wipes of the 4K block it is in.
         def flash? = chip == :flash
@@ -185,6 +205,7 @@ module VBlank
         def block
           return SECTOR if flash?
           return EEPROM_BLOCK if eeprom?
+          return CARD_FRAME if card?
 
           1
         end
@@ -206,7 +227,7 @@ module VBlank
         def bytes_filled(halves) = data_start + halves.sum { |half, copies| record_room(half, copies) }
 
         # What the chip is called, where a build says so.
-        def kind_words = { battery: "battery-backed memory", flash: "flash", eeprom: "EEPROM" }.fetch(chip)
+        def kind_words = { battery: "battery-backed memory", flash: "flash", eeprom: "EEPROM", card: "memory card" }.fetch(chip)
 
         # How many bytes a half of +half+ bytes takes, which is how far apart the halves sit.
         def room(half) = ((half + block - 1) / block) * block

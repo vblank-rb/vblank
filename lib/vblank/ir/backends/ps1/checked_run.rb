@@ -181,12 +181,20 @@ module VBlank
           # sides keep them (HeadlessRun.sounding_voices).
           def sounding_levels(run) = HeadlessRun.sounding_voices(run)
 
+          # The sound, and then the save memory: what the game holds against the interpreter's, and
+          # the game's file on the card against what the game holds
+          # (HeadlessRun#finish_card_writes).
+          def further_difference(program, before)
+            sound_and_chip_difference || (self.class.save_difference(before, @save) if SaveLayout.named_by?(program)) ||
+              @card_difference
+          end
+
           # The sound log and the sound chip itself, past the moments: every entry of the log, and the first
           # time the game was found waiting with a register of the chip holding something other than what
           # the interpreter's log says it must, as far as the entries the program had logged then
           # (SPUWrites.after). The log agreeing is not enough: a write dropped on the way or sent to the wrong
           # register would leave the log right and the sound wrong.
-          def further_difference(_program, _before)
+          def sound_and_chip_difference
             unless @stopped_pass_frames
               return self.class.sounds_difference(@interpreter_sounds, audio_played) || unended_pass_difference ||
                      wake_moments_difference || spu_difference || @unstamped_calls

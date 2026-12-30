@@ -247,6 +247,52 @@ module VBlank
 
           # A game that reads the third or fourth player is played with a Multitap in the second port, as a
           # person playing it with four would have.
+          # The frames a run plays on past its end for the game's writes to its memory card to
+          #   finish:
+          # more than a file made new takes, and than the wait before a `save_var` is written again.
+          CARD_FINISH_FRAMES = 900
+
+          # A run leaves the save memory the game has in main memory, which holds every save it
+          # made, as a console left on until the card was written would.
+          def play(frames)
+            @save_memory_left = @card_difference = nil
+            super
+            @save.replace_with_sav(@save_memory_left, from: "The PlayStation's save memory") if @save_memory_left
+          end
+
+          def play_passes(frames)
+            super
+            finish_card_writes(@rom.built.save_file) if @rom.built.save_file
+          end
+
+          # Reads the save memory the run ended with, then plays on until the card has all of it,
+          # and keeps what differs of the game's file on the card for the check (#card_difference).
+          # The frames are not the run's: nothing of them is noted. A game that writes on every pass
+          # has no moment with nothing left to write, and its card is not compared.
+          def finish_card_writes(file)
+            @save_memory_left = save_memory_now(file)
+            CARD_FINISH_FRAMES.times do
+              break if card_written?
+
+              @core.run_frame
+            end
+            return unless card_written?
+
+            want = save_memory_now(file)
+            got = file.memory_in(@core.memory_card)
+            return if got == want
+
+            at = (0...want.bytesize).find { |index| want.getbyte(index) != got.getbyte(index) }
+            @card_difference = format("the save on the memory card at 0x%<at>X: the card has 0x%<got>02X, the game 0x%<want>02X",
+                                      at: at, got: got.getbyte(at), want: want.getbyte(at))
+          end
+
+          def save_memory_now(file) = Diagnostics::PS1Memory.bytes(@core, runtime_place(Runtime::Saving::IMAGE), file.bytes)
+
+          def card_written?
+            [Runtime::Saving::OPEN, Runtime::Saving::COUNT].all? { |name| read32(runtime_place(name)).zero? }
+          end
+
           def power_on
             start_sound_clock
             @core.plug_in_multitap if Runtime::Pads.reads_multitap?(@rom.built.source_program)

@@ -147,20 +147,25 @@ module VBlank
             # painted screen is shown from pages of its own (Paint.shown_by), whose every pass ends with its page
             # copied onto the page shown by that routine of Paint's, a pass that stops too.
             #
-            # +ticks_paint_ahead+ for a game with timers whose screen can be a tear-free painted one, whose
-            # handlers then paint on the page after the pass's (#emit_ticks_on_next_page), its lists held back
-            # meanwhile (DrawList::HELD_BACK); +crosses+ for one that hands over between painted screens and
-            # screens drawn from tiles (Tiles::TILES_UP). +count_at+ is where a game that reads how many frames
-            # it has shown since power-on keeps that count (#emit_setting_up_counted), nil for any other.
-            # +plays_on+ for a game whose songs and sound effects play on once it is over (#emit_playing_on).
+            # +ticks_paint_ahead+ for a game with timers whose screen can be a tear-free painted
+            # one, whose handlers then paint on the page after the pass's
+            # (#emit_ticks_on_next_page), its lists held back meanwhile (DrawList::HELD_BACK);
+            # +crosses+ for one that hands over between painted screens and screens drawn from tiles
+            # (Tiles::TILES_UP). +count_at+ is where a game that reads how many frames it has shown
+            # since power-on keeps that count (#emit_setting_up_counted), nil for any other.
+            # +plays_on+ for a game whose songs and sound effects play on once it is over
+            # (#emit_playing_on). +card+ for a game that saves to a memory card: the port is shared
+            # with the card (Card), and the end of a pass carries the card task on (Saving's
+            # rt_card_pass_end).
             def emit(asm, memory, sound: false, tiles: false, shown_by: nil, ticks_paint_ahead: false, crosses: false, count_at: nil,
-                     plays_on: false)
+                     plays_on: false, card: false)
               at = ->(name) { Runtime.at(memory, name) }
               stack_top = memory[INTERRUPT_STACK] + INTERRUPT_STACK_BYTES if memory.reserved?(INTERRUPT_STACK)
               emit_interrupt(asm, at, counting: !count_at.nil?, timer: DriverTimer.any?(memory), sound: sound,
-                                      stack_top: stack_top)
+                                      stack_top: stack_top, card: card)
               memory.reserve(SHOW_OWED, 4) if ticks_paint_ahead
-              emit_wait(asm, memory, sound, tiles, shown_by, ticks_paint_ahead)
+              emit_wait(asm, memory, sound, tiles: tiles, shown_by: shown_by, paint_ahead: ticks_paint_ahead,
+                                              card: card)
               if ticks_paint_ahead
                 emit_ticks_on_next_page(asm, memory, crosses, shown_by)
                 emit_show_owed(asm, memory, sound, shown_by)
@@ -168,7 +173,8 @@ module VBlank
               emit_show_pass(asm, at, count_at && count_place(count_at), column: memory.reserved?(Paint::SHOWN_PAGE_X),
                                                                         copied: !shown_by.nil?, sound: sound)
               emit_read_buttons(asm, memory, at)
-              emit_stopping(asm, at, tiles, shown_by, sound, crosses, plays_on)
+              emit_stopping(asm, at, tiles: tiles, shown_by: shown_by, sound: sound, crosses: crosses,
+                                     plays_on: plays_on, card: card)
             end
 
             # The interrupt. Every register the handler or the routines it calls may change is kept first,
@@ -187,7 +193,7 @@ module VBlank
             # (Boot#emit_counting_on): the handler only counts until k1 is nought. +timer+ for a
             # game whose sound driver names a timer, whose line timer's interrupt is a wake due
             # (DriverTimer).
-            def emit_interrupt(asm, at, counting: false, timer: false, sound: false, stack_top: nil)
+            def emit_interrupt(asm, at, counting: false, timer: false, sound: false, stack_top: nil, card: false)
               h = Console::PS1Hardware
               saved = at.call(SAVED)
               asm.label("rt_interrupt")
@@ -206,14 +212,14 @@ module VBlank
               asm.lw(:t0, h::I_STAT & 0xFFFF, :t2)
               asm.andi(:t0, :t0, h::IRQ_PAD)
               asm.beq(:t0, :zero, "rt_interrupt_not_pad")
-              asm.jal("rt_pad_acknowledged")
+              asm.jal(card ? "rt_serial_acknowledged" : "rt_pad_acknowledged")
               asm.label("rt_interrupt_not_pad")
               # ...then the timer's, which finds an exchange the pad answered just now still going.
               asm.lui(:t2, h::IO >> 16)
               asm.lw(:t0, h::I_STAT & 0xFFFF, :t2)
               asm.andi(:t0, :t0, h::IRQ_TIMER2)
               asm.beq(:t0, :zero, "rt_interrupt_not_timer")
-              asm.jal("rt_pad_timed_out")
+              asm.jal(card ? "rt_serial_timed_out" : "rt_pad_timed_out")
               asm.label("rt_interrupt_not_timer")
               if timer
                 asm.lui(:t2, h::IO >> 16)
@@ -239,7 +245,7 @@ module VBlank
               asm.sw(:t0, at.call(VBLANK), :gp)
               asm.lhu(:t0, h::TIMER1_COUNT & 0xFFFF, :t2)
               asm.sw(:t0, at.call(BLANK_LINE), :gp)
-              asm.jal("rt_pad_read")
+              asm.jal(card ? "rt_serial_read" : "rt_pad_read")
               asm.label("rt_interrupt_blank_wakes") if sound # where the blank's interrupt asks for its wakes (PS1::SoundClock)
               asm.jal("rt_sound_blank") if sound # the sound program's wake, after the pads' reading has begun
               asm.label("rt_interrupt_done")
@@ -303,7 +309,7 @@ module VBlank
             # and wait for the screen. What keeps time by the frame moves on here, before the game is marked
             # as waiting, because that is where the interpreter moves it on: at the frame boundary,
             # before anything is read of the frame (Reference#advance_frame).
-            def emit_wait(asm, memory, sound, tiles, shown_by, paint_ahead)
+            def emit_wait(asm, memory, sound, tiles:, shown_by:, paint_ahead:, card:)
               at = ->(name) { Runtime.at(memory, name) }
               asm.label("rt_wait_vblank")
               asm.addiu(:sp, :sp, -4)
@@ -357,6 +363,9 @@ module VBlank
               asm.sw(:t0, at.call(Paint::FLIP_OWED), :gp) # the page this pass drew is shown
               asm.sw(:t0, at.call(WAITING), :gp)
               emit_end_lines_store(asm, at, sound)
+              # Before the wait, so the card's next frame is asked for before the blank that starts
+              # it.
+              asm.jal("rt_card_pass_end") if card
               asm.jal("rt_show_pass")
               asm.lw(:t0, at.call(HOLD), :gp)
               asm.bne(:t0, :zero, "rt_stopped")
@@ -669,7 +678,7 @@ module VBlank
             #
             # With +plays_on+ a game that is over goes on to #emit_playing_on once its last picture
             # is drawn.
-            def emit_stopping(asm, at, tiles, shown_by, sound, crosses, plays_on)
+            def emit_stopping(asm, at, tiles:, shown_by:, sound:, crosses:, plays_on:, card:)
               asm.label("rt_halt")
               if plays_on && sound
                 asm.lw(:t0, at.call(Sound::LOGGED), :gp)
@@ -705,8 +714,8 @@ module VBlank
               asm.li(:t0, END_SHOWN)
               asm.sw(:t0, at.call(SHOWN), :gp)
               asm.label("rt_stopped")
-              asm.b("rt_stopped")
-              emit_playing_on(asm, at, sound) if plays_on
+              card ? asm.j("rt_card_stopped") : asm.b("rt_stopped")
+              emit_playing_on(asm, at, sound, card: card) if plays_on
 
               asm.label("rt_fault")
               asm.sw(:a0, at.call(FAULT), :gp)
@@ -738,9 +747,10 @@ module VBlank
             # This is the part of #emit_wait that waits and moves the sound on, and no more of it.
             # The rest counts a pass, runs the game's timers and trades a painted screen's two
             # pages, and a program that is over does none of those.
-            def emit_playing_on(asm, at, sound)
+            def emit_playing_on(asm, at, sound, card:)
               asm.label("rt_playing_on")
               emit_end_lines_store(asm, at, sound)
+              asm.jal("rt_card_pass_end") if card
               asm.jal("rt_show_pass")
               asm.jal("rt_read_buttons") # and how many frames the sound is to move on
               asm.jal("rt_sound_frame")

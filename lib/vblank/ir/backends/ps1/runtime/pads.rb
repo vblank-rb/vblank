@@ -198,13 +198,15 @@ module VBlank
               memory.reserved?(PAD_PORT) ? 2 : 1
             end
 
-            def emit(asm, memory)
+            # +card+ for a game that saves to a memory card: the last port's exchange over, the
+            # card's pending one is begun (Card's rt_card_begin).
+            def emit(asm, memory, card: false)
               h = Console::PS1Hardware
               at = ->(name) { Runtime.at(memory, name) }
               pads = pads(memory)
               emit_start(asm, h)
               emit_begin(asm, at, h, pads)
-              emit_acknowledged(asm, at, h, pads)
+              emit_acknowledged(asm, at, h, pads: pads, card: card)
               emit_timed_out(asm, at, h, pads)
               emit_read(asm, at, pads)
               emit_finish(asm, at, pads)
@@ -263,7 +265,7 @@ module VBlank
             # byte sent; or, where that was the exchange's last byte (as the pad's kind counts them), the
             # exchange ends, and in a game of two pads or more the second port's begins once the first's has
             # ended. Changes t0 to t7, v1 and a0.
-            def emit_acknowledged(asm, at, h, pads)
+            def emit_acknowledged(asm, at, h, pads:, card:)
               answers = at.call(PAD_ANSWERS)
               asm.label("rt_pad_acknowledged")
               asm.lui(:t1, h::IO >> 16)
@@ -324,7 +326,7 @@ module VBlank
                 asm.ori(:t0, :t0, 1)
               end
               asm.sw(:t0, at.call(PAD_DONE), :gp)
-              emit_ended(asm, at, h, pads)
+              emit_ended(asm, at, h, pads: pads, card: card)
               asm.label("rt_pad_acknowledged_done")
               asm.jr(:ra)
             end
@@ -332,18 +334,19 @@ module VBlank
             # rt_pad_ended: the exchange with the port in t4 over (t1 the ports' base), the port let go and
             # the timer stopped; and, after the first port's in a game of two pads or more, the second's
             # begun.
-            def emit_ended(asm, at, h, pads)
+            def emit_ended(asm, at, h, pads:, card:)
+              last = -> { card ? asm.j("rt_card_begin") : asm.jr(:ra) }
               asm.label("rt_pad_ended")
               asm.sw(:zero, at.call(Frame::PAD_STEP), :gp)
               asm.sh(:zero, h::JOY_CTRL & 0xFFFF, :t1)
               asm.li(:t0, h::TIMER2_EIGHTHS)
               asm.sh(:t0, h::TIMER2_MODE & 0xFFFF, :t1)
-              return asm.jr(:ra) if pads == 1
+              return last.call if pads == 1
 
               asm.bne(:t4, :zero, "rt_pad_ended_both")
               asm.j("rt_pad_begin") { asm.li(:a0, 1) }
               asm.label("rt_pad_ended_both")
-              asm.jr(:ra)
+              last.call
             end
 
             # rt_pad_timed_out: the timer's interrupt. Where an exchange is under way and the wait for the

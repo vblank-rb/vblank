@@ -55,6 +55,7 @@ module VBlank
             halt stop wait_vblank list_new list_push list_drop list_set list_fill list_copy list_sort list_pack
             timer_start timer_stop on_timer show_light_now rumble load_table_group
           ] + ControlFlow::STATEMENT_KINDS + Paint::STATEMENT_KINDS + Picture::STATEMENT_KINDS + Faces::STATEMENT_KINDS + Sound::STATEMENT_KINDS +
+            Saving::STATEMENT_KINDS +
             Nodes.of_role(:declaration)).freeze
 
           def emit_statement(node)
@@ -97,6 +98,7 @@ module VBlank
             when *Picture::STATEMENT_KINDS then emit_picture_statement(node)
             when *Faces::STATEMENT_KINDS then emit_faces_statement(node)
             when *Sound::STATEMENT_KINDS then emit_sound_statement(node)
+            when *Saving::STATEMENT_KINDS then emit_saving_statement(node)
             else emit_declaration_or_refuse(node)
             end
           end
@@ -112,7 +114,7 @@ module VBlank
           VALUE_KINDS = %i[
             int var_ref binop neg bit_not absolute clamped shift_right held pressed pulled list_get list_len
             table_get timer_ticks chance data_byte players_connected local_player mul_fix div_fix
-          ].freeze + Collision::VALUE_KINDS
+          ].freeze + Collision::VALUE_KINDS + Saving::VALUE_KINDS
 
           def value_of_kind(node)
             case node.kind
@@ -138,6 +140,7 @@ module VBlank
             when :mul_fix then value_of_mul_fix(node)
             when :div_fix then value_of_div_fix(node)
             when *Collision::VALUE_KINDS then value_of_collision_kind(node)
+            when *Saving::VALUE_KINDS then value_of_saving_kind(node)
             else raise LoweringError, "no writer here for #{node.kind.inspect}"
             end
           end
@@ -151,8 +154,6 @@ module VBlank
                                                                                           copy_owed_tiles load_sprite_tiles affine_background
                                                                                           scroll_rows show_held_tiles
                                                                                           show_picture_group],
-                                                    "save memory" => %i[save_init save_store save_write save_erase save_read save_sum
-                                                                        save_load_list save_store_list],
                                                     "a sound driver clock that changes" => %i[sound_clock]
                                                   })
 
@@ -215,6 +216,7 @@ module VBlank
           include PlaceLoop
           include PlaceTurning
           include Sound
+          include Saving
           include ShownSort
 
           # +rooms+ is where the game's tables in groups go (TableRooms), placed in +memory+ already.
@@ -261,6 +263,7 @@ module VBlank
                                       parts_refused_by_lowering: tiled? ? [%i[sprite turning], [:pulse, nil]] : [])
             refuse_unmade_parts!
             refuse_unmade_picture!
+            refuse_unsupported_save_memory!
             assign_planes
             @memory.hold_scratchpad(face_number_places.size * 4)
             place_variables(Reach.variables(@program) | loop_variables)

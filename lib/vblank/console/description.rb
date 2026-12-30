@@ -19,6 +19,10 @@ module VBlank
     # past the first 2 MB (Genesis::Runtime::Saving).
     GENESIS_SAVE_MEMORIES = Ractor.make_shareable([[32, :battery]])
 
+    # A PlayStation game's save memory, kept in main memory and written to a file on a memory card
+    # (IR::SaveLayout::CARD_SIZES).
+    PS1_SAVE_MEMORIES = Ractor.make_shareable([[32, :card], [64, :card], [112, :card]])
+
     # What a console is, as far as a game can tell: how big its screen is, which buttons it has, how
     # many sprites it shows, and which of the picture's tricks it can do at all. The builder, the
     # build checks and the interpreter read these, so a game is laid out, checked and played for the
@@ -1105,6 +1109,7 @@ module VBlank
                                   # a box (the chip's drawing area) that nothing else uses. A recorded note
                                   # can glide: its voice's pitch is a register written while it plays.
                                   holds_background_above_row: false, background_box: :own_window, glides_recordings: true, sets_main_volume: true,
+                                  save_memories: PS1_SAVE_MEMORIES,
                                   # The chip draws whatever it is sent in the order sent, so the
                                   # cells a map marks in front are sent again after the sprites
                                   # (PS1::Runtime::Tiles).

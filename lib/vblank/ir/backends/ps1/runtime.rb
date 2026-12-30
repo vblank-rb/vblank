@@ -5,6 +5,9 @@ require_relative "runtime/draw_list"
 require_relative "runtime/int32"
 require_relative "runtime/frame"
 require_relative "runtime/pads"
+require_relative "runtime/card"  # A memory card's frames, through the port the pads share
+require_relative "runtime/saving"  # Save memory in RAM, its changed frames queued for the card
+require_relative "runtime/card_file"  # The game's file on the card
 require_relative "runtime/lists"
 require_relative "runtime/paint"
 require_relative "runtime/painted_blocks"  # A painted screen shown in flat blocks
@@ -62,17 +65,24 @@ module VBlank
           # own; and Frame's count of the frames setting up took for one that reads how many frames
           # it has shown since power-on (+counted+); and the places of the pads it reads (+pads+,
           # Pads.pads_read). +place_loop+ is whether the maths chip's loop draws a place's line.
+          # +card+ is the file on the memory card of a game that saves (CardFile::File), nil for any
+          # other.
           def reserve(memory, faces:, fogged: false, sound: false, songs: false, follows_level: false, effects: 0, holds_music: false, notes: {},
                       samples: false, recorded_pans: false, glides: false, tiles: false, colors: false, by_number: false,
                       over_picture: false, camera: false, pixelates: false, counted: false, pads: 1, timer: false,
                       effects_at_once: nil,
                       counts_shape_frames: false, stamps_calls: false,
-                      keeps_step: false, place_loop: false, plays_on: false)
+                      keeps_step: false, place_loop: false, plays_on: false, card: nil)
             Faces.reserve(memory) if faces
             Faces.reserve_fog(memory) if fogged
             PlaceLoop.reserve(memory, fog: fogged) if place_loop
             Frame.reserve(memory, counted: counted)
             Pads.reserve(memory, pads: pads)
+            if card
+              Card.reserve(memory)
+              Saving.reserve(memory, bytes: card.bytes)
+              CardFile.reserve(memory, bytes: card.bytes)
+            end
             Paint.reserve(memory, shown_apart: by_number || over_picture, camera: camera, pixelates: pixelates)
             Tiles.reserve(memory) if tiles
             Tiles.reserve_sprites(memory) if over_picture
@@ -114,14 +124,15 @@ module VBlank
           # (Boot#emit), and nil for any other. +disc+ is whether it keeps tables in groups on a
           # disc, so carries Disc. +channel_fades+ is whether it fades by steps of a channel (`fade
           # ..., by:`), which Colors then works out too. +plays_on+ is whether its songs and sound
-          # effects play on once it is over (IR::Tunes.plays_past_end?).
+          # effects play on once it is over (IR::Tunes.plays_past_end?). +card+ is the file on the
+          # memory card of a game that saves (#reserve), whose card is read before the game starts.
           def sections(memory, main:, frame_begins: nil, faces: false, sound: false, songs: false, effects: 0, music_level_at: nil,
                        samples: false, tiled: nil, colors: false, collides: false, by_number: false, over_picture: false,
                        count_at: nil, timer: nil, effects_cut_notes: false, disc: false, fogged: false,
                        channel_fades: false, camera: false, columns: false, pixelates: false,
                        gte: false,
                        place_loop: [], place_retextures: false, place_kept: nil, plays_on: false,
-                       place_counted_lights: false, see_through_faces: false)
+                       place_counted_lights: false, see_through_faces: false, card: nil)
             asm = R3000.new("runtime", gte: gte)
             Faces.reserve_pieces(memory) if faces
             PlacePieces.reserve(memory) if place_loop.any?(&:pieces?)
@@ -139,8 +150,13 @@ module VBlank
             Int32.emit(asm)
             Frame.emit(asm, memory, sound: sound, tiles: !tiled.nil?, shown_by: shown_by, ticks_paint_ahead: ticks_paint_ahead,
                                     crosses: tiled ? tiled.crosses : false, count_at: count_at,
-                                    plays_on: plays_on)
-            Pads.emit(asm, memory)
+                                    plays_on: plays_on, card: !card.nil?)
+            Pads.emit(asm, memory, card: !card.nil?)
+            if card
+              Card.emit(asm, memory)
+              Saving.emit(asm, memory, bytes: card.bytes)
+              CardFile.emit(asm, memory, card)
+            end
             Lists.emit(asm, memory)
             # The wait places the sprites over a tear-free picture before the timers
             # (Frame#emit_ticks_on_next_page).
@@ -161,7 +177,7 @@ module VBlank
             Disc.emit(asm) if disc
             # A game that shows a painted screen too starts on one page, which is what the painted
             # screen it starts on keeps. Its `screen` lines and scenes ask for two as tiles come up.
-            emit_start(asm, sound: sound, tiles: !tiled.nil? && !tiled.crosses)
+            emit_start(asm, sound: sound, tiles: !tiled.nil? && !tiled.crosses, card: !card.nil?)
             emit_frame_begins(asm, frame_begins)
             loop = { variants: place_loop, retextures: place_retextures, kept: place_kept, counted_lights: place_counted_lights,
                      see_through: see_through_faces }
@@ -188,7 +204,7 @@ module VBlank
           # after the last), its lists' headers, its pictures in video RAM, its loops in sound
           # memory (+sound+), and the whole screen to draw on, two pages of it for a screen drawn
           # from tiles (+tiles+).
-          def emit_start(asm, sound: false, tiles: false)
+          def emit_start(asm, sound: false, tiles: false, card: false)
             asm.label("rt_start")
             asm.addiu(:sp, :sp, -4)
             asm.sw(:ra, 0, :sp)
@@ -201,6 +217,7 @@ module VBlank
             asm.b("rt_start_next") { asm.addiu(:t0, :t0, 8) }
             asm.label("rt_start_lists")
             asm.jal("rt_lists_start")
+            asm.jal("rt_card_boot") if card
             asm.jal("rt_paint_upload")
             asm.jal("rt_sound_upload") if sound
             asm.jal("rt_paint_start")
