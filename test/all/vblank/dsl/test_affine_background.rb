@@ -189,6 +189,39 @@ module AffineBackgroundGames
     end
   end
 
+  # Two scenes that take turns, three frames each: :first shows :one and :second shows :two, at
+  # twice the size. Only the game loop turns :one, a little more on every pass.
+  private def loop_that_turns_a_scene_background(kind)
+    patchwork_program do
+      screen kind
+      COLORS.each_with_index { |color, i| image(:"patch_#{i}", "#" => color) { "########\n" * 8 } }
+      tiles :patches, COLORS.each_index.to_h { |i| [i.to_s, :"patch_#{i}"] }
+      state = 0
+      waiting = 3
+      one = nil
+
+      scene :first do
+        one = background :one, tiles: :patches, map: PATCHWORK
+        waiting -= 1
+        state = 1 if waiting == 0
+        waiting = 3 if state == 1
+      end
+
+      scene :second do
+        two = background :two, tiles: :patches, map: PATCHWORK.map(&:reverse)
+        two.scale 2.0
+        waiting -= 1
+        state = 0 if waiting == 0
+        waiting = 3 if state == 0
+      end
+
+      game_loop do
+        call({ 0 => :first, 1 => :second }, number: state)
+        one.rotate!(one.angle + 40)
+      end
+    end
+  end
+
   BACK_AGAIN = 6 # the frame :turned first shows on when it has taken over from :away
   KINDS_OF_SCREEN = [%i[tiled bitmap], %i[rotozoom bitmap], %i[tiled rotozoom], %i[rotozoom tiled]].freeze
 
@@ -356,6 +389,13 @@ class TestAffineBackground < Minitest::Test
 
   def test_two_scenes_turn_one_background_declared_outside_them
     assert_scenes_take_turns(scenes_that_turn(shared: true))
+  end
+
+  # The loop's turn of a scene's background is that scene's alone, as the background is.
+  def test_a_turn_by_the_loop_stays_off_another_scenes_background
+    %i[tiled rotozoom].each do |kind|
+      assert_scenes_take_turns(loop_that_turns_a_scene_background(kind)) if console_turns_backgrounds?
+    end
   end
 
   # Three visits of the first scene, of three frames each. +stays+ where the game never changes

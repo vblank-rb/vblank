@@ -457,6 +457,11 @@ class TestAffineBackgroundCartridge < Minitest::Test
     assert_scenes_take_turns(scenes_that_turn(:rotozoom, by_routine: true, third: :painted), "routine, painted")
   end
 
+  # The game loop turns a background of the first scene while the second is up.
+  def test_a_turn_by_the_loop_stays_off_another_scenes_background
+    %i[tiled rotozoom].each { |kind| assert_scenes_take_turns(loop_that_turns_a_scene_background(kind), "#{kind}, loop") }
+  end
+
   def test_two_scenes_turn_the_background_they_share
     assert_scenes_take_turns(scenes_that_turn(shared: true), "shared")
   end
