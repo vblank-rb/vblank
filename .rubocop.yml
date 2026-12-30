@@ -38,6 +38,7 @@ VBlank/FlagsWrittenAsNumbers:
   Enabled: true
   Include:
     - "examples/**/*.rb"
+    - "games/**/*.rb"
 
 # A call made around an object (send, public_send, __send__, method(:x), instance_variable_get or
 # _set) cannot be found by its name. The pre-commit hook runs this on the files being committed.
@@ -46,7 +47,17 @@ VBlank/ReachAround:
   Include:
     - "lib/**/*.rb"
     - "test/**/*.rb"
+    - "games/**/*.rb"
+    - "ext/**/*.rb"
+    - "ruby-*-emulator/lib/**/*.rb"
+    - "ruby-*-emulator/ext/**/*.rb"
+    - "bin/vblank"
+    - "**/Rakefile"
+    - "**/Gemfile"
+    - "**/*.gemspec"
   Exclude:
+    # Each hands FFI calls on as `method(:name)`, written before the cop looked here.
+    - "ruby-*-emulator/lib/**/core_build.rb"
     # The plain Ruby compiler runs the verb, handle method or pure core method a game's per-frame
     # code calls, named by the Symbol in the game's tree, the way Ruby applies it.
     - "lib/vblank/ruby_compiler/calls.rb"
@@ -68,6 +79,7 @@ VBlank/NonPublicTest:
   Enabled: true
   Include:
     - "test/**/*.rb"
+    - "games/**/test/**/*.rb"
     - "ruby-*-emulator/test/**/*.rb"
 
 # Two methods of one name in one class or module. The later takes the place of the earlier, and Ruby
@@ -77,6 +89,20 @@ VBlank/NonPublicTest:
 # the end of its line.
 Lint/DuplicateMethods:
   Enabled: true
+
+# A method takes three positional arguments at most, and what comes after is passed as keywords, so
+# a call names what each value is. `*rest`, `**options` and blocks do not count, and the initialize of
+# a Data or Struct is free. The old lists are many, so the pre-commit hook holds a commit only to the
+# lists it adds or changes (tools/lint.rb, which also exempts single methods by name, with each
+# reason, in POSITIONAL_METHODS). `rake rubocop` counts them all.
+Metrics/ParameterLists:
+  Enabled: true
+  Max: 3
+  CountKeywordArgs: false
+  Exclude:
+    # The drawing code shipped inside Ruby builds, run for every row, whose signatures mirror the C
+    # and JavaScript runtimes'.
+    - "lib/vblank/ir/backends/runtime_features/**/*"
 
 # Mechanical whitespace and newline slips. Each is a RuboCop Safe cop whose autocorrect (`-a`)
 # changes no meaning, so `rake lint:fix` can mend them and the pre-commit hook can stop a commit

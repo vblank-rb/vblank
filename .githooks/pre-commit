@@ -11,18 +11,22 @@
 #    tools/plain_words_scan.rb, which explains why it reads the source through Ruby's
 #    lexer rather than grepping it.
 #
-# 2. Mechanical style. Whitespace (indentation, blank lines) is mended here, in staged files
-#    with no unstaged changes, then re-staged; long comment lines are only checked. Then no call made
-#    around an object: send, public_send, __send__, method(:x),
-#    instance_variable_get or _set, in a Ruby file under lib/ or test/ being committed.
+# 2. Mechanical style, on every Ruby file being committed (games/, the emulator gems, Rakefiles,
+#    gemspecs and bin/ too). Whitespace (indentation, blank lines) and the long comment lines the
+#    commit adds are mended here, in staged files with no unstaged changes, then re-staged; a commit
+#    of named paths is only checked. A method
+#    the commit adds or changes may not take more than three positional arguments (tools/lint.rb
+#    holds the exemptions). Then no call made around an object: send, public_send, __send__, method(:x),
+#    instance_variable_get or _set, in the files .rubocop.yml names.
 #    tools/rubocop/reach_around.rb says why, and .rubocop.yml holds the files allowed
-#    and the reason for each. Only that cop runs here, and only on the files committed,
-#    so the check costs a second, not a lint of the whole tree. The same run holds
+#    and the reason for each. Only the files committed are checked,
+#    so the check costs a second or so, not a lint of the whole tree. The same run holds
 #    VBlank/NextInsteadOfWrapping (tools/rubocop/next_instead_of_wrapping.rb) to the files
 #    under examples/: a verb's block written as one `if` or a flag where `next` says it. So does
-#    VBlank/FlagsWrittenAsNumbers (tools/rubocop/flags_written_as_numbers.rb): flags written as 0 and 1.
-#    In test files, the emulator gems' too, VBlank/NonPublicTest (tools/rubocop/non_public_test.rb):
-#    a test that is private, which minitest never runs.
+#    VBlank/FlagsWrittenAsNumbers (tools/rubocop/flags_written_as_numbers.rb): flags written as 0 and 1,
+#    in examples/ and games/. In test files, the games' and emulator gems' too,
+#    VBlank/NonPublicTest (tools/rubocop/non_public_test.rb): a test that is private, which minitest
+#    never runs.
 
 set -e
 
@@ -35,27 +39,43 @@ if git diff --cached --name-only --diff-filter=ACM | grep -q '^lib/.*\.rb$'; the
   }
 fi
 
-staged=$(git diff --cached --name-only --diff-filter=ACM | grep -E '^(lib|test|examples|tools|ruby-[^/]+-emulator/test)/.*\.rb$' || true)
+# Every Ruby file, by its name: the same as Lint::CHECKED_FILE in tools/lint.rb.
+staged=$(git diff --cached --name-only -z --diff-filter=ACMR | LC_ALL=C tr '\0' '\n' |
+  LC_ALL=C grep -E '(\.(rb|rake|gemspec)|(^|/)(Rakefile|Gemfile)|^bin/vblank)$' || true)
 if [ -n "$staged" ]; then
   # The mechanical style cops and the project's own, from tools/lint.rb; see .rubocop.yml for each.
-  # First the whitespace cops (indentation, blank lines, trailing space) are autocorrected on
-  # staged files with no unstaged changes, and those files are staged again. A file that also
-  # has unstaged changes is left alone: staging it would sweep half-done work, maybe another
-  # agent's, into the commit. It is only checked, and `rake lint:fix` mends it.
+  # First the long comment lines the commit adds are rewrapped and the whitespace cops (indentation,
+  # blank lines, trailing space) autocorrected, on staged files with no unstaged changes, and those
+  # files are staged again. A file that also has unstaged changes is left alone: staging it would
+  # sweep half-done work, maybe another agent's, into the commit. It is only checked, on its staged
+  # text.
+  #
+  # `git commit <path>` hands the hook a temporary index (next-index-<pid>.lock). What is added to it
+  # never reaches the repository's own index, which would keep the old text for the next commit to
+  # take, so such a commit is only checked.
+  case "${GIT_INDEX_FILE##*/}" in
+    "" | index | index.lock) mends=yes ;;
+    *) mends= ;;
+  esac
+  # A name may hold a space: split the list at line ends alone, and expand no patterns in it.
+  set -f
+  IFS='
+'
   clean=""
   for file in $staged; do
-    if git diff --quiet -- "$file"; then
-      clean="$clean $file"
+    if [ -n "$mends" ] && git diff --quiet -- "$file"; then
+      clean="$clean$file$IFS"
     fi
   done
   if [ -n "$clean" ]; then
     bundle exec ruby tools/lint.rb mend $clean
     git add -- $clean
   fi
-  echo "$staged" | xargs bundle exec ruby tools/lint.rb check || {
+  printf '%s\n' "$staged" | LC_ALL=C tr '\n' '\0' | xargs -0 bundle exec ruby tools/lint.rb check || {
     echo
-    echo "Commit stopped: see the lines above. For whitespace, blank lines and long comments,"
-    echo "run 'rake lint:fix', stage the files it changed, and commit again."
+    echo "Commit stopped: see the lines above. Whitespace, blank lines and long comments are mended for"
+    echo "you: 'git add' your files, run 'ruby tools/lint.rb mend' with their names, 'git add' them again,"
+    echo "and commit as you did before."
     exit 1
   }
 fi
