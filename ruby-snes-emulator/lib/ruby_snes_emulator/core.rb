@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "fileutils"
+require "rbconfig/sizeof"
 require "tmpdir"
 
 module RubySNESEmulator
@@ -198,10 +199,11 @@ module RubySNESEmulator
     #
     # ONE UNPACK AND ONE LOOKUP, NOT A BLOCK PER PIXEL. A single pattern reads the whole picture:
     # each kept row starts at its own byte (@) and is read as one number per square, the whole
-    # square's width at once (a pixel, V, or two side by side, Q), so the pixels in between are
-    # never made into numbers of their own. The square's top-left pixel is that number's low four
-    # bytes, all #console_color looks at. A picture has few distinct squares, so a hash works out
-    # each the first time it is asked for and answers every other square from memory.
+    # square's width at once (a pixel, V, or two side by side, Q, where that costs no object), so
+    # the pixels in between are never made into numbers of their own. The square's top-left pixel
+    # is that number's low four bytes, all #console_color looks at. A picture has few distinct
+    # squares, so a hash works out each the first time it is asked for and answers every other
+    # square from memory.
     def self.picture_colors(buffer, drawn_width, drawn_height)
       colors = Hash.new { |known, square| known[square] = console_color(square) }
       colors.values_at(*buffer.unpack(picture_pattern(drawn_width, drawn_height)))
@@ -219,14 +221,21 @@ module RubySNESEmulator
       patterns[[drawn_width, drawn_height]] ||= picture_pattern_for(drawn_width, drawn_height)
     end
 
+    # Whether eight bytes read as one number are a small Integer, which costs no object. That is so
+    # where C's long is 64 bits. Windows keeps it to 32, and there each such number would be a new
+    # object for each square of each picture.
+    EIGHT_BYTE_NUMBERS_ARE_FREE = RbConfig::SIZEOF.fetch("long") >= 8
+
     # The pattern itself, made for #picture_pattern to keep.
     def self.picture_pattern_for(drawn_width, drawn_height)
       across = drawn_width / WIDTH
       down = drawn_height / HEIGHT
-      row = case across
-            when 1 then "V#{WIDTH}"
-            when 2 then "Q<#{WIDTH}"
-            else "Vx#{(across - 1) * 4}" * WIDTH
+      row = if across == 1
+              "V#{WIDTH}"
+            elsif across == 2 && EIGHT_BYTE_NUMBERS_ARE_FREE
+              "Q<#{WIDTH}"
+            else
+              "Vx#{(across - 1) * 4}" * WIDTH
             end
       Array.new(HEIGHT) { |y| "@#{y * down * drawn_width * 4}#{row}" }.join
     end
