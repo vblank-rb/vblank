@@ -31,6 +31,34 @@ class TestLoadOnWindows < Minitest::Test
       end
     end
 
+    # A user's folder is often named after them, and RubyGems starts each extconf.rb by its name
+    # alone from such a folder.
+    def test_every_extconf_runs_in_a_folder_with_a_letter_outside_ascii
+      require "ruby_gba_emulator/msvc"
+      env = RubyGBAEmulator::MSVC.ruby? ? RubyGBAEmulator::MSVC.build_environment : {}
+      repository = File.expand_path("../..", __dir__)
+
+      Dir.mktmpdir do |root|
+        copy = File.join(root, "Zo\u00EB Test")
+        sources = %w[gba snes dos genesis ps1].map { |console| "ruby-#{console}-emulator" }
+        sources.each do |gem|
+          Dir.glob("{ext,lib}/**/*.{rb,c,h}", base: File.join(repository, gem)).each do |file|
+            next if file.match?(%r{/msvc\d}) # a build folder left behind
+
+            FileUtils.mkdir_p(File.dirname(File.join(copy, gem, file)))
+            FileUtils.cp(File.join(repository, gem, file), File.join(copy, gem, file))
+          end
+        end
+
+        sources.each do |gem|
+          folder = File.join(copy, gem, "ext", "#{gem.tr('-', '_')}_ext")
+          out, = Open3.capture2e(env, RbConfig.ruby, "extconf.rb", chdir: folder)
+
+          assert_path_exists File.join(folder, "Makefile"), out.scrub
+        end
+      end
+    end
+
     # A shell set up for Microsoft's compiler has no MSYS2 compiler on PATH, and MGBA_DIR still says
     # where libmgba is.
     def test_the_emulator_loads_where_only_mgba_dir_names_msys2

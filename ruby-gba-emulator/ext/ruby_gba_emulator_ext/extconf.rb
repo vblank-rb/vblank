@@ -1,6 +1,10 @@
 # frozen_string_literal: true
 
 require "fileutils"
+# Ruby on Windows can get __dir__ wrong in the file it was started with, where a folder's name has
+# a letter outside ASCII, and require_relative then fails. A loaded file gets it right.
+return if !File.directory?(__dir__) && load(File.expand_path(__FILE__))
+
 require "mkmf"
 require_relative "../../lib/ruby_gba_emulator/msys2"
 

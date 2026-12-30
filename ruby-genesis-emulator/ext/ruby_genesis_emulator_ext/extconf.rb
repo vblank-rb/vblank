@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+# Ruby on Windows can get __dir__ wrong in the file it was started with, where a folder's name has
+# a letter outside ASCII, and require_relative then fails. A loaded file gets it right.
+return if !File.directory?(__dir__) && load(File.expand_path(__FILE__))
+
 require "mkmf"
 
 # The libretro frontend Genesis Plus GX is played through. It links nothing but the system's dlopen:
