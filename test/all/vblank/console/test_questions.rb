@@ -78,6 +78,18 @@ class TestQuestions < Minitest::Test
     refute_match(/as it runs|while it runs|changed/, printed.string)
   end
 
+  # That a cell waits for the next frame is the console's way, not something its build has yet to
+  # make, whether or not the build makes the bar: so the words say "cannot", and a computer's build,
+  # which makes the bar, says it too.
+  def test_a_bar_cell_written_now_is_told_what_the_console_cannot_do
+    console = VBlank::Console.described(:genesis)
+    [false, true].each do |leaves_unmade|
+      refusals = VBlank::Console::Answers::Genesis.refusals(program_for(:genesis).walk, console, leaves_unmade: leaves_unmade)
+
+      assert_match(/bar's cell .* and a Sega Genesis cannot: /, refusals.map(&:words).grep(/bar's cell/).join)
+    end
+  end
+
   private def consoles_whose_table_says_no
     VBlank::Console.kits.select { |kit| yield(kit.answers) }.map(&:name)
   end

@@ -314,14 +314,23 @@ module VBlank
         decided = question.can.nil? && verdict.refused?
         return unless question.can == false || decided || limit&.verdict == :refused
 
-        Refusal.new(node: node, words: refusal_words(question, console), verb: question.verb, part: question.part,
-                    because: limit&.because || verdict.because || :hardware)
+        because = reason_refused(question, verdict, limit)
+        Refusal.new(node: node, words: refusal_words(question, console, because), verb: question.verb, part: question.part,
+                    because: because)
       end
 
-      def refusal_words(question, console)
-        verdict = answer(question.verb)
-        limit = question.part && verdict.limit(question.part)
-        Answers.refusal_sentence(question.words, console: console, because: limit&.because || verdict.because,
+      # Why the answer to +question+ is no: its part's own reason; or the hardware, for what the
+      # console's description says it cannot do in words of the question's own; or the verb's.
+      def reason_refused(question, verdict, limit)
+        return limit.because if limit&.because
+        return :hardware if question.can == false && question.reason
+
+        verdict.because || :hardware
+      end
+
+      def refusal_words(question, console, because)
+        limit = question.part && answer(question.verb).limit(question.part)
+        Answers.refusal_sentence(question.words, console: console, because: because,
                                                  words: limit&.words || question.reason || words_of(question.verb))
       end
 
