@@ -310,6 +310,51 @@ class TestConsoleAnswers < Minitest::Test
     assert_empty VBlank::IR::Guardrails::Checks::CrowdedSpriteRows.new.detect(CROWDED.program(console: :gba))
   end
 
+  # A computer plays the game itself (`vblank run`), so what only a console's own build does not
+  # make yet stops nothing there.
+  def test_a_build_for_a_computer_is_not_stopped_by_what_a_cartridge_does_not_make_yet
+    shown = proc do
+      screen :tiled
+      image(:dot, "#" => :white) { "########\n" * 8 }
+      sprite :dot, at: [40, 40]
+    end
+    dark = proc { game_loop { spotlight at: [120, 80], radius: 40, dark: 75 } }
+    saving = proc do
+      best = save_var(:best, 0)
+      game_loop { best += 1 }
+    end
+    bar = proc do
+      image :stripe, width: 8, height: 8, data: Array.new(64, :red)
+      tiles :ground, "#" => :stripe
+      status_bar :hud, tiles: :ground, map: ["####"], top: 0
+      game_loop {}
+    end
+    { dos: dark, gbc: dark, ps1: saving, genesis: bar }.each do |console, play|
+      said = StringIO.new
+      program = VBlank.build("PLAYED", consoles: [console], console: console, cartridge: false,
+                                       out: StringIO.new, err: said) do
+        instance_exec(&shown)
+        instance_exec(&play)
+      end
+
+      assert_equal :program, program.kind, "#{console}: #{said.string}"
+    rescue VBlank::StoppedByChecks
+      flunk "the build for a computer as #{console} stopped: #{said.string}"
+    end
+  end
+
+  # What the console's hardware cannot do stops a computer's build of the game too.
+  def test_a_build_for_a_computer_stops_on_what_the_hardware_cannot_do
+    said = StringIO.new
+    assert_raises(VBlank::StoppedByChecks) do
+      VBlank.build("SHOULDERS", consoles: %i[gbc], console: :gbc, cartridge: false, out: StringIO.new, err: said) do
+        count = 0
+        game_loop { count += 1 if held(:l) }
+      end
+    end
+    assert_match(/:l button/, said.string)
+  end
+
   def test_a_color_build_stops_on_a_refusal
     said = StringIO.new
     assert_raises(VBlank::StoppedByChecks) do

@@ -47,23 +47,14 @@ module VBlank
       class BuiltForAnotherConsole < StandardError; end
 
       # A cartridge's player asks the checks only a build that makes a cartridge runs too
-      # (Guardrails::CARTRIDGE_CHECKS), as VBlank.build does. A computer's player (+computer+) plays
-      # the computer's build, so what only the console's own build does not make yet stops nothing
-      # there.
-      def self.refuse_unbuildable!(program, cartridge: false, computer: false)
+      # (Guardrails::CARTRIDGE_CHECKS), as VBlank.build does. A computer's player plays the
+      # computer's build, and asks as that build does (Guardrails.program_checks_for_build).
+      def self.refuse_unbuildable!(program, cartridge: false)
         return unless checked?(program)
 
         checks = IR::Guardrails.program_checks_for_build(cartridge: cartridge)
-        checks = checks.map { |check| leaving_unmade(check) } if computer
         IR::ProgramChecks.findings_for!(program, checks: checks).raise_on_error!
       end
-
-      def self.leaving_unmade(check)
-        return check unless check.is_a?(IR::Guardrails::Checks::ConsoleAnswers)
-
-        IR::Guardrails::Checks::ConsoleAnswers.new(leaves_unmade: true)
-      end
-      private_class_method :leaving_unmade
 
       # A game whose console's build refuses it only for what that build does not make yet (a verb,
       # or a part of one: Console::Answers) is a skip naming it, as a step the lowering does not
@@ -145,7 +136,7 @@ module VBlank
       def run(program, max_steps: nil, frames: nil)
         BuildChecks.refuse_other_console!(program, Testing.console)
         played = self.class.program_played(program)
-        BuildChecks.refuse_unbuildable!(played, computer: true)
+        BuildChecks.refuse_unbuildable!(played)
         refuse_recordings_without_clock!(played)
         super(played, max_steps: max_steps, frames: frames)
       rescue IR::Backends::NotMadeYet => e

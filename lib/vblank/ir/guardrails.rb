@@ -219,7 +219,16 @@ module VBlank
 
         # The checks of the program a build runs: the default set, and for a build that makes a
         # cartridge CARTRIDGE_CHECKS beside it. The checks that need the build are #build_checks.
-        def program_checks_for_build(cartridge:) = default_checks + (cartridge ? CARTRIDGE_CHECKS : [])
+        #
+        # A build that makes no cartridge is played by a computer, so what only a console's own
+        # build does not make yet stops nothing there. What the console's hardware lacks does.
+        def program_checks_for_build(cartridge:)
+          return default_checks + CARTRIDGE_CHECKS if cartridge
+
+          default_checks.map do |check|
+            check.is_a?(Checks::ConsoleAnswers) ? Checks::ConsoleAnswers.new(leaves_unmade: true) : check
+          end
+        end
 
         # The checks that cannot run until the program has been lowered, built with the
         # cost model that knows how the build turned out.

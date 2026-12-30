@@ -60,17 +60,17 @@ class TestCheckedPlayer < Minitest::Test
   # A computer's player plays the computer's build, so what only the console's own build does not
   # make yet stops nothing there, and what the console cannot do still does.
   def test_a_computers_player_is_stopped_by_hardware_and_not_by_what_is_not_made
-    BuildChecks.refuse_unbuildable!(sprite_in_front(:snes), computer: true)
+    BuildChecks.refuse_unbuildable!(sprite_in_front(:snes))
 
-    assert_raises(VBlank::IR::Guardrails::ValidationError) { BuildChecks.refuse_unbuildable!(sprite_in_front(:snes)) }
-    assert_raises(VBlank::IR::Guardrails::ValidationError) { BuildChecks.refuse_unbuildable!(turned_sprite(:gbc), computer: true) }
+    assert_raises(VBlank::IR::Guardrails::ValidationError) { BuildChecks.refuse_unbuildable!(sprite_in_front(:snes), cartridge: true) }
+    assert_raises(VBlank::IR::Guardrails::ValidationError) { BuildChecks.refuse_unbuildable!(turned_sprite(:gbc)) }
   end
 
   # A verb a game writes that is not made yet is left to the computer, and the lines it is made of
   # are then asked in their own right: what the console cannot do of them still stops the game.
   def test_a_computers_player_is_stopped_by_hardware_under_a_verb_that_is_not_made_yet
     error = assert_raises(VBlank::IR::Guardrails::ValidationError) do
-      BuildChecks.refuse_unbuildable!(shaped_instrument(:gbc), computer: true)
+      BuildChecks.refuse_unbuildable!(shaped_instrument(:gbc))
     end
 
     assert_includes error.message, "`envelope:`"
