@@ -100,7 +100,7 @@ class TestSceneSpriteTilesOnTheSuperNintendo < Minitest::Test
         end
       end
     end
-    game_player.run(game.build_rom(console: :snes).built.source_program, frames: 25)
+    game_player.run(game.build_rom(console: :snes, out: nil, err: nil).built.source_program, frames: 25)
     pass
   end
 
