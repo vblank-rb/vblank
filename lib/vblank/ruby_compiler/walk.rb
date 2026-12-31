@@ -63,6 +63,7 @@ module VBlank
       include FixedPicks
       include PickedNameCalls
       include NamedNumbers
+      include BareVerbRefusal::Walking
 
       # Calls with no receiver that per-frame code cannot make, each with why and the fix.
       READS_TEXT_AS_CODE = ["The game runs on the console, and the console has no Ruby to read text as code.",
@@ -1723,6 +1724,7 @@ module VBlank
         return verb_handed_block(node, @builder) if on_game && Calls.verb?(@builder, node.name) && library_walk?
         return pack_method_with_block(node, block_handed_on(node.block)) if on_game && game_pack_method?(node.name)
 
+        refuse_verb_of_game!(node, receiver)
         return handed_block_call(node, receiver) unless own_method(settled(receiver, node), node.name)
 
         receiver = settled(receiver, node)
@@ -2193,6 +2195,7 @@ module VBlank
         refuse_time_of_setup!(node, name) if StandIns::NOW.keys.any? { |kind| receiver.is_a?(kind) }
         refuse_old_variable_method!(node, name) if OLD_VARIABLE_METHODS.include?(name) && (receiver.is_a?(Numeric) || receiver.is_a?(DSL::Value))
         refuse_in_place_number_method!(node, name) if IN_PLACE_NUMBER_METHODS.include?(name) && (receiver.is_a?(Numeric) || receiver.is_a?(DSL::Value))
+        refuse_verb_of_game!(node, receiver)
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.receiver_class_words(receiver)}")
       end
 

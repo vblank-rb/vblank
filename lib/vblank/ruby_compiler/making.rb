@@ -442,6 +442,7 @@ module VBlank
           unless made.kind.instance_method(:method_missing).owner.equal?(BasicObject)
             refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.kind_words(made.kind)}, which answers methods it has not got,")
           end
+          refuse_verb_of_game!(node, made)
           return no_method_stop(node, name, "an instance of #{made.kind}")
         end
 

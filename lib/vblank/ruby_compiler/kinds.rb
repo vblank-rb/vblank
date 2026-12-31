@@ -1259,7 +1259,8 @@ module VBlank
           return "a value the game works out" if kind.name.start_with?("VBlank::RubyCompiler::")
 
           shown = kind.name.to_s
-          "#{shown.match?(/\A[AEIOU]/) ? 'an' : 'a'} #{shown}"
+          # A letter read out by its name takes "an" for F, H, L, M, N, R, S and X too: an NPCBall.
+          "#{shown.match?(/\A(?:[AEIOU]|[FHLMNRSX](?=[A-Z0-9](?![a-z])))/) ? 'an' : 'a'} #{shown}"
         end
 
         # What a refusal writes after "on": the class of +value+ as the game wrote it, or "a sprite"

@@ -147,8 +147,7 @@ module VBlank
 
       # The start of the room's lists' names: `roomed_ball_room` for RoomedBall.
       def self.list_base(kind)
-        words = kind.name.gsub("::", "_").gsub(/([a-z\d])([A-Z])/, '\1_\2').downcase
-        :"#{words}_room"
+        :"#{RubyCompiler.snake_case(kind.name.gsub('::', '_'))}_room"
       end
 
       # The bytes of memory the room's lists take: a slot of each field's list, the holders' and

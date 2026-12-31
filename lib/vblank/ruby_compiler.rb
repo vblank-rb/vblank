@@ -124,6 +124,8 @@ require_relative "ruby_compiler/nil_operators"    # The operators that choose by
 require_relative "ruby_compiler/choice_calls"     # What per-frame code asks of one of several objects
 require_relative "ruby_compiler/array_choice_refusals" # The refusals of an Array with such an item
 require_relative "ruby_compiler/second_names"     # A second name for a Hash that a loop makes again
+require_relative "ruby_compiler/bare_verb_refusal" # A verb of the game called by its bare name in a class of the game's own
+require_relative "ruby_compiler/snake_case"        # A class's name in snake case
 require_relative "ruby_compiler/mixed_calls"       # What per-frame code asks of a place that holds true or false, then a number
 require_relative "ruby_compiler/handle_numbers"    # What a handle's method or verb that reads a number can be given
 require_relative "ruby_compiler/words_calls"        # What per-frame code asks of one of several known Strings

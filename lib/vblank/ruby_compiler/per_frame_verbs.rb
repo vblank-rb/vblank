@@ -154,9 +154,6 @@ module VBlank
       # (Builder#scene), and never hands on to `initialize`.
       SCENE_SETTINGS = %i[fast loads_first measure_holding].freeze
 
-      # +text+, a class's name, in snake case: `FieldSelect` is `field_select`.
-      def snake_case(text) = text.gsub(/([a-z\d])([A-Z])/, '\1_\2').gsub(/([A-Z]+)([A-Z][a-z])/, '\1_\2').downcase
-
       # The scene objects the game declared (#scene_of_class), each by its scene's name. A scene's
       # number, which the variable that picks a scene object holds while it runs
       # (#emit_scene_object_run), is its place here counting from 1.
@@ -252,7 +249,7 @@ module VBlank
       # case (`Title` is `:title`), with a number after it for a second scene of one class. It is
       # never the game's to write, and a build's report names the scene by it.
       def scene_object_routine_name(scene_class)
-        base = snake_case(scene_class.name.to_s.split("::").last.to_s)
+        base = RubyCompiler.snake_case(scene_class.name.to_s.split("::").last.to_s)
         base = "scene" if base.empty?
         taken = scene_objects.values.count { |name| name == base.to_sym || name.to_s.match?(/\A#{base}_\d+\z/) }
         taken.zero? ? base.to_sym : :"#{base}_#{taken + 1}"
@@ -340,7 +337,7 @@ module VBlank
           nil
         end
       end
-      private :scene_of_class, :scene_update_method, :walked_update, :scene_object_routine_name, :snake_case, :emit_scene_pass_start
+      private :scene_of_class, :scene_update_method, :walked_update, :scene_object_routine_name, :emit_scene_pass_start
 
       def func(name, *, **, &) = super(name, *, **, &per_frame_block(routine: name, &))
 
@@ -1149,8 +1146,9 @@ module VBlank
           @ruby_compiler_setup_parts.watching_lines(setup, -> { statement_mark }) { recording_initialized(setup_initialized) { yield } }
         rescue BelowLoop::Reached => e
           raise BelowLoop.refusal(e)
-        rescue NoMethodError => e
-          raise Refused.refusal_for_handle_method_on_number(e, VBlank::LIBRARY_FOLDER, @ruby_compiler_places) || e
+        rescue NameError => e
+          of_number = Refused.refusal_for_handle_method_on_number(e, VBlank::LIBRARY_FOLDER, @ruby_compiler_places) if e.is_a?(NoMethodError)
+          raise of_number || BareVerbRefusal.refusal_in_setup(e, self) || e
         ensure
           entry&.disable
           stop_setup_watches

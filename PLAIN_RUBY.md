@@ -479,4 +479,54 @@ end
 
 </details>
 
+<details>
+<summary>Don't: a bare <code>draw_rect_at</code> in your class. Do: <code>@game.draw_rect_at</code></summary>
+
+The drawing words belong to the game, and Ruby does not find them on your object. Hand the object the game and keep it.
+
+Refused:
+
+```ruby
+class Dot
+  def initialize(x)
+    @x = x
+  end
+
+  def draw = draw_rect_at(@x, 10, 4, 4, :red)
+end
+
+screen :bitmap
+dot = Dot.new(20)
+game_loop do
+  dot.draw
+end
+```
+
+VBlank says:
+
+```
+`draw_rect_at` belongs to the game and not to Dot.
+```
+
+Write instead:
+
+```ruby
+class Dot
+  def initialize(game, x)
+    @game = game
+    @x = x
+  end
+
+  def draw = @game.draw_rect_at(@x, 10, 4, 4, :red)
+end
+
+screen :bitmap
+dot = Dot.new(self, 20)
+game_loop do
+  dot.draw
+end
+```
+
+</details>
+
 Found something Ruby does that your game does not? That is our bug, and we want it. [Open an issue](https://github.com/vblank-rb/vblank/issues) with the line that did the wrong thing.

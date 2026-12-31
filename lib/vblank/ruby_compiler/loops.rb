@@ -902,6 +902,7 @@ module VBlank
         end
         return uniq_walk(node, receiver, block) if walked.nil? && uniq_walk?(node, receiver, arguments, keywords)
 
+        refuse_verb_of_game!(node, receiver) unless walked
         refuse_not_built!(node, "A block given to `#{node.name}`") unless walked
 
         known_or_counted(node, block, walked, receiver)
