@@ -202,8 +202,28 @@ int rg_window_hotkey_key(int hotkey);
 /* The gamepad buttons that are a console button (0 for the first, 1 for the second), RG_NO_PAD
  * for none. */
 int rg_window_pad_button(int button, int slot);
-/* The menu's words for a console button: its keys and its gamepad buttons, "X, D / east, west". */
+/* The menu's words for a console button: its keys and its gamepad buttons, "X, D / east, west".
+ * A game for two has player +player+'s keys, and player 1's where none is named. */
 void rg_window_button_text(int button, char *text, size_t room);
+void rg_window_player_button_text(int player, int button, char *text, size_t room);
+
+/* The gamepad button its name in the settings file is ("dpad_right"), or RG_NO_PAD. */
+int rg_window_pad_button_named(const char *setting);
+
+/* --- the player each gamepad plays --- */
+
+/* The most players a gamepad can be given to, and the most seats (rg_seats.h) the settings keep a
+ * choice for. */
+#define RG_WINDOW_GAMEPADS 16
+
+/* How many players the game seats (rg_game_seats), 1 for a game for one. Must be told before
+ * rg_window_use_defaults. */
+void rg_window_use_players(int players);
+/* The player the gamepad in +seat+ (1 for the first plugged in) plays: the one chosen for it, or
+ * the player of its own number; 0 where the game has no such player. */
+int rg_window_player_of_gamepad(int seat);
+/* Gives the gamepad in +seat+ the next player after the one it plays, round to player 1. */
+void rg_window_cycle_gamepad(int seat);
 
 /* The game's own keys and gamepad buttons (Builder::Input#computer_keys and #computer_gamepad),
  * added to VBlank's layout: the list the game is built with (rg_game_controls, laid out as
@@ -241,8 +261,10 @@ void rg_window_reset_hotkeys(void);
 void rg_window_capture_key_for_button(int button, int slot);
 void rg_window_capture_key_for_hotkey(int hotkey);
 void rg_window_capture_pad_for_button(int button);
-/* Whichever comes first, a key for the button's first place or a gamepad button (the menu's way). */
+/* Whichever comes first, a key for the button's first place or a gamepad button (the menu's way);
+ * the key is player +player+'s where a game has two, and player 1's where none is named. */
 void rg_window_capture_for_button(int button);
+void rg_window_capture_for_player_button(int player, int button);
 void rg_window_capture_cancel(void);
 int rg_window_capturing(void);
 int rg_window_capture_key(int key);
@@ -296,7 +318,8 @@ int rg_window_watch_dropped(void);
 /* --- the settings file --- */
 
 /* What is remembered: the scale, fullscreen, volume and mute, whether the frame rate shows,
- * fast forward's speed, every key and gamepad button, and the hotkeys. One small text file,
+ * fast forward's speed, every key and gamepad button, the player each gamepad plays, and the
+ * hotkeys. One small text file,
  * `name = value` a line, `#` for a note. For example:
  *
  *   scale = 4

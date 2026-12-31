@@ -692,6 +692,44 @@ class TestNativeWindow < Minitest::Test
     assert_equal ["0 problems", "Up none"], ask("read\nkey.p2.up = I\n.", "keys_of up")
   end
 
+  # --- the player each gamepad plays ---
+
+  def test_each_gamepad_plays_the_player_of_its_seat_until_given_another
+    out = ask(two_players, "player_of_gamepad 1", "player_of_gamepad 2", "player_of_gamepad 3",
+              "cycle_gamepad 1", "player_of_gamepad 1", "cycle_gamepad 1", "player_of_gamepad 1")
+
+    assert_equal %w[1 2 0 2 1], out
+  end
+
+  def test_a_gamepads_player_is_written_to_the_file_read_back_and_reset
+    written = ask(two_players, "cycle_gamepad 1", "write").join("\n")
+
+    assert_includes written, "# Two players at one keyboard (p1 and p2), and the player each gamepad plays.\ngamepad.1 = 2\n"
+    assert_equal ["0 problems", "2", "1"],
+                 ask(two_players, "read\ngamepad.1 = 2\ngamepad.2 = 1\n.", "player_of_gamepad 1", "player_of_gamepad 2")
+    assert_equal ["1"], ask(two_players, "cycle_gamepad 1", "reset_keys", "player_of_gamepad 1")
+  end
+
+  def test_a_gamepad_kept_for_a_player_the_game_does_not_seat_plays_its_own_seat
+    out = ask(two_players, "read\ngamepad.1 = 3\ngamepad.3 = 4\n.", "player_of_gamepad 1", "player_of_gamepad 3", "write")
+
+    assert_equal ["0 problems", "1", "0"], out.first(3)
+    assert_includes out.join("\n"), "gamepad.1 = 3\n"
+  end
+
+  def test_a_gamepad_line_that_cannot_be_used_is_said
+    out = ask(two_players, "read\ngamepad.1 = 17\ngamepad.x = 1\n.", "player_of_gamepad 1")
+
+    assert_equal ["2 problems", "1"], out.values_at(0, -1)
+    assert_includes out.join("\n"), "Line 1: gamepad.1 is a player from 1 to 16, not \"17\"."
+    assert_includes out.join("\n"), "Line 2: there is no setting called \"gamepad.x\""
+  end
+
+  # A game for one player keeps the line a game for two wrote, and says nothing about it.
+  def test_a_game_for_one_keeps_a_gamepads_player_as_it_was_read
+    assert_includes ask("read\ngamepad.2 = 1\n.", "write").join("\n"), "gamepad.2 = 1\n"
+  end
+
   # --- the game's variables ---
 
   def test_the_variables_are_kept_up_to_five_hundred_and_twelve_and_the_rest_counted

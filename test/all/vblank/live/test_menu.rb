@@ -870,7 +870,61 @@ class TestMenu < Minitest::Test
     end
   end
 
+  # At twice the screen's size a PlayStation game's page of keys, which has the most buttons, is
+  # taller than the window at the usual line height, so its lines close up.
+  def test_a_tall_page_closes_up_its_lines_to_stay_in_the_window
+    playstation = VBlank::Console::PLAYSTATION.buttons
+    one = Menu.new(controls: VBlank::Live::Settings.new(key_names: Menu::NumberedKeys.new, buttons: playstation))
+    one.toggle
+    go_to_line(one, "Controls", "A")
+    two = opened_for_two(two_player_controls(buttons: playstation))
+    open_page(two, "Player 2")
+
+    [one, two].each do |menu|
+      drawn = menu.drawing(width: 480, height: 320, density: 1)
+      bottoms = drawn.grep(WindowMenu::Box).map { |box| box.y + box.height }
+      bottoms += drawn.grep(WindowMenu::Words).flat_map { |words| words.letters.map { |letter| letter.to[1] + letter.to[3] } }
+
+      assert_includes drawn.grep(WindowMenu::Words).map(&:text), "Reset"
+      assert_operator bottoms.max, :<=, 320
+    end
+  end
+
+  # At twice the screen's size the eight headings of a window with save states are wider than the
+  # window at the usual gap, so the gap between them closes up. A bar too wide even closed up, as
+  # one with Match is, keeps the usual gap.
+  def test_a_bar_too_wide_for_the_window_closes_up_the_gap_between_its_headings
+    eight = opened(states: Slots.new)
+    narrow = heading_words(eight, 8, width: 480)
+    closed = heading_words(eight, 8, width: 720).zip(narrow).map { |usual, now| usual.letters.first.to[0] - now.letters.first.to[0] }
+    steps = closed.each_cons(2).map { |before, after| after - before }.uniq
+
+    assert_equal 1, steps.size, "every gap closes up by the same"
+    assert_includes 1..6, steps.first
+    assert_operator narrow.last.letters.last.to.values_at(0, 2).sum, :<=, 480
+
+    nine = opened(states: Slots.new, match_players: 4)
+    lefts = [480, 720].map { |width| heading_words(nine, 9, width: width).map { |words| words.letters.first.to[0] } }
+
+    assert_equal lefts.last, lefts.first
+  end
+
+  # The value of the line chosen is written on the blue in the colour of its label, not in grey.
+  def test_the_chosen_lines_value_is_written_as_its_label_is
+    menu = opened
+    go_to_line(menu, "Hotkeys", "Pause")
+    words = drawn_words(menu)
+    label = words.index { |each| each.text == "Pause" }
+
+    assert_equal words[label].color, words[label + 1].color
+  end
+
   # Presses bounded, so a heading or line that is not there fails rather than goes round for good.
+  # The first +count+ words drawn in a window +width+ wide, which are the headings on the bar.
+  private def heading_words(menu, count, width:)
+    menu.drawing(width: width, height: 320, density: 1).grep(WindowMenu::Words).first(count)
+  end
+
   private def go_to_line(menu, heading, line)
     20.times { menu.press(:right) unless menu.open_heading == heading }
     assert_equal heading, menu.open_heading

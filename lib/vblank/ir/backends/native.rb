@@ -228,7 +228,8 @@ module VBlank
               File.write(File.join(src, CartridgeStart::FILE), CartridgeStart.header(cartridge.buffer))
             end
             File.write(File.join(src, MenuData::FILE), MenuData.source(menu: menu, states: states,
-                                                                        buttons: program.described_console.buttons))
+                                                                        buttons: program.described_console.buttons,
+                                                                        players: program.max_players || 1))
             ShellData.source_files(shell).each { |name, body| File.binwrite(File.join(src, name), body) }
             Dir.glob(File.join(Zig::RUNTIME_DIR, "*")).each { |file| FileUtils.cp(file, src) }
             progress.step("Compiling C")

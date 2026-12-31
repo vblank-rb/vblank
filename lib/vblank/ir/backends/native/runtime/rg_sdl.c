@@ -871,6 +871,7 @@ static void load_settings(const char *asked, int usual_files_asked) {
   rg_window_use_key_names(scancode_name, scancode_named);
   rg_window_use_game_controls(rg_game_controls);
   rg_window_use_keyboard(rg_game_keyboard);
+  rg_window_use_players(rg_game_seats[0]);
   rg_window_use_console_buttons(RG_CONSOLE_BUTTONS);
   rg_window_use_y_pad(RG_Y_PAD_BUTTON, RG_Y_ON_ITS_OWN_LINE);
   rg_window_use_defaults();
@@ -1360,18 +1361,37 @@ static void open_speaker(void) {
   if (speaker) SDL_ResumeAudioStreamDevice(speaker);
 }
 
+/* The menu lists the gamepads by their seats. */
+static void tell_menu_gamepads(void) {
+  int taken[RG_SEATS_MOST];
+  int count = rg_seats_taken(&seats, taken);
+  rg_window_menu_set_gamepads(taken, count);
+}
+
+/* Whether the window plays each gamepad as a player of its own. A shell's menu, shown in the
+ * window before its game, is one player's, worked from any of them. */
+static bool several_players(void) { return rg_seats_several_players(rg_game_seats[0]) && !showing_shell; }
+
+/* The player the gamepad SDL numbers +id+ plays: player 1 where the game is for one, and 0 where
+ * it plays nobody. */
+static int player_of_pad(SDL_JoystickID id) {
+  if (id == keyboard_pad_id || !several_players()) return 1;
+  return rg_window_player_of_gamepad(rg_seats_seat(&seats, id));
+}
+
 /* A gamepad arrived — a real one plugged in, or the keyboard's own — and is read from now on. A real
- * one is the lowest player no gamepad has (rg_seats.h); the keyboard's is player 1's. */
+ * one takes the lowest seat no gamepad has (rg_seats.h); the keyboard's is player 1's. */
 static void open_pad(SDL_JoystickID id) {
   for (int i = 0; i < MOST_PADS; i++) {
     if (pads[i]) continue;
     pads[i] = SDL_OpenGamepad(id);
     if (pads[i] && id != keyboard_pad_id) rg_seats_join(&seats, id);
+    tell_menu_gamepads();
     return;
   }
 }
 
-/* ...and one pulled out leaves its player free for the next. */
+/* ...and one pulled out leaves its seat free for the next. */
 static void close_pad(SDL_JoystickID id) {
   for (int i = 0; i < MOST_PADS; i++) {
     if (!pads[i] || SDL_GetGamepadID(pads[i]) != id) continue;
@@ -1380,6 +1400,7 @@ static void close_pad(SDL_JoystickID id) {
     pad_buttons_down[i] = 0;
   }
   rg_seats_leave(&seats, id);
+  tell_menu_gamepads();
 }
 
 /* The player chose to quit (Escape, or Quit in the menu): a script's run ends as its last line
@@ -1483,7 +1504,11 @@ static void key_changed(const SDL_KeyboardEvent *key) {
    * the arrows that scroll it; the game plays on with the rest. */
   if (key->down && rg_window_menu_type_key(code)) return;
   if (key->down && (moves == RG_MENU_UP || moves == RG_MENU_DOWN) && rg_window_menu_press_on_variables((rg_menu_key)moves)) return;
-  if (key->down && code == RG_KEY_ESCAPE) quit_play();
+  /* Escape goes back from a page of the menu, and anywhere else stops the play. */
+  if (key->down && code == RG_KEY_ESCAPE) {
+    if (!rg_window_menu_leave_page()) quit_play();
+    return;
+  }
 
   int hotkey = rg_window_key_hotkey(code);
   if (key->down && state_folder && (code == SDL_SCANCODE_F5 || code == SDL_SCANCODE_F9) && hotkey < 0 && rg_window_key_button(code) < 0) {
@@ -1506,8 +1531,9 @@ static void key_changed(const SDL_KeyboardEvent *key) {
   }
   int button = rg_window_key_button(code);
   if (button < 0 || !key->down) return;
-  press_key(code, rg_window_key_player(code), button);
-  rg_window_menu_answer_messages();
+  int player = rg_window_key_player(code);
+  press_key(code, player, button);
+  if (player != 2) rg_window_menu_answer_messages();
 }
 
 /* The menu's way of moving for a gamepad button, or -1: the D-pad, A (the right face button, as the
@@ -1546,7 +1572,8 @@ static bool console_has_pad_button(int button) {
  * while it is open the D-pad, A and B work it. Back and Start each come as an event of their own,
  * and only the second of them, with the first still down, opens it. A button pressed for the menu
  * is kept from the game until it comes up. The keyboard's own gamepad is not a player's, and its
- * keys reach the menu as keys. */
+ * keys reach the menu as keys. In a game for several players only player 1's gamepads choose a
+ * button, answer what the window says, open the menu or work it. */
 static void pad_button_changed(const SDL_GamepadButtonEvent *event) {
   if (event->which == keyboard_pad_id) return;
   int slot = 0;
@@ -1560,9 +1587,10 @@ static void pad_button_changed(const SDL_GamepadButtonEvent *event) {
     return;
   }
   pad_buttons_down[slot] |= bit;
-  if (rg_window_capture_pad(button)) return;
-  if (console_has_pad_button(button)) rg_window_menu_answer_messages();
-  if (!window_has_menu()) return;
+  bool works_menu = player_of_pad(event->which) == 1;
+  if (works_menu && rg_window_capture_pad(button)) return;
+  if (works_menu && console_has_pad_button(button)) rg_window_menu_answer_messages();
+  if (!window_has_menu() || !works_menu) return;
 
   uint32_t down = pad_buttons_down[slot];
   bool together = (bit & PAD_OPENERS_TOGETHER) && (down & PAD_OPENERS_TOGETHER) == PAD_OPENERS_TOGETHER &&
@@ -1726,10 +1754,9 @@ static void trace_frame(uint32_t held) {
  * for the frame that follows, so a quick tap is never lost. A real gamepad is read by the buttons
  * a player has chosen for it; the keyboard's has the console's layout, whatever was chosen.
  *
- * In a game for several players each gamepad is the player it took when it was plugged in
- * (rg_seats.h), the keyboard's own gamepad is player 1's, and player 2's keys press
- * player 2's buttons directly; in any other game every one of them is player 1's. The menu is
- * everybody's: any gamepad opens and works it.
+ * In a game for several players each gamepad is the player it has been given in the menu
+ * (rg_window_player_of_gamepad), the keyboard's own gamepad is player 1's, and player 2's keys
+ * press player 2's buttons directly; in any other game every one of them is player 1's.
  *
  * Fills +masks+ (RG_MOST_PLAYERS of them) with each player's buttons held, a bit each, and returns
  * how many players to hand the runtime: read_buttons hands them to the game, and a shell's part
@@ -1741,7 +1768,6 @@ static int32_t players_held(uint32_t *masks) {
     if (rg_window_console_has((int)i)) SDL_SetJoystickVirtualButton(keyboard_pad, keyboard_pad_buttons[i], (keyboard >> i) & 1u);
   SDL_UpdateGamepads();
 
-  bool several = rg_seats_several_players(rg_game_seats[0]);
   memset(masks, 0, RG_MOST_PLAYERS * sizeof *masks);
   for (uint32_t i = FIRST_TRIGGER_BUTTON; i < BUTTONS; i++)
     if (rg_window_console_has((int)i)) masks[0] |= keyboard & (1u << i); /* a key is all or nothing */
@@ -1752,7 +1778,7 @@ static int32_t players_held(uint32_t *masks) {
     if (!pads[pad]) continue;
     SDL_JoystickID id = SDL_GetGamepadID(pads[pad]);
     bool keyboards = id == keyboard_pad_id;
-    int player = keyboards || !several ? 1 : rg_seats_player(&seats, id);
+    int player = player_of_pad(id);
     if (player < 1 || player > RG_MOST_PLAYERS) continue;
     uint32_t *held = &masks[player - 1];
     for (uint32_t i = 0; i < BUTTONS; i++) {
@@ -1800,6 +1826,20 @@ static void read_buttons(void) {
   int32_t count = players_held(masks);
   rg_players_read(count, masks);
   if (tracing) trace_frame(masks[0]);
+}
+
+/* A gamepad SDL makes up, open: the keyboard's, or one a script plugs in. */
+static SDL_Joystick *attach_virtual_pad(const char *name) {
+  SDL_VirtualJoystickDesc pad;
+  SDL_INIT_INTERFACE(&pad);
+  pad.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+  pad.name = name;
+  pad.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+  SDL_JoystickID id = SDL_AttachVirtualJoystick(&pad);
+  if (!id) refuse_to_start("a gamepad cannot be made up");
+  SDL_Joystick *made = SDL_OpenJoystick(id);
+  if (!made) refuse_to_start("a made-up gamepad cannot be opened");
+  return made;
 }
 
 /* A key as a script names it: SDL's name for it, with an underscore for each space (Right_Shift). */
@@ -1859,15 +1899,42 @@ static _Noreturn void refuse_script(const char *word) {
   quit(2);
 }
 
+/* The made-up gamepads a script plugs in and presses, as a person's would come: padplug:1
+ * plugs one in, and paddown:1:east and padup:1:east press and let go a button of it, by its name in
+ * the settings file. */
+#define SCRIPT_PADS 4
+static SDL_Joystick *script_pads[SCRIPT_PADS];
+
+static void apply_script_pad(const char *how, char *what) {
+  char *button_name = strchr(what, ':');
+  if (button_name) *button_name++ = '\0';
+  int at = atoi(what) - 1;
+  if (at < 0 || at >= SCRIPT_PADS) refuse_script(what);
+  if (strcmp(how, "plug") == 0 && !button_name) {
+    script_pads[at] = attach_virtual_pad("Gamepad");
+    return;
+  }
+  bool down = strcmp(how, "down") == 0;
+  if ((!down && strcmp(how, "up") != 0) || !button_name || !script_pads[at]) refuse_script(how);
+  int button = rg_window_pad_button_named(button_name);
+  if (button == RG_NO_PAD || button >= SDL_GAMEPAD_BUTTON_COUNT) refuse_script(button_name);
+  SDL_SetJoystickVirtualButton(script_pads[at], button, down);
+  SDL_UpdateJoysticks(); /* the button's event is queued after what the line said before it */
+}
+
 /* One word of a script line after its buttons: a key pressed by name, or the key a hotkey is on
  * now pressed (so what is tried is the key a player would press, which goes the way a player's
- * does, through the window's loop), or a panel of the menu opened or shut. */
+ * does, through the window's loop), a made-up gamepad, or a panel of the menu opened or shut. */
 static void apply_script_word(char *word) {
   char *name = strchr(word, ':');
   if (!name) refuse_script(word);
   *name++ = '\0';
   bool is_hotkey = strncmp(word, "hotkey", 6) == 0;
   const char *how = word + (is_hotkey ? 6 : 3);
+  if (strncmp(word, "pad", 3) == 0) {
+    apply_script_pad(word + 3, name);
+    return;
+  }
   if (strcmp(word, "panel") == 0) {
     int panel = rg_window_panel_named(name);
     if (panel < 0) refuse_script(name);
@@ -2641,16 +2708,8 @@ static void play_console_start_up(void) {
  * numbers a made-up gamepad's buttons by counting only the ones it is declared to have, so a pad declared
  * to have just these ten would have its directions under different numbers from a real one's. */
 static void attach_keyboard_pad(void) {
-  SDL_VirtualJoystickDesc pad;
-  SDL_INIT_INTERFACE(&pad);
-  pad.type = SDL_JOYSTICK_TYPE_GAMEPAD;
-  pad.name = "Keyboard";
-  pad.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
-  SDL_JoystickID id = SDL_AttachVirtualJoystick(&pad);
-  if (!id) refuse_to_start("the keyboard cannot be set up as a gamepad");
-  keyboard_pad = SDL_OpenJoystick(id);
-  if (!keyboard_pad) refuse_to_start("the keyboard's gamepad cannot be opened");
-  keyboard_pad_id = id;
+  keyboard_pad = attach_virtual_pad("Keyboard");
+  keyboard_pad_id = SDL_GetJoystickID(keyboard_pad);
   read_events(); /* takes it up as a gamepad, with any real ones already plugged in */
 }
 
@@ -2699,6 +2758,7 @@ static void print_usage(const char *program) {
   rg_window_use_key_names(scancode_name, scancode_named);
   rg_window_use_game_controls(rg_game_controls);
   rg_window_use_keyboard(rg_game_keyboard);
+  rg_window_use_players(rg_game_seats[0]);
   rg_window_use_console_buttons(RG_CONSOLE_BUTTONS);
   rg_window_use_y_pad(RG_Y_PAD_BUTTON, RG_Y_ON_ITS_OWN_LINE);
   rg_window_use_defaults();

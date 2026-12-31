@@ -97,8 +97,11 @@ int main(void) {
         for (char *word = strtok(line, " \t\r\n"); word && used < sizeof table / sizeof table[0]; word = strtok(NULL, " \t\r\n"))
           table[used++] = atoi(word);
       rg_window_use_keyboard(table);
+      rg_window_use_players(2);
       rg_window_use_defaults();
     }
+    else if (!strcmp(c, "player_of_gamepad")) printf("%d\n", rg_window_player_of_gamepad(n));
+    else if (!strcmp(c, "cycle_gamepad")) rg_window_cycle_gamepad(n);
     else if (!strcmp(c, "player_keys_of")) {
       /* The player's keys for a button, by scancode: 0 for none. */
       int b = button_word(words[2]);

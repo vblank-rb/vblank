@@ -329,7 +329,7 @@ module VBlank
         end
         if @open
           draw_bar(width)
-          draw_lines(top)
+          draw_lines(top, height)
         end
         @out
       end
@@ -526,6 +526,7 @@ module VBlank
         bar = size(:bar)
         add_box(0, 0, width, bar, 0, :bar)
         x = size(:pad)
+        gap = heading_gap_fitting(width)
         @headings.each_with_index do |heading, index|
           wide = width_of(heading.name)
           if index == @heading
@@ -533,16 +534,25 @@ module VBlank
             add_box(@heading_left, 0, wide + (2 * size(:heading_pad)), bar, 0, @row.negative? ? :chosen : :open)
           end
           add_words_in_row(heading.name, x, 0, bar, :text)
-          x += wide + size(:heading_gap)
+          x += wide + gap
         end
         bar
       end
 
+      # The gap between the headings on a bar +width+ wide: the usual one, or, where the headings do
+      # not fit with it, closer together as far as +least_heading_gap+. A bar too wide even then
+      # keeps the usual gap.
+      def heading_gap_fitting(width)
+        fitting = (width - (2 * size(:pad)) - @headings.sum { |heading| width_of(heading.name) }) / (@headings.size - 1)
+        fitting < size(:heading_gap) && fitting >= size(:least_heading_gap) ? fitting : size(:heading_gap)
+      end
+
       # The open heading's lines, in a box under it with a border a point wide.
-      def draw_lines(top)
+      def draw_lines(top, height)
         pad = size(:pad)
-        row = size(:row)
         notice = @controls.notice || typing_problem
+        row = row_fitting(height - top - (2 * pad) - (lines.count(&:line_before) * size(:line_before)),
+                          lines.size + (notice ? 1 : 0))
         inner =[lines.map { |line| width_of(label_of(line)) + size(:label_gap) + right_width(line) }.max,
                  size(:least_width), *(width_of(notice) if notice)].max
         wide = inner + (2 * pad)
@@ -557,10 +567,18 @@ module VBlank
             y += size(:line_before)
           end
           add_box(@heading_left + (pad / 2), y, wide - pad, row, size(:frame_corner), :chosen) if index == @row
-          draw_line(line, @heading_left + pad, y, inner, row)
+          draw_line(line, @heading_left + pad, y, inner: inner, row: row, value_color: index == @row ? :text : :dim)
           y += row
         end
         add_words_in_row(notice, @heading_left + pad, y, row, :paused) if notice
+      end
+
+      # How tall each of +count+ lines is in +room+ pixels: the usual height, or, where they do not
+      # fit, closer together as far as the letters are tall (+least_row+). A page too tall even then
+      # keeps the usual height.
+      def row_fitting(room, count)
+        fitting = room / count
+        fitting < size(:row) && fitting >= size(:least_row) ? fitting : size(:row)
       end
 
       # The window of the game's variables, in the top left corner, under the bar when the menu is
@@ -689,24 +707,25 @@ module VBlank
       # What a state line shows at its right: its key, or when its slot's state was taken.
       def state_line_words(line) = line.shortcut || @states.text_for(line.place)
 
-      def draw_line(line, x, y, inner, row)
+      def draw_line(line, x, y, inner:, row:, value_color:)
         add_words_in_row(label_of(line), x, y, row, :text)
         right = x + inner
         case line.kind
-        when :action then add_words_in_row(line.shortcut, right - width_of(line.shortcut), y, row, :dim) if line.shortcut
-        when :back then add_words_in_row(line.shortcut, right - width_of(line.shortcut), y, row, :dim)
-        when :page then add_words_in_row(WindowMenu::PAGE_ARROW, right - width_of(WindowMenu::PAGE_ARROW), y, row, :dim)
+        when :action then add_words_in_row(line.shortcut, right - width_of(line.shortcut), y, row, value_color) if line.shortcut
+        when :back then add_words_in_row(line.shortcut, right - width_of(line.shortcut), y, row, value_color)
+        when :page then add_words_in_row(WindowMenu::PAGE_ARROW, right - width_of(WindowMenu::PAGE_ARROW), y, row, value_color)
         when :check then add_words_in_row("✓", right - width_of("✓"), y, row, :text) if @settings.setting(line.setting)
         when :slider then draw_slider(line, right - size(:slider), y + pixels(2), size(:slider), row - pixels(4))
         when :button, :hotkey, :gamepad
           text = @controls.text_for(line)
-          add_words_in_row(text, right - width_of(text), y, row, @controls.choosing?(line) ? :fast : :dim)
+          add_words_in_row(text, right - width_of(text), y, row, @controls.choosing?(line) ? :fast : value_color)
         when :state
           text = state_line_words(line)
-          add_words_in_row(text, right - width_of(text), y, row, :dim)
+          add_words_in_row(text, right - width_of(text), y, row, value_color)
         when :match
           text = match_line_words(line)
-          add_words_in_row(text, right - width_of(text), y, row, @typing&.first == line ? :fast : :dim) unless text.empty?
+          color = @typing&.first == line ? :fast : value_color
+          add_words_in_row(text, right - width_of(text), y, row, color) unless text.empty?
         end
       end
 

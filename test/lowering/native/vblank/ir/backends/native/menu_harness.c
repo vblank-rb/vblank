@@ -2,9 +2,13 @@
  * The window menu's C (runtime/rg_window_menu.c) driven a command to a line, for
  * test_native_window_menu.rb to play the same keys through it and through the Ruby copy:
  *
+ *   players N NUMBERS...             the window of a game for N players, whose keyboard table is
+ *                                    NUMBERS (rg_game_keyboard); before any other command
+ *   gamepads SEATS...                the seats that have a gamepad now
  *   picture 240 160                  a window that many pixels at each size, the menu closed
  *   most_scale 6                     the biggest the window can be made
  *   toggle                           open the menu, or close it
+ *   leave_page                       back from a page of the menu to the list
  *   press up|down|left|right|enter|close
  *   hotkey name                      a hotkey pressed, as rg_window.c takes it: frame_rate, mute...
  *   capture_key N                    a key pressed, by number, while one is being chosen
@@ -71,7 +75,20 @@ int main(void) {
   while (fgets(line, sizeof line, stdin)) {
     char *command = strtok(line, " \n");
     if (!command) continue;
-    if (strcmp(command, "picture") == 0) {
+    if (strcmp(command, "players") == 0) {
+      static int32_t table[1 + 3 * 80];
+      int players = atoi(strtok(NULL, " \n"));
+      size_t used = 0;
+      for (char *word = strtok(NULL, " \n"); word && used < sizeof table / sizeof table[0]; word = strtok(NULL, " \n"))
+        table[used++] = atoi(word);
+      rg_window_use_keyboard(table);
+      rg_window_use_players(players);
+      rg_window_use_defaults();
+    } else if (strcmp(command, "gamepads") == 0) {
+      int seats[8], count = 0;
+      for (char *word = strtok(NULL, " \n"); word && count < 8; word = strtok(NULL, " \n")) seats[count++] = atoi(word);
+      rg_window_menu_set_gamepads(seats, count);
+    } else if (strcmp(command, "picture") == 0) {
       int width = atoi(strtok(NULL, " \n"));
       int height = atoi(strtok(NULL, " \n"));
       rg_window_menu_reset(width, height);
@@ -81,6 +98,8 @@ int main(void) {
       rg_window_menu_toggle();
     } else if (strcmp(command, "press") == 0) {
       rg_window_menu_press(key_named(strtok(NULL, " \n")));
+    } else if (strcmp(command, "leave_page") == 0) {
+      rg_window_menu_leave_page();
     } else if (strcmp(command, "capture_key") == 0) {
       rg_window_capture_key(atoi(strtok(NULL, " \n")));
     } else if (strcmp(command, "capture_pad") == 0) {

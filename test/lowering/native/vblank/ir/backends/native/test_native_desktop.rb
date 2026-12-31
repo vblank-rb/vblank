@@ -386,6 +386,91 @@ class TestNativeDesktop < Minitest::Test
     end
   end
 
+  # Player 1 gives player 2 a new key for Up, and a gamepad to player 2, in the menu; both are still
+  # so when the window opens again. Player 2's gamepad does not open the menu.
+  def test_player_twos_key_and_gamepad_are_chosen_in_the_menu_and_kept
+    Dir.mktmpdir do |dir|
+      exe = Native.new.build_desktop(game_for_two_to_choose_in, File.join(dir, "two"), err: nil)
+      settings = File.join(dir, "two.txt")
+      window = lambda do |lines, frames: 80|
+        play_window(exe, dir, lines, frames: frames, options: ["--settings-file", settings]).variables
+      end
+      down = ->(rights) { ["0 key:Down"] * rights }
+
+      unchosen = window.call(["0 padplug:1", "0 padplug:2", "0", "0 paddown:2:guide", "0 padup:2:guide",
+                              "0 paddown:2:dpad_right", "0", "0", "0 padup:2:dpad_right"], frames: 20)
+      assert_operator unchosen[:right_two], :>=, 2, "the second gamepad is player 2, and its guide button opens nothing"
+
+      choose_key = ["0 key:F1", *["0 key:Right"] * 3, *down.call(2), "0 key:Return", *down.call(7), "0 key:Return", "0 key:Q",
+                    "0 key:F1"]
+      new_key = window.call([*choose_key, "0 keydown:Q", "0", "0", "0 keyup:Q keydown:W", "0", "0", "0 keyup:W"])
+      assert_includes 2..4, new_key[:up_two], "Q is player 2's Up, and W is not"
+
+      give_pad = ["0 padplug:1", "0", "0 paddown:1:guide", "0 padup:1:guide", *["0 key:Right"] * 3, *down.call(3),
+                  "0 key:Return", "0 key:F1"]
+      held = ["0 paddown:1:dpad_right", "0", "0", "0 padup:1:dpad_right"]
+      given = window.call([*give_pad, *held])
+      assert_operator given[:right_two], :>=, 2, "the first gamepad is player 2's now"
+      assert_equal 0, given[:right_one]
+
+      kept = window.call(["0 padplug:1", "0 keydown:Q", "0", *held, "0 keyup:Q"], frames: 20)
+      assert_operator kept[:up_two], :>=, 2, "Q is player 2's Up on the next run"
+      assert_operator kept[:right_two], :>=, 2, "and the gamepad is player 2's"
+    end
+  end
+
+  # On a player's page Escape goes back to the list, and from the list it stops the play: the game
+  # goes on once the menu is shut only where the play was not stopped.
+  def test_escape_on_a_players_page_goes_back_to_the_list
+    Dir.mktmpdir do |dir|
+      exe = Native.new.build_desktop(game_for_two_to_choose_in, File.join(dir, "two"), err: nil)
+      page = ["0 key:F1", *["0 key:Right"] * 3, "0 key:Down", "0 key:Return"]
+      played = lambda do |escapes|
+        lines = [*page, *["0 key:Escape"] * escapes, "0 key:F1"]
+        play_window(exe, dir, lines, frames: 40, options: ["--settings-file", File.join(dir, "two.txt")]).variables[:frames]
+      end
+
+      assert_operator played.call(1), :>=, 20, "Escape on the page stopped the play"
+      assert_operator played.call(2), :<, 5, "Escape on the list did not"
+    end
+  end
+
+  # Player 2's gamepad leaves what the window says over the picture, and player 1's answers it.
+  def test_only_player_ones_gamepad_answers_the_box_over_the_picture
+    Dir.mktmpdir do |dir|
+      exe = Native.new.build_desktop(game_for_two_to_choose_in, File.join(dir, "two"), err: nil)
+      settings = File.join(dir, "two.txt")
+      File.write(settings, "volume = loud\n")
+      words_left = lambda do |press|
+        lines = ["0 padplug:1", "0 padplug:2", "0", *press, "0"]
+        window, = picture_of_window(exe, dir, lines, frames: 8, options: ["--settings-file", settings])
+        window.text_in(0...window.width, (window.height / 4)...window.height)
+      end
+
+      told = words_left.call(["0", "0"])
+      assert_operator told, :>, 500, "the box is over the picture"
+      assert_equal told, words_left.call(["0 paddown:2:east", "0 padup:2:east"]), "player 2's gamepad answered it"
+      assert_operator words_left.call(["0 paddown:1:east", "0 padup:1:east"]), :<, told / 2, "player 1's did not"
+    end
+  end
+
+  private def game_for_two_to_choose_in
+    VBlank.game("TWO CHOOSE", consoles: %i[gba], players: { computer: 1..2, else: 1 }) do
+      screen :bitmap
+      frames = 0
+      up_two = 0
+      right_two = 0
+      right_one = 0
+      game_loop do
+        clear_screen :black
+        frames += 1
+        up_two += 1 if held(:up, player: 2)
+        right_two += 1 if held(:right, player: 2)
+        right_one += 1 if held(:right)
+      end
+    end
+  end
+
   # A game that counts its frames and, for each console button, the frames it was held: what the
   # window does to itself must leave every one of these as a run with none of it would, and what a
   # button does must show in its own. It plays a long note so there is a sound to hear.

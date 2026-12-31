@@ -304,7 +304,7 @@ module VBlank
       # The look: sizes in points, which a frontend makes pixels by the screen's density, and colours
       # as red, green, blue and opacity, 0 to 255 each.
       SIZES = Ractor.make_shareable(
-        { bar: 22, row: 22, pad: 8, heading_gap: 14, heading_pad: 4, least_width: 200, label_gap: 30, slider: 140,
+        { bar: 22, row: 22, least_row: 15, pad: 8, heading_gap: 14, least_heading_gap: 8, heading_pad: 4, least_width: 200, label_gap: 30, slider: 140,
           grab: 10, check: 14, corner: 4, frame_corner: 3, line_before: 9, status_gap: 8, status_pad: 8, status_line: 19,
           variables_width: 260, message_width: 520, message_gap: 12 }
       )

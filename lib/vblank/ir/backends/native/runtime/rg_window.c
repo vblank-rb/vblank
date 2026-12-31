@@ -140,10 +140,11 @@ typedef struct {
   int keys[KEY_ROWS][RG_WINDOW_BUTTONS][RG_WINDOW_KEYS_A_BUTTON];
   int pad[RG_WINDOW_BUTTONS + 1][RG_WINDOW_PADS_A_BUTTON]; /* the last row is OTHER_Y_ROW */
   int hotkeys[RG_HOTKEY_COUNT];
+  int gamepads[RG_WINDOW_GAMEPADS]; /* the player chosen for each gamepad, by its seat; 0 for none */
 } settings;
 /* The gamepad buttons of the Y line this console does not read, kept to be written back. */
 #define OTHER_Y_ROW RG_WINDOW_BUTTONS
-_Static_assert(sizeof(settings) == sizeof(int) * (SETTINGS_FLAGS + KEY_ROWS * BUTTON_KEY_SLOTS + (RG_WINDOW_BUTTONS + 1) * RG_WINDOW_PADS_A_BUTTON + RG_HOTKEY_COUNT),
+_Static_assert(sizeof(settings) == sizeof(int) * (SETTINGS_FLAGS + KEY_ROWS * BUTTON_KEY_SLOTS + (RG_WINDOW_BUTTONS + 1) * RG_WINDOW_PADS_A_BUTTON + RG_HOTKEY_COUNT + RG_WINDOW_GAMEPADS),
                "every setting is an int, so owner_flag finds its flag in the same place");
 
 static settings now;
@@ -269,6 +270,13 @@ static const int32_t *keyboard;
 void rg_window_use_keyboard(const int32_t *table) { keyboard = table; }
 
 static int two_players(void) { return keyboard && keyboard[0] > 0; }
+
+/* How many players the game seats. */
+static int players = 1;
+
+void rg_window_use_players(int seated) { players = seated > 1 ? seated : 1; }
+
+static int is_seat(int seat) { return seat >= 1 && seat <= RG_WINDOW_GAMEPADS; }
 static int first_row(void) { return two_players() ? 1 : ONE_PLAYER; }
 static int rows_read(void) { return two_players() ? 2 : 1; }
 
@@ -522,12 +530,14 @@ static void add_words(char *text, size_t room, const char *between, const char *
   if (used + 1 < room) snprintf(text + used, room - used, "%s%s", between, words);
 }
 
-void rg_window_button_text(int button, char *text, size_t room) {
+void rg_window_button_text(int button, char *text, size_t room) { rg_window_player_button_text(first_row(), button, text, room); }
+
+void rg_window_player_button_text(int player, int button, char *text, size_t room) {
   if (!room) return;
   text[0] = '\0';
   const char *between = "";
   for (int s = 0; s < RG_WINDOW_KEYS_A_BUTTON; s++) {
-    int key = rg_window_button_key(button, s);
+    int key = rg_window_player_button_key(player, button, s);
     if (key == RG_NO_KEY) continue;
     add_words(text, room, between, rg_window_key_name(key));
     between = ", ";
@@ -728,6 +738,18 @@ const char *rg_window_bind_pad(int button, int pad_button) {
   return NULL;
 }
 
+int rg_window_player_of_gamepad(int seat) {
+  if (seat < 1) return 0;
+  int chosen = is_seat(seat) ? now.gamepads[seat - 1] : 0;
+  /* A choice of a player the game does not seat is no choice here: the gamepad plays its seat's. */
+  int player = chosen && chosen <= players ? chosen : seat;
+  return player <= players ? player : 0;
+}
+
+void rg_window_cycle_gamepad(int seat) {
+  if (is_seat(seat)) set_int(&now.gamepads[seat - 1], rg_window_player_of_gamepad(seat) % players + 1);
+}
+
 /* Every button's gamepad buttons as VBlank's layout and the game's have them. */
 static void fill_starting_pads(settings *in) {
   for (int b = 0; b < RG_WINDOW_BUTTONS; b++) {
@@ -846,6 +868,8 @@ void rg_window_reset_keys(void) {
   char said[256] = "";
   clear_clashing_keys(&fresh, said, sizeof said);
   for (int i = 0; i < key_slot_count(); i++) set_int(key_slot(&now, i), *key_slot(&fresh, i));
+  if (two_players())
+    for (int i = 0; i < RG_WINDOW_GAMEPADS; i++) set_int(&now.gamepads[i], 0); /* each its own seat's player again */
   if (said[0]) say("Keys are back as they were. %s", said);
   else rg_window_clear_notice();
 }
@@ -892,7 +916,7 @@ void rg_window_use_defaults(void) {
 /* --- choosing a key by pressing it --- */
 
 static enum { WAITING_FOR_NOTHING, WAITING_FOR_BUTTON_KEY, WAITING_FOR_HOTKEY, WAITING_FOR_PAD, WAITING_FOR_KEY_OR_PAD } waiting;
-static int waiting_button, waiting_slot, waiting_hotkey;
+static int waiting_button, waiting_slot, waiting_hotkey, waiting_player;
 
 /* A wait for a button, slot or hotkey that is not there is no wait at all. */
 void rg_window_capture_key_for_button(int button, int slot) {
@@ -900,6 +924,7 @@ void rg_window_capture_key_for_button(int button, int slot) {
   waiting = is_button(button) && slot >= 0 && slot < RG_WINDOW_KEYS_A_BUTTON ? WAITING_FOR_BUTTON_KEY : WAITING_FOR_NOTHING;
   waiting_button = button;
   waiting_slot = slot;
+  waiting_player = first_row();
 }
 void rg_window_capture_key_for_hotkey(int hotkey) {
   rg_window_clear_notice();
@@ -911,11 +936,13 @@ void rg_window_capture_pad_for_button(int button) {
   waiting = is_button(button) ? WAITING_FOR_PAD : WAITING_FOR_NOTHING;
   waiting_button = button;
 }
-void rg_window_capture_for_button(int button) {
+void rg_window_capture_for_button(int button) { rg_window_capture_for_player_button(first_row(), button); }
+void rg_window_capture_for_player_button(int player, int button) {
   rg_window_clear_notice();
   waiting = is_button(button) ? WAITING_FOR_KEY_OR_PAD : WAITING_FOR_NOTHING;
   waiting_button = button;
   waiting_slot = 0;
+  waiting_player = player;
 }
 void rg_window_capture_cancel(void) { waiting = WAITING_FOR_NOTHING; }
 int rg_window_capturing(void) { return waiting != WAITING_FOR_NOTHING; }
@@ -927,7 +954,7 @@ int rg_window_capture_key(int key) {
     return 1;
   }
   const char *why = waiting == WAITING_FOR_HOTKEY ? rg_window_bind_hotkey(waiting_hotkey, key)
-                                                  : rg_window_bind_key(waiting_button, waiting_slot, key);
+                                                  : rg_window_bind_player_key(waiting_player, waiting_button, waiting_slot, key);
   /* A key that was refused is said, and the window goes on waiting for another. */
   if (!why) waiting = WAITING_FOR_NOTHING;
   return 1;
@@ -1052,6 +1079,11 @@ size_t rg_window_settings_text(char *out, size_t room, rg_settings_part part) {
       KEY_LINES(r, b);
     }
 #undef KEY_LINES
+  for (int i = 0; i < RG_WINDOW_GAMEPADS; i++) {
+    if (!owned.gamepads[i]) continue;
+    if (!two_said++) LINE("\n# Two players at one keyboard (p1 and p2), and the player each gamepad plays.\n");
+    LINE("gamepad.%d = %d\n", i + 1, now.gamepads[i] ? now.gamepads[i] : i + 1);
+  }
   LINE("\n# Gamepad buttons: south, east, west, north, back, guide, start, left_stick, right_stick,\n");
   LINE("# left_shoulder, right_shoulder, dpad_up, dpad_down, dpad_left, dpad_right, left_trigger, right_trigger.\n");
   LINE("# A button has a line for each of its own.\n");
@@ -1119,6 +1151,21 @@ static int pad_button_with_setting(const char *name) {
   for (int p = 0; p < RG_WINDOW_PAD_BUTTONS; p++)
     if (equal_ignoring_case(pad_kinds[p].setting, name)) return p;
   return -1;
+}
+int rg_window_pad_button_named(const char *setting) {
+  int pad = pad_button_with_setting(setting);
+  return pad < 0 ? RG_NO_PAD : pad;
+}
+
+/* The number +text+ is, when it is digits alone, held to +most+; -1 when it is not. */
+static int digits_alone(const char *text, int most) {
+  int number = 0;
+  if (!*text) return -1;
+  for (const char *c = text; *c; c++) {
+    if (*c < '0' || *c > '9') return -1;
+    if (number <= most) number = number * 10 + (*c - '0');
+  }
+  return number > most ? most + 1 : number;
 }
 
 /* Puts +number+ in +into+ and gives 1 when +value+ is a whole number from +least+ to +most+;
@@ -1213,6 +1260,12 @@ int rg_window_settings_read(const char *text, char *problems, size_t room) {
       } else {
         set_as_own(&candidate, &candidate.show_frame_time, flag);
       }
+    } else if (strncmp(name, "gamepad.", 8) == 0 && name[8] != '0' && digits_alone(name + 8, RG_WINDOW_GAMEPADS) > 0) {
+      int seat = digits_alone(name + 8, RG_WINDOW_GAMEPADS);
+      int player = digits_alone(value, RG_WINDOW_GAMEPADS);
+      if (player < 1 || player > RG_WINDOW_GAMEPADS)
+        PROBLEM("%s is a player from 1 to %d, not \"%s\".", name, RG_WINDOW_GAMEPADS, value);
+      else if (is_seat(seat)) set_as_own(&candidate, &candidate.gamepads[seat - 1], player);
     } else if (strncmp(name, "key.", 4) == 0) {
       /* "key.a" is a game for one player's; "key.p1.a" and "key.p2.a" the two players'. */
       int row = name[4] == 'p' && (name[5] == '1' || name[5] == '2') && name[6] == '.' ? name[5] - '0' : ONE_PLAYER;

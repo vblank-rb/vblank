@@ -9,9 +9,9 @@
 #include "rg_menu_font.h"
 #include "rg_window.h"
 
-/* Where the menu is: open or not, the heading whose lines show, the line chosen under it (-1
- * while the bar is), and whether Quit was chosen. */
-static int menu_open, quit_chosen, heading, row = -1;
+/* Where the menu is: open or not, the heading whose lines show, the line whose page shows in place
+ * of them (-1 for none), the line chosen (-1 while the bar is), and whether Quit was chosen. */
+static int menu_open, quit_chosen, heading, page = -1, row = -1;
 static int picture_width, picture_height;
 static int most_scale = RG_WINDOW_SCALE_MOST;
 
@@ -25,7 +25,7 @@ static int clamped(int value, int least, int most) { return value < least ? leas
 
 void rg_window_menu_reset(int width, int height) {
   menu_open = quit_chosen = heading = 0;
-  row = -1;
+  page = row = -1;
   picture_width = width;
   picture_height = height;
   most_scale = rg_menu_scale_most;
@@ -44,11 +44,72 @@ int rg_window_menu_quit_chosen(void) { return quit_chosen; }
 void rg_window_menu_toggle(void) {
   menu_open = !menu_open;
   heading = 0;
-  row = -1;
+  page = row = -1;
   rg_window_capture_cancel();
 }
 
-static const rg_menu_heading *open_lines(void) { return &rg_menu_headings[heading]; }
+/* The line for each gamepad, which the heading that opens the players' pages has after them. */
+static rg_menu_line gamepad_lines[RG_MENU_GAMEPADS_MOST];
+static char gamepad_labels[RG_MENU_GAMEPADS_MOST][16];
+static int gamepad_count;
+
+/* The library's lines in the box, and how many: the open heading's, or the page one of them
+ * opened. */
+static const rg_menu_line *own_lines(int *count) {
+  const rg_menu_heading *open = &rg_menu_headings[heading];
+  if (page >= 0) {
+    *count = open->lines[page].opens_count;
+    return open->lines[page].opens;
+  }
+  *count = open->line_count;
+  return open->lines;
+}
+
+/* Whether the box lists the gamepads after its own lines: the list that opens the players' pages. */
+static int lists_gamepads(void) {
+  int count;
+  const rg_menu_line *lines = own_lines(&count);
+  for (int i = 0; i < count; i++)
+    if (lines[i].kind == RG_MENU_PAGE) return 1;
+  return 0;
+}
+
+/* How many lines the box has, and the one at +index+ among them. */
+static int line_count(void) {
+  int own;
+  own_lines(&own);
+  return own + (lists_gamepads() ? gamepad_count : 0);
+}
+
+static const rg_menu_line *line_at(int index) {
+  int own;
+  const rg_menu_line *lines = own_lines(&own);
+  return index < own ? &lines[index] : &gamepad_lines[index - own];
+}
+
+void rg_window_menu_set_gamepads(const int *seats, int count) {
+  int chosen_seat = row >= 0 && line_at(row)->kind == RG_MENU_GAMEPAD ? line_at(row)->place : -1;
+  gamepad_count = clamped(count, 0, RG_MENU_GAMEPADS_MOST);
+  for (int i = 0; i < gamepad_count; i++) {
+    snprintf(gamepad_labels[i], sizeof gamepad_labels[i], "Gamepad %d", seats[i]);
+    memset(&gamepad_lines[i], 0, sizeof gamepad_lines[i]);
+    gamepad_lines[i].label = gamepad_labels[i];
+    gamepad_lines[i].kind = RG_MENU_GAMEPAD;
+    gamepad_lines[i].line_before = i == 0;
+    gamepad_lines[i].place = seats[i];
+  }
+  if (chosen_seat < 0) return;
+  row = -1;
+  for (int i = 0; i < line_count(); i++)
+    if (line_at(i)->kind == RG_MENU_GAMEPAD && line_at(i)->place == chosen_seat) row = i;
+}
+
+int rg_window_menu_leave_page(void) {
+  if (!menu_open || page < 0) return 0;
+  row = page;
+  page = -1;
+  return 1;
+}
 
 /* How far a slider goes: the window's size no further than the screen has room for. */
 static void limits(const rg_menu_line *line, int *least, int *most) {
@@ -114,7 +175,7 @@ static void press_on_bar(rg_menu_key key);
 
 static void move_heading(rg_menu_key key) {
   heading = (heading + (key == RG_MENU_RIGHT ? 1 : -1) + rg_menu_heading_count) % rg_menu_heading_count;
-  row = -1;
+  page = row = -1;
 }
 
 static void slide(const rg_menu_line *line, int direction) {
@@ -144,10 +205,21 @@ static void enter(const rg_menu_line *line) {
     }
     break;
   case RG_MENU_BUTTON:
-    rg_window_capture_for_button(line->place);
+    if (line->player) rg_window_capture_for_player_button(line->player, line->place);
+    else rg_window_capture_for_button(line->place);
+    break;
+  case RG_MENU_GAMEPAD:
+    rg_window_cycle_gamepad(line->place);
     break;
   case RG_MENU_HOTKEY:
     rg_window_capture_key_for_hotkey(line->place);
+    break;
+  case RG_MENU_PAGE:
+    page = row;
+    row = 0;
+    break;
+  case RG_MENU_BACK:
+    rg_window_menu_leave_page();
     break;
   case RG_MENU_STATE:
     rg_window_ask_state(line->saves, line->place);
@@ -160,15 +232,22 @@ static void enter(const rg_menu_line *line) {
 
 /* Which line of keys is being chosen: its place among its kind, or -1. */
 static int capture_place(const rg_menu_line *line) {
-  return rg_window_capturing() && open_lines()->lines + row == line ? line->place : -1;
+  return rg_window_capturing() && row >= 0 && line_at(row) == line ? line->place : -1;
 }
 
-/* What a line of keys says at its right: what it is on now, or that it is being chosen. */
+/* What a line of keys or gamepads says at its right: what it is on now, or that it is being
+ * chosen. */
 static void control_text(const rg_menu_line *line, char *text, size_t room) {
-  if (capture_place(line) >= 0) {
+  if (line->kind == RG_MENU_GAMEPAD) {
+    int player = rg_window_player_of_gamepad(line->place);
+    if (player) snprintf(text, room, "Player %d", player);
+    else snprintf(text, room, "no player");
+  } else if (capture_place(line) >= 0) {
     snprintf(text, room, "%s", rg_window_capture_prompt());
   } else if (line->kind == RG_MENU_HOTKEY) {
     snprintf(text, room, "%s", rg_window_key_name(rg_window_hotkey_key(line->place)));
+  } else if (line->player) {
+    rg_window_player_button_text(line->player, line->place, text, room);
   } else {
     rg_window_button_text(line->place, text, room);
   }
@@ -176,21 +255,20 @@ static void control_text(const rg_menu_line *line, char *text, size_t room) {
 
 void rg_window_menu_press(rg_menu_key key) {
   if (key == RG_MENU_CLOSE) {
-    rg_window_menu_toggle();
+    if (!rg_window_menu_leave_page()) rg_window_menu_toggle();
     return;
   }
   if (row < 0) {
     press_on_bar(key);
     return;
   }
-  const rg_menu_heading *lines = open_lines();
-  const rg_menu_line *line = &lines->lines[row];
+  const rg_menu_line *line = line_at(row);
   switch (key) {
   case RG_MENU_UP:
     row -= 1;
     break;
   case RG_MENU_DOWN:
-    row = (row + 1) % lines->line_count;
+    row = (row + 1) % line_count();
     break;
   case RG_MENU_LEFT:
   case RG_MENU_RIGHT:
@@ -317,11 +395,23 @@ static void add_words_in_row(const char *text, int x, int top, int height, const
   add_words(text, x, top + halved(height - rg_menu_font_line_height(density)), color);
 }
 
+/* The gap between the headings on a bar +width+ wide: the usual one, or, where the headings do not
+ * fit with it, closer together as far as least_heading_gap. A bar too wide even then keeps the
+ * usual gap. */
+static int heading_gap_fitting(int width) {
+  int room = width - 2 * pixels(rg_menu_size.pad);
+  for (int index = 0; index < rg_menu_heading_count; index++) room -= width_of(rg_menu_headings[index].name);
+  int usual = pixels(rg_menu_size.heading_gap);
+  int fitting = room / (rg_menu_heading_count - 1);
+  return fitting < usual && fitting >= pixels(rg_menu_size.least_heading_gap) ? fitting : usual;
+}
+
 /* The bar along the top, its headings, and the open one marked. Gives how tall it is. */
 static int draw_bar(int width) {
   int bar = pixels(rg_menu_size.bar);
   add_box(0, 0, width, bar, 0, rg_menu_color.bar);
   int x = pixels(rg_menu_size.pad);
+  int gap = heading_gap_fitting(width);
   for (int index = 0; index < rg_menu_heading_count; index++) {
     const char *name = rg_menu_headings[index].name;
     int wide = width_of(name);
@@ -330,7 +420,7 @@ static int draw_bar(int width) {
       add_box(heading_left, 0, wide + 2 * pixels(rg_menu_size.heading_pad), bar, 0, row < 0 ? rg_menu_color.chosen : rg_menu_color.open);
     }
     add_words_in_row(name, x, 0, bar, rg_menu_color.text);
-    x += wide + pixels(rg_menu_size.heading_gap);
+    x += wide + gap;
   }
   return bar;
 }
@@ -348,14 +438,18 @@ static int right_width(const rg_menu_line *line) {
   case RG_MENU_CHECK:
     return pixels(rg_menu_size.check);
   case RG_MENU_BUTTON:
-  case RG_MENU_HOTKEY: {
+  case RG_MENU_HOTKEY:
+  case RG_MENU_GAMEPAD: {
     char text[192];
     control_text(line, text, sizeof text);
     return width_of(text);
   }
   case RG_MENU_STATE:
     return width_of(state_line_words(line));
+  case RG_MENU_PAGE:
+    return width_of(rg_menu_page_arrow);
   case RG_MENU_ACTION:
+  case RG_MENU_BACK:
     break;
   }
   return line->shortcut ? width_of(line->shortcut) : 0;
@@ -394,12 +488,16 @@ static void draw_slider(const rg_menu_line *line, int x, int y, int wide, int hi
   add_words_in_row(text, x + halved(wide - width_of(text)), y, high, rg_menu_color.text);
 }
 
-static void draw_line(const rg_menu_line *line, int x, int y, int inner, int row_height) {
+static void draw_line(const rg_menu_line *line, int x, int y, int inner, int row_height, const uint8_t value_color[4]) {
   add_words_in_row(line->label, x, y, row_height, rg_menu_color.text);
   int right = x + inner;
   switch (line->kind) {
   case RG_MENU_ACTION:
-    if (line->shortcut) add_words_in_row(line->shortcut, right - width_of(line->shortcut), y, row_height, rg_menu_color.dim);
+  case RG_MENU_BACK:
+    if (line->shortcut) add_words_in_row(line->shortcut, right - width_of(line->shortcut), y, row_height, value_color);
+    break;
+  case RG_MENU_PAGE:
+    add_words_in_row(rg_menu_page_arrow, right - width_of(rg_menu_page_arrow), y, row_height, value_color);
     break;
   case RG_MENU_CHECK:
     if (setting_value(line->setting)) add_words_in_row("\xE2\x9C\x93", right - width_of("\xE2\x9C\x93"), y, row_height, rg_menu_color.text);
@@ -408,30 +506,38 @@ static void draw_line(const rg_menu_line *line, int x, int y, int inner, int row
     draw_slider(line, right - pixels(rg_menu_size.slider), y + pixels(2), pixels(rg_menu_size.slider), row_height - pixels(4));
     break;
   case RG_MENU_BUTTON:
-  case RG_MENU_HOTKEY: {
+  case RG_MENU_HOTKEY:
+  case RG_MENU_GAMEPAD: {
     char text[192];
     control_text(line, text, sizeof text);
-    add_words_in_row(text, right - width_of(text), y, row_height, capture_place(line) >= 0 ? rg_menu_color.fast : rg_menu_color.dim);
+    add_words_in_row(text, right - width_of(text), y, row_height, capture_place(line) >= 0 ? rg_menu_color.fast : value_color);
     break;
   }
   case RG_MENU_STATE: {
     const char *text = state_line_words(line);
-    add_words_in_row(text, right - width_of(text), y, row_height, rg_menu_color.dim);
+    add_words_in_row(text, right - width_of(text), y, row_height, value_color);
     break;
   }
   }
 }
 
-/* The open heading's lines, in a box under it with a border a point wide. */
-static void draw_lines(int top) {
-  const rg_menu_heading *lines = open_lines();
+/* How tall each of +count+ lines is in +room+ pixels: the usual height, or, where they do not fit,
+ * closer together as far as the letters are tall (least_row). A page too tall even then keeps the
+ * usual height. */
+static int row_fitting(int room, int count) {
+  int fitting = count > 0 ? room / count : 0;
+  return fitting < pixels(rg_menu_size.row) && fitting >= pixels(rg_menu_size.least_row) ? fitting : pixels(rg_menu_size.row);
+}
+
+/* The open heading's lines, or its page's, in a box under it with a border a point wide, the window +height+ tall. */
+static void draw_lines(int top, int height) {
+  int count = line_count();
   int pad = pixels(rg_menu_size.pad);
-  int row_height = pixels(rg_menu_size.row);
   int inner = pixels(rg_menu_size.least_width);
   int separated = 0;
   int widest = 0;
-  for (int i = 0; i < lines->line_count; i++) {
-    const rg_menu_line *line = &lines->lines[i];
+  for (int i = 0; i < count; i++) {
+    const rg_menu_line *line = line_at(i);
     int wide = width_of(line->label) + pixels(rg_menu_size.label_gap) + right_width(line);
     if (i == 0 || wide > widest) widest = wide;
     if (line->line_before) separated++;
@@ -440,20 +546,21 @@ static void draw_lines(int top) {
   const char *notice = rg_window_notice();
   if (notice[0] && width_of(notice) > inner) inner = width_of(notice);
   int wide = inner + 2 * pad;
-  int high = lines->line_count * row_height + 2 * pad + separated * pixels(rg_menu_size.line_before) + (notice[0] ? row_height : 0);
+  int row_height = row_fitting(height - top - 2 * pad - separated * pixels(rg_menu_size.line_before), count + (notice[0] ? 1 : 0));
+  int high = count * row_height + 2 * pad + separated * pixels(rg_menu_size.line_before) + (notice[0] ? row_height : 0);
   int border = pixels(1);
   add_box(heading_left, top, wide, high, pixels(rg_menu_size.corner), rg_menu_color.border);
   add_box(heading_left + border, top + border, wide - 2 * border, high - 2 * border, pixels(rg_menu_size.corner) - border,
           rg_menu_color.box);
   int y = top + pad;
-  for (int index = 0; index < lines->line_count; index++) {
-    const rg_menu_line *line = &lines->lines[index];
+  for (int index = 0; index < count; index++) {
+    const rg_menu_line *line = line_at(index);
     if (line->line_before) {
       add_box(heading_left + pad, y + halved(pixels(rg_menu_size.line_before)), inner, border, 0, rg_menu_color.border);
       y += pixels(rg_menu_size.line_before);
     }
     if (index == row) add_box(heading_left + halved(pad), y, wide - pad, row_height, pixels(rg_menu_size.frame_corner), rg_menu_color.chosen);
-    draw_line(line, heading_left + pad, y, inner, row_height);
+    draw_line(line, heading_left + pad, y, inner, row_height, index == row ? rg_menu_color.text : rg_menu_color.dim);
     y += row_height;
   }
   if (notice[0]) add_words_in_row(notice, heading_left + pad, y, row_height, rg_menu_color.paused);
@@ -754,6 +861,6 @@ void rg_window_menu_draw(rg_menu_drawing *drawing, int width, int height, double
   }
   if (menu_open) {
     draw_bar(width);
-    draw_lines(top);
+    draw_lines(top, height);
   }
 }

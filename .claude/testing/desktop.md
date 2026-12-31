@@ -5,7 +5,9 @@ What only the windowed desktop build does, and how each part is tested.
 **Input.** Keys are pressed through SDL (`--scripted-keys`, in `test_native_desktop.rb`, under
 `SDL=1`): each is a real key event, onto the gamepad the keyboard is, round the window's frame
 loop. Feeding buttons to the windowless program skips all of that, so a fault in how the window
-reads a key shows only there.
+reads a key shows only there. A script also plugs in made-up gamepads and presses their buttons
+(`padplug:1`, then `paddown:1:east` and `padup:1:east` on a later line, the button by its name in
+the settings file), for which player a gamepad plays and who works the menu.
 
 **Retina.** SDL's stand-in display has one pixel to a point, so a fault only at a screen's own
 scale (the menu drawn at half size, its text cut off) passes there. One test in

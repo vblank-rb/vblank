@@ -24,7 +24,7 @@ int main(void) {
       if (scanf("%" SCNu32, &id) != 1) return 1;
       if (question[0] == 'j') printf("%d\n", rg_seats_join(&seats, id));
       else if (question[0] == 'l') rg_seats_leave(&seats, id);
-      else printf("%d\n", rg_seats_player(&seats, id));
+      else printf("%d\n", rg_seats_seat(&seats, id));
     } else if (strcmp(question, "several") == 0) {
       int32_t most;
       if (scanf("%" SCNd32, &most) != 1) return 1;

@@ -76,6 +76,41 @@ class TestNativeWindowMenu < Minitest::Test
                          "press up", "press enter", "press left", "press up", "press enter", "toggle"], most_scale: 6)
   end
 
+  # A game for two lists a page for each player under Controls, and a line for every gamepad plugged
+  # in: to player 2's page, a key chosen for Up; Back, its line, the close of B and Escape back to
+  # the list; a gamepad given the next player, and the gamepads pulled out from under the chosen
+  # line; and the page forgotten on leaving the heading or closing the menu.
+  def test_a_game_for_two_opens_each_players_page_from_the_list_under_controls
+    to_player_two = ["gamepads 1 2", "toggle", *["press right"] * 3, "press down", "press down", "press enter"]
+    choose_up = [*["press down"] * 7, "press enter", "capture_key 20", *["press down"] * 5, "press enter"]
+    back_out = ["press up", "press enter", "press down", "press close", "press enter", "leave_page", "leave_page"]
+    gamepads = ["press down", "press down", "press enter", "press down", "gamepads 2", "press enter", "gamepads 1 2", "press up",
+                "press down", "gamepads 1", "press down"]
+    forget = ["press down", "press enter", "press right", "press left", "press down", "press enter", "toggle", "toggle",
+              *["press right"] * 3, "press down", "press close"]
+    walk = to_player_two + choose_up + back_out + gamepads + forget
+
+    assert_same_drawing(walk, most_scale: 6, players: 2)
+  end
+
+  # At twice the screen's size a player's page with words under it, here why a key was refused, is
+  # taller than the window, so its lines close up, the same in C as in Ruby.
+  def test_a_tall_page_closes_up_its_lines_the_same
+    walk = ["toggle", *["press right"] * 3, "press down", "press down", "press enter", *["press down"] * 7, "press enter",
+            "capture_key 82"]
+    twice = [[480, 320, 1.0, false, nil, nil, nil], [960, 640, 2.0, false, nil, nil, nil]]
+
+    assert_same_drawing(walk, most_scale: 2, draws: twice, players: 2)
+  end
+
+  # At twice the screen's size the eight headings are wider than the window at the usual gap, so the
+  # gap between them closes up, the same in C as in Ruby, the open heading's mark and box with it.
+  def test_a_bar_closed_up_to_fit_draws_the_same
+    twice = [[480, 320, 1.0, false, nil, nil, nil], [960, 640, 2.0, false, nil, nil, nil]]
+
+    assert_same_drawing(["toggle", *["press right"] * 7, "press down", "press left"], most_scale: 2, draws: twice)
+  end
+
   def test_quit_is_chosen_from_the_menu_and_resume_closes_it
     assert_equal ["open 0 quit 0", "open 1 quit 1"],
                  ask("toggle", "press down", "press enter", "state", "toggle", "press down", "press down", "press down",
@@ -99,7 +134,6 @@ class TestNativeWindowMenu < Minitest::Test
               "press enter", "request")
     assert_equal ["request save 0", "request none", "open 0 quit 0", "request load 2", "request save 10"], got
   end
-
 
   # Developer: the window of the game's variables opened, filled, scrolled past its end and back,
   # found by typed letters (S, C, O, an underscore, a digit, Backspace and a key that types nothing),
@@ -162,9 +196,9 @@ class TestNativeWindowMenu < Minitest::Test
     assert_includes with, "rg_game_has_states = 1"
   end
 
-  # The Keys heading has a line for each of the console's buttons: a Genesis game's has C and no
+  # The Controls heading has a line for each of the console's buttons: a Genesis game's has C and no
   # Select, and the Advance's no X, Y or C.
-  def test_the_keys_heading_lists_the_buttons_the_console_has
+  def test_the_controls_heading_lists_the_buttons_the_console_has
     genesis = Native::MenuData.source(buttons: VBlank::Console::GENESIS.buttons)
     advance = Native::MenuData.source
 
@@ -174,14 +208,15 @@ class TestNativeWindowMenu < Minitest::Test
     %w[X Y C].each { |name| refute_includes advance, "{\"#{name}\", RG_MENU_BUTTON" }
   end
 
-
   private
 
   # Plays +walk+ through both copies, drawing after each step, and fails at the first line that
   # differs, saying which key it came after.
-  def assert_same_drawing(walk, most_scale:, picture: [240, 160], draws: DRAWS)
-    menu = Menu.new(picture: picture, scales: 1..most_scale, states: slots = Slots.new)
+  def assert_same_drawing(walk, most_scale:, picture: [240, 160], draws: DRAWS, players: 1)
+    controls = VBlank::Live::Settings.new(key_names: Menu::NumberedKeys.new, players: players)
+    menu = Menu.new(picture: picture, scales: 1..most_scale, states: slots = Slots.new, controls: controls)
     commands = ["picture #{picture.join(' ')}", "most_scale #{most_scale}"]
+    commands.unshift("players #{players} #{VBlank::IR::ComputerControls.keyboard_numbers(players).join(' ')}") if players > 1
     expected = []
     watched = []
     (["start"] + walk).each_with_index do |step, index|
@@ -193,7 +228,7 @@ class TestNativeWindowMenu < Minitest::Test
                                                     fast_forward: fast, frame_rate: rate, frame_work: work,
                                                     variables: watched))]
     end
-    said = ask(*commands).slice_after("end").to_a
+    said = ask(*commands, players: players).slice_after("end").to_a
     expected.each_with_index do |(step, lines), index|
       got = said.fetch(index, [])
       differ = lines.each_index.find { |at| lines[at] != got[at] } || (lines.size if got.size != lines.size)
@@ -215,7 +250,9 @@ class TestNativeWindowMenu < Minitest::Test
     when "tell" then menu.tell(step.split(" ", 2).last.tr("|", "\n"))
     when "tell_titled" then menu.tell(step.split(" ", 3).last.tr("|", "\n"), title: name.tr("_", " "))
     when "answer" then menu.answer_messages
+    when "leave_page" then menu.leave_page
     when "variables" then menu.press_on_variables(name.to_sym)
+    when "gamepads" then menu.gamepads = step.split.drop(1).map(&:to_i)
     when "toggle" then menu.toggle
     when "press" then menu.press(name.to_sym)
     when "capture_key" then menu.controls.capture_key(name.to_i)
@@ -245,9 +282,9 @@ class TestNativeWindowMenu < Minitest::Test
 
   # What the harness answers to +commands+, a line each, as lines — run at both settings of the
   # backend, which have to agree.
-  def ask(*commands)
+  def ask(*commands, players: 1)
     input = commands.map { |command| "#{command}\n" }.join
-    sources = [HARNESS, menu_data, *%w[rg_window_menu.c rg_menu_font.c rg_window.c].map { |file| File.join(Zig::RUNTIME_DIR, file) }]
+    sources = [HARNESS, menu_data(players), *%w[rg_window_menu.c rg_menu_font.c rg_window.c].map { |file| File.join(Zig::RUNTIME_DIR, file) }]
     checked, fast = %i[checked fast].map do |mode|
       Computer::ProgramRun.run(Zig.compile_without_sdl(sources, mode: mode), input: input).lines.map(&:chomp)
     end
@@ -260,8 +297,8 @@ class TestNativeWindowMenu < Minitest::Test
   # is found again, as a build touches what it uses: the folder is shared with the kept programs,
   # whose pruning removes one nothing has touched for hours (Zig.prune_compiled_programs), and a
   # folder made by an earlier run was once removed between being found here and being compiled.
-  def menu_data
-    text = Native::MenuData.source
+  def menu_data(players)
+    text = Native::MenuData.source(players: players)
     path = File.join(Dir.tmpdir, "vblank-native", "menu-#{Digest::SHA256.hexdigest(text)[0, 24]}", Native::MenuData::FILE)
     begin
       File.utime(Time.now, Time.now, File.dirname(path))

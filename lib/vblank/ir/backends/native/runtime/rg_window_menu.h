@@ -31,7 +31,17 @@ extern "C" {
 
 /* --- what the menu holds, from the library (rg_window_menu_data.c) --- */
 
-typedef enum { RG_MENU_ACTION, RG_MENU_SLIDER, RG_MENU_CHECK, RG_MENU_BUTTON, RG_MENU_HOTKEY, RG_MENU_STATE } rg_menu_kind;
+typedef enum {
+  RG_MENU_ACTION,
+  RG_MENU_SLIDER,
+  RG_MENU_CHECK,
+  RG_MENU_BUTTON,
+  RG_MENU_HOTKEY,
+  RG_MENU_STATE,
+  RG_MENU_GAMEPAD,
+  RG_MENU_PAGE,
+  RG_MENU_BACK
+} rg_menu_kind;
 typedef enum {
   RG_MENU_NOTHING,
   RG_MENU_RESUME,
@@ -57,9 +67,14 @@ typedef enum { RG_MENU_NOT_WRITTEN, RG_MENU_TIMES, RG_MENU_PERCENT, RG_MENU_WIND
 /* A line under a heading. +shortcut+ is the key that does the same outside the menu, written dim
  * at its right, or NULL; +line_before+ draws a line across the box above it; +place+ is which
  * console button or hotkey an RG_MENU_BUTTON or RG_MENU_HOTKEY line changes, or which slot a
- * RG_MENU_STATE line saves to or loads from (0 is the quick one); +saves+ is whether that line saves, and
- * not loads. */
-typedef struct {
+ * RG_MENU_STATE line saves to or loads from (0 is the quick one), or the seat of the gamepad an
+ * RG_MENU_GAMEPAD line gives a player; +saves+ is whether that line saves, and not loads. +player+
+ * is whose keys an RG_MENU_BUTTON line shows, 1 or 2 where a game has two keyboard players and 0
+ * where it has one. An RG_MENU_PAGE line opens its +opens_count+ lines +opens+ in place of the
+ * heading's own, and an RG_MENU_BACK line on such a page returns from it, naming at its right
+ * (+shortcut+) what the page is of. A page opens no further page. */
+typedef struct rg_menu_line rg_menu_line;
+struct rg_menu_line {
   const char *label;
   rg_menu_kind kind;
   rg_menu_does does;
@@ -70,7 +85,10 @@ typedef struct {
   int line_before;
   int place;
   int saves;
-} rg_menu_line;
+  int player;
+  const rg_menu_line *opens;
+  int opens_count;
+};
 
 typedef struct {
   const char *name;
@@ -80,7 +98,7 @@ typedef struct {
 
 /* Sizes in points, which are made pixels by the screen's density. */
 typedef struct {
-  int bar, row, pad, heading_gap, heading_pad, least_width, label_gap, slider, grab, check, corner, frame_corner, line_before,
+  int bar, row, least_row, pad, heading_gap, least_heading_gap, heading_pad, least_width, label_gap, slider, grab, check, corner, frame_corner, line_before,
     status_gap, status_pad, status_line, variables_width, message_width, message_gap;
 } rg_menu_sizes;
 
@@ -95,6 +113,9 @@ extern const rg_menu_sizes rg_menu_size;
 extern const rg_menu_colors rg_menu_color;
 /* The most times the picture's size a window can be made (Live::WindowMenu::SCALES). */
 extern const int rg_menu_scale_least, rg_menu_scale_most;
+/* The name of the heading of the players' keys and gamepads (Live::WindowMenu::CONTROLS_HEADING),
+ * and what a line that opens a page shows at its right. */
+extern const char rg_menu_controls_heading[], rg_menu_page_arrow[];
 /* The window of the game's variables (Live::WindowMenu::VARIABLE_ROWS and the rest): how many of
  * them it shows at once, the most letters typed to find one, and the widest number it has room
  * for. */
@@ -118,6 +139,12 @@ void rg_window_menu_reset(int picture_width, int picture_height);
  * slider goes no further. */
 void rg_window_menu_set_most_scale(int most);
 
+/* The seats that have a gamepad, the lowest first. A game for two has a line for each under
+ * Controls, after the lines that open the players' pages. The menu stays where it is, and a chosen
+ * gamepad stays chosen while it is plugged in; pulled out, the bar is chosen. */
+#define RG_MENU_GAMEPADS_MOST 8
+void rg_window_menu_set_gamepads(const int *seats, int count);
+
 /* Opens the menu, on the bar on the first heading, or closes it. */
 void rg_window_menu_toggle(void);
 int rg_window_menu_is_open(void);
@@ -125,6 +152,9 @@ int rg_window_menu_is_open(void);
 int rg_window_menu_quit_chosen(void);
 /* A key pressed while the menu is open. */
 void rg_window_menu_press(rg_menu_key key);
+/* Goes back from a page a line opened to the heading's own lines, with that line chosen. Gives
+ * whether a page was open, so that Escape, which stops the play, can go back first. */
+int rg_window_menu_leave_page(void);
 
 /* The window of the game's variables, which Developer, Game variables opens over the game as it plays
  * (rg_window.h's RG_PANEL_VARIABLES, which rg_sdl.c reads the variables for). While it is open and
