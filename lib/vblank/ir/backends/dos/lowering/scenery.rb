@@ -1184,14 +1184,15 @@ module VBlank
               always.scenery.each { |bg| emit_put_up_again(bg) }
             end
 
-            # The drawing steps that leave the game's picture as it is: sprites are drawn over a copy of it as a frame
-            # is sent, a fade and a tint change the card's colours, a camera where later
-            # drawing goes, a list of colours what sprites are drawn in, a screen of tiles
-            # shows its backdrop by building the view, blocks are made as the view is built,
-            # and a light darkens the picture shown.
-            LEAVES_PICTURE = %i[present_objects save_region fade tint camera pixelate
-                                color_list_holds screen
-                                shade_outside show_light_now].freeze
+            # The drawing steps that leave the game's picture as it is: sprites are drawn over a
+            # copy of it as a frame is sent, a sprite's declaration (`object`, which a line of text
+            # on a screen of tiles is too) writes nothing where it stands, hiding the sprites and
+            # showing a group of pictures only note it, a fade and a tint change the card's colours,
+            # a camera where later drawing goes, a list of colours what sprites are drawn in, a
+            # screen of tiles shows its backdrop by building the view, blocks are made as the view
+            # is built, and a light darkens the picture shown.
+            LEAVES_PICTURE = %i[present_objects object hide_sprites show_picture_group save_region fade tint camera pixelate
+                                color_list_holds screen shade_outside show_light_now].freeze
 
             # Anything else drawn into the picture: it is no longer the view as last built, so the next build that is
             # owed is made, as the interpreter makes it, over what was drawn (Runtime::Scenery::BUILT).
