@@ -188,6 +188,11 @@ draw_text here.title, :center, 8, :white
   does, not only so that it builds.
 - A name is clear when you read it alone. `board(few: true)` does not say few
   what.
+- A constant says what it holds. `USUAL = 3` does not say three of what.
+- If a comment only says what an item is, make it a field:
+  `Model.new(name: :van, speed: 18)`, not `Model.new(speed: 18) # van`.
+- Do not let the order of a list carry a meaning. Make two lists, `COMMON` and
+  `RARE`, not one list and the number of common ones in it.
 - An option says what it holds. Give the value itself (`board(palette: GREYS)`),
   not a yes or no that the method must turn into the value.
 - Put each class or module in a file of its own, named for it: `Position` in
@@ -234,6 +239,10 @@ Each of these runs on the console. Do not write a longer form in its place.
 ```ruby
 # An Array of Structs, read by a number that changes. Not one Array for each field.
 plies[ply].score += 1
+
+# Facts that do not change, kept together in a Data. Not one list for each fact.
+MODELS = [Model.new(name: :van, speed: 18), Model.new(name: :bus, speed: 8)].freeze
+speed = MODELS[kind].speed
 
 # A sprite from an Array, by its number. Not a loop that looks for it.
 marks[used].show
