@@ -8,7 +8,7 @@ require "test_helper"
 # number up to the loop's last, and by the digits of the byte where none is.
 class TestByteDividedByConstant < Minitest::Test
   private def folded_answers_game(last)
-    VBlank.game("BYTE DIVIDES #{last}", consoles: %i[gbc]) do
+    VBlank.game("BYTE DIVIDES #{last}", consoles: [game_console]) do
       screen :bitmap
       by3 = 0
       by7 = 0
@@ -47,7 +47,7 @@ class TestByteDividedByConstant < Minitest::Test
 
   def test_every_byte_divided_and_taken_the_remainder_of_shows_what_the_interpreter_shows
     [256, 100, 84].each do |last|
-      game_player.run(folded_answers_game(last).program, frames: 2)
+      game_player.run(folded_answers_game(last).program(console: game_console), frames: 2)
     end
   end
 end

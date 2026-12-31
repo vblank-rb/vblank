@@ -8,7 +8,7 @@ require "test_helper"
 # a multiplier is exact for every number up to the loop's last.
 class TestHalfDividedByConstant < Minitest::Test
   private def folded_answers_game(last)
-    VBlank.game("HALF DIVIDES #{last}", consoles: %i[gbc]) do
+    VBlank.game("HALF DIVIDES #{last}", consoles: [game_console]) do
       screen :bitmap
       by3 = 0
       by7 = 0
@@ -39,7 +39,7 @@ class TestHalfDividedByConstant < Minitest::Test
 
   def test_every_two_byte_number_divided_and_taken_the_remainder_of_shows_what_the_interpreter_shows
     [360, 1000, 4000].each do |last|
-      game_player.run(folded_answers_game(last).program, frames: 2)
+      game_player.run(folded_answers_game(last).program(console: game_console), frames: 2)
     end
   end
 end
