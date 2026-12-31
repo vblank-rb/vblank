@@ -145,7 +145,20 @@ module VBlank
       # * `limit_or_range` - how many numbers to draw from, counted from 0: a whole number above 0, written in
       #   the program. Or an ordinary Ruby range to draw from.
       def rand(limit_or_range = nil)
-        roll(next_rng_var, range_drawn_from(limit_or_range))
+        written = @written_draw
+        @written_draw = nil
+        roll(next_rng_var, range_drawn_from(limit_or_range, written))
+      end
+
+      # Keeps what a line of the game writes as the end of the range it hands `rand`, for the
+      # refusal to quote. +node+ is the argument's tree. For the plain Ruby compiler.
+      def note_written_draw(node)  # :nodoc:
+        top = node.is_a?(Prism::RangeNode) ? node.right : node
+        return @written_draw = nil if top.nil?
+
+        alone = top.is_a?(Prism::LocalVariableReadNode) || top.is_a?(Prism::InstanceVariableReadNode) ||
+                (top.is_a?(Prism::CallNode) && top.arguments.nil? && top.name.match?(/\A\w/))
+        @written_draw = alone ? top.slice : "(#{top.slice})"
       end
 
       # Asks a question that holds a given percent of the time.
@@ -225,21 +238,41 @@ module VBlank
 
       # The range `rand(given)` draws from. Ruby gives other things for 0, a number below it, a
       # fraction and nothing at all, so each is refused rather than read as a range.
-      def range_drawn_from(given)
+      def range_drawn_from(given, written)
         return 0...given if given.is_a?(Integer) && given.positive?
-        return given if given.is_a?(Range)
 
-        if Messages::PlainWords.game_number?(given)
-          named = given.name if given.is_a?(DSL::Value) && !given.name.to_s.start_with?("__")
-          raise ArgumentError,
-                "rand needs a number that is written in the program. You gave #{Messages::PlainWords.words_for_given(given)}. " \
-                "To fix this, draw from a big number and keep the remainder: `rand(1000) % #{named || 'n'}`."
-        end
+        refuse_worked_out_draw!(given, written)
+        return given if given.is_a?(Range)
 
         raise ArgumentError,
               "rand needs a whole number above 0, or a range of whole numbers. " \
               "You gave #{given.nil? ? 'nothing' : Messages::PlainWords.words_for_given(given)}. " \
               "To fix this, write `rand(6)` for a number from 0 to 5, or `rand(1..6)` for one from 1 to 6."
+      end
+
+      # Refuses `rand(given)` where the game works out the number, or an end of the range.
+      def refuse_worked_out_draw!(given, written)
+        ends = given.is_a?(Range) ? [given.begin, given.end] : [given]
+        return unless ends.any? { |each_end| Messages::PlainWords.game_number?(each_end) }
+
+        line = remainder_line(given, written)
+        raise ArgumentError,
+              "rand needs numbers that are written in the program. You gave #{Messages::PlainWords.words_for_given(given)}. " \
+              "To fix this, draw from a big number and keep the remainder#{line ? ": `#{line}`" : ' with `%`'}."
+      end
+
+      # The line that draws from the numbers `rand(given)` asks for, where the numbers start at 0
+      # or 1 and +written+ is what the game's line says for the number it works out. Nil for any
+      # other start, and for a line of setup, which Ruby runs with no tree to quote.
+      def remainder_line(given, written)
+        start, top, below = given.is_a?(Range) ? [given.begin, given.end, given.exclude_end?] : [0, given, true]
+        return nil unless written && top.is_a?(DSL::Value) && Integer === start # rubocop:disable Style/CaseEquality -- may be a number of the game's
+
+        case [start, below]
+        when [0, true] then "rand(1000) % #{written}"
+        when [0, false] then "rand(1000) % (#{written} + 1)"
+        when [1, false] then "rand(1000) % #{written} + 1"
+        end
       end
 
       # A fresh hidden variable to hold one anonymous draw (for #rand / #chance).

@@ -397,6 +397,144 @@ class TestRandom < Minitest::Test
     assert_match(/rand\(1000\) % size/, err.message)
   end
 
+  # A range the game works out the end of is quoted as the author wrote it, with the line that
+  # draws from the same numbers.
+  def test_rand_of_a_range_with_an_end_the_game_works_out_shows_the_line_that_draws_from_it
+    below = assert_raises(ArgumentError) do
+      tree do
+        x = 0
+        size = 1
+        game_loop do
+          size += 1
+          x = rand(0...size)
+        end
+      end
+    end.message
+    from_one = assert_raises(ArgumentError) do
+      tree do
+        x = 0
+        size = 1
+        game_loop do
+          size += 1
+          x = rand(1..size)
+        end
+      end
+    end.message
+    through = assert_raises(ArgumentError) do
+      tree do
+        x = 0
+        size = 1
+        game_loop do
+          size += 1
+          x = rand(0..size)
+        end
+      end
+    end.message
+
+    assert_match(/0\.\.\.the variable `size`/, below)
+    assert_includes below, "keep the remainder: `rand(1000) % size`."
+    assert_includes from_one, "keep the remainder: `rand(1000) % size + 1`."
+    assert_includes through, "keep the remainder: `rand(1000) % (size + 1)`."
+    [below, from_one, through].each { |message| refute_match(/#</, message) }
+  end
+
+  # The lines shown, played: each draws every number of its range and no other.
+  def test_the_lines_shown_for_a_range_draw_from_that_range
+    i = interpret do
+      seed 3
+      size = 4
+      below = Array.new(40, 0)
+      from_one = Array.new(40, 0)
+      through = Array.new(40, 0)
+      game_loop do
+        40.times do |k|
+          below[k] = rand(1000) % size
+          from_one[k] = rand(1000) % size + 1
+          through[k] = rand(1000) % (size + 1)
+        end
+        halt
+      end
+    end
+
+    assert_equal (0...4).to_a, i.list(:below).to_a.uniq.sort
+    assert_equal (1..4).to_a, i.list(:from_one).to_a.uniq.sort
+    assert_equal (0..4).to_a, i.list(:through).to_a.uniq.sort
+  end
+
+  # A game's build knows what is written on the line, so the line shown is the author's own.
+  def test_rand_in_a_built_game_shows_the_number_as_the_game_writes_it
+    cart = Struct.new(:size)
+    { built_refusal do
+        @size = 1
+        x = 0
+        game_loop do
+          @size += 1
+          x = rand(0...@size)
+        end
+      end => "rand(1000) % @size",
+      built_refusal do
+        box = cart.new(1)
+        x = 0
+        game_loop do
+          box.size += 1
+          x = rand(1..box.size)
+        end
+      end => "rand(1000) % box.size + 1",
+      built_refusal do
+        size = 1
+        x = 0
+        game_loop do
+          size += 1
+          x = rand(size * 2)
+        end
+      end => "rand(1000) % (size * 2)" }.each do |message, line|
+      assert_includes message, "keep the remainder: `#{line}`."
+    end
+  end
+
+  private def built_refusal(&game)
+    assert_raises(ArgumentError) { VBlank.build("DRAW", console: :gba, out: StringIO.new, err: StringIO.new, &game) }.message
+  end
+
+  # No line is shown where the line cannot be written.
+  def test_rand_shows_no_line_for_a_start_it_cannot_write
+    from_two = assert_raises(ArgumentError) do
+      tree do
+        x = 0
+        size = 1
+        game_loop do
+          size += 1
+          x = rand(2..size)
+        end
+      end
+    end.message
+    below_from_one = assert_raises(ArgumentError) do
+      tree do
+        x = 0
+        size = 1
+        game_loop do
+          size += 1
+          x = rand(1...size)
+        end
+      end
+    end.message
+    to_nine = assert_raises(ArgumentError) do
+      tree do
+        x = 0
+        size = 1
+        game_loop do
+          size += 1
+          x = rand(size..9)
+        end
+      end
+    end.message
+
+    [from_two, below_from_one, to_nine].each do |message|
+      assert_includes message, "keep the remainder with `%`."
+      refute_match(/rand\(1000\)/, message)
+    end
+  end
+
   def test_rand_of_a_number_rejects_more_values_than_a_draw_can_cover
     err = assert_raises(ArgumentError) { tree { rand(100_000) } }
     assert_match(/at most/, err.message)

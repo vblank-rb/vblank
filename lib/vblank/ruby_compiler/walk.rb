@@ -2803,15 +2803,26 @@ module VBlank
       # +given+, what the verb +name+ is handed: a written-out Array of numbers is the numbers, each as it was when
       # the Array was made (PlayedArray).
       def verb_argument(node, name, given)
+        @builder.note_written_draw(node.arguments.arguments.first) if name == :rand && node.is_a?(Prism::CallNode) && node.arguments
         return turn_number_own_block(node, given) if name == :draw_in_order && given.is_a?(OwnBlocks::OwnBlock)
         return number_for_verb(node, name, given) if mixed?(given) && !library_walk?
         return list_given_to_verb(node, name, given) if given.is_a?(ArrayRoom) && LIST_VERBS.include?(name)
         return unchanged_list_for_verb(node, name, given) if unchanged_list_given?(name, given)
+        return range_for_verb(node, given) if given.is_a?(PlayedRange)
         return given unless given.is_a?(PlayedArray)
 
         items = given.items.map { |item| settled(item, node) }
         refuse_not_built!(node, "An Array of other than numbers, worked out by the game and handed to `#{name}`,") unless items.all? { |item| NUMBER_KINDS.include?(Kinds.of(item)) }
         items
+      end
+
+      # +given+, a Range with an end the game works out, as the Ruby Range of those numbers that a
+      # verb is handed in setup, where both ends are numbers. The verb's own words can then quote
+      # it.
+      def range_for_verb(node, given)
+        range = settled_range(given, node)
+        numbers = [range.low, range.high].all? { |each_end| each_end.is_a?(Integer) || each_end.is_a?(DSL::Value) }
+        numbers ? Range.new(range.low, range.high, range.exclusive) : given
       end
 
       NUMBER_KINDS = %i[number fraction].freeze
