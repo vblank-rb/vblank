@@ -14568,6 +14568,83 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # Sprites kept in an Array, picked by a number.
+  def test_fetch_of_sprites
+    agrees("foes.fetch(i).x += 1", reads: %i[i first second other], passes: 7) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      foes = [sprite(:square, at: [0, 0]), sprite(:square, at: [20, 0]), sprite(:square, at: [40, 0])].freeze
+      i = first = second = other = 0
+      game_loop do
+        i = (i + 1) % 3
+        foes.fetch(i).x += 1
+        foes.fetch(-1 - i).x += 2
+        foes.fetch(i + 1, foes[0]).x += 3
+        foes.fetch(i + 1) { |at| foes[at - 2] }.x += 4
+        first = foes[0].x
+        second = foes[1].x
+        other = foes[2].x
+      end
+    end
+    { "at the size" => 3, "below minus the size" => -4 }.each do |name, last|
+      stops("foes.fetch #{name}", /index outside of array bounds: -3\.\.\.3 \(IndexError\)/, passes: 3) do
+        screen :tiled
+        image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+        foes = [sprite(:square, at: [0, 0]), sprite(:square, at: [20, 0]), sprite(:square, at: [40, 0])].freeze
+        i = 0
+        game_loop do
+          foes.fetch(i).x += 1
+          i = last
+        end
+      end
+    end
+  end
+
+  # A sprite picked by a number is one of the Array's kind, given by the block or as the value.
+  def test_fetch_of_sprites_given_a_sprite_picked_by_a_number
+    agrees("foes.fetch(i) { |at| foes[at % 2] }", reads: %i[i first second other], passes: 7) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      foes = [sprite(:square, at: [0, 0]), sprite(:square, at: [20, 0]), sprite(:square, at: [40, 0])].freeze
+      i = first = second = other = 0
+      game_loop do
+        foes.fetch(i) { |at| foes[at % 2] }.x += 1
+        first = foes[0].x
+        second = foes[1].x
+        other = foes[2].x
+        i += 1
+      end
+    end
+    agrees("foes.fetch(i) { foes.fetch(i - 3) }", reads: %i[i first second other], passes: 7) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      foes = [sprite(:square, at: [0, 0]), sprite(:square, at: [20, 0]), sprite(:square, at: [40, 0])].freeze
+      i = first = second = other = 0
+      game_loop do
+        foes.fetch(i) { foes.fetch(i - 3) }.x += 1
+        first = foes[0].x
+        second = foes[1].x
+        other = foes[2].x
+        i = (i + 1) % 6
+      end
+    end
+    agrees("foes.fetch(i, foes[k % 3])", reads: %i[i k first second other], passes: 7) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      foes = [sprite(:square, at: [0, 0]), sprite(:square, at: [20, 0]), sprite(:square, at: [40, 0])].freeze
+      i = k = first = second = other = 0
+      game_loop do
+        foes.fetch(i, foes[k % 3]).x += 1
+        foes.fetch(1, foes[k % 3]).x += 1
+        first = foes[0].x
+        second = foes[1].x
+        other = foes[2].x
+        k += 1
+        i += 1
+      end
+    end
+  end
+
   # A value of another kind than the numbers, names or words is the answer past the end.
   def test_fetch_of_plain_values_given_a_value_of_another_kind
     agrees("[1, 2].fetch(i, :none) and words", reads: %i[i out], passes: 7) do

@@ -20,6 +20,12 @@ module VBlank
         end
       end
 
+      # What `fetch` at +node+ reads a handle of +array+ from: the numbers `[]` reads.
+      def source_of_handles(node, array)
+        table = HandleArrayTable.new(@builder, array, written: array_named(node), place: place(node))
+        ArrayCalls::ItemSource.new(room: table, kind: array.compact.first.class, reader: ->(at) { table.read(at) })
+      end
+
       # The handle of +array+ at +given+, asked by +name+: one of several. Where the build does not
       # know there is an item at +given+, the answer is one or nil, as Ruby's is, and a line that
       # uses nil as a handle stops the game.

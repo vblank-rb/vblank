@@ -826,9 +826,11 @@ module VBlank
       # The ItemSource of +array+, which +node+ reads: what `[]` of it reads (#classify_items).
       def item_source(node, array)
         return source_of_room(array) if array.is_a?(ArrayRoom)
+
         case classify_items(node, array)
         when :records then source_of_record(node, array)
         when :objects then source_of_room(objects_kept(node, array))
+        when :handles then source_of_handles(node, array)
         else source_of_room(array_to_read(node, array))
         end
       end
@@ -883,11 +885,13 @@ module VBlank
       end
 
       # Refuses +otherwise+, what `fetch` at +node+ gives where there is no item, where the items of
-      # +source+ are records or objects and it is neither one of their class nor nil: one place
-      # holds the answer. +given+ is the place as the game wrote it.
+      # +source+ are records, objects, sprites or backgrounds and it is neither one of their class
+      # nor nil: one place holds the answer. A sprite picked by a number is one of the class, as it
+      # is where a test picks it (#choice_of_kind?). +given+ is the place as the game wrote it.
       def refuse_other_fallback!(node, source, otherwise, given:)
         kind = source.kind
         return if kind.nil? || otherwise.nil? || or_nil?(otherwise)
+        return if source.room.is_a?(HandleArrayTable) && choice_of_kind?(otherwise, kind)
 
         other = otherwise.is_a?(Kinds::Made) ? otherwise.kind : (otherwise.class unless played?(otherwise))
         return if other.equal?(kind)
@@ -897,6 +901,14 @@ module VBlank
         refuse_not_built_with_fix!(node, "`fetch` that gives #{held} where an Array of #{words.sub(/\A(a|an) /, '')} objects has no item",
                                    why: "The game keeps the answer in one place, which holds #{words} or nil.",
                                    fix: "To fix this, give `fetch` #{words} or nil. Or #{brackets_for_fetch_message(node, given)}")
+      end
+
+      # Is +value+ one of several sprites or backgrounds, each of the class +kind+ is told as?
+      def choice_of_kind?(value, kind)
+        words = Kinds::Variable.kind_words(kind)
+        choice?(value) && value.members.all? do |each|
+          !each.room && Kinds.read_only_handle?(each.object) && Kinds::Variable.kind_words(each.kind) == words
+        end
       end
 
       # What to write in place of the `fetch` at +node+, whose place the game wrote as +given+. It

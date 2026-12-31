@@ -298,6 +298,8 @@ module VBlank
         end
         return ArrayCalls::NOT_ANSWERED if takes_nil?(receiver, name)
         return ArrayCalls::NOT_ANSWERED if receiver_holds_handles?(receiver) && %i[[]= << push].include?(name)
+        # A sprite picked by a number is what `fetch` of sprites gives where there is no item.
+        return ArrayCalls::NOT_ANSWERED if name == :fetch && arguments.size == 2 && !choice?(arguments.first) && receiver_holds_handles?(receiver)
 
         refuse_not_built!(node, "One of several objects (#{choice_of(arguments.find { |each| choice?(each) } || keywords.values.find { |each| choice?(each) }).words}), handed to `#{name}`,")
       end
