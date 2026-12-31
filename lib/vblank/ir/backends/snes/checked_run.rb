@@ -330,7 +330,25 @@ module VBlank
             last = @pass_reads[@last_pass_read]
             OwnSoundWrites.new(asked: own_sounds_asked, writes: sound_unit_writes, turns: ->(blank) { own_sound_turns(blank) },
                                write_sets: rom.built.own_sound_write_sets, voicing: rom.built.sound_voicing,
-                               last_blank: last&.marks || 0)
+                               last_blank: last&.marks || 0, logged_writes: writes_logged_but_own_sounds,
+                               console_bits: voices_without_recordings)
+          end
+
+          # The writes the whole of the cartridge's sound log means, but for the entries the console
+          # logged for the game's own sounds: OwnSoundWrites counts their key-ons pass by pass.
+          def writes_logged_but_own_sounds
+            entry_writes = DSPWrites.each_entry_writes(audio_as_logged, rom.built.sound_voicing)
+            entry_writes.with_index.flat_map do |(entry, writes), at|
+              logged_wakes[at].nil? && DSPWrites.own_sound_write_set(entry) ? [] : writes
+            end
+          end
+
+          # The console voices no recording plays on, a bit each: all of them in a game that plays
+          # none, the ones it never sounds among them.
+          def voices_without_recordings
+            return Music.voice_bits(DSPWrites::CONSOLE_VOICES) if rom.built.recording_names.empty?
+
+            rom.built.console_voice_bits
           end
 
           # The places in +logged_entries+ of the entries whose writes the registers at read +at+

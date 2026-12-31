@@ -391,10 +391,139 @@ class TestSNESOwnSoundsOnTheSoundProgram < Minitest::Test
     assert_own_sound_disagrees(/a second time/) { |write| write.register == SNES::DSPWrites::KEY_ON ? [write, write] : write }
   end
 
-  # The whole of a sound's writes and its key-on, made again straight after, in a tune and alone.
-  def test_a_sound_of_its_own_made_twice_disagrees
-    assert_own_sound_disagrees(/a second time|straight after keying on/) do |write|
-      write.register == SNES::DSPWrites::KEY_ON ? [write, *remade(write)] : kept_to_remake(write)
+  # A sound program that sounds each sound of the game's own twice: the whole of it made again a
+  # few samples after its key-on, its voice keyed on again as the next wake ends, or a voice
+  # nothing asked for (the wave's) keyed on as that wake ends. It is the one the test asks for in
+  # Thread.current[:snes_sounds_twice], since every test builds its own.
+  module SoundsTwice
+    # Turns of an empty loop, several samples past the two the program waits after a key-on.
+    WAIT_TURNS = 40
+
+    def emit_own_sounds(spc, ports, own_sounds, steps:)
+      super
+      return unless SoundsTwice.at_a_wake_end?
+
+      spc.instance_eval do
+        label "again_keys_on"
+        mov :a, abs("again_keys")
+        beq "again_keys_done"
+        mov direct(SNES::Runtime::Sound::DSP_ADDRESS), imm(SNES::DSPWrites::KEY_ON)
+        mov direct(SNES::Runtime::Sound::DSP_DATA), :a
+        mov :a, imm(0)
+        mov abs("again_keys"), :a
+        label "again_keys_done"
+        ret
+        label "again_keys"
+        data_bytes([0])
+      end
+    end
+
+    def emit_own_sound_keys_kept(spc, sound)
+      super
+      keys = SNES::DSPWrites.keyed_and_let_go(sound.writes).first
+      return if keys.zero?
+
+      case Thread.current[:snes_sounds_twice]
+      when :samples_later
+        emit_sound_again(spc, sound)
+        super # kept again, so keyed on again at the pass's last turn
+      when :a_wake_later, :a_stray_voice
+        keys = 1 << SNES::DSPWrites::WAVE_VOICE if Thread.current[:snes_sounds_twice] == :a_stray_voice
+        spc.instance_eval do
+          mov :a, imm(keys)
+          mov abs("again_keys"), :a
+        end
+      end
+    end
+
+    def emit_wake_end(spc, timer: nil)
+      spc.call("again_keys_on") if SoundsTwice.at_a_wake_end?
+      super
+    end
+
+    def self.at_a_wake_end? = %i[a_wake_later a_stray_voice].include?(Thread.current[:snes_sounds_twice])
+
+    private
+
+    def emit_sound_again(spc, sound)
+      waiting = "again_waiting_#{sound.object_id}"
+      spc.instance_eval do
+        call "own_sound_keys"
+        mov :y, imm(WAIT_TURNS)
+        label waiting
+        dbnz :y, waiting
+      end
+      sound.writes.reject { |write| write.first == SNES::DSPWrites::KEY_ON }.each { |write| emit_own_sound_write(spc, write) }
+    end
+  end
+  SNES::Runtime::SoundProgram.singleton_class.prepend(SoundsTwice)
+
+  def test_a_sound_of_its_own_made_again_a_few_samples_later_disagrees
+    assert_sounding_twice_disagrees(:samples_later)
+  end
+
+  def test_a_sound_of_its_own_keyed_on_again_a_wake_later_disagrees
+    assert_sounding_twice_disagrees(:a_wake_later)
+  end
+
+  # A game whose tune is one square part plays no recording, so the voices it never sounds are no
+  # recording's either.
+  def test_a_voice_the_game_never_sounds_keyed_on_disagrees
+    assert_sounding_twice_disagrees(:a_stray_voice, [a_square_part_and_a_beep_then_halt], voice: 2)
+  end
+
+  # The log holds both of a pass's beeps, and the sound unit keys their voice once.
+  def test_the_voice_of_two_sounds_in_one_pass_keyed_on_twice_disagrees
+    assert_sounding_twice_disagrees(:samples_later, [two_beeps_in_a_pass, two_beeps_in_a_pass(halting: true)])
+  end
+
+  # In a pass the game goes on from, and in the one it halts in.
+  private def assert_sounding_twice_disagrees(again, games = [beeping_past_the_last_frame(11), halting_after_a_beep(11)], voice: 1)
+    Thread.current[:snes_sounds_twice] = again
+
+    games.each do |game|
+      error = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+        SNES::CheckedRun.new.run(game.program(console: :snes), frames: 40)
+      end
+
+      assert_match(/keyed on voice #{voice} more times over the run \(\d+\) than the log calls for \(\d+\)/, error.message)
+    end
+  ensure
+    Thread.current[:snes_sounds_twice] = nil
+  end
+
+  private def a_square_part_and_a_beep_then_halt
+    music = Score.new(tempo: 125, length: 48, parts: [Part.new(notes: [Note.new(at: 0, key: :C4, length: 6)])])
+    VBlank.game("OWN STRAY", consoles: %i[snes]) do
+      sound_driver interrupts_per_second: RATE
+      songs_of = songs :music, [music]
+      pass = 0
+      game_loop do
+        pass += 1
+        songs_of.play 0
+        if pass == 11
+          beep 800
+          halt
+        end
+      end
+    end
+  end
+
+  private def two_beeps_in_a_pass(halting: false)
+    VBlank.game("OWN PAIR", consoles: %i[snes]) do
+      sound_driver interrupts_per_second: RATE
+      music = Score.new(tempo: 125, length: 48, parts: [Part.new(notes: [])])
+      songs_of = songs :music, [music]
+      pass = 0
+      game_loop do
+        pass += 1
+        songs_of.play 0
+        if pass == 11
+          beep 600
+          beep 800
+          halt if halting
+        end
+      end
     end
   end
 
@@ -476,19 +605,6 @@ class TestSNESOwnSoundsOnTheSoundProgram < Minitest::Test
       assert_match words, error.message
       assert_match(/the pass the run ended in/, error.message)
     end
-  end
-
-  # A sound's register writes as they come, kept to be made again (#remade).
-  private def kept_to_remake(write)
-    (Thread.current[:own_writes] ||= []) << write
-    write
-  end
-
-  # The writes kept since the key-on before and +key_on+, made again straight after it.
-  private def remade(key_on)
-    again = Thread.current[:own_writes].to_a + [key_on]
-    Thread.current[:own_writes] = []
-    again.map.with_index { |write, at| write.with(clocks: key_on.clocks + 40 + at) }
   end
 
   # One beep, on the pass after the last frame of a run of +frames+, which the interpreter's log
