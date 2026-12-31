@@ -45,6 +45,23 @@ class TestSNESScoreNoteVoices < Minitest::Test
     end.program(console: :snes)
   end
 
+  # A game that sets its music volume, on a driver's timer unless +timer+ is false, whose sound
+  # effect is +song+.
+  private def effect_at_a_music_volume(song, timer: true)
+    VBlank.game("VOICES", consoles: %i[snes]) do
+      sound_driver interrupts_per_second: RATE if timer
+      effects = sound_effects :sfx, { hit: song }
+      pass = 0
+      game_loop do
+        pass += 1
+        music_volume 25 if pass == 1
+        effects.play :hit if pass == 2
+        music_volume 100 if pass == 20
+        wait_vblank
+      end
+    end.program(console: :snes)
+  end
+
   private def run_of(program, frames:) = SNES::CheckedRun.new.run(program, frames: frames)
 
   private def rattles_logged(run) = run.audio.select { |kind, hit| kind == :noise && hit }.map { |_, hit| hit[:metallic] }
@@ -92,6 +109,29 @@ class TestSNESScoreNoteVoices < Minitest::Test
     sources = registers.map { |dsp| dsp.getbyte(WAVE_SOURCE) }
     assert_equal 3, sources.uniq.size
     assert_equal sources[0], sources[3]
+  end
+
+  # A sound effect does not follow the music volume, so its notes' own rattles and waveforms are
+  # its rows' as they are without one. A song's are refused (test_snes_sound_program_refused.rb).
+  def test_a_sound_effects_notes_rattle_and_change_wave_under_a_music_volume
+    program = effect_at_a_music_volume(rattle_and_wave_song)
+    assert SNES::Lowering::Sound.sound_program?(program)
+    log = run_of(program, frames: 45)
+
+    assert_equal [true, false, true, false], rattles_logged(log)
+    assert_equal [:sine, STEPPED, PART_WAVE, :sine], shapes_logged(log)
+    registers = IN_EACH_NOTE.first(4).map { |frames| run_of(program, frames: frames + 1).dsp_registers }
+    assert_equal [true, false, true, false], registers.map { |dsp| rattling?(dsp) }
+    assert_equal 3, registers.map { |dsp| dsp.getbyte(WAVE_SOURCE) }.uniq.size
+  end
+
+  # Without a sound driver's timer the console's own player has this game, and refuses it as it did
+  # before the sound unit's program could play it.
+  def test_an_effects_own_rattle_under_a_music_volume_with_no_timer_is_refused_as_before
+    program = effect_at_a_music_volume(rattle_and_wave_song, timer: false)
+
+    error = assert_raises(SNES::Lowering::NotMadeYet) { SNES.new.build(program) }
+    assert_match(/`wave:` or `metallic:`/, error.message)
   end
 
   # A note that names a waveform and a volume of its own: the program logs a waveform's recording,

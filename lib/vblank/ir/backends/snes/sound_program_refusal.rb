@@ -22,7 +22,7 @@ module VBlank
             return if Lowering::Sound.sound_program?(program, chip: chip)
 
             reasons = reasons_for(program, chip: chip)
-            raise LoweringError, message(reasons, driver_removable: note_voice_reasons(program).empty?)
+            raise LoweringError, message(reasons, driver_removable: own_voice_songs(program).empty?)
           end
 
           # The text of each check of Lowering::Sound.sound_program? that +program+ fails, in the order they are asked.
@@ -57,18 +57,22 @@ module VBlank
           end
 
           # Each song and sound effect with a note that names its own waveform or rattle, in a game
-          # that sets its music volume, in the words of the console's own player
-          # (SongTable#refuse_unmade_note_voices!).
-          def self.note_voice_reasons(program)
+          # that sets its music volume. The console's own player refuses each
+          # (SongTable#refuse_unmade_note_voices!), and the sound program plays a sound effect's.
+          def self.own_voice_songs(program)
             return [] unless SNES::Music.follows_level?(program)
 
-            effects = program.walk.select { |node| node.kind == :sound_effect_list }.flat_map(&:effects)
-            named = IR::Tunes.declared_songs(program).select do |song|
+            IR::Tunes.declared_songs(program).select do |song|
               song.voices.any? { |part| IR::Tunes.notes_say_metallic?(part) } || IR::Tunes.notes_name_waves?([song])
             end
-            named.map do |song|
-              kind = effects.include?(song.name) ? "sound effect" : "song"
-              "The #{kind} #{song.name.inspect} has a note with its own `wave:` or `metallic:`, and the game sets its music volume. " \
+          end
+
+          # Each song the sound program turns away for its notes' own waveforms and rattles, in the
+          # words of the console's own player.
+          def self.note_voice_reasons(program)
+            effects = IR::Tunes.effects(program)
+            own_voice_songs(program).reject { |song| effects.include?(song.name) }.map do |song|
+              "The song #{song.name.inspect} has a note with its own `wave:` or `metallic:`, and the game sets its music volume. " \
                 "Give `plays:` or `metallic:` to the part and not to its notes, or take `music_volume` out of the game."
             end
           end
@@ -143,7 +147,7 @@ module VBlank
           def self.number_in_words(number) = number.to_f.round(2).to_s.delete_suffix(".0")
 
           # +driver_removable+ where the game builds without its sound driver: not where a reason is
-          # one the console's own player refuses the game for too (#note_voice_reasons).
+          # one the console's own player refuses the game for too (#own_voice_songs).
           def self.message(reasons, driver_removable:)
             mend = driver_removable ? ", or remove the sound driver" : ""
             "This game names a sound driver on a timer, and the Super Nintendo's sound program cannot play its sound. " \

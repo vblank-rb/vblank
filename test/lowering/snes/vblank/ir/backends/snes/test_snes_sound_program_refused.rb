@@ -110,13 +110,6 @@ class TestSNESSoundProgramRefused < Minitest::Test
     end
   end
 
-  def test_a_sound_effects_own_rattle_at_a_music_volume_is_refused_as_a_sound_effect
-    hit = Score.new(tempo: 150, length: 8, plays_once: true,
-                    parts: [Score::Part.new(plays: :noise, notes: [Score::Note.new(at: 0, key: 57, metallic: true)])])
-
-    assert_match(/The sound effect :"sfx\.hit" has a note with its own `wave:` or `metallic:`/, refusal(game_at_a_music_volume(effect: hit)))
-  end
-
   # The console's own player refuses a note's own rattle under a music volume too, so taking the
   # sound driver out does not mend it, and the message does not offer to, whatever else is refused
   # with it.
@@ -133,6 +126,12 @@ class TestSNESSoundProgramRefused < Minitest::Test
     end
     error = assert_raises(SNES::Lowering::NotMadeYet) { SNES.new.build(game_at_a_music_volume(song: tune, timer: false)) }
     assert_match(/`wave:` or `metallic:`/, error.message)
+
+    # A sound effect's is played on the timer, and the console's own player still refuses it.
+    hit = Score.new(tempo: 150, length: 8, plays_once: true, parts: [Score::Part.new(plays: :noise, notes: rattle)])
+    message = refusal(game_at_a_music_volume(song: chime(tempo: 240, length: 8), effect: hit))
+    assert_equal 1, message.lines.grep(/^- /).size, message
+    refute_match(/remove the sound driver/, message)
   end
 
   def test_a_refusal_the_driver_alone_causes_offers_to_remove_it
