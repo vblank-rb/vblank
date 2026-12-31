@@ -132,6 +132,121 @@ class TestDOSSprites < Minitest::Test
     end
   end
 
+  # A sprite behind a background is part of the view and one in front of every background is drawn
+  # over it (Lowering::Scenery.front_sprite_level). The view is kept while the ones behind stay as
+  # they were, so each of the ways one can differ is a pass here: it moves, hides and shows again,
+  # comes out in front and goes back behind, and turns, on passes where nothing else behind the
+  # front sprites changes.
+  def test_sprites_behind_a_background_that_change_while_the_view_holds_still
+    checked(frames: 24) do
+      screen :tiled, backdrop: :black
+      layers :sky, :between, :ground, :things
+      image(:sky, "#" => :blue, "." => :cyan) { (["#.#.#.#."] * 8).join("\n") }
+      image(:holes, "#" => :green, "." => :transparent) { (["##..##.."] * 8).join("\n") }
+      image(:block, "#" => :red, "." => :transparent) { (["########........"] * 16).join("\n") }
+      image(:nothing, "." => :transparent) { (["........"] * 8).join("\n") }
+      tiles :skies, "#" => :sky
+      tiles :grounds, "#" => :holes, "." => :nothing
+      back = sun = roamer = turner = nil
+      layer(:sky) { back = background :back, tiles: :skies, map: ["#" * 64] * 32 }
+      layer(:between) do
+        sun = sprite :block, at: [100, 100]
+        turner = sprite :block, at: [200, 100]
+      end
+      layer(:ground) { background :front, tiles: :grounds, map: (["." * 64] * 12) + (["#" * 64] * 20) }
+      walker = nil
+      layer(:things) do
+        walker = sprite :block, at: [20, 108]
+        roamer = sprite :block, at: [150, 104]
+      end
+      depth = var :depth, 1
+      passes = 0
+      game_loop do
+        passes += 1
+        back.scroll_to passes / 9, 0
+        walker.x += 2 if passes < 4 || passes > 18
+        sun.x += 4 if passes == 4
+        sun.hide if passes == 6
+        sun.show if passes == 8
+        depth = 0 if passes == 10
+        depth = 1 if passes == 12
+        roamer.put_in_layer %i[between things], showing: depth
+        turner.angle = 30 if passes == 14
+        turner.angle = 60 if passes == 16
+        layer(:things) { draw_text "UP", 4, 120, :white } if passes > 16
+      end
+    end
+  end
+
+  # The rest of what can differ in a sprite the view holds, with nothing that moves: its pose, its
+  # colours, and which of two layers behind the front background it is in.
+  def test_a_still_sprite_behind_a_background_that_changes_its_pose_its_colours_and_its_layer
+    checked(frames: 18) do
+      screen :tiled, backdrop: :black
+      layers :sky, :low, :middle, :high, :front, :things
+      colors :warm, %i[transparent red yellow]
+      colors :cold, %i[transparent white green]
+      image(:sky, "#" => :blue) { (["########"] * 8).join("\n") }
+      image(:bars, "#" => :green, "." => :transparent) { (["##..##.."] * 8).join("\n") }
+      image(:dots, "#" => :yellow, "." => :transparent) { (["#......."] * 8).join("\n") }
+      image(:plain, width: 16, height: 16, colors: :warm, places: [1] * 256)
+      image(:striped, width: 16, height: 16, colors: :warm, places: [1, 2] * 128)
+      tiles :skies, "#" => :sky
+      tiles :middles, "#" => :bars
+      tiles :fronts, "#" => :dots
+      still = nil
+      layer(:sky) { background :back, tiles: :skies, map: ["#" * 32] * 32 }
+      layer(:low) { still = sprite :still, at: [100, 100], facing: { x: :plain, y: :striped } }
+      layer(:middle) { background :between, tiles: :middles, map: ["#" * 32] * 32 }
+      layer(:front) { background :near, tiles: :fronts, map: ["#" * 32] * 32 }
+      layer(:things) { sprite :over, image: :plain, at: [30, 30] }
+      raised = var :raised, 0
+      passes = 0
+      game_loop do
+        passes += 1
+        still.face :y if passes == 4
+        still.draw_with :cold if passes == 7
+        raised = 1 if passes == 10
+        raised = 0 if passes == 13
+        still.put_in_layer %i[low high], showing: raised
+      end
+    end
+  end
+
+  # A scene can show a background in front of a sprite that stays from scene to scene, or show none,
+  # and can bring a sprite of its own behind one. Each switch is a pass where the sprites painted
+  # into the view change, or what is in front of them does.
+  def test_sprites_across_scenes_with_and_without_a_background_in_front_of_them
+    checked(frames: 24) do
+      screen :tiled, backdrop: :black
+      layers :sky, :between, :ground, :things
+      image(:sky, "#" => :blue, "." => :cyan) { (["#.#.#.#."] * 8).join("\n") }
+      image(:holes, "#" => :green, "." => :transparent) { (["##..##.."] * 8).join("\n") }
+      image(:block, "#" => :red, "." => :transparent) { (["########........"] * 16).join("\n") }
+      image(:nothing, "." => :transparent) { (["........"] * 8).join("\n") }
+      tiles :skies, "#" => :sky
+      tiles :grounds, "#" => :holes, "." => :nothing
+      walker = nil
+      layer(:between) { sprite :block, at: [100, 100] }
+      layer(:things) { walker = sprite :block, at: [20, 108] }
+      scene(:room) do
+        layer(:sky) { background :room_sky, tiles: :skies, map: ["#" * 32] * 20 }
+        layer(:ground) { background :room_ground, tiles: :grounds, map: (["." * 32] * 12) + (["#" * 32] * 8) }
+      end
+      scene(:yard) do
+        layer(:sky) { background :yard_sky, tiles: :skies, map: ["#" * 32] * 20 }
+        layer(:between) { sprite :block, at: [180, 100] }
+      end
+      state = passes = 0
+      game_loop do
+        passes += 1
+        state = (passes / 5) & 1
+        walker.x += 2 if passes > 17
+        call({ 0 => :room, 1 => :yard }, number: state)
+      end
+    end
+  end
+
   def test_tiles_loaded_into_a_sprite_show_in_its_own_colours
     DOS::CheckedRun.new.run(loaded_ball, frames: 5)
   end

@@ -689,10 +689,12 @@ module VBlank
             # the stack at a time from the back, each background's window at that level and then, in a game that
             # draws its sprites at their levels, the sprites placed there (rt_sprites_at_level).
             #
-            # The interpreter builds it every pass in a game that scrolls. What it builds depends on nothing but the
-            # backdrop and where each background shows from, so where the picture is still the view last built
-            # (BUILT) and none of those has changed, building it again would make the same picture, and is left.
-            # Placing sprites that are drawn into the view builds it again (rt_scenery_rebuild).
+            # The interpreter builds it every pass in a game that scrolls. What it builds depends on
+            # nothing but the backdrop and where each background shows from, so where the picture is
+            # still the view last built (BUILT) and none of those has changed, building it again
+            # would make the same picture, and is left. Sprites that are drawn into the view build
+            # it again (rt_scenery_rebuild): at every placing, or, where some are drawn over it
+            # instead, when one of those in it has changed.
             def emit_view(asm, memory, levels, backgrounds, bars, alone, live_bends, showing)
               asm.label("rt_scenery_view")
               asm.cmp(at(memory, BUILT), 0)

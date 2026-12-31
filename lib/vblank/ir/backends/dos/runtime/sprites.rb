@@ -49,6 +49,14 @@ module VBlank
             # placed, its level, in the order of the table (LEVELS), and the picture shown is then the game's
             # picture with nothing over it.
             LEVELS = "rt sprites levels"
+            # Where the game has sprites in front of every background as well (Lowering::Scenery
+            # .front_sprite_level), only the ones behind a background are painted into the view, and
+            # the rest are drawn over the picture shown (the three steps above). The ones in the
+            # view are kept as they were placed last, their levels and how many, so the view is
+            # built again only when one of them changes (rt_sprites_view_request).
+            IN_VIEW = "rt sprites in view"
+            IN_VIEW_LEVELS = "rt sprites in view levels"
+            IN_VIEW_COUNT = "rt sprites in view count"
             # A place nothing is kept in: a game has it when one of its sprites turns or changes size, which is
             # what says its table's rows are the longer ones.
             TURNED = "rt sprites turned"
@@ -90,24 +98,34 @@ module VBlank
             # The places a reader of the running program is told of.
             def places(memory) = [PLACED, TABLE] + (turned?(memory) ? [TURNED] : [])
 
-            # +most+ is how many sprites the game has: no pass places more. +turned+ is whether any of them
-            # turns or changes size, and +stacked+ whether they are drawn at their levels in the stack.
-            def reserve(memory, most, turned: false, stacked: false)
+            # +most+ is how many sprites the game has: no pass places more. +turned+ is whether any
+            # of them turns or changes size, +stacked+ whether they are drawn at their levels in the
+            # stack, and +in_front+ whether some of those are drawn over the picture rather than
+            # into the view.
+            def reserve(memory, most, turned: false, stacked: false, in_front: false)
               memory.reserve(TURNED, 4) if turned
               memory.reserve(LEVELS, most) if stacked
               WORDS.each { |name| memory.reserve(name, 4) }
               memory.reserve(TABLE, most * entry_bytes(memory))
               memory.reserve(TABLE_BEFORE, most * entry_bytes(memory))
+              return unless in_front
+
+              memory.reserve(IN_VIEW, most * entry_bytes(memory))
+              memory.reserve(IN_VIEW_LEVELS, most)
+              memory.reserve(IN_VIEW_COUNT, 4)
             end
 
             # What the start sets: no rows stood in yet.
             def starts(memory) = [[memory[ROWS_TOP], memory.screen.height]]
 
-            def emit(asm, memory)
+            # +front+ is the level from which sprites are drawn over the picture, in a game whose
+            # other sprites are drawn into the view at their levels, or nil.
+            def emit(asm, memory, front: nil)
               screen = Edges.new(left: 0, top: 0, right: memory.screen.width, bottom: memory.screen.height)
               emit_place(asm, memory)
-              emit_over_picture(asm, memory)
+              emit_over_picture(asm, memory, front)
               emit_at_level(asm, memory) if stacked?(memory)
+              emit_view_request(asm, memory, front) if front
               Turning.emit(asm, memory) if turned?(memory)
               SpriteBlocks.emit(asm, memory) if SpriteBlocks.used?(memory)
               Runtime.emit_blit_routine(asm, memory, screen, name: "rt_sprite_blit", marks: false)
@@ -169,7 +187,7 @@ module VBlank
 
             # rt_sprites_over_picture: the picture shown made from the game's picture and the sprites placed
             # (the three steps above). Changes every register but the segment ones (Rows says what ES is then).
-            def emit_over_picture(asm, memory)
+            def emit_over_picture(asm, memory, front)
               height = memory.screen.height
               placed = X86.mem(nil, memory[PLACED], size: 16)
               top = X86.mem(nil, memory[ROWS_TOP], size: 16)
@@ -250,22 +268,31 @@ module VBlank
               asm.label("rt_sprites_rows_marked")
               # 2. The game's picture, where anything changed.
               asm.call("rt_picture_rows")
-              return emit_drawn_already(asm) if stacked?(memory)
+              return emit_drawn_already(asm) if stacked?(memory) && !front
 
-              # 3. The sprites over it.
+              # 3. The sprites over it: in a game with sprites in the view, those in front of it.
               asm.mov(:cx, placed)
               asm.test(:cx, :cx)
               asm.je("rt_sprites_drawn")
               Rows.emit_push_picture_segment(asm, memory)
               Rows.emit_picture_segment(asm, memory, :shown)
               asm.mov(:bp, memory[TABLE])
+              asm.mov(:bx, memory[LEVELS]) if front
               asm.label("rt_sprites_draw")
+              if front
+                asm.cmp(X86.mem(:bx, 0, size: 8), front)
+                asm.jb("rt_sprites_draw_passed")
+              end
               asm.push(:cx)
               asm.push(:bp)
+              asm.push(:bx) if front
               emit_entry_drawn(asm, memory, "rt_sprites_draw")
+              asm.pop(:bx) if front
               asm.pop(:bp)
               asm.pop(:cx)
+              asm.label("rt_sprites_draw_passed")
               asm.add(:bp, entry_bytes(memory))
+              asm.inc(:bx) if front
               asm.dec(:cx)
               asm.jne("rt_sprites_draw")
               Rows.emit_pop_picture_segment(asm, memory)
@@ -357,6 +384,69 @@ module VBlank
               asm.pop(:es)
               asm.pop(:ds)
               asm.ret
+            end
+
+            # rt_sprites_view_request, once the sprites are placed: the view owed
+            # (rt_scenery_request), and built again (rt_scenery_rebuild) where the sprites placed
+            # with a level below +front+, the ones painted into it, are not the ones placed last.
+            # Each is compared with the one kept in its turn and then kept, so CX counts the table's
+            # rows, BP the ones kept so far and DL notes a difference. Changes every register but
+            # the segment ones.
+            def emit_view_request(asm, memory, front)
+              bytes = entry_bytes(memory)
+              count = X86.mem(nil, memory[IN_VIEW_COUNT], size: 16)
+              kept_level = X86.mem(:bp, memory[IN_VIEW_LEVELS], size: 8)
+              asm.label("rt_sprites_view_request")
+              asm.push(:es)
+              asm.push(:ds)
+              asm.pop(:es)
+              asm.mov(:si, memory[TABLE])
+              asm.mov(:di, memory[IN_VIEW])
+              asm.mov(:bx, memory[LEVELS])
+              asm.xor(:dl, :dl)
+              asm.xor(:bp, :bp)
+              asm.mov(:cx, X86.mem(nil, memory[PLACED], size: 16))
+              asm.test(:cx, :cx)
+              asm.je("rt_sprites_view_walked")
+              asm.label("rt_sprites_view_row")
+              asm.mov(:al, X86.mem(:bx, 0, size: 8))
+              asm.cmp(:al, front)
+              asm.jae("rt_sprites_view_passed")
+              asm.cmp(:al, kept_level)
+              asm.je("rt_sprites_view_level_kept")
+              asm.mov(:dl, 1)
+              asm.mov(kept_level, :al)
+              asm.label("rt_sprites_view_level_kept")
+              [:cx, :si, :di].each { |register| asm.push(register) }
+              asm.mov(:cx, bytes)
+              asm.cmps(8, rep: true)
+              [:di, :si].each { |register| asm.pop(register) }
+              asm.je("rt_sprites_view_row_kept")
+              asm.mov(:dl, 1)
+              asm.label("rt_sprites_view_row_kept")
+              asm.push(:si)
+              asm.mov(:cx, bytes)
+              asm.movs(8, rep: true)
+              asm.pop(:si)
+              asm.pop(:cx)
+              asm.inc(:bp)
+              asm.label("rt_sprites_view_passed")
+              asm.add(:si, bytes)
+              asm.inc(:bx)
+              asm.dec(:cx)
+              asm.jne("rt_sprites_view_row")
+              asm.label("rt_sprites_view_walked")
+              asm.pop(:es)
+              asm.cmp(:bp, count)
+              asm.je("rt_sprites_view_counted")
+              asm.mov(:dl, 1)
+              asm.mov(count, :bp)
+              asm.label("rt_sprites_view_counted")
+              asm.test(:dl, :dl)
+              asm.je("rt_sprites_view_unchanged")
+              asm.jmp("rt_scenery_rebuild")
+              asm.label("rt_sprites_view_unchanged")
+              asm.jmp("rt_scenery_request")
             end
 
             # rt_sprites_at_level: each sprite placed whose level is AL drawn into the game's picture, in the table's

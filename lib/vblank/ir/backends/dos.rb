@@ -240,12 +240,13 @@ module VBlank
           # moved or in blocks, or a light's dark filled in.
           second = sprites.positive? || view || !outside_light.nil?
           save_bytes = (SaveLayout.memory_of(program).size if SaveLayout.named_by?(program))
+          front_level = Lowering::Scenery.front_sprite_level(program)
           Runtime.reserve(memory, saves: save_bytes, clock: Lowering::Clock.used_by?(program),
                                   area: Lowering.area_used_by?(program), sprites: sprites,
                                   walks: walks, view: view, light: !outside_light.nil?,
                                   turned: Lowering::Sprites.turned_in?(program),
                                   channel_fades: PaletteWalk.channel_fades?(program),
-                                  stacked: Lowering::Scenery.stacks_sprites?(program),
+                                  stacked: Lowering::Scenery.stacks_sprites?(program), sprites_in_front: !front_level.nil?,
                                   overlaps: Lowering.overlaps_in?(program), sound: Lowering::Sound.used_by?(program),
                                   music: Lowering::Sound.songs?(program), effects: Lowering::Sound.effect_count(program),
                                   music_level: Lowering::Sound.follows_level?(program), driver_timer: Lowering::Sound.driver_timer(program),
@@ -280,7 +281,7 @@ module VBlank
                                     walks: walks || !lowering.scene_palettes.nil?,
                                     scene_palettes: lowering.scene_palettes,
                                     view: view, second: second, light: outside_light,
-                                    columns: Lowering.draws_columns?(program),
+                                    columns: Lowering.draws_columns?(program), front_level: front_level,
                                     channel_fades: PaletteWalk.channel_fades?(program),
                                     fractions: Lowering.divides_fractions?(program), frame_begins: lowering.frame_begins, bends: lowering.bends_routine,
                                     lists: Lowering::Lists.used_in?(program), sorts: Lowering::Lists.sorted_in?(program),

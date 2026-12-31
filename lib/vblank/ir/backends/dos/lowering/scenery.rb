@@ -79,6 +79,9 @@ module VBlank
                 !Blocks.keeps_sprites?(program, LoweringError)
             end
 
+            # The steps that work on the game's picture with whatever was painted into it.
+            PICTURE_WITH_SPRITES = %i[camera pixelate save_region].freeze
+
             # Whether +program+ paints tiles of a background from a list.
             def self.paints_tiles?(program) = program.walk.any? { |node| node.kind == :tile_run && node.picture.nil? }
 
@@ -96,6 +99,27 @@ module VBlank
 
               levels.size > 1 || Stacking.scenery_over_objects?(picture.depths, scenery: picture.scenery, objects: picture.objects) ||
                 covers_sprites?(program)
+            end
+
+            # ### The sprites that are part of the view
+            #
+            # A sprite with a background in front of it has to be painted into the view as it is
+            # built, under that background, and moving it lays the view again. A sprite in front of
+            # every background is drawn over the picture shown instead, as a game with no layers
+            # draws all of its sprites, so it moves with nothing behind it laid again.
+            #
+            # Gives the level in the stack from which +program+'s sprites are in front of every
+            # background (IR::Stacking), or nil where every sprite drawn at its level goes into the
+            # view: where something is painted over the sprites, where a step moves, breaks into
+            # blocks or keeps the game's picture and the sprites with it (PICTURE_WITH_SPRITES), and
+            # in a game that also shows a painted screen.
+            def self.front_sprite_level(program)
+              return unless stacks_sprites?(program)
+              return if covers_sprites?(program) || Modes.resolve(program).crosses_display_systems?
+              return if program.walk.any? { |node| PICTURE_WITH_SPRITES.include?(node.kind) }
+
+              picture = Stacking.picture(program)
+              picture.scenery.reject(&:bar?).map { |bg| picture.depths.of_scenery(bg) }.max
             end
 
             # Whether something of +program+'s scenery is painted over its sprites as the view is built: a status bar
@@ -195,19 +219,27 @@ module VBlank
 
             # The view's levels from the back (Runtime::Scenery#emit_view): at each, the places of the records of the
             # backgrounds there, in the order the stack draws them, and whether a sprite drawn into the view can be
-            # there.
+            # there, which one in front of every background is not (.front_sprite_level).
             def scenery_levels
               depths = stacked_picture.depths
               order = scenery_backgrounds.each_index.reject { |number| scenery_backgrounds[number].bar? }
                                          .sort_by { |number| [depths.of_scenery(scenery_backgrounds[number]), number] }
               by_level = order.group_by { |number| depths.of_scenery(scenery_backgrounds[number]) }
               sprite_levels = sprites_stacked? ? stacked_picture.objects.flat_map { |object| Stacking.levels_of(depths, object) } : []
+              front = front_sprite_level || depths.count
               (0...depths.count).map do |level|
-                [by_level.fetch(level, []).map { |number| @art_places.fetch([:background, number]) }, sprite_levels.include?(level)]
+                records = by_level.fetch(level, []).map { |number| @art_places.fetch([:background, number]) }
+                [records, level < front && sprite_levels.include?(level)]
               end
             end
 
             def sprites_stacked? = @sprites_stacked.nil? ? (@sprites_stacked = Scenery.stacks_sprites?(@program)) : @sprites_stacked
+
+            def front_sprite_level
+              return @front_sprite_level if defined?(@front_sprite_level)
+
+              @front_sprite_level = Scenery.front_sprite_level(@program)
+            end
 
             # Whether +bg+ can turn: declared on a screen that turns, or named by a turn.
             def turns?(bg) = bg.affine || turned_names.include?(bg.name)

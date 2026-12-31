@@ -295,7 +295,10 @@ module VBlank
             def emit_present_objects(node)
               # In a game that scrolls the interpreter builds the view again as the sprites are placed (Reference
               # @repaints); Runtime::Scenery leaves a build that would make the picture it shows.
-              if sprites_stacked?
+              if front_sprite_level
+                # Asked once the sprites are placed (below): only the ones behind a background are
+                # in the view.
+              elsif sprites_stacked?
                 @asm.call("rt_scenery_rebuild") # the view holds the sprites as they were placed
               elsif scenery_used? && scenery_rebuilt_each_pass?
                 @asm.call("rt_scenery_request")
@@ -317,6 +320,7 @@ module VBlank
               end
               emit_sprites_placed(sprites)
               @asm.label(placed)
+              @asm.call("rt_sprites_view_request") if front_sprite_level
             end
 
             # --- sprites drawn from tiles the game loads, and picture groups ---

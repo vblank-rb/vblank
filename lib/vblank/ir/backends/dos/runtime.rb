@@ -163,7 +163,7 @@ module VBlank
           def reserve(memory, saves:, clock:, area:, sprites:, walks:, view: false, light: false, turned: false, stacked: false, overlaps: false,
                       sound: false, music: false, effects: 0, music_level: false, music_changes: Music::NO_CHANGES, samples: false, chip_logs: false,
                       real_call: false, extended_art: false, code_moved: false,
-                      driver_timer: nil, channel_fades: false)
+                      driver_timer: nil, channel_fades: false, sprites_in_front: false)
             if real_call
               Flat.reserve(memory, extended_art: extended_art, code_moved: code_moved)
             end
@@ -171,7 +171,7 @@ module VBlank
             Fades.reserve(memory, channel_fades: channel_fades) if walks
             View.reserve(memory) if view
             Light.reserve(memory) if light
-            Sprites.reserve(memory, sprites, turned: turned, stacked: stacked) if sprites.positive?
+            Sprites.reserve(memory, sprites, turned: turned, stacked: stacked, in_front: sprites_in_front) if sprites.positive?
             ModeX.reserve(memory) if memory.screen.mode == :mode_x
             Rows.reserve(memory)
             memory.reserve(AREA, AREA_BYTES) if area
@@ -208,8 +208,10 @@ module VBlank
           # it moves the view over it or shows it in blocks. +light+ is what its light leaves
           # outside it (:black or :backdrop, nil for none). +second+ is whether the player is
           # shown a second picture made from the game's (DOS.picture_shown_after_data).
+          # +front_level+ is the level from which sprites are over the picture and not in the
+          # view, or nil (Sprites.emit).
           def emit(asm, memory, palette:, starts:, pictures:, saves:, clock:, area:, sprites:, regions:, walks:, second:, view: false, light: nil,
-                   channel_fades: false, scene_palettes: nil,
+                   channel_fades: false, scene_palettes: nil, front_level: nil,
                    columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, shown_sorts: false, packs: false, overlaps: false, scenery: nil, sound: false, music_table_at: nil, effects: 0, driver_timer: nil, music_level: false, main_volume: nil, music_changes: Music::NO_CHANGES, samples: nil, extended_art: nil, real_call: !extended_art.nil?)
             starts += whole_screen_area(memory) if area
             starts += [[memory[Frame::CHANGED_TOP], memory.screen.height]]
@@ -228,10 +230,12 @@ module VBlank
             palettes = [palette, *scene_palettes]
             Fades.emit(asm, memory, palettes, channel_fades: channel_fades) if walks
             lit = !light.nil?
-            emit_picture_shown(asm, memory, sprites: sprites, view: view, light: lit) if second
+            emit_picture_shown(asm, memory, sprites: sprites, view: view, light: lit, front_level: front_level) if second
             if light
-              unstacked = sprites && !Sprites.stacked?(memory)
-              Light.emit(asm, memory, outside: light, sprites: unstacked)
+              # Sprites drawn over the picture shown, whose rows the light fills too: all of them
+              # in a game with no layers, and those in front of every background in one with.
+              over_picture = sprites && (!Sprites.stacked?(memory) || !front_level.nil?)
+              Light.emit(asm, memory, outside: light, sprites: over_picture)
             end
             emit_keyboard(asm, memory)
             emit_timer(asm, memory)
@@ -850,7 +854,7 @@ module VBlank
           # (Sprites and View say why each wants it), and the routines it is made with. rt_picture_rows
           # brings the rows marked as changed over from the game's picture, as the view has them in a game
           # with a camera or blocks.
-          def emit_picture_shown(asm, memory, sprites:, view:, light:)
+          def emit_picture_shown(asm, memory, sprites:, view:, light:, front_level: nil)
             asm.label("rt_picture_shown")
             asm.call("rt_light_mark") if light # the rows the light left or came to, made again
             asm.call("rt_view_rows") if view
@@ -861,7 +865,7 @@ module VBlank
             else
               asm.jmp(made)
             end
-            Sprites.emit(asm, memory) if sprites
+            Sprites.emit(asm, memory, front: front_level) if sprites
             return View.emit(asm, memory) if view
 
             emit_copy_changed_rows(asm, memory, "rt_picture_rows", from: :back, to: :shown, forget: false)
