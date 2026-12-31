@@ -202,6 +202,17 @@ class TestSNESSamples < Minitest::Test
   end
 
   # stop_sample lets its voice go.
+  # Nothing to stop, and the log still holds the stop, as the interpreter's does.
+  def test_a_game_that_stops_a_recording_and_never_plays_one_builds_and_stops_nothing
+    by_name = game(Build.stop_sample(:clip), frames: 3)
+    every = game(Build.stop_sample, frames: 3)
+
+    [by_name, every].each do |run|
+      assert_includes run.audio, [:stop_sample]
+      assert_empty run.active_samples
+    end
+  end
+
   def test_stop_sample_silences_it
     n = Build.var_ref(:n)
     program = Build.program(Build.enable_sound, Build.sample(:clip, CLIP, 32_000), Build.play_sample(:clip, loop: true),

@@ -565,10 +565,10 @@ module VBlank
             # Whether +program+ holds its music, so its player looks (Runtime::Music::TUNE_HELD).
             def self.holds_music?(program) = program.walk.any? { |node| node.kind == :hold_music }
 
-            # Whether +program+ plays recordings — of its own, or as a song's part — and so carries their
-            # count (Runtime::Recordings).
+            # Whether +program+ plays or stops recordings — of its own, or as a song's part — and so
+            # carries their count (Runtime::Recordings).
             def self.samples?(program)
-              program.walk.any? { |node| node.kind == :play_sample } ||
+              program.walk.any? { |node| RECORDING_KINDS.include?(node.kind) } ||
                 program.walk.any? { |node| node.kind == :song && node.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded } }
             end
 
