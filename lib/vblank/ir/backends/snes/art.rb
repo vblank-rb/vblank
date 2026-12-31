@@ -73,6 +73,14 @@ module VBlank
           end
           SpritePicture = Data.define(:name, :number, :width, :height, :pieces)
 
+          # The name a picture drawn from a room is kept under (#room_sprite_picture): the picture
+          # +pose+, in the colours +swapped+ or nil for its own, in the room of the sprite +sprite+.
+          RoomKey = Data.define(:pose, :swapped, :sprite)
+
+          # Tiles side by side in video memory, from tile +first+: what one copy of a room's pose
+          # moves.
+          TileRun = Data.define(:first, :bytes)
+
           # The table of sprites has 128 ROWS, and a character is often bigger than one 8×8 tile, so
           # a screen of big sprites cut into 8×8 pieces runs out of rows the console's own games do
           # not. The console can be told a row is the larger of its two sprite sizes, 16×16 here.
@@ -351,6 +359,9 @@ module VBlank
             @scene_held = {} # a scene -> the same, for its own copy of the background palettes
             @sprite_pictures = {}
             @grids = []
+            @room_tiles = {}  # RoomKey => each of its pieces' tiles
+            @room_copies = {} # RoomKey => [tile, its bytes], in the room's places
+            @full_sprite_scenes = Set.new # the scenes, nil for every screen's, whose sprite tiles ran out
           end
 
           # --- backgrounds ---
@@ -866,6 +877,112 @@ module VBlank
             end
           end
 
+          # --- rooms (Lowering::PoseRooms) ---
+          #
+          # A room is a sprite's own places in video memory for one pose: the pose it shows is
+          # copied there from the cartridge as it changes, as a Super Nintendo's own games keep a
+          # big character. Its pictures are cut as any picture is, then their pieces are moved to
+          # the room's places, squares first.
+
+          # The picture +image+ cut and coloured as #sprite_picture's, with its tiles kept aside
+          # rather than in video memory, to be given places by #place_pose_room.
+          def room_sprite_picture(key, image, mixed:, held:, scenes:, worn: nil, number: @sprite_pictures.length)
+            return if @room_tiles.key?(key)
+
+            with_scratch_sprite_tiles do
+              @cutting_room = true
+              picture = sprite_picture(key, image, mixed: mixed, held: held, scenes: scenes, worn: worn, number: number)
+              @room_tiles[key] = picture.pieces.map do |piece|
+                (piece.big ? square_tiles_from(piece.tile) : [piece.tile]).map { |at| @sprite_tiles.fetch(at) }
+              end
+            ensure
+              @cutting_room = false
+            end
+          end
+
+          # The block, with the sprite tiles it makes kept in a list of its own and then dropped:
+          # for the colours of a picture whose tiles take no places of their own.
+          def with_scratch_sprite_tiles
+            stores = [@sprite_tiles, @sprite_tile_numbers, @sprite_square_numbers, @square_tile_numbers]
+            @sprite_tiles, @sprite_tile_numbers, @sprite_square_numbers, @square_tile_numbers = [], {}, {}, {}
+            begin
+              yield
+            ensure
+              @sprite_tiles, @sprite_tile_numbers, @sprite_square_numbers, @square_tile_numbers = stores
+            end
+          end
+
+          # A room for the pictures +keys+, one at a time, among +scene+'s tiles, or every screen's
+          # for nil: as many places for squares and for single tiles as the most any of them has.
+          # Each picture's pieces then name the room's places. A room of every screen's takes the
+          # same places in each scene's tiles, so it must be placed before any room of one scene.
+          def place_pose_room(keys, scene)
+            stores = sprite_tile_stores(scene)
+            counts = keys.map { |key| @room_tiles.fetch(key).partition { |tiles| tiles.length > 1 }.map(&:length) }
+            squares = Array.new(counts.map(&:first).max) { take_room_square(stores) }
+            singles = Array.new(counts.map(&:last).max) { take_room_tile(stores) }
+            keys.each { |key| move_into_room(key, squares.dup, singles.dup) }
+          end
+
+          # What a copy of the picture +key+ into its room moves: its tiles, those side by side in
+          # video memory in one run (TileRun).
+          def room_runs(key)
+            @room_copies.fetch(key).chunk_while { |(at, _), (after, _)| after == at + 1 }.map do |run|
+              TileRun.new(first: run.first.first, bytes: run.map(&:last).join)
+            end
+          end
+
+          # The scenes, nil for what every screen keeps, whose sprites' tiles ran out.
+          attr_reader :full_sprite_scenes
+
+          private def sprite_tile_stores(scene)
+            return [@sprite_tiles, *@scene_sprite_stores.values.map(&:first)] unless scene && @scene_tiles
+
+            shared = [@sprite_tiles, @sprite_tile_numbers, @sprite_square_numbers, @square_tile_numbers]
+            [(@scene_sprite_stores[scene] ||= shared.map(&:dup)).first]
+          end
+
+          private def take_room_square(stores)
+            first = (0...MOST_SPRITE_TILES).find do |at|
+              column = at % TILES_ACROSS
+              next false if column.odd? || (at / TILES_ACROSS) % TILE_ROWS_IN_PAGE == TILE_ROWS_IN_PAGE - 1
+
+              square_tiles_from(at).all? { |tile| tile < MOST_SPRITE_TILES && stores.all? { |tiles| tiles[tile].nil? } }
+            end
+            refuse_full_room!(stores) unless first
+            square_tiles_from(first).each { |at| stores.each { |tiles| tiles[at] = blank_tile } }
+            first
+          end
+
+          private def take_room_tile(stores)
+            first = (0...MOST_SPRITE_TILES).find { |at| stores.all? { |tiles| tiles[at].nil? } }
+            refuse_full_room!(stores) unless first
+            stores.each { |tiles| tiles[first] = blank_tile }
+            first
+          end
+
+          private def refuse_full_room!(stores)
+            @scene_of_sprite_tiles = @scene_sprite_stores.find { |_, store| store.first.equal?(stores.first) }&.first
+            begin
+              refuse_too_many!(MOST_SPRITE_TILES, MOST_SPRITE_TILES, "sprites", sprite_tiles_error)
+            ensure
+              @scene_of_sprite_tiles = nil
+            end
+          end
+
+          private def move_into_room(key, squares, singles)
+            picture = @sprite_pictures.fetch(key)
+            copies = []
+            pieces = picture.pieces.zip(@room_tiles.fetch(key)).map do |piece, tiles|
+              first = tiles.length > 1 ? squares.shift : singles.shift
+              places = tiles.length > 1 ? square_tiles_from(first) : [first]
+              places.zip(tiles) { |at, bytes| copies << [at, bytes] }
+              piece.with(tile: first)
+            end
+            @sprite_pictures[key] = picture.with(pieces: pieces)
+            @room_copies[key] = copies.sort_by(&:first)
+          end
+
           # Stops the try where a screen's sprites did not fit (#sprite_picture), naming every such
           # screen it found.
           def refuse_crowded_scenes!
@@ -1218,6 +1335,9 @@ module VBlank
           def square_pieces(cut, squares, palette)
             squares.filter_map do |across, down|
               parts = SpritePieces.big_square_quarters(across, down)
+              # A room copies every tile it holds, so a blank quarter is bytes copied for nothing.
+              next if @cutting_room && parts.any? { |part| !cut[part] }
+
               tile = sprite_square_number(parts.map { |part| cut[part] ? TileBytes.of(cut[part]) : blank_tile })
               unless tile
                 refuse_square_without_tiles! if @squares_off_grid || @columns_staggered
@@ -1242,7 +1362,9 @@ module VBlank
           end
 
           # Is a square of the picture +name+ with a blank side split?
-          def splits_blank_sides?(name) = @joined_pictures != :all && !@joined_pictures.include?(name)
+          def splits_blank_sides?(name) = @joined_pictures != :all && !@joined_pictures.include?(pose_name(name))
+
+          private def pose_name(name) = name.is_a?(RoomKey) ? name.pose : name
 
           # The +squares+ of the picture +name+, over its pieces of 8×8 at +cells+, that are drawn as
           # squares, and the picture noted where one of them has a blank side.
@@ -1251,7 +1373,7 @@ module VBlank
             return squares if both.length == squares.length
 
             split = splits_blank_sides?(name)
-            (split ? @split_pictures : @joined_blank_sides)[name] = true
+            (split ? @split_pictures : @joined_blank_sides)[pose_name(name)] = true
             split ? both : squares
           end
 
@@ -1614,7 +1736,10 @@ module VBlank
           def refuse_too_many!(count, most, what, error = TooMuch)
             return if count < most
 
-            @sprite_tiles_ran_out = true if what == "sprites"
+            if what == "sprites"
+              @sprite_tiles_ran_out = true
+              @full_sprite_scenes << @scene_of_sprite_tiles
+            end
             if @painted_screen_room && what == "sprites"
               raise error, "The sprites over the painted picture use more different 8×8 squares of picture than a " \
                            "Super Nintendo has room for beside a painted screen (#{painted_screen_sprite_tiles}). The " \

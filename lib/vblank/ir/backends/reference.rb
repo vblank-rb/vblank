@@ -583,6 +583,19 @@ module VBlank
           self
         end
 
+        # A sprite's picture and which of its lists of colours draws it, -1 for none of them.
+        PoseShown = Data.define(:picture, :recolor)
+
+        # For a checked run of a console that brings a sprite's pose into video memory over more
+        # than one pass. The block is asked about each sprite as it is drawn, with its name and, by
+        # keyword, the number of the drawing, the picture its pose picks and its list of colours'
+        # number, and gives a PoseShown to draw in their place, or nil. Only the drawing changes:
+        # nothing the game reads does.
+        def show_poses_instead(&block)
+          @pose_shown = block
+          self
+        end
+
         # Before a run: where each timer wake +moves+ numbers falls, in place of the grid's moment
         # (IR::SoundTimeline#with_moved_wakes).
         def move_wakes(moves)
@@ -676,6 +689,8 @@ module VBlank
           @line_sprites = nil      # ...and, on a console that counts them, the same as rows hold them (#crowded_rows)
           @crowding_shown = @crowd_messages = @sprite_naming = @sprite_words = @stay_put = @drawn_at_sides_only = nil
           @sprites_hidden = false  # is the next frame drawn without its sprites? (see #exec_hide_sprites)
+          @drawings = 0            # how many times the sprites have been drawn (see #show_poses_instead)
+          @pose_shown = @recolors_shown = nil
           @repaints = false        # must the whole view be rebuilt every frame? (decided in collect_definitions)
           @bg_scroll = {}          # background name -> [x, y] its window is currently offset to
           @bg_box = {}             # background name -> [left, top, right, bottom] it is held to, if it is
@@ -4151,6 +4166,7 @@ module VBlank
         # screen this frame and recomposite the whole view (scrolled scene, then these
         # objects on top). See #request_repaint.
         def exec_present_objects(node)
+          @drawings += 1
           @drawn = @sprites_hidden ? [] : objects_on_screen(names_in_draw_order(node))
           @sprites_hidden = false
           refuse_pictures_not_up!(@drawn)
@@ -4295,6 +4311,8 @@ module VBlank
             picture = object_pose_image(obj)
             next if picture.nil?
 
+            picture = pose_shown_instead(obj, picture) if @pose_shown
+
             { object: obj, name: obj.declared, picture: picture,
               x: eval_value(obj.x), y: eval_value(obj.y) }
           end
@@ -4371,7 +4389,7 @@ module VBlank
           lists = obj.recolors
           return nil if lists.empty?
 
-          which = eval_value(obj.recolor)
+          which = @recolors_shown&.fetch(obj.name, nil) || eval_value(obj.recolor)
           return nil unless which >= 0 && which < lists.length
 
           swapped = lists[which]
@@ -4535,6 +4553,18 @@ module VBlank
           return @picture.depths[obj.name] unless pick.between?(0, obj.layers.length - 1)
 
           @picture.depths[IR::Stacking.choice_name(obj, obj.layers[pick])]
+        end
+
+        # The picture +obj+ shows at this drawing where a checked run says another than +picture+,
+        # its own colours' list noted for #object_color_list.
+        def pose_shown_instead(obj, picture)
+          (@recolors_shown ||= {}).delete(obj.name)
+          recolor = obj.recolors.empty? ? -1 : eval_value(obj.recolor)
+          shown = @pose_shown.call(obj.name, drawing: @drawings, picture: picture, recolor: recolor)
+          return picture unless shown
+
+          @recolors_shown[obj.name] = shown.recolor unless obj.recolors.empty?
+          shown.picture
         end
 
         # Which of an object's poses to draw right now — its pose selector picks one

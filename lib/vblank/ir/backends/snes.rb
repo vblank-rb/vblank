@@ -35,6 +35,7 @@ require_relative "snes/art"
 require_relative "snes/map_places"
 require_relative "snes/painted_art"
 require_relative "snes/lowering/picture"
+require_relative "snes/lowering/pose_rooms"
 require_relative "snes/lowering/big_maps"
 require_relative "snes/lowering/paint"
 require_relative "snes/lowering/collision"
@@ -45,6 +46,7 @@ require_relative "snes/lowering/shown_sort"
 require_relative "snes/half_variables"
 require_relative "snes/lowering"
 require_relative "snes/sound_stamps"
+require_relative "snes/pose_waits"
 require_relative "snes/headless_run"
 require_relative "snes/request_stamp_moves"
 require_relative "snes/checked_run"
@@ -93,7 +95,7 @@ module VBlank
                              :sound_voicing, :recording_names, :sprite_picture_names, :sprite_pieces, :console_voice_bits,
                              :sound_memory, :slot_places, :half_variables, :unsigned_lists, :bytes,
                              :sound_effect_voicing, :work_memory, :chip_memory,
-                             :sharing_variables, :own_sound_write_sets) do
+                             :sharing_variables, :own_sound_write_sets, :pose_rooms) do
           # What each memory was handed out as (Backends::MemoryArea), for a listing of them
           # (Diagnostics::MemoryListing), worked out only when one is asked for.
           def memory_areas = [*work_memory.areas, chip_memory&.area].compact
@@ -151,13 +153,14 @@ module VBlank
         Tried = Data.define(:sprite_squares, :screen_colors, :sprite_colors, :sprite_tiles, :background_tiles,
                             :lean_square_scenes, :small_sprite_scenes, :one_sprite_tile_set, :scene_recordings,
                             :shared_held_lists, :far_tables, :shared_pose_tiles, :notes_apart, :console_player,
-                            :squares_on_grid, :staggered_columns, :joined_pictures, :map_places_read) do
+                            :squares_on_grid, :staggered_columns, :joined_pictures, :map_places_read, :pose_rooms) do
           # Everything the simple way: a game that fits so builds the bytes it always has.
           def self.first = new(sprite_squares: true, screen_colors: false, sprite_colors: false, sprite_tiles: false,
                                background_tiles: false, lean_square_scenes: {}, small_sprite_scenes: [],
                                one_sprite_tile_set: false, scene_recordings: false, shared_held_lists: false,
                                far_tables: false, shared_pose_tiles: false, notes_apart: false, console_player: false,
-                               squares_on_grid: false, staggered_columns: true, joined_pictures: [], map_places_read: [])
+                               squares_on_grid: false, staggered_columns: true, joined_pictures: [], map_places_read: [],
+                               pose_rooms: [])
         end
 
         # A try that fit: the cartridge, the settings and lowering it was made with, what the
@@ -245,7 +248,8 @@ module VBlank
           @build_tries = BuildTries.new(Lowering::CONSOLE.title, first)
           fit = begin
             @build_tries.run(next_settings: ->(error, try) { settings_after(error, try) },
-                             better: ->(try, fitted) { spare_tiles_attempt(try.settings, fitted.lowering) }) do |try|
+                             better: ->(try, fitted) { spare_tiles_attempt(try.settings, fitted.lowering) },
+                             last_resort: ->(error, try) { pose_rooms_settings(error, try) }) do |try|
               build_try(program, title, try, cache)
             end
           rescue Runtime::Sound::DoesNotFit => error
@@ -417,7 +421,8 @@ module VBlank
                                                       squares_on_grid: settings.squares_on_grid,
                                                       staggered_columns: settings.staggered_columns,
                                                       joined_pictures: settings.joined_pictures,
-                                                      map_places_read: settings.map_places_read, cache: cache)
+                                                      map_places_read: settings.map_places_read,
+                                                      pose_rooms: settings.pose_rooms, cache: cache)
           begin
             game = lowering.sections + lowering.art_sections
           rescue LoweringError => e
@@ -455,7 +460,7 @@ module VBlank
                              sound_memory: runtime.sound_memory, slot_places: lowering.slot_places,
                              half_variables: lowering.half_variables_kept, unsigned_lists: lowering.unsigned_lists,
                              bytes: byte_counts(linked), sound_effect_voicing: lowering.sound_effect_voicing,
-                             work_memory: memory, chip_memory: lowering.chip_memory)
+                             work_memory: memory, chip_memory: lowering.chip_memory, pose_rooms: lowering.pose_rooms_told)
           vectors = { reset: linked.address_of("rt_reset"), nmi: linked.address_of("rt_nmi"),
                       irq: linked.address_of("rt_irq"), brk: linked.address_of("rt_irq"),
                       cop: linked.address_of("rt_irq") }
@@ -494,14 +499,36 @@ module VBlank
           when Art::SpriteTableShort then settings.with(joined_pictures: settings.joined_pictures | error.pictures)
           when Art::TooManyHeldBackgroundLists then settings.with(shared_held_lists: true)
           when Art::ScreenSpritesFull
-            shared_pose_tiles_attempt(settings, lowering) || one_sprite_tile_set_attempt(error, settings, lowering) ||
-              crowded_scenes_settings(error, settings)
+            further_pose_rooms_settings(try) || shared_pose_tiles_attempt(settings, lowering) ||
+              one_sprite_tile_set_attempt(error, settings, lowering) || crowded_scenes_settings(error, settings)
           when Art::TooManyBackgroundColors then settings.with(screen_colors: true)
           when Art::TooManySpriteColors then settings.with(sprite_colors: true)
           when Art::TooManySceneSpriteLists then settings.with(sprite_colors: :lists)
           when Art::TooMuch
-            sprite_tiles_attempt(error, settings, lowering) || tiles_settings(error, settings, lowering)
+            further_pose_rooms_settings(try) || sprite_tiles_attempt(error, settings, lowering) ||
+              tiles_settings(error, settings, lowering)
           end
+        end
+
+        # The settings after nothing else fits the sprites' tiles (+error+ stopped +try+, the last):
+        # more sprites kept to one pose in video memory (Lowering::PoseRooms), and the sprites'
+        # squares, which the tries before gave up for room, tried whole again. Nil where the tiles
+        # that ran out are not the sprites', or no more sprites can be kept so, so the error stands.
+        def pose_rooms_settings(error, try)
+          return nil unless error.is_a?(Art::TooMuch)
+
+          names = try.made.more_pose_rooms or return nil
+          try.settings.with(pose_rooms: names, sprite_squares: true, lean_square_scenes: {}, small_sprite_scenes: [])
+        end
+
+        # Once a game keeps some sprites to one pose (#pose_rooms_settings), more of them come
+        # before anything that cuts pictures smaller or shares their colours: small pieces take
+        # many more rows of the sprite table, and a game this large has none to spare.
+        def further_pose_rooms_settings(try)
+          return nil if try.settings.pose_rooms.empty?
+
+          names = try.made.more_pose_rooms(refuse: false) or return nil
+          try.settings.with(pose_rooms: names)
         end
 
         # The settings after the sprites' or the backgrounds' tiles did not fit with +settings+:

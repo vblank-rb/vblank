@@ -117,6 +117,7 @@ module VBlank
           end
 
           include Picture
+          include PoseRooms
           include Paint
           include Collision
           include Saving
@@ -294,8 +295,9 @@ module VBlank
                          background_tiles: false, lean_square_scenes: {}, small_sprite_scenes: [], one_sprite_tile_set: false,
                          chip: false, scene_recordings: false, shared_held_lists: false, shared_pose_tiles: false,
                          console_player: false, squares_on_grid: false, staggered_columns: true, joined_pictures: [],
-                         map_places_read: [], cache: BuildCache.for(SNES, program))
+                         map_places_read: [], pose_rooms: [], cache: BuildCache.for(SNES, program))
             @program = program
+            @pose_rooms_named = pose_rooms
             @placed_layers = map_places_read
             @chip = chip
             @console_player = console_player
@@ -5673,8 +5675,9 @@ module VBlank
           # number the placing routine reads it from, and the whole part of a fraction
           # (#whole_part_read?) is read straight into it.
           def runtime_call(name, args)
-            apart = args.each_index.select { |i| name == "rt_sprite_place" && difference_in_place?(args[i]) }
-            whole = args.each_index.select { |i| name == "rt_sprite_place" && !apart.include?(i) && whole_part_read?(args[i]) }
+            places = name.start_with?("rt_sprite_place")
+            apart = args.each_index.select { |i| places && difference_in_place?(args[i]) }
+            whole = args.each_index.select { |i| places && !apart.include?(i) && whole_part_read?(args[i]) }
             worked = args.each_index.reject do |i|
               apart.include?(i) || whole.include?(i) || halves_in_place(args[i]) || read_at_order_slot?(args[i])
             end

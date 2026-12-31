@@ -574,6 +574,7 @@ module VBlank
             def emit_show_pass_routines(asm, memory, at, dims, goes_on_in_blank:, count_at: nil)
               h = Console::SNESHardware
               asm.label("rt_show_pass")
+              asm.jsr(asm.abs("rt_pose_rooms_prepare")) if memory.reserved?(PoseRooms::QUEUE)
               asm.lda(at.call(DISPLAY_ON))
               asm.bne("rt_show_pass_on")
               asm.jsl(asm.long("rt_upload_whole"))

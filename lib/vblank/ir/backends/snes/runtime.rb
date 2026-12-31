@@ -8,6 +8,7 @@ require_relative "runtime/blank"
 require_relative "runtime/lists"
 require_relative "runtime/picture"
 require_relative "runtime/big_maps"
+require_relative "runtime/pose_rooms"
 require_relative "runtime/background_box"
 require_relative "runtime/paint"
 require_relative "runtime/paint_doubled"
@@ -140,6 +141,10 @@ module VBlank
                                       cells_dropped: lowered[:cells_dropped],
                                       held_hides_sprites: c.held_hides_sprites, sprites_over_picture: c.sprites_over_picture,
                                       sprites: c.sprites, big_maps: c.big_maps, map_placing: lowered[:map_placing])
+            if lowering.pose_room_count.positive?
+              PoseRooms.emit(asm, memory, work: s.picture, rooms: lowering.pose_room_count, depths: lowered[:sprite_depths],
+                                          most: Lowering::PoseRooms::MOST, share: lowering.pose_share)
+            end
             BigMaps.emit(asm, memory, s.big_maps, s.picture, lowered[:map_placing]) if c.big_maps
             BackgroundBox.emit(asm, memory, s.picture) if c.boxes
             if c.doubled

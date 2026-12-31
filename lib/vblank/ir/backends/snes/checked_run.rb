@@ -43,8 +43,21 @@ module VBlank
             super(played, frames, width, height, save)
           end
 
+          # What the interpreter draws in place of a pose the cartridge kept waiting (PoseWaits).
+          # Nil for a game with no rooms. A test of the check gives it other notes or another bound.
+          def pose_waits(rooms = @places.pose_rooms, waits = waits_noted)
+            PoseWaits.new(rooms: rooms, waits: waits) if rooms
+          end
+
+          def prepare_pose_waits(interpreter)
+            @poses_waited = pose_waits or return
+
+            interpreter.show_poses_instead { |name, **drawn| @poses_waited.pose_shown(name, **drawn) }
+          end
+
           def prepare_interpreter(interpreter)
             super
+            prepare_pose_waits(interpreter)
             @interpreter_in_play = interpreter
             @interpreter_places_by_frame = {} # the interpreter plays twice (#play_on_interpreter): only the last play's places count
             @interpreter_places_before_mix = {}
@@ -207,7 +220,8 @@ module VBlank
           end
 
           def further_difference(program, before)
-            difference = call_send_difference
+            difference = @poses_waited&.difference
+            difference ||= call_send_difference
             difference ||= self.class.sounds_difference(@interpreter_sounds, audio_played)
             difference ||= unfinished_wakes_difference
             difference ||= late_marks_difference

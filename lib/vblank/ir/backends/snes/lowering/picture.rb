@@ -164,7 +164,7 @@ module VBlank
             def sprites_mostly_square?
               return @sprites_mostly_square unless @sprites_mostly_square.nil?
 
-              first = sprite_squares? ? @objects.values.flat_map { |obj| @art.sprite_pictures.fetch(obj.poses.first).pieces } : []
+              first = sprite_squares? ? @objects.values.flat_map { |obj| picture_shown(obj, obj.poses.first).pieces } : []
               @sprites_mostly_square = first.count(&:big) * 2 > first.length
             end
 
@@ -214,7 +214,8 @@ module VBlank
               biggest = screen.names.filter_map do |name|
                 next if rows_of_declared_sprite(nodes.fetch(name)).zero?
 
-                @objects.fetch(name).poses.map { |pose| [pose, @art.sprite_pictures.fetch(pose).pieces.length] }.max_by(&:last)
+                obj = @objects.fetch(name)
+                obj.poses.map { |pose| [pose, picture_shown(obj, pose).pieces.length] }.max_by(&:last)
               end
               biggest.tally.sort_by { |(_pose, rows), times| -rows * times }
                      .map { |(pose, rows), times| ":#{pose} (#{rows} #{rows == 1 ? 'row' : 'rows'})#{" #{times} times" if times > 1}" }
@@ -249,7 +250,12 @@ module VBlank
                   side = piece.big ? SpritePieces::BIG : SpritePieces::SIZE
                   [piece.dx, piece.dy, side, side]
                 end
-                [key.is_a?(Array) ? key : [key, nil], places]
+                named = case key
+                        when Art::RoomKey then [key.pose, key.swapped]
+                        when Array then key
+                        else [key, nil]
+                        end
+                [named, places]
               end
             end
 
@@ -280,7 +286,8 @@ module VBlank
 
             # The most rows of the table the sprite +node+ takes, at any of its pictures.
             def most_rows_of(node)
-              @objects.fetch(node.name).poses.map { |pose| @art.sprite_pictures.fetch(pose).pieces.length }.max.to_i
+              obj = @objects.fetch(node.name)
+              obj.poses.map { |pose| picture_shown(obj, pose).pieces.length }.max.to_i
             end
 
             def staggered_columns_out_of_tiles? = @art&.staggered_columns_out_of_tiles?
@@ -313,7 +320,8 @@ module VBlank
             def rows_of_declared_sprite(node)
               return 0 if node.declared.nil? || Guardrails::SpriteWords.pool?(node)
 
-              @objects.fetch(node.name).poses.map { |pose| @art.sprite_pictures.fetch(pose).pieces.length }.max.to_i
+              obj = @objects.fetch(node.name)
+              obj.poses.map { |pose| picture_shown(obj, pose).pieces.length }.max.to_i
             end
 
             def prepare_picture
@@ -434,6 +442,8 @@ module VBlank
                 run = @tile_runs.index { |tile_run| tile_run.picture == name }
                 if painted.include?(name)
                   make_run_art(run) unless @run_places[run]
+                elsif !kept_whole?(name)
+                  make_room_picture(roomed_objects.find { |obj| obj.poses.include?(name) }, name, mixed, number: number)
                 else
                   @art.sprite_picture(name, @cache.image(picture_named(name)), mixed: mixed.include?(name), number: number,
                                                                                   held: picture_palette_in_places(name, mixed.include?(name)),
@@ -445,6 +455,7 @@ module VBlank
                 make_run_art(number) unless @run_places[number] || colors_scene_of_run(run) || tiles_scene_of_run(run)
               end
               make_recolored_art(mixed)
+              make_pose_rooms(mixed)
             end
 
             # The sprite art every screen keeps, in a game of a screen's own sprite colours or tiles: all
@@ -506,15 +517,19 @@ module VBlank
             end
 
             def reserve_shared_plain_picture(name, mixed)
-              @art.reserve_shared_sprite_picture(@cache.image(picture_named(name)), mixed: mixed.include?(name),
-                                                                                       held: picture_palette_in_places(name, mixed.include?(name)),
-                                                                                       scenes: colors_scenes_of_picture(name))
+              reserving_tiles_if(kept_whole?(name)) do
+                @art.reserve_shared_sprite_picture(@cache.image(picture_named(name)), mixed: mixed.include?(name),
+                                                                                         held: picture_palette_in_places(name, mixed.include?(name)),
+                                                                                         scenes: colors_scenes_of_picture(name))
+              end
             end
 
             def reserve_shared_recolored_picture(pose, list, swapped, mixed)
               with_recolored_copy(pose, list, swapped, mixed.include?(pose)) do |copy|
-                @art.reserve_shared_sprite_picture(copy.image, mixed: mixed.include?(pose), held: copy.held, scenes: copy.scenes,
-                                                               worn: copy.worn)
+                reserving_tiles_if(kept_whole?(pose, list)) do
+                  @art.reserve_shared_sprite_picture(copy.image, mixed: mixed.include?(pose), held: copy.held, scenes: copy.scenes,
+                                                                 worn: copy.worn)
+                end
               end
             end
 
@@ -693,10 +708,15 @@ module VBlank
             # names each copy as the picture it copies. A list's colours never change as the game
             # runs: a list told to hold others (`holds`) is not made yet.
             def make_recolored_art(mixed)
-              each_recolored_picture do |pose, list, swapped|
+              each_recolored_picture do |pose, list, swapped, obj|
                 with_recolored_copy(pose, list, swapped, mixed.include?(pose)) do |copy|
-                  @art.sprite_picture([pose, swapped], copy.image, mixed: mixed.include?(pose), held: copy.held, scenes: copy.scenes,
-                                                                   worn: copy.worn, tile_scene: tiles_scene_of_recolored(pose, list))
+                  if roomed_object?(obj)
+                    @art.room_sprite_picture(art_key(obj, pose, swapped), copy.image, mixed: mixed.include?(pose), held: copy.held,
+                                                                                      scenes: copy.scenes, worn: copy.worn)
+                  elsif kept_whole?(pose, list)
+                    @art.sprite_picture([pose, swapped], copy.image, mixed: mixed.include?(pose), held: copy.held, scenes: copy.scenes,
+                                                                     worn: copy.worn, tile_scene: tiles_scene_of_recolored(pose, list))
+                  end
                 end
               end
             end
@@ -711,7 +731,7 @@ module VBlank
                 end
                 obj.recolors.each do |list|
                   swapped = list.is_a?(Symbol) ? color_list_named(list).colors : list
-                  obj.poses.each { |pose| yield pose, list, swapped }
+                  obj.poses.each { |pose| yield pose, list, swapped, obj }
                 end
               end
             end
@@ -1104,7 +1124,12 @@ module VBlank
             # picture its own, a copy in other colours (#make_recolored_art) the one it copies.
             def sprite_picture_names
               @art.sprite_pictures.map do |name, _|
-                @sprite_names.picture_number(name.is_a?(Array) ? name.first : name)
+                pose = case name
+                       when Art::RoomKey then name.pose
+                       when Array then name.first
+                       else name
+                       end
+                @sprite_names.picture_number(pose)
               end
             end
 
@@ -1220,7 +1245,7 @@ module VBlank
               [tables, *pieces, *bytes_section("art background tiles", @art.background_tile_data(power_on_background_key)),
                *bytes_section("art sprite tiles", @art.sprite_tile_data(opening_scene)), *scene_sprite_tile_sections,
                *scene_background_tile_sections, *area_tile_sections,
-               *@art.grids.map { |grid| bytes_section(grid_label(grid.number), grid.bytes) }, *stream_sections,
+               *@art.grids.map { |grid| bytes_section(grid_label(grid.number), grid.bytes) }, *stream_sections, *pose_room_sections,
                *(painted? ? paint_sections : []), *collision_sections]
             end
 
@@ -1285,8 +1310,7 @@ module VBlank
                 data.label(label)
                 # Each picture by the number Art made it with ("art sprite pictures"' order), or its
                 # copy in the list of colours +swapped+.
-                data.data_words(obj.poses.length,
-                                *obj.poses.map { |pose| @art.sprite_pictures.fetch(swapped ? [pose, swapped] : pose).number })
+                data.data_words(obj.poses.length, *obj.poses.map { |pose| picture_shown(obj, pose, swapped).number })
               end
               [data.section, *apart.map(&:section)]
             end
@@ -3109,6 +3133,7 @@ module VBlank
               placing = fresh("sprites_placed")
               done = fresh("sprites_done")
               call_routine("rt_sprites_begin")
+              call_routine("rt_pose_rooms_begin") unless roomed_objects.empty?
               jump_unless(Build.var_ref(hidden), placing)
               store_number(place_of(hidden), 0)
               @asm.brl(done)
@@ -3329,9 +3354,12 @@ module VBlank
             # The sprite drawn from the table its list of colours picks (Reference#object_recolor): a
             # number naming none of its lists draws its own colours.
             def emit_sprite_place(obj, name, behind)
+              room = roomed_objects.index(obj)
+              routine = room ? "rt_sprite_place_roomed" : "rt_sprite_place"
               place = lambda do |swapped|
-                runtime_call("rt_sprite_place", [LongAddress.new(pose_table(obj, swapped)), obj.pose, obj.x, obj.y,
-                                                 Build.int(@sprite_names.name_number(obj.declared)), *behind])
+                runtime_call(routine, [LongAddress.new(pose_table(obj, swapped)), obj.pose, obj.x, obj.y,
+                                       Build.int(@sprite_names.name_number(obj.declared)), *behind,
+                                       *(Build.int(room * 2) if room)])
               end
               return place.call(nil) if obj.recolors.empty?
 

@@ -31,6 +31,9 @@ module VBlank
       # - A step the last try's measurements rule out is skipped, untried (#first_step_not_ruled_out):
       #   a part of the cartridge too full by more than a step can move (the Color's part always in
       #   view). The measurements are each console's.
+      # - A step of last resort (+last_resort+ in #run) is asked only once nothing else stands: a way
+      #   of fitting that changes a game's cartridge, so it is for a game that would not build at all
+      #   without it, and no game that fits any other way meets it.
       # - A step may be an attempt (Attempt): one way of fitting that is worth trying before the
       #   others but may not work, and if the tries after it fail, the build goes back to where it
       #   was and carries on there. And a try that fits may be followed by one that would be better
@@ -105,8 +108,9 @@ module VBlank
         # settings, an Attempt, or nil. Nil gives the build back to the last open attempt that gives up
         # on the error, or raises it where none does. +better+, where given, is asked after a try fits
         # (given the Try and its result): an Attempt to make one more try, the fitting result kept if
-        # it fails, or nil to finish.
-        def run(next_settings:, better: nil)
+        # it fails, or nil to finish. +last_resort+, where given, is asked where the error would be
+        # raised (given the error and the last Try), and gives the settings of one more try, or nil.
+        def run(next_settings:, better: nil, last_resort: nil)
           @tries = []
           choices = []
           settings = @first
@@ -119,7 +123,7 @@ module VBlank
             rescue StandardError => e
               try.finish(now - started, e)
               log(try)
-              resumed = resume_after(e, try, choices, next_settings)
+              resumed = resume_after(e, try, choices, next_settings: next_settings, last_resort: last_resort)
               return resumed.result unless resumed.settings
 
               settings = resumed.settings
@@ -140,7 +144,7 @@ module VBlank
         # Where the build goes after +error+ stopped +try+: the next step's settings, or, where no step
         # helps, the open attempt that gives up on it. One with nothing else to try stands for the
         # error it was made for, which the attempts opened before it are then asked about.
-        def resume_after(error, try, choices, next_settings)
+        def resume_after(error, try, choices, next_settings:, last_resort:)
           step = next_settings.call(error, try)
           if step.is_a?(Attempt)
             choices << ChoicePoint.new(attempt: step, error: error, kept: nil)
@@ -155,6 +159,9 @@ module VBlank
 
             error = choice.error
           end
+          step = last_resort&.call(error, try)
+          return Resumption.new(settings: step, result: nil) if step
+
           raise error
         end
 

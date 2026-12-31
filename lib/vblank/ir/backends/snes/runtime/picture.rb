@@ -1086,6 +1086,8 @@ module VBlank
               asm.tay
               asm.lda(asm.ind_long_y(r.call(0))) # the picture's number
               asm.sta(asm.direct(r.call(1)))
+              # From here A and R1 are a picture's number (PoseRooms comes in with its own).
+              asm.label("rt_sprite_place_numbered")
               # What a reader is told: whose, which picture, where.
               asm.ldx(asm.abs(cursor))
               asm.cpx(sprites * DRAWN_BYTES)
@@ -2432,6 +2434,12 @@ module VBlank
               asm.clc
               asm.adc(SPRITE_TABLE_BYTES + (CELL_SETUP_LINES * Blank::BYTES_A_LINE))
               asm.sta(bytes)
+              if memory.reserved?(PoseRooms::QUEUE)
+                asm.lda(bytes)
+                asm.clc
+                asm.adc(asm.abs(memory[PoseRooms::COST]))
+                asm.sta(bytes)
+              end
               asm.lda(asm.abs(memory[Tint::STATE] + Tint::CHANGED))
               asm.beq("rt_upload_big_map_room")
               asm.lda(bytes)
@@ -2525,14 +2533,18 @@ module VBlank
               emit_scene_tiles_upload(asm, memory, work) if memory.reserved?(SCENE_TILES)
               emit_tile_run_upload(asm, memory, work, tile_runs, held_runs)
 
+              asm.jsr(asm.abs("rt_pose_fills")) if memory.reserved?(PoseRooms::QUEUE)
+
               if big_maps
                 emit_big_map_and_cells_upload(asm, memory, work)
               else
                 emit_cells_upload(asm, memory, work)
               end
 
-              # Together: the sprite table whole, the colours if a fade or a tint moved them, and
-              # each layer's map register, for a map just put up, and scroll.
+              # Together: the rooms' new poses (PoseRooms), the sprite table whole, the colours if a
+              # fade or a tint moved them, and each layer's map register, for a map just put up,
+              # and scroll.
+              rooms = memory.reserved?(PoseRooms::QUEUE)
               tint_changed = memory[Tint::STATE] + Tint::CHANGED
               asm.lda(asm.abs(tint_changed))
               asm.beq("rt_upload_together_bytes")
@@ -2540,8 +2552,18 @@ module VBlank
               asm.label("rt_upload_together_bytes")
               asm.clc
               asm.adc(SPRITE_TABLE_BYTES)
+              if rooms
+                asm.clc
+                asm.adc(asm.abs(memory[PoseRooms::COST]))
+              end
               asm.jsr(asm.abs("rt_blank_room_with_registers"))
               asm.label("rt_upload_together_reserved") if big_maps
+              if rooms
+                asm.lda(asm.abs(memory[PoseRooms::QUEUED]))
+                asm.beq("rt_upload_poses_copied")
+                asm.jsr(asm.abs("rt_pose_copies"))
+                asm.label("rt_upload_poses_copied")
+              end
               asm.stz(asm.abs(h::OAMADDL))
               emit_dma(asm, h::DMA_TO_ONE_PORT, h::OAMDATA, asm.imm(memory[SHADOW_OAM] & 0xFFFF),
                        memory[SHADOW_OAM] >> 16, 544)

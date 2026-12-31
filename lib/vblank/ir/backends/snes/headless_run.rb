@@ -73,9 +73,17 @@ module VBlank
             def nearest(total, word) = total + (((word - total + 0x8000) & 0xFFFF) - 0x8000)
           end
 
-          # +watch_picture+ reads the picture after every frame the console draws, not only at the end
-          # of each pass, to find which were all black (#black_frames). It is a whole screen read each
-          # frame, so only a test that asks for it pays for it.
+          # By the number of each drawing that kept a sprite to its old pose, the sprites it kept
+          # and the number of the picture each was shown with (#read_pose_waits).
+          attr_reader :waits_noted
+
+          # What the built cartridge tells of the sprites it keeps to rooms
+          # (Lowering::PoseRooms::Rooms), or nil for none.
+          def built_rooms = @places.pose_rooms
+
+          # +watch_picture+ reads the picture after every frame the console draws, not only at the
+          # end of each pass, to find which were all black (#black_frames). It is a whole screen
+          # read each frame, so only a test that asks for it pays for it.
           def initialize(save: SaveImage.new, watch_picture: false)
             super(save: save)
             @watch_picture = watch_picture
@@ -351,6 +359,7 @@ module VBlank
             @black_each_frame = []
             @picture_each_frame = []
             @setting_up = nil
+            @waits_noted = {}
           end
 
           # The count is written as the screen comes on for the first pass, which may be after the
@@ -554,6 +563,7 @@ module VBlank
           # for (#sounds_counted?). The moment the run ended on has no boundary after it.
           def record_moment(frame, variables, lists, picture, sounds)
             read_setting_up if frame == 1
+            read_pose_waits
             @vars = variables
             @lists = lists
             @screen = picture
@@ -1675,6 +1685,19 @@ module VBlank
           # (Reference#sprites): the runtime keeps a row for each (Runtime::Picture::DRAWN) — whose,
           # which picture, where — and SpriteNames turns the numbers back into names.
           def read_sprites = @places.drawn_sprite_rows(@drawn_sprites) { |address| half(address) }
+
+          # The sprites the cartridge's last drawing kept to their old poses (Runtime::PoseRooms),
+          # noted by the drawing's number: each sprite's name and the picture it was shown with.
+          def read_pose_waits
+            rooms = @places.pose_rooms or return
+
+            instead = runtime_place(Runtime::PoseRooms::INSTEAD)
+            waits = rooms.sprites.each_with_index.filter_map do |name, room|
+              number = half(instead + (room * 2))
+              [name, number] unless number == Runtime::PoseRooms::NONE
+            end
+            @waits_noted[half(runtime_place(Runtime::PoseRooms::DRAWINGS))] = waits.to_h unless waits.empty?
+          end
 
           # A pool's list read back where its layout placed its slots (Lowering#slot_places), any other
           # list a slot after another.
