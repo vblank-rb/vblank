@@ -155,6 +155,7 @@ module VBlank
             @bends.bends.each { |bend| @row_bends[bend.background] = bend.node }
             @lines_copy = InterruptCopies.lines_copy?(program)
             program.walk.each { |node| @light = node if node.kind == :shade_outside }
+            @light_reads_tick_number = !@light.nil? && tick_handlers_write_light_numbers?(program)
             @dark_scenes = IR::LightScenes.switches?(program) ? IR::LightScenes.dark(program).keys : []
             # A game that places a fade in the stack keeps the object window's field of the
             # register switched on too (SpriteDrawing#emit_boot_object_windows).
@@ -619,9 +620,9 @@ module VBlank
           # written while the top rows were already on their way to the screen, half old and half
           # new. So the rows are worked out at the end of the pass, before the console sleeps
           # (#emit_stage_light_rows), into a table of their own; here they are only copied into the
-          # table the display is fed from, which is a short loop. A light that reads the count of
-          # frames is looked at again here, and its rows are worked out again if the count is not
-          # the one they were worked out for (#light_reads_frame_count?).
+          # table the display is fed from, which is a short loop. A light that reads a number that
+          # can move after the end of the pass is looked at again here, and its rows are worked out
+          # again if the number is another one (#light_rows_checked_again_in_gap?).
           #
           # Except at the first gap, after the setting up. The setting up is not a pass: it ends
           # wherever its work runs out, often right up against the gap, and working a light's rows
@@ -633,7 +634,7 @@ module VBlank
               @frames.emit_store_held_light_count if light_reads_frame_count?
               emit_light_darkness
               emit_stage_first_light_rows
-              emit_stage_light_rows if light_reads_frame_count?
+              emit_stage_light_rows if light_rows_checked_again_in_gap?
             end
             emit_bends_worked_out do
               emit_light_first_row if @light
@@ -641,13 +642,25 @@ module VBlank
             end
           end
 
-          # Is the light worked out from the count of frames? The wake moves the count on after the
-          # end of the pass worked the rows out, so they are worked out there for the count the wake
-          # is expected to hold (Frames#emit_store_expected_light_count). The gap knows the count,
-          # and works the rows out again only if it is another one, as when a frame ended while the
-          # rows were being worked out. A shape so heavy that its rows do not fit in the gap can
-          # then show old rows at the top of the picture.
+          # Can a number the light is worked out from move after the end of the pass, where the rows
+          # are worked out? Then the gap looks at the numbers again, and works the rows out again
+          # only if one is another than they were worked out for. A shape so heavy that its rows do
+          # not fit in the gap can then show old rows at the top of the picture.
+          def light_rows_checked_again_in_gap? = light_reads_frame_count? || @light_reads_tick_number
+
+          # The wake moves the count of frames on after the end of the pass, so the rows are worked
+          # out there for the count the wake is expected to hold
+          # (Frames#emit_store_expected_light_count). The count is another one in the gap where a
+          # frame ended while the rows were being worked out.
           def light_reads_frame_count? = IR::LightScenes.light_vars(@light).include?(Frames::LIGHT_COUNT)
+
+          # A timer's ticks come between any two instructions, so what its handler changes, itself
+          # or in a routine it calls, can move between the end of the pass and the wake.
+          private def tick_handlers_write_light_numbers?(program)
+            handlers = IR::Nodes::OnTimer.of(program).values
+            run = IR::LightScenes.statements_run_by(IR::LightScenes.routines_of(program), handlers, [])
+            IR::Accesses.names(*run.map(&:own_variables_written)).intersect?(IR::LightScenes.span_vars(@light))
+          end
 
           # The game's bends, for the schedule (BendSchedule): every bend's row 0 by
           # #emit_bend_first_row, then the rest of each by #emit_fill_row_table.
@@ -834,14 +847,14 @@ module VBlank
           end
 
           # The light's rows at the end of a pass, before the console sleeps until the gap, and in
-          # the gap where a number can have moved since (#emit_fill_row_bend_tables). The game's
-          # own numbers stand at the end of a pass as the gap will find them, so the rows are
+          # the gap where a number can have moved since (#light_rows_checked_again_in_gap?). Most of
+          # the game's numbers stand at the end of a pass as the gap will find them, so the rows are
           # worked out there, into the second table: the display is still drawing this pass's
-          # picture from the first one. The count of frames moves on at the wake, so it is the one
-          # number that is a guess there. They are worked out only where
-          # the light can show — on in the scene that ran, darkening something — and has moved
-          # or changed size since they last were; then the gap is told there are rows to copy.
-          # The darkness asked here is asked again in the gap, for the display's register.
+          # picture from the first one. The count of frames, and what a timer's handler changes, can
+          # move after that. The rows are worked out only where the light can show — on in the
+          # scene that ran, darkening something — and has moved or changed size since they last
+          # were; then the gap is told there are rows to copy. The darkness asked here is asked
+          # again in the gap, for the display's register.
           def emit_stage_light_rows
             done = @emitter.gensym
             changed = @emitter.gensym
