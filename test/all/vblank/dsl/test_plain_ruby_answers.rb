@@ -14358,4 +14358,355 @@ class TestPlainRubyAnswers < Minitest::Test
       end
     end
   end
+
+  # --- `fetch` of an Array of records at a place the game works out ---
+
+  FETCHED_MODELS = [AnswerModel.new(speed: 2, size: 5), AnswerModel.new(speed: 3, size: 6), AnswerModel.new(speed: 4, size: 7)].freeze
+  FETCHED_FRAMES = [AnswerFrame.new(1, 20).freeze, AnswerFrame.new(3, 40).freeze, AnswerFrame.new(5, 60).freeze].freeze
+  FETCHED_LOOSE = [AnswerLooseFrame.new(1, 20), AnswerLooseFrame.new(3, 40), AnswerLooseFrame.new(5, 60)].freeze
+
+  def self.fetched_model_speed(at) = FETCHED_MODELS.fetch(at).speed
+  def self.fetched_model(at) = FETCHED_MODELS.fetch(at)
+
+  # A place from the front and one from the end, for every item, in the loop, a method and a `func`.
+  def test_fetch_of_records_gives_the_item_brackets_give
+    agrees("MODELS.fetch(i).speed", reads: %i[i out back called met inside], passes: 7) do
+      i = out = back = called = met = inside = 0
+      func(:look) { inside = (inside * 2) + FETCHED_MODELS.fetch(i).size }
+      game_loop do
+        i = (i + 1) % 3
+        out = (out * 2) + FETCHED_MODELS.fetch(i).speed
+        back = (back * 2) + FETCHED_MODELS.fetch(-1 - i).speed + FETCHED_MODELS.fetch(i - 3).size
+        called += FETCHED_MODELS.fetch(i).reach
+        met = (met * 2) + TestPlainRubyAnswers.fetched_model_speed(i) + TestPlainRubyAnswers.fetched_model(i - 3).size
+        call :look
+      end
+    end
+    agrees("FRAMES.fetch(i).x", reads: %i[i out back called], passes: 7) do
+      i = out = back = called = 0
+      game_loop do
+        i = (i + 1) % 3
+        out = (out * 2) + FETCHED_FRAMES.fetch(i).x
+        back = (back * 2) + FETCHED_FRAMES.fetch(-1 - i).y
+        called += FETCHED_FRAMES.fetch(i).reach
+      end
+    end
+    agrees("a Struct setup did not freeze", reads: %i[i out back called], passes: 7) do
+      i = out = back = called = 0
+      game_loop do
+        i = (i + 1) % 3
+        out = (out * 2) + FETCHED_LOOSE.fetch(i).x
+        back = (back * 2) + FETCHED_LOOSE.fetch(-1 - i).y
+        called += FETCHED_LOOSE.fetch(i).reach
+      end
+    end
+  end
+
+  # The item is the one at the place as it was, whatever the place is by the time it is read.
+  def test_fetch_of_records_kept_and_read_later
+    { "Data" => FETCHED_MODELS, "Struct" => FETCHED_FRAMES }.each do |kind, items|
+      agrees("item = #{kind}.fetch(i), read after i changes", reads: %i[i out], passes: 7) do
+        i = out = 0
+        game_loop do
+          item = items.fetch(i)
+          i = (i + 1) % 3
+          out = (out * 2) + item.reach
+        end
+      end
+      agrees("@item = #{kind}.fetch(i), read on the next pass", reads: %i[i out], passes: 7) do
+        i = out = 0
+        @item = items.fetch(0)
+        game_loop do
+          out = (out * 2) + @item.reach
+          i = (i + 1) % 3
+          @item = items.fetch(i - 3)
+        end
+      end
+      agrees("holder.item = #{kind}.fetch(i)", reads: %i[i out], passes: 7) do
+        i = out = 0
+        holder = AnswerHoldsItem.new(items.fetch(0))
+        game_loop do
+          out = (out * 2) + holder.item.reach
+          i = (i + 1) % 3
+          holder.item = items.fetch(i)
+        end
+      end
+    end
+  end
+
+  # Ruby raises an IndexError past either end, for records as for numbers.
+  def test_fetch_past_either_end_stops_the_game
+    numbers = [2, 3, 4].freeze
+    four = [2, 3, 4, 5].freeze
+    [numbers, four, FETCHED_MODELS, FETCHED_FRAMES, FETCHED_LOOSE].each do |items|
+      size = items.size
+      whole = items.first.is_a?(Integer)
+      { "the size" => size, "past the size" => size + 5, "one below minus the size" => -size - 1, "far below" => -size - 9 }.each do |name, last|
+        stops("fetch at #{name} of #{items.first.class}", /index outside of array bounds: -#{size}\.\.\.#{size} \(IndexError\)/, passes: 2) do
+          i = 0
+          out = 0
+          game_loop do
+            out = whole ? items.fetch(i) : items.fetch(i).reach
+            i = last
+          end
+        end
+      end
+      agrees("fetch at each end of #{items.first.class}", reads: %i[i out], passes: 4) do
+        i = -size
+        out = 0
+        game_loop do
+          out = (out * 2) + (whole ? items.fetch(i) : items.fetch(i).reach)
+          i = i == -size ? -1 : size - 1
+        end
+      end
+    end
+  end
+
+  # The value given for a place with no item, and the block that works one out.
+  def test_fetch_with_something_to_give_where_there_is_no_item
+    [FETCHED_MODELS, FETCHED_FRAMES, FETCHED_LOOSE].each do |items|
+      agrees("#{items.first.class}: fetch(i, item)", reads: %i[i out], passes: 9) do
+        i = -5
+        out = 0
+        game_loop do
+          i += 1
+          out = (out * 2) + items.fetch(i, items[1]).reach
+        end
+      end
+      agrees("#{items.first.class}: fetch(i, nil)", reads: %i[i out], passes: 9) do
+        i = -5
+        out = 0
+        game_loop do
+          i += 1
+          item = items.fetch(i, nil)
+          out = (out * 2) + (item ? item.reach : 1)
+        end
+      end
+      agrees("#{items.first.class}: fetch(i) { item }", reads: %i[i out runs], passes: 9) do
+        i = -5
+        out = runs = 0
+        game_loop do
+          i += 1
+          item = items.fetch(i) do |at|
+            runs += 10 + at
+            items[2]
+          end
+          out = (out * 2) + item.reach
+        end
+      end
+    end
+    agrees("numbers: fetch(i) { number }", reads: %i[i out runs known], passes: 9) do
+      numbers = [2, 3, 4].freeze
+      i = -5
+      out = runs = known = 0
+      game_loop do
+        i += 1
+        out = (out * 2) + numbers.fetch(i) { |at| at * 3 }
+        known += numbers.fetch(1) { runs += 1 } + numbers.fetch(7) { |at| at + i }
+      end
+    end
+  end
+
+  # The place may be proven to have an item, the value may be made on the line, and the block may
+  # write the game's names and be handed the place as it was.
+  def test_fetch_with_a_value_made_on_the_line_and_a_block_that_writes
+    agrees("fetch(i, FETCHED[0]) of a constant", reads: %i[i out made sure], passes: 7) do
+      i = out = made = sure = 0
+      game_loop do
+        out = (out * 2) + FETCHED_LOOSE.fetch(i - 2, FETCHED_LOOSE[1]).x + FETCHED_MODELS.fetch(i - 2, FETCHED_MODELS[1]).speed
+        made += FETCHED_MODELS.fetch(i - 1, AnswerModel.new(speed: i, size: 100)).reach
+        sure += FETCHED_LOOSE.fetch(i % 3, FETCHED_LOOSE[0]).x + FETCHED_MODELS.fetch(i % 3) { FETCHED_MODELS[0] }.speed
+        i += 1
+      end
+    end
+    agrees("fetch(i) { |at| k = 5; i = -1; at }", reads: %i[i out], passes: 9) do
+      numbers = [2, 3, 4].freeze
+      i = out = 0
+      game_loop do
+        k = 0
+        found = numbers.fetch(i) do |at|
+          k = 5
+          i = -1
+          at * 3
+        end
+        out = (out * 2) + found + k
+        i += 1
+      end
+    end
+  end
+
+  # What is no record or nil, and a jump out of the block, are refused with what to write.
+  def test_fetch_that_cannot_give_one_kind_of_answer_says_what_to_write
+    fix = /if i >= -FETCHED_MODELS\.size && i < FETCHED_MODELS\.size`\. Then read the item with `FETCHED_MODELS\[i\]`/
+    refused("fetch(i, 0) of records", /`fetch` that gives an Integer where .* AnswerModel .*#{fix}/m) do
+      i = out = 0
+      game_loop do
+        i += 1
+        out = FETCHED_MODELS.fetch(i, 0)
+      end
+    end
+    refused("fetch(i, another record)", /`fetch` that gives an AnswerFrame where .* AnswerModel .*#{fix}/m) do
+      i = out = 0
+      game_loop do
+        i += 1
+        out = FETCHED_MODELS.fetch(i, FETCHED_FRAMES[0]).reach
+      end
+    end
+    refused("fetch(i) { 0 } of records", /`fetch` that gives an Integer where .* AnswerModel .*#{fix}/m) do
+      i = out = 0
+      game_loop do
+        i += 1
+        out = FETCHED_MODELS.fetch(i) { 0 }
+      end
+    end
+    refused("next in the block", /`next` in the block given to `fetch`.*#{fix}/m) do
+      i = out = 0
+      game_loop do
+        i += 1
+        out = FETCHED_MODELS.fetch(i) { next FETCHED_MODELS[0] }.speed
+      end
+    end
+  end
+
+  # A value of another kind than the numbers, names or words is the answer past the end.
+  def test_fetch_of_plain_values_given_a_value_of_another_kind
+    agrees("[1, 2].fetch(i, :none) and words", reads: %i[i out], passes: 7) do
+      i = out = 0
+      game_loop do
+        number = [1, 2].fetch(i, :none)
+        word = %w[aa bb].fetch(i, "zz")
+        other = [1, 2].fetch(i, "zz")
+        name = %i[a b].fetch(i, 3)
+        out = (out * 3) + (number == :none ? 0 : number) + (word == "zz" ? 2 : 0) + (other == "zz" ? 4 : other)
+        out += name == 3 ? 8 : 1
+        out &= 0xFFFF
+        i += 1
+      end
+    end
+    agrees("an Array the game changes, fetch(i, :a)", reads: %i[i out], passes: 6) do
+      xs = [1, 2]
+      i = out = 0
+      game_loop do
+        item = xs.fetch(i, :a)
+        xs[0] = i
+        out = (out * 3) + (item == :a ? 2 : 1)
+        i += 1
+      end
+    end
+    stops("[1, 2].fetch(i, :none) as a number", /can't be coerced|:none/, passes: 4) do
+      i = out = 0
+      game_loop do
+        out += [1, 2].fetch(i, :none)
+        i += 1
+      end
+    end
+  end
+
+  # The test a refusal says to write gets Ruby's answer at places past both ends.
+  def test_fetch_refusals_give_a_test_of_both_ends_that_works
+    refused("advice for -1 - i", /if -1 - i >= -FETCHED_MODELS\.size && -1 - i < FETCHED_MODELS\.size`/) do
+      i = out = 0
+      game_loop do
+        i += 1
+        out = FETCHED_MODELS.fetch(-1 - i, 0)
+      end
+    end
+    refused("advice for i - 3", /if i - 3 >= -FETCHED_MODELS\.size && i - 3 < FETCHED_MODELS\.size`/) do
+      i = out = 0
+      game_loop do
+        i += 1
+        out = FETCHED_MODELS.fetch(i - 3, 0)
+      end
+    end
+    refused("advice for a place never below nought", /if i & 7 < FETCHED_MODELS\.size`/) do
+      i = out = 0
+      game_loop do
+        i += 1
+        out = FETCHED_MODELS.fetch(i & 7, 0)
+      end
+    end
+    agrees("the advice for -1 - i, from below minus the size", reads: %i[i out], passes: 8) do
+      i = -12
+      out = 0
+      game_loop do
+        i += 2
+        out = (out * 2) + if -1 - i >= -FETCHED_MODELS.size && -1 - i < FETCHED_MODELS.size
+                            FETCHED_MODELS[-1 - i].speed
+                          else
+                            1
+                          end
+      end
+    end
+    agrees("the advice for i - 3, from below minus the size", reads: %i[i out], passes: 8) do
+      i = -6
+      out = 0
+      game_loop do
+        i += 2
+        out = (out * 2) + (i - 3 >= -FETCHED_MODELS.size && i - 3 < FETCHED_MODELS.size ? FETCHED_MODELS[i - 3].speed : 1)
+      end
+    end
+  end
+
+  # What is refused says what to write, and a place that is nil stops the game, block or none.
+  def test_fetch_with_a_block_that_cannot_be_built_or_a_nil_place
+    refused("fetch(i, value) { }", /`fetch` given a value and a block.*remove the value: `FETCHED_MODELS\.fetch\(i\) \{ \.\.\. \}`/m) do
+      i = out = 0
+      game_loop do
+        i += 1
+        out = FETCHED_MODELS.fetch(i, FETCHED_MODELS[0]) { FETCHED_MODELS[1] }.speed
+      end
+    end
+    refused("[1, 2].fetch(i, &pick)", /`&pick` given to `fetch`.*write the block there: `\[1, 2\]\.fetch\(i\) \{ \|at\| \.\.\. \}`/m) do
+      pick = ->(at) { at }
+      i = out = 0
+      game_loop do
+        i += 1
+        out = [1, 2].fetch(i, &pick)
+      end
+    end
+    stops("fetch(j) { } where j is nil", /no implicit conversion from nil to integer \(TypeError\)/, passes: 3) do
+      i = out = 0
+      game_loop do
+        j = nil
+        j = 1 if i > 0
+        out = FETCHED_MODELS.fetch(j) { FETCHED_MODELS[0] }.speed
+        i += 1
+      end
+    end
+    agrees("fetch(j) { } where j is a number by then", reads: %i[i out], passes: 4) do
+      i = out = 0
+      game_loop do
+        j = nil
+        j = i + 1 if i >= 0
+        out = (out * 2) + FETCHED_MODELS.fetch(j) { FETCHED_MODELS[0] }.speed
+        i += 1
+      end
+    end
+  end
+
+  # An Array of objects the game adds to.
+  def test_fetch_of_objects_the_game_adds
+    agrees("shots.fetch(i)", reads: %i[n out other], passes: 6) do
+      shots = [AnswerLooseFrame.new(1, 2)]
+      n = out = other = 0
+      game_loop do
+        n += 1
+        shots << AnswerLooseFrame.new(n, 5) if n < 4
+        out = (out * 2) + shots.fetch(n % 2).x + shots.fetch(-1).reach
+        shots.fetch(0).x += 1
+        other = (other * 2) + shots.fetch(n, shots[0]).x + shots.fetch(n) { shots[1] }.x
+      end
+    end
+    { "at the size" => 2, "below minus the size" => -3 }.each do |name, last|
+      stops("shots.fetch #{name}", /index outside of array bounds \(IndexError\)/, passes: 3) do
+        shots = [AnswerLooseFrame.new(1, 2)]
+        i = out = 0
+        game_loop do
+          shots << AnswerLooseFrame.new(3, 5) if shots.size < 2
+          out = shots.fetch(i).x
+          i = last
+        end
+      end
+    end
+  end
 end

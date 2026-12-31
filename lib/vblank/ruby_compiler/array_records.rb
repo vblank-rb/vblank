@@ -55,6 +55,12 @@ module VBlank
         record_at(array, tables, stepped_place(at)).tap { |record| record.nil_spot = site unless sure_place?(first, given) }
       end
 
+      # What `fetch` at +node+ reads a record of +array+ from: the tables `[]` reads.
+      def source_of_record(node, array)
+        tables = record_tables(node, array)
+        ArrayCalls::ItemSource.new(room: tables.values.first, kind: array.first.class, reader: ->(at) { record_at(array, tables, stepped_place(at)) })
+      end
+
       # The record at +given+ if there is one, else nil, as a place that holds a record and a flag.
       def read_record_or_nil(node, array, tables, given)
         refuse_nil_field!(node, array)

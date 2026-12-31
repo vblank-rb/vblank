@@ -385,7 +385,6 @@ class TestRefusals < Minitest::Test
     stops("fetch empty stop m", /index outside of array bounds: -0\.\.\.0 \(IndexError\)/, passes: 4, on: COMPILER) { m = 0; xs = []; game_loop { m += 1; m += xs.fetch(m) if m > 2 } }
     refused("include obj", /`include\?` given an Integer, on an Array that holds a RefusedReadP,/, on: :compiled) { m = 0; xs = [1, RefusedReadP.new(1)]; game_loop { m += 1; m += 1 if xs.include?(m) } }
     stops("empty fetch", /index 0 outside of array bounds: -0\.\.\.0 \(IndexError\)/, passes: 4, on: COMPILER) { m = 0; xs = []; game_loop { m += 1; xs.clear; m += xs.fetch(0) if m > 1 } }
-    refused("fetch or other kind", /`fetch` given a Symbol, on an Array of whole numbers,/, on: :compiled) { m = 0; xs = [1]; game_loop { m += 1; xs[0] = m; m += 1 if xs.fetch(m, :a) == :a } }
     refused("xs[:a]", /An Array's place that is a Symbol,/, on: :compiled) { m = 0; xs = [1]; game_loop { m += 1; xs[0] = m; m += xs[:a] } }
     stops("extreme nils", /comparison of Float with nil failed \(ArgumentError\)/, passes: 4, on: COMPILER) { m = 0; xs = [1.5, nil]; game_loop { m += 1; xs[1] = nil if m == 3; xs[1] = 2.5 if m == 1; m += 1 if xs.max > 1.0 } }
     refused("includes state", /`include\?` given a Symbol, on an Array of whole numbers that the game changes,/, on: :compiled) { m = 0; zs = [2]; st = :a; game_loop { m += 1; st = :b if m > 2;  zs[0] = m; m += 10 if zs.include?(st) } }

@@ -989,7 +989,10 @@ module VBlank
         return @builder.stop_here!(message) if count.zero?
 
         stop_where(at >= count) { message }
-        # An Array of objects is read by `[]` once the key is known to be there, which it has no `fetch` of.
+        # Data objects are read by `[]`, though the line wrote `fetch`: the KeyError above has
+        # stopped each key that is none, so the slot has an item and `fetch` has no IndexError left
+        # to raise. Plain values are read by `fetch`, whose answer the game does not have to test
+        # for nil.
         counted_below(at, count) { known_array_call(node, slots.items, data_items?(slots.items, missing) ? :[] : :fetch, [at], {}) }
       end
 

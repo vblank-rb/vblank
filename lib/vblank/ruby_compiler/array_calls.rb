@@ -363,9 +363,12 @@ module VBlank
         refuse_words_array_verb!(node, receiver, name) if receiver.is_a?(ArrayRoom) && receiver.words? && !MIXED_ITEM_VERBS.include?(name)
         refuse_handles_array_verb!(node, receiver, name) if receiver.is_a?(ArrayRoom) && receiver.handles? && !MIXED_ITEM_VERBS.include?(name)
 
-        # An object made here handed to an Array setup made is refused as it is handed to any core method.
-        # Added to an Array the game keeps, an object is a slot of its class's room (ObjectArrayCalls).
-        return NOT_ANSWERED if receiver.instance_of?(Array) && !CHANGING.include?(name) && arguments.any? { |given| holds_made?(given) }
+        # An object made here handed to an Array setup made is refused as it is handed to any core
+        # method. Added to an Array the game keeps, an object is a slot of its class's room
+        # (ObjectArrayCalls). `fetch` goes on: the object is only the answer where there is no item,
+        # which no Array keeps, and the answer is refused where the game cannot hold it
+        # (#fetch_array_item_or).
+        return NOT_ANSWERED if receiver.instance_of?(Array) && !CHANGING.include?(name) && name != :fetch && arguments.any? { |given| holds_made?(given) }
         refuse_tally!(node) if name == :tally && arguments.empty? && keywords.empty? && !tallied_while_building?(receiver, node)
         refuse_missing_block!(node, name) if ArrayWalks::BLOCK_ONLY.include?(name) && arguments.empty? && keywords.empty?
         if CHANGING.include?(name)
@@ -387,7 +390,7 @@ module VBlank
         case [name, *arguments]
         in [:[] | :at | :slice | :dig, given] then read_array_item(node, receiver, given, name)
         in [:fetch, given] then fetch_array_item(node, receiver, given)
-        in [:fetch, given, otherwise] then fetch_array_item_or(node, receiver, given, otherwise)
+        in [:fetch, given, otherwise] then fetch_array_item_or(node, source_of_room(receiver), given, otherwise: otherwise)
         in [:size | :length | :count] then receiver.size
         in [:empty?] then array_empty(receiver)
         in [:first] then read_array_item(node, receiver, 0, :first)
@@ -765,12 +768,26 @@ module VBlank
       # The item of +array+, an Array the game only reads, at +at+, a place it works out, asked by +name+.
       def read_known_array(node, array, at, name)
         return nil_wherever(node, at) if array.all?(nil)
-        return read_record(node, array, at, name) if record_array?(array) && !changing_array_room(array, node)
-        return read_object_item(node, objects_kept(node, array), at, name) if objects?(array)
-        return read_handle_item(node, array, at, name) if handles?(array) && !changing_array_room(array, node)
+
+        case classify_items(node, array)
+        when :records then return read_record(node, array, at, name)
+        when :objects then return read_object_item(node, objects_kept(node, array), at, name)
+        when :handles then return read_handle_item(node, array, at, name)
+        end
         return picked_array_list(node, array, at, name) if name == :[] && lists_only?(array) && at.is_a?(DSL::Value)
 
         read_array_item(node, array_to_read(node, array), at, name)
+      end
+
+      # Where a read at a worked-out place finds the items of +array+, one Ruby holds: :records
+      # (a table of each field), :objects (the room of their class), :handles (the numbers of
+      # sprites or backgrounds) or :values (their table, or their room).
+      def classify_items(node, array)
+        return :records if record_array?(array) && !changing_array_room(array, node)
+        return :objects if objects?(array)
+        return :handles if handles?(array) && !changing_array_room(array, node)
+
+        :values
       end
 
       # The list of +array+, an Array of lists, at +at+, a place the game works out.
@@ -793,8 +810,183 @@ module VBlank
         end
         return fetch_nil(node, array, at, *otherwise) if array.all?(nil)
 
-        table = array_to_read(node, array)
-        otherwise.empty? ? fetch_array_item(node, table, at) : fetch_array_item_or(node, table, at, otherwise.first)
+        source = item_source(node, array)
+        return fetch_array_item(node, source.room, at) { |place| source.read(place) } if otherwise.empty?
+
+        fetch_array_item_or(node, source, at, otherwise: otherwise.first)
+      end
+
+      # What `fetch` reads an item of an Array from: +room+, which knows how many items there are,
+      # +kind+, the class of the items where they are records or objects, or nil, and +reader+,
+      # which reads one as `[]` of the same Array does.
+      ItemSource = Data.define(:room, :kind, :reader) do
+        def read(at) = reader.call(at)
+      end
+
+      # The ItemSource of +array+, which +node+ reads: what `[]` of it reads (#classify_items).
+      def item_source(node, array)
+        return source_of_room(array) if array.is_a?(ArrayRoom)
+        case classify_items(node, array)
+        when :records then source_of_record(node, array)
+        when :objects then source_of_room(objects_kept(node, array))
+        else source_of_room(array_to_read(node, array))
+        end
+      end
+
+      def source_of_room(room)
+        kind = room.object_room.kind if room.is_a?(ObjectArrayRoom) || room.is_a?(ObjectArrayTable)
+        ItemSource.new(room: room, kind: kind, reader: ->(at) { room.read(at) })
+      end
+
+      # `fetch(at, otherwise)` of +source+: the item, or +otherwise+ where there is none. An Array
+      # of numbers, flags or Symbols given one of its own kind, or nil, needs no test with two
+      # sides; every other Array and value is a branch of the game (#fetch_or_else).
+      def fetch_array_item_or(node, source, given, otherwise:)
+        room = source.room
+        if source.kind.nil? && !room.empty_for_good?
+          sure = sure_place?(room, given)
+          return read_array_item(node, room, given, :[]) if sure && has_item?(room, given)
+
+          unless sure
+            return read_or_nil(node, room, given, past_end: false) if otherwise.nil?
+            return fetch_into_variable(node, room, given, otherwise: otherwise) if same_kind_as_items?(room, otherwise)
+          end
+        end
+        fetch_or_else(node, source, given) { otherwise }
+      end
+
+      def same_kind_as_items?(room, value) = (or_nil?(value) ? value.kind : Kinds.of(value)) == room.kind
+
+      # A variable set to +otherwise+, then to the item where +room+'s Array has one at +given+.
+      def fetch_into_variable(node, room, given, otherwise:)
+        fetched = Kinds::Variable.made(@builder, :fetched, otherwise, place(node))
+        inside, at = place_in_array(node, room, given)
+        inside.open_branch
+        fetched.write(room.read(at), place(node))
+        @builder.close_branch
+        fetched.read
+      end
+
+      # The item of +source+ at +given+, a place the game works out, or what the block gives where
+      # there is none. The block is asked only on the side of the test where it is the answer.
+      # +written+ is the code it walks, if any.
+      def fetch_or_else(node, source, given, written: nil)
+        room = source.room
+        return yield if room.empty_for_good? || (sure_place?(room, given) && !has_item?(room, given))
+
+        inside, at = place_in_array(node, room, given)
+        return source.read(at) if sure_place?(room, given)
+
+        played_branch(node, truth(inside), [written], wanted: true, answer_name: :fetched) do |held|
+          held ? source.read(at) : yield.tap { |otherwise| refuse_other_fallback!(node, source, otherwise, given: given) }
+        end
+      end
+
+      # Refuses +otherwise+, what `fetch` at +node+ gives where there is no item, where the items of
+      # +source+ are records or objects and it is neither one of their class nor nil: one place
+      # holds the answer. +given+ is the place as the game wrote it.
+      def refuse_other_fallback!(node, source, otherwise, given:)
+        kind = source.kind
+        return if kind.nil? || otherwise.nil? || or_nil?(otherwise)
+
+        other = otherwise.is_a?(Kinds::Made) ? otherwise.kind : (otherwise.class unless played?(otherwise))
+        return if other.equal?(kind)
+
+        words = Kinds::Variable.kind_words(kind)
+        held = other && !scalar?(otherwise) ? Kinds::Variable.kind_words(other) : Kinds::Variable.class_words(otherwise)
+        refuse_not_built_with_fix!(node, "`fetch` that gives #{held} where an Array of #{words.sub(/\A(a|an) /, '')} objects has no item",
+                                   why: "The game keeps the answer in one place, which holds #{words} or nil.",
+                                   fix: "To fix this, give `fetch` #{words} or nil. Or #{brackets_for_fetch_message(node, given)}")
+      end
+
+      # What to write in place of the `fetch` at +node+, whose place the game wrote as +given+. It
+      # tests both ends, since `[]` counts a place below nought from the end and gives nil past it.
+      # An end the build knows the place cannot pass is left out.
+      def brackets_for_fetch_message(node, given)
+        items = node.receiver.slice
+        written = node.arguments.arguments.first
+        at = written.is_a?(Prism::IfNode) ? "(#{written.slice})" : written.slice
+        "test the place first: `if #{fetch_place_test(given, at, "#{items}.size")}`. Then read the item with " \
+          "`#{items}[#{at}]`. After `else`, write what to do where there is no item."
+      end
+
+      def fetch_place_test(given, at, size)
+        return "#{at} >= -#{size}" if given.is_a?(Integer) && given.negative?
+        return "#{at} < #{size}" if given.is_a?(Integer) || (given.is_a?(DSL::Value) && @builder.place_below(given))
+
+        "#{at} >= -#{size} && #{at} < #{size}"
+      end
+
+      # Is +node+ `fetch` of an Array, given a place, and perhaps a value?
+      def array_fetch?(node, receiver, arguments)
+        node.name == :fetch && (receiver.instance_of?(Array) || receiver.is_a?(ArrayRoom)) && arguments.size.between?(1, 2)
+      end
+
+      # `items.fetch(at) { |at| ... }` at +node+: the item, or what the block gives where there is
+      # none. Ruby hands the block the place as the game wrote it, not counted from the front.
+      def fetch_with_block(node, array, arguments)
+        refuse_value_beside_block!(node) if arguments.size == 2
+        given = or_stop(arguments.first, "#{place(node)}: no implicit conversion from nil to integer (TypeError)")
+        block = node.block
+        refuse_place_kind!(node, given)
+        refuse_fetch_block_jump!(node, block, given)
+        given = stepped_place(given)
+        if array.instance_of?(Array)
+          if given.is_a?(Integer)
+            return given.between?(-array.size, array.size - 1) ? taken(array.fetch(given)) : fetch_block_value(block, given)
+          end
+          return fetch_block_value(block, given) if array.empty?
+        end
+
+        fetch_or_else(node, item_source(node, array), given, written: block) { fetch_block_value(block, given) }
+      end
+
+      # What +block+, given to `fetch`, gives for +given+, the place as the game wrote it.
+      def fetch_block_value(block, given)
+        in_scope(block_locals(block, [place_handed_to(block, given)])) { block.body ? value(block.body) : nil }
+      end
+
+      # Ruby uses the block and not the value, and warns.
+      def refuse_value_beside_block!(node)
+        items = node.receiver.slice
+        at = node.arguments.arguments.first.slice
+        refuse_not_built_with_fix!(node, "`fetch` given a value and a block",
+                                   why: "Ruby uses only the block, and warns that it does not use the value.",
+                                   fix: "To fix this, remove the value: `#{items}.fetch(#{at}) { ... }`.")
+      end
+
+      # `items.fetch(at, &pick)` at +node+, whose block is +argument+, made elsewhere.
+      def refuse_block_handed_to_fetch!(node, argument)
+        items = node.receiver.slice
+        at = node.arguments&.arguments&.first&.slice
+        refuse_not_built_with_fix!(node, "`#{argument.slice}` given to `fetch`",
+                                   why: "`fetch` runs only a block that is written in its own line.",
+                                   fix: "To fix this, write the block there: `#{items}.fetch(#{at}) { |at| ... }`. " \
+                                        "Put what `#{argument.slice}` does inside the braces.")
+      end
+
+      # +given+, a place, as +block+ is handed it: a number of its own, since the block may change
+      # the variable it was read from.
+      def place_handed_to(block, given)
+        return given if block.parameters.nil? || given.is_a?(Integer)
+
+        @builder.hidden_variable(:copy, like: given).tap { |kept| kept.write_value(given) }
+      end
+
+      # A `next`, `break` or `return` in the block of `fetch` at +node+ would leave the test the
+      # block is a side of.
+      def refuse_fetch_block_jump!(node, block, given)
+        return if block.body.nil?
+
+        word = if jump_of_block?(block.body, Prism::NextNode) then "next"
+               elsif jump_of_block?(block.body, Prism::BreakNode) then "break"
+               elsif jump_in?(block.body, Prism::ReturnNode) then "return"
+               end
+        return unless word
+
+        refuse_not_built_with_fix!(node, "`#{word}` in the block given to `fetch`",
+                                   why: "The answer of the block is its last line, and no line can leave the block before it.",
+                                   fix: "To fix this, #{brackets_for_fetch_message(node, given)}")
       end
 
       # `fetch` of +array+, which holds nothing but nil, at +at+: nil where it has an item, or +otherwise+.
@@ -818,7 +1010,7 @@ module VBlank
       def fetch_known_place(array, at, otherwise)
         return otherwise unless at.between?(-array.size, array.size - 1)
 
-        unused_until_asked(otherwise.is_a?(Kinds::State) ? otherwise.handle : otherwise)
+        unused_until_asked(otherwise.is_a?(Kinds::State) || choice?(otherwise) ? otherwise.handle : otherwise)
         array.fetch(at)
       end
 
@@ -1012,35 +1204,19 @@ module VBlank
         @builder.place_inside?(given, size).tap { size.discard! }
       end
 
-      # `fetch` at +node+, of +room+'s Array at +given+: the item, or Ruby's IndexError, which stops the game.
+      # `fetch` at +node+, of +room+'s Array at +given+: the item, or Ruby's IndexError, which stops
+      # the game. The block, where there is one, reads the item at a place that has one.
       def fetch_array_item(node, room, given)
         index = given.is_a?(Integer) ? "index #{given}" : "index"
         at = room.empty_for_good? ? nil : array_place(node, room, given) { no_index_message(node, room.known_size, index) }
-        at ? room.read(at) : @builder.stop_here!(no_index_message(node, room.known_size, index))
+        return @builder.stop_here!(no_index_message(node, room.known_size, index)) unless at
+
+        block_given? ? yield(at) : room.read(at)
       end
 
       # +size+ is how many items the Array holds, or nil where the game changes that.
       def no_index_message(node, size, index)
         "#{place(node)}: #{index} outside of array bounds#{": -#{size}...#{size}" if size} (IndexError)"
-      end
-
-      # `fetch` at +node+, of +room+'s Array at +given+: the item, or +otherwise+ where there is none.
-      def fetch_array_item_or(node, room, given, otherwise)
-        return otherwise if room.empty_for_good?
-        return read_array_item(node, room, given, :[]) if sure_place?(room, given) && has_item?(room, given)
-        return otherwise if sure_place?(room, given)
-        return read_or_nil(node, room, given, past_end: false) if otherwise.nil?
-
-        unless (or_nil?(otherwise) ? otherwise.kind : Kinds.of(otherwise)) == room.kind
-          refuse_not_built!(node, "`fetch` given #{Kinds::Variable.class_words(otherwise)}, on an Array of #{ArrayTable::KINDS.fetch(room.kind)},")
-        end
-
-        fetched = Kinds::Variable.made(@builder, :fetched, otherwise, place(node))
-        inside, at = place_in_array(node, room, given)
-        inside.open_branch
-        fetched.write(room.read(at), place(node))
-        @builder.close_branch
-        fetched.read
       end
 
       # Is there an item at +given+, where the build knows (#sure_place?)?

@@ -68,7 +68,9 @@ module VBlank
       def object_array_read(node, room, name, arguments)
         room.object_room
         case [name, *arguments]
-        in [:[] | :at | :slice | :dig | :fetch, given] then read_object_item(node, room, given, name)
+        in [:[] | :at | :slice | :dig, given] then read_object_item(node, room, given, name)
+        in [:fetch, given] then fetch_array_item(node, room, given)
+        in [:fetch, given, otherwise] then fetch_array_item_or(node, item_source(node, room), given, otherwise: otherwise)
         in [:first] then read_object_item(node, room, 0, name)
         in [:last] then read_object_item(node, room, -1, name)
         in [:size | :length | :count] then room.size

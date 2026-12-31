@@ -383,6 +383,7 @@ module VBlank
       # held by a local.
       def handed_block_call(node, receiver)
         argument = node.block
+        refuse_block_handed_to_fetch!(node, argument) if node.name == :fetch && array?(settled(receiver, node))
         unless node.arguments.nil? && one_value_walk?(settled(receiver, node), node.name) && handed_block?(argument)
           refuse_method_handed_to_walk!(node, argument) if HandedBlocks.method_expression?(argument.expression)
           refuse_not_built!(node, "`#{argument.slice}` given to `#{node.name}`")

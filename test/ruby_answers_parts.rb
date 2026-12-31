@@ -1442,3 +1442,25 @@ class AnswerHolder
 
   def initialize(held) = @held = held
 end
+
+# A model a game picks by number: a record, with a method of its own.
+AnswerModel = Data.define(:speed, :size) do
+  def reach = speed + size
+end
+
+# The same as a Struct, which setup freezes, and as one it does not.
+AnswerFrame = Struct.new(:x, :y) do
+  def reach = x + y
+end
+AnswerLooseFrame = Struct.new(:x, :y) do
+  def reach = x + y
+end
+
+# What keeps one of them in a field.
+class AnswerHoldsItem
+  attr_accessor :item
+
+  def initialize(item)
+    @item = item
+  end
+end
