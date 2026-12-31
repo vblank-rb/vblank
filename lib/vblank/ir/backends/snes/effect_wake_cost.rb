@@ -118,6 +118,9 @@ module VBlank
           SWELL_STEP = 130       # ...and in a game that holds swelling notes under the music volume, the voices looked at for a swell
           SWELL_STEP_VOICE = 375 # ...each voice a song's note swells on: struck where the music volume stops it, logged, and counted
           SWELL_START = 245      # Each note or rest heard in such a game, a song's or an effect's, its swell taken up or let go, and the chip's envelope put where the count starts
+          SWELL_START_SIDES = 29 # ...and in a game whose notes pan, the top volumes written from the note's side (counted from the code)
+          SWELL_STEP_VOICE_SIDES = 33 # ...and each swelling voice struck in such a game, its two volumes written from its side (counted from the code)
+          SONG_PART_LEVEL_SIDES = 33  # ...and in such a game each song part's held note given a new level, the same
           SWELL_RISE = 60        # Each note or rest heard in a game whose square notes fade or swell or whose drum hits swell, its gain set rising where it swells
           CLAIM_ALONE = 11       # Each note or rest heard in a game at the music volume whose square notes change by themselves, its envelope looked at as it is claimed (three instructions, counted)
           SLIDE_START = 150      # Each note or rest heard in a game whose notes slide, its slide taken up or let go
@@ -193,6 +196,7 @@ module VBlank
           KEY_WRITE_SIDES = 39       # ...and in a game whose square, wave or noise notes pan, each voice's note's side read and its two volumes written from it
           KEY_WRITE_FADE_SIDES = 16  # ...and each square voice's note swelling in, its two volumes at the top written from its side
           KEY_WRITE_DRUM_SWELL_SIDES = 16 # ...and the noise voice's hit swelling in, the same
+          KEY_WRITE_SIDES_KEPT = 13  # ...and at a music volume, each voice's side kept for what writes its volumes again (three instructions, counted)
           # ...in a game with a note at a volume of nought, or an effect that keeps its voices: each
           # event and song part a wake can take, its kind looked at by the voices' work and by the
           # walk, and the note it may put aside (SoundProgram, "voices_claimed_over")
@@ -512,7 +516,7 @@ module VBlank
             sides = CompactSongs.voice_parts_pan?(songs) # (CompactSongs, "Sides and volumes of the console's voices")
             @key_on_parts[-1] += fade_write_cycles(songs, sides: sides) if fades
             @key_on_parts[-1] += KEY_WRITE_DRUM_SWELL + (sides ? KEY_WRITE_DRUM_SWELL_SIDES : 0) if drums_swell
-            @key_on_parts[-1] += voices * KEY_WRITE_SIDES if sides
+            @key_on_parts[-1] += voices * (KEY_WRITE_SIDES + (levels ? KEY_WRITE_SIDES_KEPT : 0)) if sides
             @lanes = tunes.map { |song| IR::Tunes.recorded_parts(song) }.max || 0
             @lane_levels = levels && @lanes.positive? # (### Recorded parts)
             every_lane_effects = plan.effects.zip(effect_songs).select { |_, song| IR::Tunes.recorded_parts(song).positive? }
@@ -528,11 +532,13 @@ module VBlank
             @key_on_parts << lanes_frame_cycles(lane_effects) if @places.positive?
             voices_keyed = @key_on_parts.sum
             heard = voices + resting(kept_pairs.map(&:last)).size # every note heard, a song's or an effect's
-            each_heard = (swelling.positive? ? SWELL_START : 0) + (fades || drums_swell ? SWELL_RISE : 0) + (slides ? SLIDE_START : 0) +
+            sides_at_levels = levels && sides
+            each_heard = (swelling.positive? ? SWELL_START + (sides_at_levels ? SWELL_START_SIDES : 0) : 0) + (fades || drums_swell ? SWELL_RISE : 0) + (slides ? SLIDE_START : 0) +
                          (alone ? CLAIM_ALONE : 0) + (steps ? HEARD_STEPS : 0)
             # The parts whose notes name volumes, in the song with the most ("The music volume").
             named = levels ? tunes.map { |song| song.voices.count { |part| CompactSongs.note_volumes_in?(part) } }.max.to_i : 0
             song_part = (@lanes.positive? ? LANE_VOICE_PART : SONG_PART) + (levels ? SONG_PART_LEVEL : 0) + (named.positive? ? SONG_PART_NOTE_VOLUME : 0)
+            song_part += SONG_PART_LEVEL_SIDES if sides_at_levels
             song_frame = @lanes.positive? ? song_walk_cycles(tunes, song_part) : SONG + (song_parts.to_i * song_part)
             song_frame += SONG_ENDS if ends
             song_frame += lanes_finish_cycles(lane_effects) + effect_lanes_walk_cycles(lane_effects, plan.effects.zip(effect_songs)) if @places.positive?
@@ -545,7 +551,8 @@ module VBlank
             # wake.
             counted = timer&.shape_step
             frames = counted ? (counted + VBlank::Audio::ShapeClock::FRAME - 1) / VBlank::Audio::ShapeClock::FRAME : 1
-            by_frame = (steps ? STEPS : 0) + (swelling.positive? ? SWELL_STEP + (swelling * SWELL_STEP_VOICE) : 0)
+            swell_voice = SWELL_STEP_VOICE + (sides_at_levels ? SWELL_STEP_VOICE_SIDES : 0)
+            by_frame = (steps ? STEPS : 0) + (swelling.positive? ? SWELL_STEP + (swelling * swell_voice) : 0)
             by_frame += slides ? SLIDE_STEP : 0
             stepped = (by_frame * frames) + (counted ? SHAPE_COUNT : 0)
             parts_read = ticks_apart ? tunes.map { |song| parts_with_neighbouring_notes(song) }.max.to_i : song_parts.to_i

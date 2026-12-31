@@ -498,10 +498,16 @@ module VBlank
             ASKED_LEVEL = 0x2F
             VOLUME_NOW = 0x30
             SOURCE_NOW = 0x31
-            # In a game whose square, wave or noise notes pan (CompactSongs, "Sides and volumes of the console's
-            # voices"), which never sets the music volume: the side of the note being written, as Audio::Pan
-            # keeps it in bits.
+            # In a game whose square, wave or noise notes pan (CompactSongs, "Sides and volumes of
+            # the console's voices"): the side of the note being written, as Audio::Pan keeps it in
+            # bits. A game that sets the music volume has VOLUME_NOW in use, so its side has a byte
+            # of its own (#side_now).
             SIDE_NOW = VOLUME_NOW
+            SIDE_NOW_AT_LEVELS = 0x22
+
+            # Where the side of the note being written is, in a game that sets the music volume
+            # (+levels+) or not.
+            def self.side_now(levels) = levels ? SIDE_NOW_AT_LEVELS : SIDE_NOW
             SCRIPT_AT = 0x32 # The step of the effect being played (CompactSongs, "Scripts")
             # Each part's place: where its stream reads next, the frames before its next event, its
             # volume register's level, its voice, whether it has stopped, and a noise part's ADSR2;
@@ -2075,8 +2081,8 @@ module VBlank
                               timer: timer)
               emit_lanes(spc, rows_at, lanes, timer: timer) if lanes
               emit_log_routine(spc)
-              emit_level_routines(spc) if levels
-              emit_voice_steps(spc, wobbles_at, shapes_at, slides_at, swells_at, shape_step: timer&.shape_step) if steps
+              emit_level_routines(spc, sided: !sides_at.nil?) if levels
+              emit_voice_steps(spc, wobbles_at: wobbles_at, shapes_at: shapes_at, slides_at: slides_at, swells_at: swells_at, shape_step: timer&.shape_step, sided: !sides_at.nil?) if steps
               if effected
                 weighs_at_wake = !!(timer&.starts_on_tick && plan.effects.any? { |effect| effect.group.positive? })
                 emit_effect_bits_taken(spc, ports, plan, first_voices, keeps_last: keeps_last, waits: !!(keeps_last && timer&.starts_on_tick),
@@ -5783,6 +5789,10 @@ module VBlank
                 SoundProgram.emit_note_loudness(self, rows_at, levels, kept: true)
                 SoundProgram.emit_note_writes(self, levels, fades, sides_at: sides_at)
                 ret
+                if sides_at && levels # by voice, the side of the note it was last given (#emit_side_kept)
+                  label "voice_sides"
+                  data_bytes([VBlank::Audio::Pan::LEFT_BITS | VBlank::Audio::Pan::RIGHT_BITS] * DSPWrites::CHANNEL_VOICES.size)
+                end
                 label "player_wait"
                 call "player_read_wait"
                 # A part whose next byte is its stop has nothing more to play, and its stop is heard
@@ -5868,10 +5878,12 @@ module VBlank
             # written from it (#emit_sided_volumes).
             def emit_note_writes(spc, levels, fades, sides_at: nil)
               dsp = DSPWrites
-              raise ArgumentError, "a game that sets the music volume has no side table" if sides_at && levels
-
+              side = SoundProgram.side_now(levels)
               spc.instance_eval do
-                SoundProgram.emit_side_read(self, sides_at) if sides_at
+                if sides_at
+                  SoundProgram.emit_side_read(self, sides_at, into: side)
+                  SoundProgram.emit_side_kept(self, side) if levels
+                end
                 mov :a, direct_x(VOICE)
                 cmp :a, imm(dsp::NOISE_VOICE)
                 bne "player_tone"
@@ -5882,7 +5894,7 @@ module VBlank
                 xcn :a
                 mov direct(Sound::DSP_ADDRESS), :a
                 if sides_at
-                  SoundProgram.emit_sided_volumes(self, "player_tone_sides") { mov :a, direct_x(LEVEL) }
+                  SoundProgram.emit_sided_volumes(self, "player_tone_sides", side: side) { mov :a, (levels ? direct(VOLUME_NOW) : direct_x(LEVEL)) }
                 else
                   mov :a, (levels ? direct(VOLUME_NOW) : direct_x(LEVEL))
                   mov direct(Sound::DSP_DATA), :a
@@ -5935,7 +5947,7 @@ module VBlank
                   xcn :a
                   mov direct(Sound::DSP_ADDRESS), :a
                   if sides_at
-                    SoundProgram.emit_sided_volumes(self, "player_tone_swell_sides") { mov :a, imm(dsp.swell_top(0)) }
+                    SoundProgram.emit_sided_volumes(self, "player_tone_swell_sides", side: side) { mov :a, imm(dsp.swell_top(0)) }
                   else
                     mov direct(Sound::DSP_DATA), imm(dsp.swell_top(0))
                     inc direct(Sound::DSP_ADDRESS)
@@ -5969,11 +5981,12 @@ module VBlank
             def emit_noise_note(spc, levels, drum_swells: false, sides: false)
               dsp = DSPWrites
               base = dsp::NOISE_VOICE << 4
+              side = SoundProgram.side_now(levels)
               spc.instance_eval do
                 label "player_noise"
                 mov direct(Sound::DSP_ADDRESS), imm(base + dsp::VOLUME_LEFT)
                 if sides
-                  SoundProgram.emit_sided_volumes(self, "player_noise_sides") { mov :a, direct_x(LEVEL) }
+                  SoundProgram.emit_sided_volumes(self, "player_noise_sides", side: side) { mov :a, (levels ? direct(VOLUME_NOW) : direct_x(LEVEL)) }
                 else
                   mov :a, (levels ? direct(VOLUME_NOW) : direct_x(LEVEL))
                   mov direct(Sound::DSP_DATA), :a
@@ -6047,7 +6060,7 @@ module VBlank
                   mov direct(Sound::DSP_DATA), :a
                   mov direct(Sound::DSP_ADDRESS), imm(base + dsp::VOLUME_LEFT)
                   if sides
-                    SoundProgram.emit_sided_volumes(self, "player_noise_swell_sides") { mov :a, imm(dsp.swell_top(dsp::NOISE_VOICE)) }
+                    SoundProgram.emit_sided_volumes(self, "player_noise_swell_sides", side: side) { mov :a, imm(dsp.swell_top(dsp::NOISE_VOICE)) }
                   else
                     mov direct(Sound::DSP_DATA), imm(dsp.swell_top(dsp::NOISE_VOICE))
                     inc direct(Sound::DSP_ADDRESS)
@@ -6065,10 +6078,11 @@ module VBlank
               end
             end
 
-            # The side of the note whose row is ROW read from the side table at +sides_at+ (CompactSongs, "Sides
-            # and volumes of the console's voices") into SIDE_NOW. A row past 255 is in the table's second
-            # page, so the row's low byte indexes one page or the other. Y is lost.
-            def self.emit_side_read(spc, sides_at)
+            # The side of the note whose row is ROW read from the side table at +sides_at+
+            # (CompactSongs, "Sides and volumes of the console's voices") into the byte at +into+
+            # (#side_now). A row past 255 is in the table's second page, so the row's low byte
+            # indexes one page or the other. Y is lost.
+            def self.emit_side_read(spc, sides_at, into:)
               spc.instance_eval do
                 mov :y, direct(ROW)
                 mov :a, direct(ROW + 1)
@@ -6078,25 +6092,38 @@ module VBlank
                 label "player_side_high"
                 mov :a, abs_y(sides_at + 0x100)
                 label "player_side_read"
-                mov direct(SIDE_NOW), :a
+                mov direct(into), :a
               end
             end
 
-            # A voice's two volume registers written for the side in SIDE_NOW, the DSP's address at the left's:
-            # the value the block puts in A, and nought on the side the note is not heard from, as
-            # DSPWrites.heard_from_one_side writes it. +name+ starts the labels.
-            def self.emit_sided_volumes(spc, name, &value)
+            # The side just read, at +side+, kept by the voice of the part whose place X is, for
+            # what writes that voice's volumes again in a game that sets the music volume: a new
+            # music volume on the held note, and a swelling one held under it (#emit_level_routines,
+            # #emit_swells). Y is lost.
+            def self.emit_side_kept(spc, side)
+              spc.instance_eval do
+                mov :y, direct_x(VOICE)
+                mov :a, direct(side)
+                mov abs_y("voice_sides"), :a
+              end
+            end
+
+            # A voice's two volume registers written for the side in the byte at +side+ (#side_now),
+            # the DSP's address at the left's: the value the block puts in A, and nought on the side
+            # the note is not heard from, as DSPWrites.heard_from_one_side writes it. +name+ starts
+            # the labels.
+            def self.emit_sided_volumes(spc, name, side:, &value)
               left_bit = VBlank::Audio::Pan::LEFT_BITS.bit_length - 1
               right_bit = VBlank::Audio::Pan::RIGHT_BITS.bit_length - 1
               spc.instance_eval do
                 instance_eval(&value)
-                bbc direct_bit(SIDE_NOW, right_bit), "#{name}_left" # from the right alone: the left at nought
+                bbc direct_bit(side, right_bit), "#{name}_left" # from the right alone: the left at nought
                 mov :a, imm(0)
                 label "#{name}_left"
                 mov direct(Sound::DSP_DATA), :a
                 inc direct(Sound::DSP_ADDRESS)
                 instance_eval(&value)
-                bbc direct_bit(SIDE_NOW, left_bit), "#{name}_right" # from the left alone: the right at nought
+                bbc direct_bit(side, left_bit), "#{name}_right" # from the left alone: the right at nought
                 mov :a, imm(0)
                 label "#{name}_right"
                 mov direct(Sound::DSP_DATA), :a
@@ -6182,9 +6209,10 @@ module VBlank
             #   heard volume logged, and what it writes to its volume registers and its source.
             #
             # Y is lost by each; X is kept.
-            def emit_level_routines(spc)
+            def emit_level_routines(spc, sided: false)
               dsp = DSPWrites
               full = IR::Tunes::FULL_LEVEL
+              side = SoundProgram::SIDE_NOW_AT_LEVELS
               spc.instance_eval do
                 label "player_written"
                 mov :a, direct_x(VOICE)
@@ -6222,12 +6250,24 @@ module VBlank
                 mov :a, direct_x(VOICE)
                 cmp :a, imm(dsp::WAVE_VOICE)
                 beq "player_loudness_source"
-                xcn :a
-                mov direct(Sound::DSP_ADDRESS), :a
-                pop :a
-                mov direct(Sound::DSP_DATA), :a
-                inc direct(Sound::DSP_ADDRESS)
-                mov direct(Sound::DSP_DATA), :a
+                if sided # the far speaker of a note that pans stays at nought
+                  mov :y, :a
+                  mov :a, abs_y("voice_sides")
+                  mov direct(side), :a
+                  mov :a, :y
+                  xcn :a
+                  mov direct(Sound::DSP_ADDRESS), :a
+                  pop :a
+                  mov :y, :a
+                  SoundProgram.emit_sided_volumes(self, "player_loudness_sides", side: side) { mov :a, :y }
+                else
+                  xcn :a
+                  mov direct(Sound::DSP_ADDRESS), :a
+                  pop :a
+                  mov direct(Sound::DSP_DATA), :a
+                  inc direct(Sound::DSP_ADDRESS)
+                  mov direct(Sound::DSP_DATA), :a
+                end
                 ret
                 label "player_loudness_source"
                 xcn :a
@@ -8714,7 +8754,7 @@ module VBlank
             #
             # With +swells_at+, where the swell table is (CompactSongs, "Fades"), a song's note held
             # swelling under the music volume is counted too (#emit_swells).
-            def emit_voice_steps(spc, wobbles_at, shapes_at, slides_at, swells_at = nil, shape_step: nil)
+            def emit_voice_steps(spc, wobbles_at:, shapes_at:, slides_at:, swells_at: nil, shape_step: nil, sided: false)
               raise ArgumentError, "the wobble and shape tables are not a byte apart a row alike" unless
                 CompactSongs::WOBBLE_BYTES == CompactSongs::SHAPE_BYTES
 
@@ -8766,7 +8806,7 @@ module VBlank
                   ret
                 end
               end
-              emit_swells(spc, swells_at) if swells_at
+              emit_swells(spc, swells_at, sided: sided) if swells_at
               emit_slides(spc, slides_at) if slides_at
               emit_wobbles(spc, wobbles_at) if wobbles_at
               emit_shapes(spc, shapes_at) if shapes_at
@@ -8825,7 +8865,8 @@ module VBlank
             # The state is kept in the program beside its code (SWELL_FIELDS), by the voice: the step
             # (nought for none), the loudness now, the count, whether the chip still climbs it, and the
             # rising gain's byte.
-            def emit_swells(spc, swells_at)
+            def emit_swells(spc, swells_at, sided: false)
+              side = SoundProgram::SIDE_NOW_AT_LEVELS
               dsp = DSPWrites
               voices = dsp::CHANNEL_VOICES.size
               top = IR::Tunes::LOUDEST
@@ -8973,10 +9014,18 @@ module VBlank
                 mov :a, :x
                 xcn :a
                 mov direct(Sound::DSP_ADDRESS), :a # VOLUME_LEFT, then VOLUME_RIGHT
-                mov :a, abs_x("swell_tops")
-                mov direct(Sound::DSP_DATA), :a
-                inc direct(Sound::DSP_ADDRESS)
-                mov direct(Sound::DSP_DATA), :a
+                if sided # the far speaker of a note that pans stays at nought
+                  mov :a, abs_x("voice_sides")
+                  mov direct(side), :a
+                  mov :a, abs_x("swell_tops")
+                  mov :y, :a
+                  SoundProgram.emit_sided_volumes(self, "player_swell_struck_sides", side: side) { mov :a, :y }
+                else
+                  mov :a, abs_x("swell_tops")
+                  mov direct(Sound::DSP_DATA), :a
+                  inc direct(Sound::DSP_ADDRESS)
+                  mov direct(Sound::DSP_DATA), :a
+                end
                 mov :a, :x
                 xcn :a
                 or_ :a, imm(dsp::GAIN)

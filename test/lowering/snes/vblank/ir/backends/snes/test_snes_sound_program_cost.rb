@@ -466,6 +466,57 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
+  # Parts that pan at a music volume (EffectWakeCost::KEY_WRITE_SIDES_KEPT, SONG_PART_LEVEL_SIDES,
+  # SWELL_START_SIDES and SWELL_STEP_VOICE_SIDES), which the program plays on a driver's timer:
+  # every voice's note held or swelling under a music volume that moves every pass, so the held
+  # notes are written again and the swelling ones struck. What each phase of a wake takes more than
+  # the same game whose parts are heard from both speakers is within what the sum adds for them.
+  def test_pans_at_a_music_volume_cost_at_most_their_terms
+    [false, true].each do |swells|
+      plain, panned = [false, true].map { |pans| panned_volumes_game(swells: swells, pans: pans) }
+      assert SNES::Lowering::Sound.sound_program?(panned.program(console: :snes))
+      terms = [plain, panned].map { |game| SNES::EffectWakeCost.from_program(game.program(console: :snes)).wake_parts }.transpose.map { |without, with| with - without }
+      without, with = [plain, panned].map { |game| timer_wake_spans(game, frames: 130) }
+      { keyed: 0, walk: 2, stepped: 3 }.each do |phase, part|
+        more = without.zip(with).map { |one, other| other.fetch(phase) - one.fetch(phase) }.max
+        # Each span is read in whole samples, so a difference can read a sample over.
+        assert_operator (more - 1) * SNES::EffectWakeCost::CYCLES_A_SAMPLE, :<=, terms[part],
+                        "#{swells ? 'swelling' : 'held'}: #{phase}, in cycles, against the terms the sum adds for pans"
+      end
+    end
+  end
+
+  # Each wake's voices written, walk and steps, in samples.
+  private def timer_wake_spans(game, frames:)
+    timer_wake_phases(game, frames: frames).map do |wake|
+      { keyed: wake[:voices_written],
+        walk: wake[:walked] - wake[:voices_written] - (marks_inside(wake, :voices_written, :walked) * MARK_SAMPLES),
+        stepped: wake[:reading_ahead] - wake[:walked] - (marks_inside(wake, :walked, :reading_ahead) * MARK_SAMPLES) }
+    end
+  end
+
+  private def panned_volumes_game(swells:, pans: true)
+    VBlank.game("PANNED COST", consoles: %i[gba snes]) do
+      sound_driver interrupts_per_second: Rational(8000, 133)
+      song :tune do
+        tempo 900
+        [nil, nil, :sine, :noise].each_with_index do |plays, n|
+          voice(:"part#{n}", plays: plays) do
+            pan(n.even? ? :left : :right) if pans
+            said = swells && plays != :sine ? { swell: :slow } : {}
+            8.times { |i| note(%i[C5 E5][i % 2], :whole, **said) }
+          end
+        end
+      end
+      play_song :tune
+      n = 0
+      game_loop do
+        n += 1
+        music_volume(n.odd? ? 40 : 90)
+      end
+    end
+  end
+
   # The voices' wobbles and shapes stepped at the wake's end (EffectWakeCost::STEPS) cost what the term
   # says at their dearest: every part of a song of every voice wobbling and stepping its shape, both
   # squares and the wave turning, each logging a step every wake, and both squares logging their shape
