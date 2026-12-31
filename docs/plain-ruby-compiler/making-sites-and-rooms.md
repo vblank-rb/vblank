@@ -30,7 +30,13 @@ which the game counts for that site's objects only. The room is the most the bui
 once: the objects one pass makes where every loop is known; otherwise the site's setting,
 `VBlank.game ..., rooms: { Vec => 16 }`, or a default of 8. A site with no room the build could see
 warns, naming the room and what it costs in memory. Making an object in a full room stops the game
-in plain words, naming the class and the room, as a full Array does.
+in plain words, naming the class and the room, as a full Array does. The build warns of that stop,
+but not where it proves the room is never full (`RoomBound`): every place that keeps an object past
+the pass is an Array with a `capacity:`, and those capacities and the most one pass makes come to no
+more than the room. The stop itself stays in the cartridge. A game with a `save_data` record always
+keeps the warning, since a load gives the Arrays what another run left in them. A part that starts
+over as the game plays sets the Arrays again, so it keeps the warning too. Today such a game does not
+build at all where it has a room.
 
 An object whose fields only `initialize` sets, and that nothing asks `equal?` or `object_id` of (a
 frozen Struct, a Data, most value classes such as `Vec`), is kept by value instead: its fields

@@ -117,6 +117,8 @@ module VBlank
         @cursor = capacity >= SEARCH_FROM_CURSOR_AT ? builder.room_cursor_variable(ObjectRoom.list_base(kind), room_words) : nil
         @held_kinds = {}
         @full_stops = []
+        @full_words = Set[]
+        @proven_big_enough = false
         @field_kinds = samples.transform_values { nil }
         samples.each { |name, sample| note_field_start(name, sample, place) }
         note_learnt_fractions
@@ -265,7 +267,7 @@ module VBlank
         full = found < 0
         full.open_branch
         @full_stops << FullStop.new(body: @builder.statement_mark.container, found: found, place: place)
-        @builder.record_stop(full_message(place))
+        record_full_stop(place)
         @builder.close_branch
         let_go_of_freed_fields!(found) if holds_objects?
         @made_on[found] = @pass
@@ -375,6 +377,21 @@ module VBlank
           "this, give the class a bigger room: `rooms: { #{@kind.name} => #{@capacity * 2} }` on `VBlank.game`. Or keep " \
           "fewer of them at once."
       end
+
+      # The game stops with #full_message here.
+      def record_full_stop(place, loop_words = nil)
+        words = full_message(place, loop_words)
+        @full_words << words
+        @builder.record_stop(words)
+      end
+
+      # The build proved that the game can never take more places than the room has (RoomBound).
+      def note_proven_big_enough! = @proven_big_enough = true
+
+      def proven_big_enough? = @proven_big_enough
+
+      # Are +words+ those of one of the room's stops?
+      def full_stop_message?(words) = @full_words.include?(words)
 
       # The stops where the room is full recorded since this was last asked, each once.
       def remove_full_stops! = @full_stops.shift(@full_stops.size)

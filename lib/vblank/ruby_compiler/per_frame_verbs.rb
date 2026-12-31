@@ -1967,6 +1967,7 @@ module VBlank
         @ruby_compiler_late_scenes_by_name.clear
         @ruby_compiler_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }
         remove_stops_no_name_reaches
+        mark_full_room_stops # once the count of each loop and what each `call` of a name runs are known
       end
 
       # Refuses a `call` of a Symbol that can be the name of a scene and of a `func` too: Ruby runs
@@ -2840,9 +2841,10 @@ module VBlank
 
       # Each room whose size the game's `rooms:` setting did not give and that the game makes
       # objects for, which the build warns of (IR::Guardrails::Checks::ObjectRoomGuessed). One that
-      # holds what setup made needs no size from the game.
+      # holds what setup made needs no size from the game, and nor does one proven big enough
+      # (#mark_full_room_stops).
       def guessed_object_rooms
-        object_rooms.reject { |room| @ruby_compiler_settings.rooms.key?(room.kind.name) || !room.makes_objects? }
+        object_rooms.reject { |room| @ruby_compiler_settings.rooms.key?(room.kind.name) || !room.makes_objects? || room.proven_big_enough? }
       end
 
       # The number of the pass the game is on, which the rooms keep to tell an object made or let
@@ -3465,6 +3467,23 @@ module VBlank
       def mark_checked_stops
         mark_flag_stops_unreached
         mark_past_end_stops
+      end
+
+      # The stops for a full room that is never full (RoomBound). A save record can give an Array
+      # and its room what another run left in them, and a part that starts over sets them again, so
+      # a game that has either is not looked at.
+      def mark_full_room_stops
+        return if @ruby_compiler_rooms.empty? || @saves&.records? || !@ruby_compiler_part_resets.empty?
+
+        bound = RoomBound.new(@program, @ruby_compiler_places.array_rooms)
+        object_rooms.each do |room|
+          most = bound.count_most(room)
+          next if most.nil? || most > room.capacity
+
+          room.note_proven_big_enough!
+
+          @program.walk.each { |node| node.checked = true if node.kind == :stop && room.full_stop_message?(node.message) }
+        end
       end
 
       # Writes 1 into +flag+, the number beside a read of an Array that says it is nil, for a place

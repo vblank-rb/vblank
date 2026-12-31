@@ -144,10 +144,10 @@ module VBlank
         if loop_routine
           @builder.call(loop_routine)
           @cycles.each_with_index do |cycle, at|
-            record_if(loop_found == at + 1) { @builder.record_stop(@room.full_message(stop.place, loop_words(cycle))) }
+            record_if(loop_found == at + 1) { @room.record_full_stop(stop.place, loop_words(cycle)) }
           end
         end
-        @builder.record_stop(@room.full_message(stop.place))
+        @room.record_full_stop(stop.place)
       end
 
       # Records what the block records under +test+.
