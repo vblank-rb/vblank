@@ -117,10 +117,43 @@ class TestSNESSoundProgramRefused < Minitest::Test
     assert_match(/The sound effect :"sfx\.hit" has a note with its own `wave:` or `metallic:`/, refusal(game_at_a_music_volume(effect: hit)))
   end
 
+  # The console's own player refuses a note's own rattle under a music volume too, so taking the
+  # sound driver out does not mend it, and the message does not offer to, whatever else is refused
+  # with it.
+  def test_no_refusal_offers_to_remove_the_driver_where_the_game_is_refused_without_it_too
+    rattle = [Score::Note.new(at: 0, key: 57, metallic: true)]
+    tune = Score.new(tempo: 150, length: 8, parts: [Score::Part.new(plays: :noise, notes: rattle)])
+    fast = Score.new(tempo: 240, length: 8, parts: [Score::Part.new(plays: :noise, notes: rattle)])
+
+    [tune, fast].each do |song|
+      message = refusal(game_at_a_music_volume(song: song))
+
+      refute_match(/remove the sound driver/, message)
+      assert_match(/To fix this, change the game so the sound program can play it\./, message)
+    end
+    error = assert_raises(SNES::Lowering::NotMadeYet) { SNES.new.build(game_at_a_music_volume(song: tune, timer: false)) }
+    assert_match(/`wave:` or `metallic:`/, error.message)
+  end
+
+  def test_a_refusal_the_driver_alone_causes_offers_to_remove_it
+    assert_match(/or remove the sound driver/, refusal(game(rate: Rational(8000, 133), tune: chime(tempo: 240, length: 8))))
+  end
+
+  # A pan is played at a music volume, so a note with a rattle and a pan is told about the rattle
+  # alone, and builds without it.
+  def test_a_note_with_a_rattle_and_a_pan_is_refused_for_the_rattle_alone
+    panned = ->(**said) do
+      Score.new(tempo: 150, length: 8, parts: [Score::Part.new(plays: :noise, notes: [Score::Note.new(at: 0, key: 57, pan: :left, **said)])])
+    end
+
+    assert_equal 1, refusal(game_at_a_music_volume(song: panned.(metallic: true))).lines.grep(/^- /).size
+    assert SNES.new.build(game_at_a_music_volume(song: panned.())).built.runtime.key?(SNES::Runtime::SoundProgram::MARKS)
+  end
+
   # A game on a driver's timer that sets its music volume, with +song+ or else +effect+ to play.
-  private def game_at_a_music_volume(song: nil, effect: nil)
+  private def game_at_a_music_volume(song: nil, effect: nil, timer: true)
     VBlank.game("REFUSED", consoles: %i[gba snes]) do
-      sound_driver interrupts_per_second: Rational(8000, 133)
+      sound_driver interrupts_per_second: Rational(8000, 133) if timer
       music = songs :music, [song] if song
       fx = sound_effects :sfx, { hit: effect } if effect
       music_volume 50

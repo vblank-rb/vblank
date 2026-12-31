@@ -22,7 +22,7 @@ module VBlank
             return if Lowering::Sound.sound_program?(program, chip: chip)
 
             reasons = reasons_for(program, chip: chip)
-            raise LoweringError, message(reasons)
+            raise LoweringError, message(reasons, driver_removable: note_voice_reasons(program).empty?)
           end
 
           # The text of each check of Lowering::Sound.sound_program? that +program+ fails, in the order they are asked.
@@ -142,11 +142,14 @@ module VBlank
 
           def self.number_in_words(number) = number.to_f.round(2).to_s.delete_suffix(".0")
 
-          def self.message(reasons)
+          # +driver_removable+ where the game builds without its sound driver: not where a reason is
+          # one the console's own player refuses the game for too (#note_voice_reasons).
+          def self.message(reasons, driver_removable:)
+            mend = driver_removable ? ", or remove the sound driver" : ""
             "This game names a sound driver on a timer, and the Super Nintendo's sound program cannot play its sound. " \
               "The console's other player cannot follow a timer, so the game would sound different from the interpreter. Reasons:\n" \
               "#{reasons.map { |reason| "- #{reason}" }.join("\n")}\n" \
-              "To fix this, change the game so the sound program can play it, or remove the sound driver."
+              "To fix this, change the game so the sound program can play it#{mend}."
           end
         end
       end
