@@ -40,6 +40,7 @@ module VBlank
             end
             found.concat(effect_reasons(program))
             found.concat(timer_reasons(program))
+            found.concat(note_voice_reasons(program))
             found << "A recorded part is one the sound program cannot play." unless Lowering::Sound.recorded_parts_played?(program)
             found << "A song that plays once has a length the sound program cannot count." unless Lowering::Sound.ends_counted?(program)
             found << "The game asks for sound in a way the sound program does not play yet." if found.empty?
@@ -53,6 +54,23 @@ module VBlank
               return ["The sound effects do not fit in the sound program. It has room for a set number of effects, groups and parts."]
             end
             []
+          end
+
+          # Each song and sound effect with a note that names its own waveform or rattle, in a game
+          # that sets its music volume, in the words of the console's own player
+          # (SongTable#refuse_unmade_note_voices!).
+          def self.note_voice_reasons(program)
+            return [] unless SNES::Music.follows_level?(program)
+
+            effects = program.walk.select { |node| node.kind == :sound_effect_list }.flat_map(&:effects)
+            named = IR::Tunes.declared_songs(program).select do |song|
+              song.voices.any? { |part| IR::Tunes.notes_say_metallic?(part) } || IR::Tunes.notes_name_waves?([song])
+            end
+            named.map do |song|
+              kind = effects.include?(song.name) ? "sound effect" : "song"
+              "The #{kind} #{song.name.inspect} has a note with its own `wave:` or `metallic:`, and the game sets its music volume. " \
+                "Give `plays:` or `metallic:` to the part and not to its notes, or take `music_volume` out of the game."
+            end
           end
 
           def self.timer_reasons(program)

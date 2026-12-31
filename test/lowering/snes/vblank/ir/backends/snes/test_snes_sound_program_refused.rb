@@ -98,6 +98,40 @@ class TestSNESSoundProgramRefused < Minitest::Test
     refute_match(/Rational/, said)
   end
 
+  # A new music volume reaching a held note is written from the part's rattle and waveform, so a
+  # note with its own is refused in a game that sets one, as the console's own player refuses it.
+  def test_a_notes_own_rattle_or_waveform_at_a_music_volume_is_refused_by_name
+    { noise: { metallic: true }, sine: { wave: :sawtooth } }.each do |plays, said|
+      tune = Score.new(tempo: 150, length: 8, parts: [Score::Part.new(plays: plays, notes: [Score::Note.new(at: 0, key: 57, **said)])])
+      message = refusal(game_at_a_music_volume(song: tune))
+
+      assert_match(/The song :"music\.0" has a note with its own `wave:` or `metallic:`, and the game sets its music volume/, message, plays.inspect)
+      assert_match(/Give `plays:` or `metallic:` to the part/, message, plays.inspect)
+    end
+  end
+
+  def test_a_sound_effects_own_rattle_at_a_music_volume_is_refused_as_a_sound_effect
+    hit = Score.new(tempo: 150, length: 8, plays_once: true,
+                    parts: [Score::Part.new(plays: :noise, notes: [Score::Note.new(at: 0, key: 57, metallic: true)])])
+
+    assert_match(/The sound effect :"sfx\.hit" has a note with its own `wave:` or `metallic:`/, refusal(game_at_a_music_volume(effect: hit)))
+  end
+
+  # A game on a driver's timer that sets its music volume, with +song+ or else +effect+ to play.
+  private def game_at_a_music_volume(song: nil, effect: nil)
+    VBlank.game("REFUSED", consoles: %i[gba snes]) do
+      sound_driver interrupts_per_second: Rational(8000, 133)
+      music = songs :music, [song] if song
+      fx = sound_effects :sfx, { hit: effect } if effect
+      music_volume 50
+      game_loop do
+        music.play 0 if song
+        fx.play :hit if effect
+        wait_vblank
+      end
+    end.program(console: :snes)
+  end
+
   private def refusal(program) = assert_raises(VBlank::IR::Backends::SNES::LoweringError) { SNES.new.build(program) }.message
 
   # Late is all a dear wake is (test_snes_slow_sound_wakes.rb): a warning, not a refusal.
