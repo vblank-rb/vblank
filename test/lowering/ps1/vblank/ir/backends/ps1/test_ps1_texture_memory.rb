@@ -246,4 +246,103 @@ class TestPS1TextureMemory < Minitest::Test
   def test_planes_that_do_not_fit_beside_the_screen_are_answered_with_nothing
     assert_nil TextureMemory.new.reserve_planes([[512, 512], [256, 256]])
   end
+
+  # A plane one page across and two down beside a plane of one page takes two columns of pages and
+  # three of their four pages. With the sheet, forty columns are left, too few for these pictures.
+  def test_pictures_with_no_room_beside_the_planes_go_into_the_page_they_leave_unused
+    memory = TextureMemory.new(use_plane_gaps: true)
+    memory.reserve_planes([[256, 512], [256, 256]])
+    memory.reserve_columns(152, keeps: TextureMemory::TILE_SHEET)
+    pictures = (0...4).map { |n| picture(memory, n, width: 128, height: 128) }
+    memory.allocate!
+
+    assert_equal [[576, 256], [576, 384], [704, 256], [704, 384]], pictures.map { |one| [one.x, one.y] }.sort
+  end
+
+  def test_pictures_are_not_put_in_the_unused_page_unless_asked_for
+    memory = TextureMemory.new
+    memory.reserve_planes([[256, 512], [256, 256]])
+    memory.reserve_columns(152, keeps: TextureMemory::TILE_SHEET)
+    picture(memory, 0, width: 128, height: 128)
+
+    assert_raises(TextureMemory::Full) { memory.allocate! }
+  end
+
+  # Pictures that fit beside the planes go where they went before the unused page was offered.
+  def test_the_unused_page_changes_nothing_for_pictures_that_fit_beside_the_planes
+    places = [false, true].map do |use|
+      memory = TextureMemory.new(use_plane_gaps: use)
+      memory.reserve_planes([[256, 512], [256, 256]])
+      textures = (0...12).map { |n| picture(memory, n, width: 60 + n, height: 40 + (n * 3)) }
+      memory.allocate!
+      textures.map { |texture| [texture.x, texture.y] }
+    end
+
+    assert_equal places.first, places.last
+  end
+
+  def test_pictures_past_the_unused_page_are_refused_in_plain_words
+    memory = TextureMemory.new(use_plane_gaps: true)
+    memory.reserve_planes([[256, 512], [256, 256]])
+    memory.reserve_columns(152, keeps: TextureMemory::TILE_SHEET)
+    5.times { |n| picture(memory, n, width: 128, height: 128) }
+
+    error = assert_raises(TextureMemory::Full) { memory.allocate! }
+    assert_match(/video memory/, error.message)
+    assert_match(/tiles/, error.message)
+  end
+
+  # Every layout of up to four planes, each one or two pages across and down, filled with pictures
+  # of mixed sizes until no more go in: no picture lies in a plane, in a kept column or in another
+  # picture. A face's picture, aligned in its page, is one of them.
+  def test_no_picture_is_put_in_a_plane_whatever_the_planes_layout
+    sizes = [256, 512].product([256, 512])
+    layouts = (1..4).flat_map { |count| sizes.repeated_combination(count).to_a }
+    gaps_used = layouts.count do |layout|
+      planes = TextureMemory.new.reserve_planes(layout)
+      next false unless planes
+
+      textures, sheet = fill_beside(layout)
+      textures.each { |texture| assert_inside_its_page(texture) }
+      taken = planes.map { |plane| [plane.x...(plane.x + plane.width), plane.y...(plane.y + plane.height)] }
+      taken << [sheet...(sheet + 8), 0...512]
+      pictures = textures.map { |texture| [texture.x...(texture.x + texture.width_halfwords), texture.y...(texture.y + texture.height)] }
+      assert_nil pictures.product(taken).find { |picture, kept| overlap?(picture, kept) }, "a picture in a plane or the sheet of #{layout}"
+      assert_nil pictures.combination(2).find { |one, other| overlap?(one, other) }, "two pictures in one place beside #{layout}"
+      textures.any? { |texture| texture.x < sheet }
+    end
+
+    assert_operator gaps_used, :>, 3
+  end
+
+  private def picture(memory, number, width:, height:, align: false)
+    memory.add_texture(width: width, height: height, colors: Array.new(width * height) { |at| (number * 37) + (at % 300) + 1 }, align: align)
+  end
+
+  # A memory holding +layout+'s planes and eight columns of tiles, given pictures until it refuses
+  # one: the pictures that fit, and the sheet's first column.
+  private def fill_beside(layout)
+    sizes = [[128, 128], [96, 64], [64, 64], [200, 24], [16, 16]]
+    most = (1..400).bsearch { |count| !filled(layout, sizes, count) }.to_i - 1
+    filled(layout, sizes, most)
+  end
+
+  private def filled(layout, sizes, count)
+    memory = TextureMemory.new(use_plane_gaps: true)
+    memory.reserve_planes(layout)
+    sheet = memory.reserve_columns(8, keeps: TextureMemory::TILE_SHEET)
+    textures = (0...count).map do |n|
+      width, height = sizes[n % sizes.length]
+      picture(memory, n % 3, width: width, height: height, align: n % sizes.length == 2)
+    end
+    memory.allocate!
+    [textures, sheet]
+  rescue TextureMemory::Full
+    nil
+  end
+
+  # Whether two rectangles, each [columns, lines], share a halfword.
+  private def overlap?(one, other)
+    one.zip(other).all? { |ours, theirs| ours.begin < theirs.end && theirs.begin < ours.end }
+  end
 end

@@ -197,7 +197,7 @@ module VBlank
             def painted_color(color) = @painted_numbers ? @painted_numbers.halfword_for(color) : color
 
             # The PS1::TextureMemory every texture the game draws is kept in.
-            def texture_memory = (@texture_memory ||= TextureMemory.new)
+            def texture_memory = (@texture_memory ||= TextureMemory.new(use_plane_gaps: @use_plane_gaps))
 
             # The PS1::PaintedArt the game draws with.
             def painted_art = (@painted_art ||= PaintedArt.new(texture_memory))

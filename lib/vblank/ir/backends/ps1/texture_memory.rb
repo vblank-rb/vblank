@@ -35,6 +35,10 @@ module VBlank
         # go in the rows under each page (lines 240 to 255 and 496 to 511, which no picture is drawn in),
         # the tables of 256 first, one to a row, and those of 16 in what is left. Once those rows are full,
         # a texture that would need another table is kept at 15 bits instead.
+        #
+        # A screen drawn from tiles takes pages beside the screen for its planes (#reserve_planes),
+        # and can leave a page of the columns they take with no plane in it. Where it is told to
+        # (+use_plane_gaps:+), a texture with no room beside the planes goes there.
         class TextureMemory
           h = Console::PS1Hardware
           PAGE_TEXELS = 256
@@ -126,8 +130,17 @@ module VBlank
           # halfwords two to a word, the left one in the low half, as the chip's copy takes them.
           Upload = Data.define(:x, :y, :width, :height, :words)
 
-          # A row of textures: its top line, how tall it is, and the first column still free.
-          Shelf = Data.define(:top_line, :height, :free_column) do
+          # Somewhere shelves can go: the columns from +left_column+ to one before +end_column+, for
+          # a page's height from +top_line+.
+          Area = Data.define(:left_column, :end_column, :top_line) do
+            def lines = top_line...(top_line + PAGE_TEXELS)
+
+            def holds?(shelf) = shelf.end_column == end_column && lines.cover?(shelf.top_line)
+          end
+
+          # A row of textures: its top line, how tall it is, the first column still free and the
+          # column past its last.
+          Shelf = Data.define(:top_line, :height, :free_column, :end_column) do
             # The column +texture+ can start at on this shelf: the free column, or the next page's edge
             # when the texture would run past the end of the page the free column is in; nil when it fits
             # at neither, or is taller than the shelf.
@@ -136,7 +149,9 @@ module VBlank
 
               candidates = [free_column, ((free_column / PAGE_STEP_HALFWORDS) + 1) * PAGE_STEP_HALFWORDS]
               candidates.insert(1, aligned_column(texture)) if texture.aligned
-              candidates.find { |column| texture.fits_at?(column) && texture.aligned_at?(column, top_line) }
+              candidates.find do |column|
+                column + texture.width_halfwords <= end_column && texture.fits_at?(column) && texture.aligned_at?(column, top_line)
+              end
             end
 
             # The first column from the free one where an aligned +texture+ starts at a multiple of its
@@ -164,7 +179,10 @@ module VBlank
 
           attr_reader :textures, :tables
 
-          def initialize
+          # +use_plane_gaps+ for textures to go into the pages the planes take and leave unused.
+          def initialize(use_plane_gaps: false)
+            @use_plane_gaps = use_plane_gaps
+            @plane_gaps = []
             @textures = []
             @tables = []
             @kept_rows = 0
@@ -218,6 +236,7 @@ module VBlank
             end
             columns = taken.keys.map(&:first).max.to_i + (taken.empty? ? 0 : 1)
             @first_column = FIRST_TEXTURE_COLUMN + (columns * PLANE_SIDE)
+            @plane_gaps = areas_between_planes(columns, taken)
             Array.new(sizes.length) { |i| places.fetch(i) }
           end
 
@@ -292,6 +311,17 @@ module VBlank
 
           private
 
+          # The pages of the +columns+ of pages the planes take that no plane is in (+taken+ by
+          # [column, row]). Nothing but the planes is put in those columns and each plane stays
+          # inside its own pages: its map is copied to no more cells than its plane holds, and drawn
+          # from no further. So these hold nothing from power-on to the end.
+          def areas_between_planes(columns, taken)
+            (0...columns).to_a.product((0...PLANE_UNITS_DOWN).to_a).reject { |unit| taken[unit] }.map do |column, row|
+              left = FIRST_TEXTURE_COLUMN + (column * PLANE_SIDE)
+              Area.new(left_column: left, end_column: left + PLANE_SIDE, top_line: row * PLANE_SIDE)
+            end
+          end
+
           def upload(x, y, width, height, halfwords)
             Upload.new(x: x, y: y, width: width, height: height,
                        words: halfwords.each_slice(2).map { |low, high| low | ((high || 0) << 16) })
@@ -359,8 +389,8 @@ module VBlank
             textures.sort_by { |texture| -texture.height }.each { |texture| place_texture(texture, shelves) }
           end
 
-          # A texture goes on the first shelf it fits, or on a new shelf under the last in either half of
-          # video RAM.
+          # A texture goes on the first shelf it fits, or on a new shelf under the last in the first
+          # area with room for one (#shelf_areas).
           def place_texture(texture, shelves)
             at = shelves.index { |shelf| shelf.column_for(texture) }
             unless at
@@ -373,16 +403,24 @@ module VBlank
             shelves[at] = shelf.with(free_column: texture.x + texture.width_halfwords)
           end
 
-          # A new shelf as tall as +texture+, added to +shelves+ under the last in the first half of video
-          # RAM with room for it; nil when neither half has.
-          def add_shelf(texture, shelves)
-            [0, PAGE_TEXELS].each do |half|
-              in_half = shelves.select { |shelf| shelf.top_line >= half && shelf.top_line < half + PAGE_TEXELS }
-              top = in_half.map { |shelf| shelf.top_line + shelf.height }.max || half
-              top = half + ((top - half + texture.height - 1) / texture.height * texture.height) if texture.aligned
-              next if top + texture.height > half + PAGE_TEXELS
+          # Where shelves go: each half of video RAM from the first column past what is kept, and
+          # after those, in a memory told to use them, the pages the planes leave unused.
+          def shelf_areas
+            beside = [0, PAGE_TEXELS].map do |top|
+              Area.new(left_column: @first_column, end_column: Console::PS1Hardware::VRAM_WIDTH, top_line: top)
+            end
+            @use_plane_gaps ? beside + @plane_gaps : beside
+          end
 
-              shelf = Shelf.new(top_line: top, height: texture.height, free_column: @first_column)
+          # A new shelf as tall as +texture+, added to +shelves+ under the last in the first area
+          # with room for it; nil when none has.
+          def add_shelf(texture, shelves)
+            shelf_areas.each do |area|
+              top = shelves.select { |shelf| area.holds?(shelf) }.map { |shelf| shelf.top_line + shelf.height }.max || area.top_line
+              top = area.top_line + ((top - area.top_line + texture.height - 1) / texture.height * texture.height) if texture.aligned
+              next if top + texture.height > area.lines.end
+
+              shelf = Shelf.new(top_line: top, height: texture.height, free_column: area.left_column, end_column: area.end_column)
               return shelf.tap { shelves << shelf } if shelf.column_for(texture)
             end
             nil
