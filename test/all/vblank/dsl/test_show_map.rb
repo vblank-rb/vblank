@@ -53,6 +53,39 @@ class TestShowMap < Minitest::Test
     pixel_at(col, row, game_player.run(program, frames: frames).screen)
   end
 
+  # --- two maps with the same cells ---
+
+  # A game keeps a room and a second one laid out the same: a cell changed in one is not
+  # changed in the other, and the first is as declared when it is shown again.
+  def test_a_cell_changed_in_one_of_two_equal_maps_stays_out_of_the_other
+    builder = Builder.new
+    builder.instance_eval do
+      screen :tiled
+      image(:wall, "#" => :red) { SOLID_TILE }
+      image(:floor, "#" => :blue) { SOLID_TILE }
+      tiles :dungeon, "#" => :wall, "." => :floor
+      rooms = background :rooms, tiles: :dungeon, map: { hall: HALL, again: HALL.map(&:dup) }
+      frames = 0
+      game_loop do
+        frames += 1
+        rooms.set_tile 1, 1, "." if frames == 2
+        rooms.show_map :again if frames == 4
+        rooms.set_tile 2, 2, "." if frames == 6
+        rooms.show_map :hall if frames == 8
+      end
+    end
+    builder.finalize_program
+    program = builder.program
+    red = Color.resolve(:red)
+    blue = Color.resolve(:blue)
+
+    assert_equal blue, cell_of(program, frames: 3), "the cell changed in the hall"
+    assert_equal red, cell_of(program, frames: 5), "the other map, as declared"
+    assert_equal blue, cell_of(program, frames: 7, col: 2, row: 2)
+    shown_again = [cell_of(program, frames: 9), cell_of(program, frames: 9, col: 2, row: 2)]
+    assert_equal [red, red], shown_again
+  end
+
   # --- the whole room changes ---
 
   def test_the_first_map_declared_is_the_one_showing_at_the_start

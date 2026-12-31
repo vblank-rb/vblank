@@ -370,10 +370,14 @@ module VBlank
 
             # +map+'s own cells into the art segment as declared, each row as long as the map's row and no longer, for
             # rt_scenery_show_map to lay out. Answers where they start.
+            #
+            # Cells the same as some put before are not put again: rt_scenery_show_map only
+            # reads them, and keeps each map's row lengths apart. They are matched by their
+            # bytes, since the same map over another background's tiles holds other places.
             def put_map_rows(map, places)
-              start = @art.bytesize
-              @art << map.flatten.map { |tile| tile ? places.fetch(tile) : Runtime::Scenery::NO_TILE }.pack("v*")
-              start
+              none = Runtime::Scenery::NO_TILE
+              cells = map.flatten.map { |tile| tile ? places.fetch(tile) : none }.pack("v*")
+              (@map_rows_at ||= {})[cells] ||= @art.bytesize.tap { @art << cells }
             end
 
             # Whether the game hands +bg+ another of its maps (Reference#exec_show_map), so each is kept as declared.

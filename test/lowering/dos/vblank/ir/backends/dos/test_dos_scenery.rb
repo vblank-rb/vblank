@@ -332,6 +332,35 @@ class TestDOSScenery < Minitest::Test
       end
     end
   end
+
+  # How many bytes of data the program of a game comes to, one that shows each of two maps in
+  # each of its +backgrounds+, the second map being +other+.
+  private def data_bytes_with(other, backgrounds: %i[field])
+    test = self
+    program = program_of do
+      screen :tiled, backdrop: :black
+      test.tilesets(self)
+      maps = { first: test.stripes(32, 32), second: other }
+      fields = backgrounds.map { |name| background name, tiles: :colors, map: maps }
+      game_loop { fields.each { |field| field.show_map :second if pressed(:a) } }
+    end
+    DOS.new.build(program).built.bytes.data
+  end
+
+  # Two bytes a cell of a map 32 by 32.
+  MAP_BYTES = 32 * 32 * 2
+
+  # A map's cells as declared are only read, so two with the same cells are kept in one place.
+  def test_two_maps_with_the_same_cells_are_kept_once
+    same = stripes(32, 32)
+    other = stripes(32, 32).reverse
+
+    assert_equal MAP_BYTES, data_bytes_with(other) - data_bytes_with(same)
+    two = %i[back front]
+    saved = data_bytes_with(other, backgrounds: two) - data_bytes_with(same, backgrounds: two)
+    assert_equal 2 * MAP_BYTES, saved, "once in each background, whose tiles are its own"
+  end
+
   # Tiles painted from a list of bytes that holds fewer than the tiles take, and grows: a byte past its last
   # item read as nought, a place past the run's colours drawn black. Painted over and over, scrolled.
   def test_tiles_painted_from_a_list_shorter_than_them
