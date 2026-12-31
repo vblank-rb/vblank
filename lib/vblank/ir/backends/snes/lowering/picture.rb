@@ -1388,7 +1388,7 @@ module VBlank
             # is noted as it reads the number. A scene picked by more than one variable is not held.
             def emit_scene_sprite_tiles_held(scene)
               vars = scene_dispatch_vars.fetch(scene, [])
-              return unless vars.one?
+              return unless vars.one? && !noted_as_pass_ends?(vars.first)
 
               read = Frames.scene_read_name(vars.first)
               return unless @variables.key?(read)
@@ -1398,6 +1398,14 @@ module VBlank
               @asm.lda(1)
               @asm.sta(@asm.abs(@memory[Runtime::Picture::SCENE_TILES] + Runtime::Picture::SCENE_TILES_HELD))
               @asm.label(shown)
+            end
+
+            # Is the scene number +var+ noted as a pass ends? So it is for scenes written as classes
+            # (IR::Frames.set_only_beside_dispatch?): the note then still has the last pass's number
+            # when a scene takes over, and the frame of this pass shows the arriving scene's
+            # sprites, whose tiles go in at once.
+            def noted_as_pass_ends?(var)
+              @plan.game_loops.any? { |node| Frames.set_only_beside_dispatch?(node.children, var) }
             end
 
             # The variables each scene is picked by, by the scene.

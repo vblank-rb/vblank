@@ -65,6 +65,45 @@ class TestSceneSpriteTilesOnTheSuperNintendo < Minitest::Test
     pass
   end
 
+  # A scene written as a class: its sprite faces one of three pictures of a hundred tiles.
+  class ShowOne < VBlank::Scene
+    def initialize(names, x)
+      screen :tiled
+      @sprite = sprite names.first, at: [x, 0], facing: { a: names[0], b: names[1], c: names[2] }
+      @n = 0
+    end
+
+    def update
+      @n += 1
+      @sprite.face :b if @n == 3
+    end
+  end
+
+  # A scene written as a class notes its number as the pass ends, so the pass that hands over shows
+  # the arriving scene's sprites, whose tiles must go in for it.
+  def test_a_scene_class_run_from_a_case_shows_its_own_tiles_on_its_first_pass
+    game = VBlank.game("HELD", consoles: %i[snes]) do
+      screen :tiled
+      one = scene ShowOne, TestSceneSpriteTilesOnTheSuperNintendo.declare_pictures(self, :one, 1), 0
+      two = scene ShowOne, TestSceneSpriteTilesOnTheSuperNintendo.declare_pictures(self, :two, 301), 40
+      place = :one
+      tick = 0
+      game_loop do
+        tick += 1
+        case place
+        when :one
+          one.update
+          place = :two if tick == 5
+        when :two
+          two.update
+          place = :one if tick == 12
+        end
+      end
+    end
+    game_player.run(game.build_rom(console: :snes).built.source_program, frames: 25)
+    pass
+  end
+
   # The checked run holds every pass to the interpreter's picture, so a wrong tile in either scene
   # fails at the pass it shows.
   def test_two_scenes_of_three_hundred_tiles_each_show_their_own
