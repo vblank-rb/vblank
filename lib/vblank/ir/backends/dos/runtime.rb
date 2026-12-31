@@ -197,12 +197,14 @@ module VBlank
             [color & 31, (color >> 5) & 31, (color >> 10) & 31].map { |channel| (channel << 1) | (channel >> 4) }
           end
 
-          # The start, then the routines. +palette+ is the 15-bit colours of palette entries 0, 1, 2...
+          # The start, then the routines. +palette+ is the 15-bit colours of palette entries
+          # 0, 1, 2... as the game starts, and +scene_palettes+ those of each scene, in a game
+          # that changes them (Lowering::ScenePalettes).
           # +starts+ is [offset, number] for places that begin on something other than nought.
           # +sprites+ and +view+ are whether the game has sprites over its picture and whether it moves the
           # view over it or shows it in blocks: with either, the player is shown a second picture made from the game's.
           def emit(asm, memory, palette:, starts:, pictures:, saves:, clock:, area:, sprites:, regions:, walks:, view: false,
-                   channel_fades: false,
+                   channel_fades: false, scene_palettes: nil,
                    columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, shown_sorts: false, packs: false, overlaps: false, scenery: nil, sound: false, music_table_at: nil, effects: 0, driver_timer: nil, music_level: false, main_volume: nil, music_changes: Music::NO_CHANGES, samples: nil, extended_art: nil, real_call: !extended_art.nil?)
             second = sprites || view
             starts += whole_screen_area(memory) if area
@@ -219,7 +221,8 @@ module VBlank
             Music.emit(asm, memory, table_at: music_table_at, effects: effects.positive?, timer: driver_timer, level: music_level, changes: music_changes) if music_table_at
             emit_frame(asm, memory, saves, second, walks, frame_begins, scenery: !scenery.nil?, bends: bends, sound: sound,
                                                                         music: !music_table_at.nil?, samples: !samples.nil?)
-            Fades.emit(asm, memory, palette, channel_fades: channel_fades) if walks
+            palettes = [palette, *scene_palettes]
+            Fades.emit(asm, memory, palettes, channel_fades: channel_fades) if walks
             emit_picture_shown(asm, memory, sprites: sprites, view: view) if second
             emit_keyboard(asm, memory)
             emit_timer(asm, memory)

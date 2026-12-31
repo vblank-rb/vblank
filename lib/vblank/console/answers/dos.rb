@@ -109,11 +109,23 @@ module VBlank
           camera_follows: works,
 
           # --- pictures and sprites ---
-          image: works("a picture is kept in memory, a byte a pixel, each a number into the card's " \
-                     "palette of 256 colours. Pictures share the palette where their colours fit. A " \
-                     "game whose pictures need more colours than the palette holds is refused when it " \
-                     "is built. A game whose pictures do not fit in the 640K of memory beside the " \
-                     "program is refused when it is built.", limits: [
+          image: works("a picture is kept in memory, a byte a pixel, each a number into the " \
+                     "card's palette of 256 colours, which shows 254 besides black. " \
+                     "Pictures share the palette where their colours fit. A game with more " \
+                     "colours than that builds when each of its scenes fits: the card gets " \
+                     "the colours of the scene that ran last in each pass. For this, the " \
+                     "game loop must pick every scene, by one number, and wait for one " \
+                     "frame in each pass. One `case` straight in the game loop does this, " \
+                     "and so do scene classes, whose `update` can be on any line of the " \
+                     "game loop. Where the colours a scene leaves on the screen do not fit " \
+                     "beside the next scene's, each scene must clear the screen, with " \
+                     "`clear_screen` as a line of its own in it: not in an `if`, a `repeat` " \
+                     "or a `func`, and above any `next` and any line that can stop the game. " \
+                     "A scene that loads first clears nothing on the pass it arrives. A game " \
+                     "that cannot do this is refused when it is built. A game whose pictures " \
+                     "do not fit in the 640K of memory beside the program is refused when it " \
+                     "is built.",
+                     limits: [
             refused_part(:painted_array,
                          "this build does not make a game that paints a sprite's picture from a list yet.", because: :not_made)
           ]),

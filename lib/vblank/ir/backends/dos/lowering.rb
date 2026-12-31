@@ -30,6 +30,7 @@ module VBlank
           include Lists
           include ListPackBlocks
           include Scenery
+          include ScenePalettes
           include Sound
 
           # A program refused because it reaches something the build does not make yet, with the +part+ of
@@ -151,6 +152,7 @@ module VBlank
             refuse_what_cannot_be_made!
             reserve_variables
             @palette = palette_of(@program)
+            reserve_scene_palettes
             make_art
             make_sound_tables unless flat? # a flat build's lie with what is near (#make_art)
             make_sound_region
@@ -239,7 +241,9 @@ module VBlank
             end
           end
 
-          # The colours the game names, as the 15-bit numbers the interpreter paints with, after black.
+          # The colours the game names, as the 15-bit numbers the interpreter paints with,
+          # after black. A game with more than the card shows has a palette for each scene
+          # (ScenePalettes), and this answers the one it starts with.
           def palette_of(program)
             colors = program.walk.select { |node| PAINTING_KINDS.include?(node.kind) }
                             .flat_map { |node| [node.color, (node.picked if node.kind == :draw_text)].compact }
@@ -248,72 +252,27 @@ module VBlank
             colors |= recolored_sprite_colors - [0]
             colors |= scenery_colors - [0]
             colors |= sprite_tile_colors - [0]
-            refuse_palette_past_entries!(colors) if colors.size >= TRANSPARENT_ENTRY
+            return palette_by_scene(colors) if colors.size >= TRANSPARENT_ENTRY
+
             [0, *colors]
-          end
-
-          # A game with more colours than the palette holds. Where every scene fits on its own and only the colours
-          # of all of them together are over, the build does not make that yet (the card can be given another palette
-          # as a scene comes up). Where one scene has more than a palette holds, no palette can show it.
-          def refuse_palette_past_entries!(colors)
-            scenes = scene_funcs_that_run
-            outside = colors_of(reachable_outside(scenes)) | colors_of_everywhere
-            scene_colors = scenes.map { |scene| outside | colors_of(scene.walk.to_a) }
-            if scenes.size > 1 && scene_colors.all? { |each| each.size < TRANSPARENT_ENTRY }
-              raise NotMadeYet.new("This game paints with #{colors.size} colours besides black. The DOS build keeps one " \
-                                   "palette of #{TRANSPARENT_ENTRY - 1} colours, and every list a sprite is drawn with adds its " \
-                                   "colours. It does not change the palette from scene to scene yet. To fix this, use fewer colours.",
-                                   part: "colours of all scenes together past #{TRANSPARENT_ENTRY - 1}")
-            end
-            raise LoweringError, "This game paints with #{colors.size} colours besides black#{' in one scene' if scenes.size > 1}. " \
-                                 "DOS shows #{TRANSPARENT_ENTRY - 1} at once, and every list a sprite is drawn with adds its colours. " \
-                                 "To fix this, use fewer colours."
-          end
-
-          # The funcs of scenes that a run can reach.
-          def scene_funcs_that_run = @plan.called.filter_map { |name| @plan.funcs.fetch(name) if Modes.scene_func?(name) }
-
-          # What a run reaches outside every scene's func.
-          def reachable_outside(scenes)
-            inside = scenes.flat_map { |scene| scene.walk.to_a }.to_set(&:object_id)
-            @plan.reachable.reject { |node| inside.include?(node.object_id) }
-          end
-
-          # The colours the game's sprites, tiles of screens and backdrops show, which no one scene owns.
-          def colors_of_everywhere
-            (recolored_sprite_colors + sprite_tile_colors + scenery_backdrop_colors - [0]).uniq
-          end
-
-          # The colours painted by, and in the pictures and backgrounds of, +nodes+ (as #palette_of counts them).
-          def colors_of(nodes)
-            painted = nodes.select { |node| PAINTING_KINDS.include?(node.kind) }
-                           .flat_map { |node| [node.color, (node.picked if node.kind == :draw_text)].compact }
-                           .map { |color| Graphics::Color.resolve(color) }
-            pictures = nodes.flat_map do |node|
-              case node.kind
-              when :blit, :draw_column_at then [node.name]
-              when :blit_pose then node.poses
-              when :pixels_overlap then node.a_poses + node.b_poses
-              else []
-              end
-            end.uniq.flat_map { |name| picture_colors(name) }
-            tiles = background_tile_colors(scenery_backgrounds.select { |bg| nodes.any? { |node| node.equal?(bg) } })
-            (painted + pictures + tiles - [0]).uniq
           end
 
           # The palette entry that means "nothing here" in a picture, so no colour is given it.
           TRANSPARENT_ENTRY = Runtime::TRANSPARENT
 
           # Every picture a `blit` draws, and every one a `blit` of several picks from.
-          def drawn_pictures
-            @program.walk.flat_map do |node|
+          def drawn_pictures = pictures_drawn_by(@program.walk).concat(sprite_pictures).uniq
+
+          # The pictures the statements of +nodes+ draw or compare, sprites aside.
+          def pictures_drawn_by(nodes)
+            nodes.flat_map do |node|
               case node.kind
               when :blit, :draw_column_at then [node.name]
               when :blit_pose then node.poses
               when :pixels_overlap then node.a_poses + node.b_poses
               else []
               end
-            end.concat(sprite_pictures).uniq
+            end
           end
 
           def picture_node(name)
@@ -500,7 +459,11 @@ module VBlank
             end
           end
 
-          def palette_entry(color) = @palette.index(Graphics::Color.resolve(color))
+          # The place in the card's palette a pixel of +color+ holds.
+          def palette_entry(color)
+            rgb = Graphics::Color.resolve(color)
+            @entries ? @entries.fetch(rgb) : @palette.index(rgb)
+          end
 
           # @routine is MAIN until routines (`func`, scenes) are made: the labels and the numbers of each are
           # named for the routine they are in, so two routines' never meet.
@@ -792,12 +755,14 @@ module VBlank
               emit_value(Build.binop(:==, Build.var_ref(@scene), Build.int(-1)))
               emit_store(at_power_on)
               emit_number_into(@scene, number)
+              emit_scene_palette(scene)
               emit_scene_arrival(scene)
               jump_unless(Build.var_ref(at_power_on), done)
               @asm.call(label)
               @asm.jmp(done)
             else
               emit_number_into(@scene, number)
+              emit_scene_palette(scene)
               emit_scene_arrival(scene)
             end
             @asm.label(staying)

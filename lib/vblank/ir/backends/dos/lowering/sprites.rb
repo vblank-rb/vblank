@@ -147,8 +147,12 @@ module VBlank
 
             # Every colour a sprite's pictures show in a set other than their own, for the palette.
             def recolored_sprite_colors
-              sprite_objects.each_value.flat_map do |sprite|
-                color_sets(sprite).compact.flat_map { |set| sprite.poses.flat_map { |name| recolored_pixels(name, set).compact } }
+              sprite_objects.each_value.flat_map { |sprite| recolored_colors_of(sprite) }.uniq
+            end
+
+            def recolored_colors_of(sprite)
+              color_sets(sprite).compact.flat_map do |set|
+                sprite.poses.flat_map { |name| recolored_pixels(name, set).compact }
               end.uniq
             end
 

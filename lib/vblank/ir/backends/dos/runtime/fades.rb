@@ -34,6 +34,14 @@ module VBlank
           #
           # The game's colours are kept beside the code as it is assembled (rt_palette, a word each of fifteen
           # bits), since the card's own palette cannot be read back as what the game named once it has moved.
+          #
+          # ## A palette for each scene
+          #
+          # A game with more colours than the card shows at once keeps several lists here,
+          # the one it starts with and then one for each scene (Lowering::ScenePalettes). A
+          # scene arriving puts its list's place in PALETTE_ASKED, and the colours are worked
+          # out again from that list, faded or tinted as the last one was, and sent with the
+          # scene's first picture.
           module Fades
             ASKED = "rt walk asked" # toward, colour, steps: a word each
             SENT = "rt walk sent" # the same three, as the card's palette was last worked out from
@@ -42,6 +50,11 @@ module VBlank
             BYTES = "rt walk bytes"
             WAITING = "rt walk waiting"
             MOST_COLORS = 256
+            # Where the list of colours asked for starts, in bytes from rt_palette, and the one
+            # the card's colours were last worked out from: of a game with a palette for each
+            # scene.
+            PALETTE_ASKED = "rt walk palette asked"
+            PALETTE_SENT = "rt walk palette sent"
             TOWARD = 0
             COLOR = 4
             STEPS = 8
@@ -63,15 +76,26 @@ module VBlank
               [MOVE, SPAN, OUT, LIFT].each { |name| memory.reserve(name, 2) } if channel_fades
             end
 
-            # +channel_fades+ for a game that fades by steps of a channel; another game's channel
-            # routine is built with no test for it.
-            def emit(asm, memory, palette, channel_fades: false)
+            def reserve_palette_pick(memory)
+              memory.reserve(PALETTE_ASKED, 4)
+              memory.reserve(PALETTE_SENT, 4)
+            end
+
+            # What PALETTE_ASKED holds for the list +number+, from 0, of those after the one
+            # the game starts with, in lists of +colors+.
+            def palette_offset(number, colors:) = (number + 1) * colors * 2
+
+            # +palettes+ is one list of the game's colours, or one for each scene after the one
+            # the game starts with, all of one length. +channel_fades+ for a game that fades by
+            # steps of a channel; another game's channel routine is built with no test for it.
+            def emit(asm, memory, palettes, channel_fades: false)
               emit_ask(asm, memory)
-              emit_work(asm, memory, palette.size, channel_fades)
+              several = palettes.size > 1
+              emit_work(asm, memory, palettes.first.size, channel_fades: channel_fades, picks: several)
               emit_send(asm, memory)
               emit_channel(asm, memory, channel_fades)
               asm.label("rt_palette")
-              palette.each { |color| asm.word(color) }
+              palettes.each { |palette| palette.each { |color| asm.word(color) } }
             end
 
             # rt_walk: a walk asked for. The steps in EAX, held to their range already; toward what in ECX and
@@ -85,11 +109,15 @@ module VBlank
               asm.ret
             end
 
-            # rt_walk_work: the card's bytes worked out from what is asked, if what is asked is not what they
-            # were last worked out from, and left waiting to be sent. Changes EAX, EBX, ECX and DX.
-            def emit_work(asm, memory, colors, channel_fades)
+            # rt_walk_work: the card's bytes worked out from what is asked, if what is asked is
+            # not what they were last worked out from, and left waiting to be sent. +picks+
+            # where a scene picks the list of colours, which is one of the things asked.
+            # Changes EAX, EBX, ECX and EDX.
+            def emit_work(asm, memory, colors, channel_fades:, picks:)
               asked = ->(part) { X86.mem(nil, memory[ASKED] + part, size: 32) }
               sent = ->(part) { X86.mem(nil, memory[SENT] + part, size: 32) }
+              list_asked = X86.mem(nil, memory[PALETTE_ASKED], size: 32) if picks
+              list_sent = X86.mem(nil, memory[PALETTE_SENT], size: 32) if picks
               left = X86.mem(nil, memory[LEFT], size: 16)
               asm.label("rt_walk_work")
               asm.mov(:eax, asked.call(STEPS))
@@ -105,8 +133,17 @@ module VBlank
               asm.cmp(:ebx, sent.call(TOWARD))
               asm.jne("rt_walk_changed")
               asm.cmp(:ecx, sent.call(COLOR))
+              if picks
+                asm.jne("rt_walk_changed")
+                asm.mov(:edx, list_asked)
+                asm.cmp(:edx, list_sent)
+              end
               asm.je("rt_walk_worked")
               asm.label("rt_walk_changed")
+              if picks
+                asm.mov(:edx, list_asked)
+                asm.mov(list_sent, :edx)
+              end
               asm.mov(sent.call(STEPS), :eax)
               asm.mov(sent.call(TOWARD), :ebx)
               asm.mov(sent.call(COLOR), :ecx)
@@ -121,6 +158,8 @@ module VBlank
               place = wide ? :ebx : :bx
               next_byte = wide ? :edx : :dx
               asm.mov_offset(:bx, "rt_palette")
+              list_start = X86.mem(nil, memory[PALETTE_ASKED], size: wide ? 32 : 16) if picks
+              asm.add(place, list_start) if picks
               asm.mov(next_byte, memory[BYTES]) # where the next byte goes, kept on the stack while a channel is worked out
               asm.label("rt_walk_color")
               asm.mov(:si, X86.mem(place, 0, seg: :cs))

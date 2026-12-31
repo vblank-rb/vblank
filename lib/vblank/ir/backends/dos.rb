@@ -46,6 +46,7 @@ require_relative "dos/lowering/lists"
 require_relative "dos/lowering/clock"
 require_relative "dos/lowering/sound"
 require_relative "dos/lowering/scenery"
+require_relative "dos/lowering/scene_palettes"
 require_relative "dos/lowering"
 require_relative "dos/headless_run"
 require_relative "dos/checked_run"
@@ -237,7 +238,9 @@ module VBlank
           Runtime.emit(asm, memory, palette: lowering.palette, starts: lowering.starts, pictures: lowering.pictures?,
                                     saves: lowering.saves?, clock: lowering.clock?, area: lowering.area?,
                                     sprites: sprites.positive?, regions: lowering.regions?,
-                                    walks: walks, view: view, columns: Lowering.draws_columns?(program),
+                                    walks: walks || !lowering.scene_palettes.nil?,
+                                    scene_palettes: lowering.scene_palettes,
+                                    view: view, columns: Lowering.draws_columns?(program),
                                     channel_fades: PaletteWalk.channel_fades?(program),
                                     fractions: Lowering.divides_fractions?(program), frame_begins: lowering.frame_begins, bends: lowering.bends_routine,
                                     lists: Lowering::Lists.used_in?(program), sorts: Lowering::Lists.sorted_in?(program),
