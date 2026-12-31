@@ -230,7 +230,7 @@ module VBlank
                 # What a test's play reads of the interpreter's own screen and sound
                 :placed_sprites, :sprite_layer_off?, :picture_in_blocks?, :crowded_rows, :crowded_row_messages, :sounds_started,
                 # What a checked run reads of the interpreter it holds a cartridge to
-                :on_voice_start, :own_sounds_at_run_end, :level_writes, :sound_call_in_stopped_pass?, :play_sound_past_run_end,
+                :on_voice_start, :own_sounds_at_run_end, :level_writes, :sound_call_in_stopped_pass?, :play_sound_past_run_end, :fog_faces_with,
                 :timed_audio # A cartridge's sound is held to the interpreter by its log and its chip, not sample by sample
 
         # Two the interpreter is told rather than asked, and no console's run will ever take.
