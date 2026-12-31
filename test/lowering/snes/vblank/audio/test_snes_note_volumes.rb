@@ -138,4 +138,60 @@ class TestSNESNoteVolumes < Minitest::Test
 
     assert_equal [12, 0, 12, 0], volumes_logged(log, 4).first(4)
   end
+
+  # A wave part at a volume of 1 or 0, with notes louder than it, and an effect's wave part at
+  # nought: the wave voice has no recording so quiet, so such a note is logged and holds no voice.
+  private def quiet_wave_game(timer: true)
+    score = VBlank::Audio::Score
+    hush = score.new(tempo: 150, length: 12, plays_once: true,
+                     parts: [score::Part.new(plays: :sine, volume: 0, notes: [score::Note.new(at: 0, length: 6, key: 64)])])
+    VBlank.game("QUIET", consoles: %i[snes]) do
+      sound_driver interrupts_per_second: RATE if timer
+      song :tune do
+        tempo 150
+        voice :hum, plays: :sine do
+          volume 1
+          note :C4, :eighth, volume: 12
+          note :E4, :eighth
+          note :G4, :eighth, volume: 0
+          note :A4, :eighth, volume: 9
+        end
+      end
+      song :still do
+        tempo 150
+        voice :hum, plays: :sine do
+          volume 0
+          note :C4, :eighth
+          note :E4, :eighth
+        end
+      end
+      effects = sound_effects :sfx, { hush: hush }
+      pass = 0
+      game_loop do
+        pass += 1
+        play_song :tune if pass == 1
+        music_volume 50 if pass == 4
+        music_volume 100 if pass == 16
+        effects.play :hush if pass == 40
+        music_volume 25 if pass == 42
+        play_song :still if pass == 60
+        music_volume 75 if pass == 70
+        play_song :tune if pass == 80
+      end
+    end.program(console: :snes)
+  end
+
+  def test_a_wave_note_too_quiet_to_play_under_the_music_volume_holds_no_voice
+    program = quiet_wave_game
+    log = run_of(program, frames: 110)
+
+    assert SNES::Lowering::Sound.sound_program?(program)
+    assert_equal [12, 1, 0, 9], volumes_logged(log, 3).first(4)
+  end
+
+  # Without a sound driver's timer the console's own player plays these, as it did before the sound
+  # unit's program could.
+  def test_a_quiet_wave_part_in_a_game_that_names_no_timer_keeps_the_consoles_player
+    refute SNES::Lowering::Sound.sound_program?(quiet_wave_game(timer: false))
+  end
 end

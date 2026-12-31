@@ -68,9 +68,8 @@ module VBlank
             # volume, shapes and fade or swell, a square or wave note's vibrato, the first square
             # part's slide, and a drum hit's fade or swell; a note's pan and a wave or noise note's
             # own volume, at a music volume on a driver's timer only; and on a driver's timer its
-            #   own rattle or waveform (#plain_part?). The
-            # songs come round at their end, are started with
-            # `play_song` at the end of the pass, stopped with `stop_music` and held with
+            # own rattle or waveform (#plain_part?). The songs come round at their end, are started
+            # with `play_song` at the end of the pass, stopped with `stop_music` and held with
             # `hold_music`. Then switching the sound on; the music volume, `music_volume` and the
             # fades (Runtime::SoundProgram, "The music volume"), which leave a note that changes by
             # itself alone and hold a swelling one under them (CompactSongs, "Fades"); and sound
@@ -338,9 +337,9 @@ module VBlank
             # shape and slide, and a pan. A square or wave part's notes can wobble, and a square
             # part's can step their shapes (CompactSongs, "Wobbles"), fade or swell ("Fades") and
             # slide ("Slides"); the noise voice has no pitch to wobble. A note at a volume of nought
-            # is logged and holds no voice (CompactSongs.note_unsounding?). In a game that sets the
-            # music volume, the wave part is loud enough to hear: its new level is written by
-            # changing the waveform, and a level of nought has none recorded.
+            # is logged and holds no voice (CompactSongs.note_unsounding?), and so is a wave
+            # note too quiet for the wave voice (volumes nought and one). A game that sets the music
+            # volume and names no timer keeps the console's player for a wave part that quiet.
             #
             # A part and its notes can pan, and a note can name a volume of its own: a wave note one
             # the voice can be heard at (CompactSongs, "Sides and volumes of the console's voices").
@@ -354,7 +353,7 @@ module VBlank
               return false if part.slide && kind != :square
               return false unless part.fade.nil? || fade_played?(part.fade, kind)
               return false if part.duties && kind != :square
-              return false if kind == :wave && levels && VBlank::Audio::Sound.wave_level(part.volume) == :mute
+              return false if kind == :wave && levels && !timer && VBlank::Audio::Sound.wave_level(part.volume) == :mute
               return false if kind == :noise && part.vibrato
 
               part.events.all? do |event|
@@ -375,16 +374,14 @@ module VBlank
             end
 
             # Whether the sound program plays the volume note +event+ of a part of kind +kind+ names
-            # of its own (#plain_part?): a square note's, or a wave or noise note's. In a game that
-            # sets the music volume (+levels+), a wave or noise note's on a driver's timer only
-            # (+timer+), and not a wave note's too quiet for the wave voice to play. A rest there
+            # of its own (#plain_part?): a square note's, or a wave or noise note's, in a game that
+            # sets the music volume (+levels+) on a driver's timer only (+timer+). A rest there
             # names none.
             def self.own_volume_played?(kind, event, levels:, timer:)
               return true if kind == :square
               return false if event[1].zero?
-              return true unless levels
 
-              timer && !(kind == :wave && VBlank::Audio::Sound.wave_level(event[3]) == :mute)
+              !levels || timer
             end
 
             # Whether the sound program plays +fade+ (an Audio::NoteFade) on a part of kind +kind+: a
