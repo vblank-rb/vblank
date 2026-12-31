@@ -42,7 +42,7 @@ module VBlank
 
           include ControlFlow
           include SharedPlaces
-          include ListPacking::Loops
+          include ListPackBlocks
           include DrawOrderWalk
           include SceneryWrites
 
@@ -1428,6 +1428,20 @@ module VBlank
             @asm.addiu(:t1, :t1, 1)
             @asm.bne(:t1, :t0, next_item)
             @asm.label(done)
+          end
+
+          # Whether a list_pack's slots are a copy's (ListPackBlocks): the list read kept at the
+          # width the step declares, the one written into in bytes and never taken from its front,
+          # so its slot nought is the first after its header, and neither a pool's field.
+          def list_pack_block?(node)
+            return false if @slot_places.key?(node.name) || @slot_places.key?(node.into)
+
+            @lists.fetch(node.name).slot_bytes == ListPacking::WIDTH_BYTES.fetch(node.width) &&
+              @lists.fetch(node.into).slot_bytes == 1 && !@lists_dropped_from_front.include?(node.into)
+          end
+
+          def emit_list_pack_block(node)
+            list_call("rt_list_pack", node, Build.int(@lists.fetch(node.into).address), node.at)
           end
 
           # The runtime's list routine +routine+ on the list +node+ names, the list's place first.

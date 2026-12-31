@@ -45,6 +45,10 @@ module VBlank
                           "Runtime::Lists' rt_list_pack moves each item's bytes last to first with MOVE.B -(A2),(A1)+, " \
                           "one instruction a byte, where the loop is a list_get and a list_set a byte, each a call " \
                           "into the runtime.",
+            "PS1" => "The R3000 keeps a number lowest byte first (psx-spx, \"CPU Specifications\"), so a slot's bytes " \
+                     "are the stage's already, and Runtime::Lists' rt_list_pack copies each run, two at most where " \
+                     "the ring wraps, a word or a byte at a time, where the loop is a read, a shift and a checked " \
+                     "write a byte.",
             "DOS" => "The x86 keeps a number lowest byte first (Intel SDM, \"Byte Order\"), so a slot's bytes are the " \
                      "stage's already, and Runtime::Lists#emit_pack copies each run, two at most where the ring " \
                      "wraps, with one rep movsb. Measured in DOSBox cycles (test_dos_list_pack_cost.rb): a pack of 256 " \

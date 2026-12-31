@@ -232,6 +232,62 @@ module VBlank
               asm.jr(:ra)
             end
 
+            # rt_list_pack(list, into, at): every item of +list+, oldest first, into the list of
+            # bytes +into+ from its slot +at+ on (IR list_pack), for a run the caller knows to fit.
+            # The items lie in at most two runs of the ring, from its first item towards its last
+            # slot and on from its first slot. A run is copied a word at a time where it, the place
+            # it goes and its length are all on words, and a byte at a time where not: the R3000
+            # keeps a number lowest byte first (psx-spx, "CPU Specifications"), so a slot's bytes
+            # are in the step's order already. Changes t0 to t9, a1.
+            def emit_pack(asm)
+              asm.label("rt_list_pack")
+              asm.move(:t9, :ra)
+              asm.addiu(:a1, :a1, HEADER)
+              asm.addu(:a1, :a1, :a2) # where the next byte goes
+              asm.lw(:t0, FRONT, :a0)
+              asm.lw(:t1, LENGTH, :a0)
+              asm.lw(:t2, CAPACITY, :a0)
+              asm.lw(:t3, SHIFT, :a0)
+              asm.subu(:t4, :t2, :t0) # the slots from the first item to the ring's end
+              asm.sltu(:t5, :t1, :t4)
+              asm.beq(:t5, :zero, "rt_list_pack_runs")
+              asm.move(:t4, :t1)
+              asm.label("rt_list_pack_runs")
+              asm.subu(:t5, :t1, :t4) # the items that come round to the first slot
+              asm.sllv(:t6, :t0, :t3)
+              asm.addu(:t6, :t6, :a0)
+              asm.addiu(:t6, :t6, HEADER)
+              asm.jal("rt_list_pack_run") { asm.sllv(:t7, :t4, :t3) }
+              asm.addiu(:t6, :a0, HEADER)
+              asm.jal("rt_list_pack_run") { asm.sllv(:t7, :t5, :t3) }
+              asm.jr(:t9)
+              emit_pack_run(asm)
+            end
+
+            # rt_list_pack_run: t7 bytes from t6 to a1, which is left after them. Changes t6 to t8.
+            def emit_pack_run(asm)
+              asm.label("rt_list_pack_run")
+              asm.beq(:t7, :zero, "rt_list_pack_run_done")
+              asm.or(:t8, :t6, :a1)
+              asm.or(:t8, :t8, :t7)
+              asm.andi(:t8, :t8, 3)
+              asm.addu(:t7, :t6, :t7) # where the run ends
+              asm.bne(:t8, :zero, "rt_list_pack_byte")
+              asm.label("rt_list_pack_word")
+              asm.lw(:t8, 0, :t6)
+              asm.addiu(:t6, :t6, 4)
+              asm.sw(:t8, 0, :a1)
+              asm.bne(:t6, :t7, "rt_list_pack_word") { asm.addiu(:a1, :a1, 4) }
+              asm.jr(:ra)
+              asm.label("rt_list_pack_byte")
+              asm.lbu(:t8, 0, :t6)
+              asm.addiu(:t6, :t6, 1)
+              asm.sb(:t8, 0, :a1)
+              asm.bne(:t6, :t7, "rt_list_pack_byte") { asm.addiu(:a1, :a1, 1) }
+              asm.label("rt_list_pack_run_done")
+              asm.jr(:ra)
+            end
+
             # rt_list_copy(list, table, kept, length, at, count): the list made to hold the run of the
             # table's +count+ entries from +at+, held so the run is inside the table (Reference
             # #exec_list_copy). +table+ (a1) is the table's address, +kept+ (a2) how it keeps an entry

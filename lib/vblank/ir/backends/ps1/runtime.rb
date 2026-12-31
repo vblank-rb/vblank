@@ -132,7 +132,7 @@ module VBlank
                        channel_fades: false, camera: false, columns: false, pixelates: false,
                        gte: false,
                        place_loop: [], place_retextures: false, place_kept: nil, plays_on: false,
-                       place_counted_lights: false, see_through_faces: false, card: nil)
+                       place_counted_lights: false, see_through_faces: false, card: nil, packs_lists: false)
             asm = R3000.new("runtime", gte: gte)
             Faces.reserve_pieces(memory) if faces
             PlacePieces.reserve(memory) if place_loop.any?(&:pieces?)
@@ -158,6 +158,7 @@ module VBlank
               CardFile.emit(asm, memory, card)
             end
             Lists.emit(asm, memory)
+            Lists.emit_pack(asm) if packs_lists # what a save's snapshot of a list is copied by
             # The wait places the sprites over a tear-free picture before the timers
             # (Frame#emit_ticks_on_next_page).
             Paint.emit(asm, memory, faces: faces, shown_by: shown_by, placed_before_ticks: ticks_paint_ahead, camera: camera,
