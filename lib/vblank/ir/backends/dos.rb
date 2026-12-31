@@ -41,12 +41,15 @@ require_relative "dos/runtime/turning"
 require_relative "dos/runtime/view"
 require_relative "dos/runtime/regions"
 require_relative "dos/runtime/fades"
+require_relative "dos/runtime/light"
 require_relative "dos/lowering/sprites"
 require_relative "dos/lowering/lists"
 require_relative "dos/lowering/clock"
 require_relative "dos/lowering/sound"
 require_relative "dos/lowering/scenery"
 require_relative "dos/lowering/scene_palettes"
+require_relative "dos/lowering/light_darkness"
+require_relative "dos/lowering/light"
 require_relative "dos/lowering"
 require_relative "dos/headless_run"
 require_relative "dos/checked_run"
@@ -139,7 +142,7 @@ module VBlank
         # paragraphs from there. A profile names the routine an address is in from the first and finds where
         # DOS put the code from the second (Diagnostics::DOSProfiler).
         Places = Data.define(:variables, :lists, :runtime, :source_program, :code, :bytes, :routines, :sound_entries,
-                             :own_sound_entries, :labels, :data_segment) do
+                             :own_sound_entries, :labels, :data_segment, :second_picture) do
           # Where the runtime counts the times the game has waited for the screen.
           def waits_counted_at = runtime.fetch(Runtime::Frame::PASSES)
 
@@ -232,11 +235,15 @@ module VBlank
           sprites = Lowering::Sprites.count_in(program)
           walks = Lowering.walks_colors?(program)
           view = Lowering.shown_through_view?(program)
-          second = sprites.positive? || view
+          outside_light = Lowering::Light.outside_of(program)
+          # The player is shown a picture made from the game's: with sprites over it, the view
+          # moved or in blocks, or a light's dark filled in.
+          second = sprites.positive? || view || !outside_light.nil?
           save_bytes = (SaveLayout.memory_of(program).size if SaveLayout.named_by?(program))
           Runtime.reserve(memory, saves: save_bytes, clock: Lowering::Clock.used_by?(program),
                                   area: Lowering.area_used_by?(program), sprites: sprites,
-                                  walks: walks, view: view, turned: Lowering::Sprites.turned_in?(program),
+                                  walks: walks, view: view, light: !outside_light.nil?,
+                                  turned: Lowering::Sprites.turned_in?(program),
                                   channel_fades: PaletteWalk.channel_fades?(program),
                                   stacked: Lowering::Scenery.stacks_sprites?(program),
                                   overlaps: Lowering.overlaps_in?(program), sound: Lowering::Sound.used_by?(program),
@@ -272,7 +279,8 @@ module VBlank
                                     sprites: sprites.positive?, regions: lowering.regions?,
                                     walks: walks || !lowering.scene_palettes.nil?,
                                     scene_palettes: lowering.scene_palettes,
-                                    view: view, columns: Lowering.draws_columns?(program),
+                                    view: view, second: second, light: outside_light,
+                                    columns: Lowering.draws_columns?(program),
                                     channel_fades: PaletteWalk.channel_fades?(program),
                                     fractions: Lowering.divides_fractions?(program), frame_begins: lowering.frame_begins, bends: lowering.bends_routine,
                                     lists: Lowering::Lists.used_in?(program), sorts: Lowering::Lists.sorted_in?(program),
@@ -331,7 +339,8 @@ module VBlank
                               bytes: ByteCounts.new(code: asm.here, data: art.bytesize + lowering.sound_region.bytesize),
                               routines: DOS.game_routines(asm.labels, asm.here),
                               sound_entries: lowering.sound_entries, own_sound_entries: lowering.own_sound_entries,
-                              labels: asm.labels, data_segment: data_segment)
+                              labels: asm.labels, data_segment: data_segment,
+                              second_picture: second)
           image = assembled.bytes.byteslice(0, loaded_code).ljust(art_segment * 16, "\0") +
                   (extended_art ? lowering.sound_region : art + lowering.sound_region)
           overlay = if code_moved then assembled.bytes.ljust(code_bytes, "\0") + art

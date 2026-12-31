@@ -280,7 +280,7 @@ class TestDOSCheckedRun < Minitest::Test
       end
     end
 
-    assert_match(/does not make that yet/, error.message)
+    assert_match(/does not make a partly dark light yet/, error.message)
   end
 
   # A game that divides by a number that has come to nought stops where the interpreter stops it,

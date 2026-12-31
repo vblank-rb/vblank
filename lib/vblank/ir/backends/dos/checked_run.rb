@@ -10,6 +10,14 @@ module VBlank
         class CheckedRun < HeadlessRun
           include CartridgeCheck
 
+          # Besides a pool walk's own, what a light's steps work with: the program does not work
+          # out the rows of a light that is off or has not changed (Lowering::Light).
+          def self.uncompared_variables(program)
+            program.walk.each_with_object(super) do |node, names|
+              names.merge(IR::LightScenes.scratch_vars(node)) if node.kind == :shade_outside
+            end
+          end
+
           private
 
           # The sound log, and then the AdLib itself. A game that plays logs of AdLib writes is held

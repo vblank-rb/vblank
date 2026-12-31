@@ -3,6 +3,7 @@
 require "test_helper"
 require "stringio"
 require "dos_segment_loads"
+require "dos_frame_cycles"
 
 # What a table read costs when the art is above the first megabyte (DOS::Runtime::Flat, "Art above 1 MB"), against a flat
 # build whose art is in the image and the 16-bit build (see TestDOSFlatReadCost for the clock
@@ -16,7 +17,7 @@ require "dos_segment_loads"
 # for the read, as the 16-bit tests count them (ours, not another console's), at no more than the
 # in-image flat read's.
 class TestDOSFlatExtendedCost < Minitest::Test
-  FRAME_CYCLES = 359_200
+  FRAME_CYCLES = DOSFrameCycles::PLAIN_SCREEN
   READS_A_PASS = 16 # against one, so the table is read (and kept) in both games
   # Entries of the table the reads are of, a power of two as the small one is: 1 MB, which does not fit below the first megabyte with the game's pictures.
   ENTRIES = 262_144

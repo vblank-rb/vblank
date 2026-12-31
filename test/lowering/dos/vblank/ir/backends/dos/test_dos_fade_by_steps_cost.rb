@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "stringio"
+require "dos_frame_cycles"
 
 # What `fade ..., by:` costs DOS beside the percentage form, in DOSBox's cycles (one for each
 # instruction, as Diagnostics::DOSProfiler counts them) spent in the runtime's walk of the palette.
@@ -10,8 +11,7 @@ require "stringio"
 class TestDOSFadeByStepsCost < Minitest::Test
   PASSES = 24
   WALK_ROUTINES = /\Art_walk/
-  # DOSBox cycles in a frame of the default screen (Screen#cycles_a_frame).
-  FRAME_CYCLES = 359_200
+  FRAME_CYCLES = DOSFrameCycles::PLAIN_SCREEN
   # Eight amounts, each a different step of the walk from the one before it, for either form.
   PERCENTS = [10, 20, 30, 40, 50, 60, 70, 80].freeze
   STEPS = [4, 8, 11, 14, 17, 20, 23, 27].freeze

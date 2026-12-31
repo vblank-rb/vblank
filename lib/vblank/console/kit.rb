@@ -822,6 +822,7 @@ module VBlank
                                            parts_not_made: [IR::Backends::DOS::Lowering::VARIANT_PART,
                                                             IR::Backends::DOS::Lowering::Scenery::PART,
                                                             IR::Backends::DOS::Lowering::PART_FADE,
+                                                            IR::Backends::DOS::Lowering::Light::PART_PARTLY_DARK,
                                                             IR::Backends::DOS::Lowering::Sound::PART_RECORDING_SHAPES,
                                                             IR::Backends::DOS::Lowering::Sound::PART_LONG_RECORDINGS,
                                                             IR::Backends::DOS::Music::PART])

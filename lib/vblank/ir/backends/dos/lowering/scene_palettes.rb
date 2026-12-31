@@ -292,9 +292,9 @@ module VBlank
             end
 
             def place_colors(colors, scenes_of)
-              taken_by = Array.new(TRANSPARENT_ENTRY, 0)
+              taken_by = Array.new(palette_end, 0)
               colors.to_h do |color|
-                entry = (1...TRANSPARENT_ENTRY).find do |place|
+                entry = (1...palette_end).find do |place|
                   taken_by[place].nobits?(scenes_of[color])
                 end
                 return nil unless entry
@@ -332,16 +332,16 @@ module VBlank
             def refuse_past_palette!(colors)
               raise LoweringError,
                     "This game paints with #{colors.size} colours besides black. DOS shows " \
-                    "#{TRANSPARENT_ENTRY - 1} at once, and every list a sprite is drawn " \
-                    "with adds its colours. To fix this, use fewer colours."
+                    "#{colors_at_once}, and every list a sprite is drawn with adds its " \
+                    "colours. To fix this, use fewer colours."
             end
 
             def refuse_scene_past_palette!(name, colors)
-              return if colors.size < TRANSPARENT_ENTRY
+              return if colors.size < palette_end
 
               raise LoweringError,
                     "The scene #{scene_shown_as(name)} paints with #{colors.size} colours " \
-                    "besides black. DOS shows #{TRANSPARENT_ENTRY - 1} at once. This " \
+                    "besides black. DOS shows #{colors_at_once}. This " \
                     "includes the colours that every scene shows, and every list a sprite " \
                     "is drawn with. To fix this, use fewer colours."
             end
@@ -352,19 +352,19 @@ module VBlank
 
               refuse_colors_not_shared!(
                 "This game paints with #{colors.size} colours besides black. DOS shows " \
-                "#{TRANSPARENT_ENTRY - 1} at once, and the DOS build cannot change them " \
+                "#{colors_at_once}, and the DOS build cannot change them " \
                 "from scene to scene in this game. #{fault.found} To fix this, " \
                 "#{fault.fix}, or use fewer colours."
               )
             end
 
             def refuse_colors_left_over!(name, colors)
-              return if colors.size < TRANSPARENT_ENTRY
+              return if colors.size < palette_end
 
               why, fix = why_left_over_and_fix(name)
               refuse_colors_not_shared!(
                 "The scene #{scene_shown_as(name)} can show #{colors.size} colours besides " \
-                "black, because #{why}. DOS shows #{TRANSPARENT_ENTRY - 1} at once. To fix " \
+                "black, because #{why}. DOS shows #{colors_at_once}. To fix " \
                 "this, #{fix}. Or use fewer colours."
               )
             end
@@ -389,7 +389,7 @@ module VBlank
             def refuse_entries_not_shared!(colors)
               refuse_colors_not_shared!(
                 "This game paints with #{colors.size} colours besides black. Each scene " \
-                "fits in the #{TRANSPARENT_ENTRY - 1} that DOS shows, but the DOS build " \
+                "fits in the #{palette_end - 1} that DOS shows, but the DOS build " \
                 "cannot give them all a place. To fix this, use fewer colours that more " \
                 "than one scene shows."
               )

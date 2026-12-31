@@ -528,7 +528,7 @@ module VBlank
           # card held to the one before it (#refuse_card_not_showing!).
           def entries_drawn_now
             width, height = screen_size
-            second = [Runtime::Sprites::PLACED, Runtime::View::SHOWN_X].any? { |name| @places.runtime.key?(name) }
+            second = @places.second_picture
             after_data = DOS.picture_shown_after_data(screen_built_for, second: second)
             drawn = Diagnostics::DOSMemory.picture(@core, width * height, after_data: after_data)
             # A pass taken after its retrace, held for the reader (Runtime::Frame::READER_HOLDS), is on the card already.

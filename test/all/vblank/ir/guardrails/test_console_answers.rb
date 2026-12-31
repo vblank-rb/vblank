@@ -463,7 +463,7 @@ class TestConsoleAnswers < Minitest::Test
   def test_a_verb_made_of_others_in_a_routine_a_run_calls_is_refused
     said = StringIO.new
     assert_raises(VBlank::StoppedByChecks) do
-      VBlank.build("RUN", consoles: %i[gba dos], console: :dos, out: StringIO.new, err: said) do
+      VBlank.build("RUN", consoles: %i[gba gbc], console: :gbc, out: StringIO.new, err: said) do
         screen :tiled
         image(:dot, "#" => :white) { "########\n" * 8 }
         sprite :dot, at: [40, 40]
@@ -514,7 +514,7 @@ class TestConsoleAnswers < Minitest::Test
   # refusal of the iris names the line of the iris.
   def test_a_verb_made_of_another_is_refused_at_its_own_line
     iris_line = __LINE__ + 7 # the `iris_in` line below
-    game = VBlank.game("IRIS", consoles: %i[gba dos]) do
+    game = VBlank.game("IRIS", consoles: %i[gba gbc]) do
       screen :tiled
       image(:dot, "#" => :white) { "########\n" * 8 }
       sprite :dot, at: [40, 40]
@@ -524,7 +524,7 @@ class TestConsoleAnswers < Minitest::Test
       end
     end
 
-    found = findings(game, :dos).find { |finding| finding.message.include?("`iris_in`") }
+    found = findings(game, :gbc).find { |finding| finding.message.include?("`iris_in`") }
 
     assert_equal "test_console_answers.rb:#{iris_line}", File.basename(found.source.to_s)
   end

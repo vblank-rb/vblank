@@ -99,18 +99,27 @@ module VBlank
           pixelate_in: works("see `pixelate`."),
           pixelate_out: works("see `pixelate`."),
           pixelate_size: works,
-          spotlight: refused("this build does not make a light yet. To fix this, use `fade` to darken the " \
-                             "whole screen, or leave `:dos` out of `consoles:`.", because: :not_made),
-          iris_in: refused("the iris is the game's light closing, and this build does not make a light yet. " \
-                           "Use `fade_out` and `fade_in`.", because: :not_made),
-          iris_out: refused("see `iris_in`.", because: :not_made),
-          iris_shut?: refused("see `iris_in`.", because: :not_made),
+          spotlight: works("the card darkens nothing of its own, so the processor fills " \
+                           "the picture it shows outside the light, and the game's picture " \
+                           "stays as it was. A light that is fully black outside works: " \
+                           "`dark: 100`, and `outside: :nothing`. A dark light keeps one of " \
+                           "the card's colours for itself, black, so the game has one less. " \
+                           "`outside: :nothing` keeps none.", limits: [
+            refused_part(:partly_dark_light,
+                         "this build does not make a partly dark light yet. To fix this, " \
+                         "write `dark: 100`.", because: :not_made)
+          ]),
+          iris_in: works("the game's light closing and opening, fully black outside: " \
+                         "see `spotlight`."),
+          iris_out: works("see `iris_in`."),
+          iris_shut?: works("see `iris_in`."),
           pulse: works("the processor draws the sprite bigger or smaller."),
           camera_follows: works,
 
           # --- pictures and sprites ---
           image: works("a picture is kept in memory, a byte a pixel, each a number into the " \
-                     "card's palette of 256 colours, which shows 254 besides black. " \
+                     "card's palette of 256 colours, which shows 254 besides black, or 253 " \
+                     "in a game with a dark light (`spotlight`). " \
                      "Pictures share the palette where their colours fit. A game with more " \
                      "colours than that builds when each of its scenes fits: the card gets " \
                      "the colours of the scene that ran last in each pass. For this, the " \
@@ -340,7 +349,6 @@ module VBlank
         # step of the part; the lowering's coverage test holds the parts to the lowering's. Each
         # part is named by what a game would see missing, and by the steps it is made of: a skip in
         # a test run, and a refusal, name the part, so it reads as the thing to make.
-        PART_LIGHTS = "lights"
         PART_SEE_THROUGH = "a layer seen through another"
         PART_PULL = "how far a trigger is pulled"
         PART_RUMBLE = "rumble"
@@ -350,7 +358,6 @@ module VBlank
         # The steps of each part (Backends::DOS::Lowering::NOT_LOWERED_YET lists the ones still not
         # lowered).
         KINDS_OF_PARTS = Ractor.make_shareable({
-          PART_LIGHTS => %i[shade_outside show_light_now],
           PART_SEE_THROUGH => %i[see_through],
           PART_PULL => %i[pulled],
           PART_RUMBLE => %i[rumble],
@@ -366,7 +373,6 @@ module VBlank
         # and the same verb in another use may build; the DOS kind coverage test plays a game of
         # each and holds this list to the build.
         VERBS_NOT_MADE_YET = Ractor.make_shareable({
-          PART_LIGHTS => %i[spotlight iris_in iris_out iris_shut?],
           PART_SEE_THROUGH => %i[],
           PART_PULL => %i[pulled],
           PART_RUMBLE => %i[rumble],

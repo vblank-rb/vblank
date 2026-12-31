@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "stringio"
+require "dos_frame_cycles"
 
 # TABLE GROUPS ON A PC (`table_groups`, `levels.load`), in DOSBox, held to the interpreter after every pass.
 # A PC keeps every table in the program's art segment whichever group is loaded, so loading a group writes
@@ -11,8 +12,7 @@ require "stringio"
 class TestDOSTableGroups < Minitest::Test
   DOS = VBlank::IR::Backends::DOS
 
-  # DOSBox cycles in a frame of the default screen (Screen#cycles_a_frame).
-  FRAME_CYCLES = 359_200
+  FRAME_CYCLES = DOSFrameCycles::PLAIN_SCREEN
 
   FOREST = [11, 12, 13, 14].freeze
   CAVE = [-21, 22, -23, 24, 25, 26].freeze

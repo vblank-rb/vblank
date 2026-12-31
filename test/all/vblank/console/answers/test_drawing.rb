@@ -10,8 +10,10 @@ class TestDrawingAnswers < Minitest::Test
 
   # What a build says, with its refusal lifted, of a light it does not make, and of an iris, which
   # is the light closing.
-  NO_LIGHT = { gbc: "no writer here for :shade_outside", snes: "no writer here for :shade_outside",
-               genesis: "no writer here for :shade_outside", ps1: "part of fades, lights", dos: "part of lights" }.freeze
+  NO_LIGHT = { gbc: "no writer here for :shade_outside",
+               snes: "no writer here for :shade_outside",
+               genesis: "no writer here for :shade_outside",
+               ps1: "part of fades, lights" }.freeze
   VBlank::Testing::InRactors.share_constants(self)
 
   # A red field, a light in the middle of it, and the screen's backdrop everywhere else.
@@ -23,6 +25,23 @@ class TestDrawingAnswers < Minitest::Test
       background :field, tiles: :ground, map: Array.new(32, "#" * 32)
       game_loop do
         spotlight at: [120, 80], radius: 20, outside: :nothing
+      end
+    end
+  end
+
+  # A light three quarters dark: the field outside it shows at a quarter of its colour.
+  def test_spotlight_partly_dark
+    dimmed = VBlank::Graphics::Color.rgb(8, 0, 0)
+    words = "make a partly dark light yet"
+    assert_answer :spotlight, limit: :partly_dark_light, says: { dos: words },
+                              shows: { [120, 80] => :red, [4, 4] => dimmed },
+                              stops: NO_LIGHT.merge(dos: words), without: red_field do
+      screen :tiled, backdrop: :blue
+      image :wall, width: 8, height: 8, data: Array.new(64, :red)
+      tiles :ground, "#" => :wall
+      background :field, tiles: :ground, map: Array.new(32, "#" * 32)
+      game_loop do
+        spotlight at: [120, 80], radius: 20, dark: 75
       end
     end
   end

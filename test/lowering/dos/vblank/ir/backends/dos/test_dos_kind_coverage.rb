@@ -59,10 +59,6 @@ class TestDOSKindCoverage < Minitest::Test
       end
     end
     {
-      spotlight: tiled.call { game_loop { spotlight at: [120, 80], radius: 40, dark: 75 } },
-      iris_in: tiled.call { game_loop { iris_in } },
-      iris_out: tiled.call { game_loop { iris_out } },
-      iris_shut?: tiled.call { shut = 0; game_loop { shut = iris_shut? ? 1 : 0 } },
       pulled: paint.call { pull = 0; game_loop { pull = pulled(:l2) } },
       rumble: paint.call { game_loop { rumble frames: 5 } },
       sound_driver_clock: paint.call { sound_driver interrupts_per_second: 60; game_loop { sound_driver_clock :timer } },

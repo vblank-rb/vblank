@@ -50,8 +50,8 @@ class TestQuestions < Minitest::Test
   def test_a_refusal_names_dos_without_an_article
     printed = StringIO.new
     error = assert_raises(VBlank::BuildError) do
-      VBlank.build("IRIS", consoles: %i[dos], console: :dos, out: StringIO.new, err: printed) do
-        game_loop { iris_out }
+      VBlank.build("SHAKE", consoles: %i[dos], console: :dos, out: StringIO.new, err: printed) do
+        game_loop { rumble frames: 4 }
       end
     end
 

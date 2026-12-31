@@ -102,6 +102,15 @@ module VBlank
       # same, which is what lets a backend keep them from one frame to the next.
       def span_vars(light) = vars_read(light, [light.left, light.right, *light.children]).uniq
 
+      # What the framework's own steps of +light+ write on their way to a row's edges, the row
+      # included. A build that does not work out the rows of a light that has not changed, or
+      # is off, leaves each holding what it did last, so a checked run does not compare them.
+      # Their names start with two underscores, which are VBlank's own.
+      def scratch_vars(light)
+        written = light.children.flat_map { |child| child.walk.map(&:own_variables_written) }
+        [light.row, *Accesses.names(*written).select { |name| name.start_with?("__") }]
+      end
+
       # Every variable read in +parts+ of +light+, but the row it is worked out for and what it
       # works out once a row on its way to the edges, which are its own.
       def vars_read(light, parts)

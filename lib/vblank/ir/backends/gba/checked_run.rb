@@ -22,19 +22,11 @@ module VBlank
               case node.kind
               when :repeat then names << node.index if node.index # a count kept in a register, not in memory
               when :scroll_rows then names << node.row # the row being worked out
-              when :shade_outside then names.merge([node.row, *light_scratch(node)])
+              when :shade_outside then names.merge(IR::LightScenes.scratch_vars(node))
               when :color_list then names << IR::Nodes::ColorList.source_var(node.name) # an address in this cartridge
               when :background then names.merge(background_scratch(node))
               end
             end
-          end
-
-          # What the framework's own steps of a light write on their way to a row's edges. A light
-          # that has not changed is not worked out again here, so each holds what it did last. A
-          # shape's steps may change variables of the game's own, which are compared.
-          def self.light_scratch(light)
-            written = light.children.flat_map { |child| child.walk.map(&:own_variables_written) }
-            IR::Accesses.names(*written).select { |name| name.start_with?("__") }
           end
 
           # Where the cartridge's list of colours in force is, which map its copy of a background
@@ -43,7 +35,7 @@ module VBlank
             [IR::Nodes::Background.colors_at_var(node.name), *IR::Nodes::Background.stream_vars(node.name),
              BackgroundDrawing.told_size_var(node.name)]
           end
-          private_class_method :light_scratch, :background_scratch
+          private_class_method :background_scratch
 
           private
 

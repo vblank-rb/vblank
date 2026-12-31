@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "stringio"
+require "dos_frame_cycles"
 
 # What one run of a tile costs in a scrolled view on the 32-bit flat build, against the 16-bit one,
 # in DOSBox's cycles (one for each instruction, as Diagnostics::DOSProfiler counts them).
@@ -16,7 +17,7 @@ require "stringio"
 # DOSBox cannot see the 66h and 67h prefixes the extra instructions carry, or what a 486 spends on the string
 # instructions' wide address, so the budgets below are DOSBox cycles only.
 class TestDOSFlatSceneryRunCost < Minitest::Test
-  FRAME_CYCLES = 359_200
+  FRAME_CYCLES = DOSFrameCycles::PLAIN_SCREEN
 
   # The runs a pass draws: 41 across (a tile is 8 pixels, and an offset of the scroll shows part of one more) for 200 rows.
   RUNS_A_PASS = 41 * 200

@@ -78,13 +78,14 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `pixelate_in` — works: see `pixelate`.
 - `pixelate_out` — works: see `pixelate`.
 - `pixelate_size` — works: the same as on the Advance.
-- `spotlight` — **refused**: this build does not make a light yet. To fix this, use `fade` to darken the whole screen, or leave `:dos` out of `consoles:`.
-- `iris_in` — **refused**: the iris is the game's light closing, and this build does not make a light yet. Use `fade_out` and `fade_in`.
-- `iris_out` — **refused**: see `iris_in`.
-- `iris_shut?` — **refused**: see `iris_in`.
+- `spotlight` — **partly**: the card darkens nothing of its own, so the processor fills the picture it shows outside the light, and the game's picture stays as it was. A light that is fully black outside works: `dark: 100`, and `outside: :nothing`. A dark light keeps one of the card's colours for itself, black, so the game has one less. `outside: :nothing` keeps none.
+  - A light that is partly dark (`dark:` between 0 and 100) — **refused**: this build does not make a partly dark light yet. To fix this, write `dark: 100`.
+- `iris_in` — works: the game's light closing and opening, fully black outside: see `spotlight`.
+- `iris_out` — works: see `iris_in`.
+- `iris_shut?` — works: see `iris_in`.
 - `pulse` — works: the processor draws the sprite bigger or smaller.
 - `camera_follows` — works: the same as on the Advance.
-- `image` — **partly**: a picture is kept in memory, a byte a pixel, each a number into the card's palette of 256 colours, which shows 254 besides black. Pictures share the palette where their colours fit. A game with more colours than that builds when each of its scenes fits: the card gets the colours of the scene that ran last in each pass. For this, the game loop must pick every scene, by one number, and wait for one frame in each pass. One `case` straight in the game loop does this, and so do scene classes, whose `update` can be on any line of the game loop. Where the colours a scene leaves on the screen do not fit beside the next scene's, each scene must clear the screen, with `clear_screen` as a line of its own in it: not in an `if`, a `repeat` or a `func`, and above any `next` and any line that can stop the game. A scene that loads first clears nothing on the pass it arrives. A game that cannot do this is refused when it is built.
+- `image` — **partly**: a picture is kept in memory, a byte a pixel, each a number into the card's palette of 256 colours, which shows 254 besides black, or 253 in a game with a dark light (`spotlight`). Pictures share the palette where their colours fit. A game with more colours than that builds when each of its scenes fits: the card gets the colours of the scene that ran last in each pass. For this, the game loop must pick every scene, by one number, and wait for one frame in each pass. One `case` straight in the game loop does this, and so do scene classes, whose `update` can be on any line of the game loop. Where the colours a scene leaves on the screen do not fit beside the next scene's, each scene must clear the screen, with `clear_screen` as a line of its own in it: not in an `if`, a `repeat` or a `func`, and above any `next` and any line that can stop the game. A scene that loads first clears nothing on the pass it arrives. A game that cannot do this is refused when it is built.
   - A picture the game paints (`from:` an Array) — **refused**: this build does not make a game that paints a sprite's picture from a list yet.
 - `color` — works: a colour has fifteen bits, as on the Advance. The card shows six bits of each channel, so every colour the game names is shown whole.
 - `rgb` — works: see `color`.
@@ -185,7 +186,6 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 An answer above is what DOS does with a verb. The build for it is still growing,
 and a game that reaches one of these parts is refused, naming the part, until it is made.
 
-- lights: reached with `spotlight`, `iris_in`, `iris_out`, `iris_shut?`; the steps `shade_outside`, `show_light_now`
 - a layer seen through another: no verb of its own reaches it; the steps `see_through`
 - how far a trigger is pulled: reached with `pulled`; the steps `pulled`
 - rumble: reached with `rumble`; the steps `rumble`
@@ -194,6 +194,7 @@ and a game that reaches one of these parts is refused, naming the part, until it
 - the 640 × 480 screen (variants: { dos: :vesa_640x480 }): a game that uses one is refused.
 - a screen of tiles with other colours, or a sprite turning in blocks; sprites painted from a list: a game that uses one is refused.
 - a fade of part of the screen (`inside:`, `outside:`, `under:`): a game that uses one is refused.
+- a partly dark light: a game that uses one is refused.
 - recordings with a loudness shape (`envelope:`): a game that uses one is refused.
 - recordings of more than 60000 samples, or 256K in all: a game that uses one is refused.
 - songs with a part that plays a recording, sound effects that keep their voices through rests, sound effects on a timer that follows the music, starts an effect on a tick, stops with silent music or has its count set by a song's start, songs and sound effects sent after rows, and notes that glide: a game that uses one is refused.

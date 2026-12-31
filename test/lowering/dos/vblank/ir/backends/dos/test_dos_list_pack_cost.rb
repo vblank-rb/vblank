@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "stringio"
+require "dos_frame_cycles"
 
 # What a list_pack costs on DOS, in DOSBox's cycles (one for each instruction, a repeated string
 # instruction counting more), against the same pass with no pack. The step copies a list's slots into a list
@@ -12,8 +13,7 @@ require "stringio"
 class TestDOSListPackCost < Minitest::Test
   include VBlank::IR::Build
 
-  # DOSBox cycles in a frame of the default screen (Screen#cycles_a_frame).
-  FRAME_CYCLES = 359_200
+  FRAME_CYCLES = DOSFrameCycles::PLAIN_SCREEN
 
   ITEMS = 64
   BYTES = ITEMS * 4

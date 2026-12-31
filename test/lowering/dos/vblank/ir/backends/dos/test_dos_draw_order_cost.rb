@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "stringio"
+require "dos_frame_cycles"
 
 # A piece on a board, one of twenty-four put in order by how far down the board it stands.
 OrderCostPiece = Struct.new(:x, :y, :nearness) do
@@ -17,7 +18,7 @@ end
 # written into the list's, whether it shows, its turn of the sort, and the walk that calls its
 # placing by number.
 class TestDOSDrawOrderCost < Minitest::Test
-  FRAME_CYCLES = 359_200
+  FRAME_CYCLES = DOSFrameCycles::PLAIN_SCREEN
   PIECES = 24
 
   # About a fifth above what a piece costs now.

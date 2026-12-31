@@ -31,6 +31,7 @@ module VBlank
           include ListPackBlocks
           include Scenery
           include ScenePalettes
+          include Light
           include Sound
 
           # A program refused because it reaches something the build does not make yet, with the +part+ of
@@ -44,7 +45,7 @@ module VBlank
           STATEMENT_KINDS = (%i[
             program set add sub copy negate abs negate_abs clamp call call_one_of halt wait_vblank screen clear_screen pixel fill_rect
             stop load_table_group draw_rect_at blit blit_pose inside draw_text draw_digit save_region restore_region fade tint camera pixelate draw_column_at save_init save_store save_write save_erase
-            save_load_list save_store_list
+            save_load_list save_store_list shade_outside show_light_now
           ] + ControlFlow::STATEMENT_KINDS + TimerSteps::STATEMENT_KINDS + Clock::STATEMENT_KINDS + Sound::STATEMENT_KINDS + Sprites::STATEMENT_KINDS + Lists::STATEMENT_KINDS + Scenery::STATEMENT_KINDS +
             Nodes.of_role(:declaration)).freeze
 
@@ -165,11 +166,13 @@ module VBlank
             keep_patches
             @asm.label(MAIN)
             emit_clock_at_start
+            emit_light_start
             @program.children.each { |node| emit_statement(node) }
             @asm.ret
             emit_routines
             @frame_begins = emit_timer_routines
             @bends_routine = emit_bend_routine
+            emit_light_routine
             Runtime::Sprites.emit_paint_tile(@asm) if @program.walk.any? { |node| node.kind == :load_sprite_tiles }
             emit_live_bend_routine
             emit_clock_routines
@@ -191,6 +194,7 @@ module VBlank
             refuse_unmade_screens!
             refuse_unmade_sprites!
             refuse_unmade_fades!
+            refuse_partly_dark_light!
           end
 
           # A DOS game saves in a file, written a byte at any time (Runtime::Saving). A program that
@@ -252,13 +256,23 @@ module VBlank
             colors |= recolored_sprite_colors - [0]
             colors |= scenery_colors - [0]
             colors |= sprite_tile_colors - [0]
-            return palette_by_scene(colors) if colors.size >= TRANSPARENT_ENTRY
+            return palette_by_scene(colors) if colors.size >= palette_end
 
             [0, *colors]
           end
 
           # The palette entry that means "nothing here" in a picture, so no colour is given it.
           TRANSPARENT_ENTRY = Runtime::TRANSPARENT
+
+          # The first palette entry past those the game's colours can have: the see-through
+          # entry, or the one a light keeps for itself below it (Runtime::Light).
+          def palette_end = keeps_light_entry? ? Runtime::Light::ENTRY : TRANSPARENT_ENTRY
+
+          # How many colours besides black the card shows a game at once, in words.
+          def colors_at_once
+            kept = " in a game with a dark light" if keeps_light_entry?
+            "#{palette_end - 1} at once#{kept}"
+          end
 
           # Every picture a `blit` draws, and every one a `blit` of several picks from.
           def drawn_pictures = pictures_drawn_by(@program.walk).concat(sprite_pictures).uniq
@@ -521,6 +535,9 @@ module VBlank
             when :halt then emit_halt
             when :stop then emit_stop(node)
             when :wait_vblank then emit_wait_vblank
+            # A light stands from power-on, and its rows are worked out at each wait (Light).
+            when :shade_outside then nil
+            when :show_light_now then emit_light_work_out_call
             # Mode 13h is set at power-on, and a screen of one page is all there is; a screen of tiles shows its backdrop.
             when :screen then emit_screen(node) if scenery_used?
             when :background then emit_background(node)
@@ -800,8 +817,14 @@ module VBlank
           # interpreter moves them (Reference#store_frame_counters): the frames shown by every frame the pass
           # took, and what the game catches up by, both as the runtime counted them.
           def emit_wait_vblank
+            emit_light_scene_switch
             @asm.call("rt_wait_vblank")
             emit_clock_each_pass
+            emit_frame_counters
+            emit_light_work_out_call # for the picture of the pass to come
+          end
+
+          def emit_frame_counters
             return unless @variables.key?(Frames::COUNT)
 
             @asm.mov(:eax, number_at(Frames::COUNT))
@@ -1234,7 +1257,7 @@ module VBlank
           # Each table a run reads, in the art segment with the pictures: its entries at the width the plan
           # keeps it at (LoweringPlan#table_keeping), the low byte first.
           def make_tables
-            @plan.tables_read.each do |table|
+            (@plan.tables_read | light_tables_read).each do |table|
               next if @art_places.key?(table_key(table.name)) # laid with the sprite tiles' art
 
               bytes, = @plan.table_keeping(table)
