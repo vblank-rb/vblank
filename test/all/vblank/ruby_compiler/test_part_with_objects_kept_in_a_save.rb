@@ -36,10 +36,41 @@ class TestPartWithObjectsKeptInASave < Minitest::Test
     assert_equal [2, 10], [player[:count], player[:first]]
   end
 
+  # The game changes the fields of the part's objects and never the Array. The rest is no part's,
+  # so a load leaves it.
+  def test_a_load_puts_back_the_fields_of_structs_in_an_array_of_a_kept_part
+    game = lambda do |make|
+      proc do
+        m = a = b = 0
+        rest = [HeldBug.new(5, 6)]
+        part :hold
+        bugs = make.call
+        files = save_data(:game) { keep part: :hold }
+        game_loop do
+          m += 1
+          bugs.each { |bug| bug.y += 1 }
+          rest[0].y += 1
+          files[0].save if m == 2
+          files[0].load if m == 5
+          a = (bugs[0].y * 100) + bugs[1].y
+          b = rest[0].y
+        end
+      end
+    end
+    { "[]" => -> { [HeldBug.new(1, 2), HeldBug.new(3, 4)] },
+      "Array.new" => -> { Array.new(2) { |n| HeldBug.new(1, 2 + (n * 2)) } },
+      "frozen" => -> { [HeldBug.new(1, 2), HeldBug.new(3, 4)].freeze } }.each do |name, make|
+      seen = [2, 4, 5, 6].map { |passes| played_game(passes, :compiled, &game.call(make)).then { |player| [player[:a], player[:b]] } }
+
+      # Saved on pass 2 as 4 and 6; the load on pass 5 puts them back.
+      assert_equal [[406, 8], [608, 10], [406, 11], [507, 12]], seen, name
+    end
+  end
+
   # A `start_over` puts a part back as it was declared, which would have to put back each slot's
-  # fields and holders, and a game whose objects live in a room refuses it.
-  def test_start_over_in_a_game_whose_objects_live_in_a_room_is_refused
-    refused("start_over", /objects live in a room/, on: :compiled) do
+  # fields and holders, and a game that adds objects to an Array refuses it, naming the Array.
+  def test_start_over_in_a_game_that_adds_to_an_array_of_objects_is_refused
+    refused("start_over", /adds objects to the Array .bugs. or takes them out/, on: :compiled) do
       part :hold
       bugs = Array.new(capacity: 4)
       bugs << HeldBug.new(10, 1)

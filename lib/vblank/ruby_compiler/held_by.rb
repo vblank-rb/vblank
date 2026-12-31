@@ -26,6 +26,28 @@ module VBlank
         found
       end
 
+      # The Arrays and Hashes +owner+ holds in an instance variable or as a member of a Struct,
+      # and those inside them, as a table by identity. No other object is looked into.
+      def self.containers_within(owner)
+        found = {}.compare_by_identity
+        waiting = []
+        if Kernel === owner
+          Kernel.instance_method(:instance_variables).bind_call(owner).each do |name|
+            waiting << Kernel.instance_method(:instance_variable_get).bind_call(owner, name)
+          end
+          waiting.concat(Struct.instance_method(:to_a).bind_call(owner)) if Struct === owner
+        end
+        until waiting.empty?
+          value = waiting.pop
+          next unless Array === value || Hash === value
+          next if found.key?(value)
+
+          found[value] = true
+          waiting.concat(Array === value ? value : Hash.instance_method(:values).bind_call(value))
+        end
+        found
+      end
+
       # The Arrays, Hashes, Strings and Ranges the running thread holds in its thread-locals.
       def self.thread_locals
         found = {}.compare_by_identity

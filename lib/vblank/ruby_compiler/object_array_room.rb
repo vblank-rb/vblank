@@ -43,6 +43,10 @@ module VBlank
         @object_room or raise Refused.not_built_yet(@place, "An Array of #{Kinds::Variable.kind_words(@object_kind)} objects, used before any line makes one,")
       end
 
+      # Does a line of the game add an object to the Array or take one out, rather than only move
+      # them about?
+      def objects_added_or_removed? = @added_to || !!@removed_from
+
       def kind_proven? = true
       def holds?(_kind) = false
 
@@ -76,12 +80,14 @@ module VBlank
 
       # The item at +from+ (:front or :back) let go of and dropped; the Array holds one.
       def remove_end!(from)
+        @removed_from = true
         let_go_at(from == :front ? 0 : size - 1)
         super
       end
 
       # Every item let go of and dropped.
       def clear
+        @removed_from = true
         @builder.repeat(size) { |at| let_go_at(at) }
         super
       end

@@ -10,6 +10,32 @@ require_relative "../../../ruby_answers_parts"
 # known gap says what the open work on it is called, and fails once the game agrees.
 #
 # Add a case here for every new plain-Ruby form, and for every wrong answer a review finds.
+# A Struct that holds an Array or another Struct.
+AnswerHolding = Struct.new(:items, :n)
+
+# An object that makes an Array of its own.
+class AnswerArmed
+  attr_reader :hp, :pos
+
+  def initialize(hp)
+    @hp = hp
+    @pos = [hp + 10]
+  end
+
+  def step
+    @hp += 1
+    @pos[0] += 1
+  end
+end
+
+# An object that makes Structs when it is asked to.
+class AnswerGrower
+  attr_reader :made
+
+  def initialize = @made = []
+  def add(y) = @made << AnswerPlain.new(0, y)
+end
+
 class TestPlainRubyAnswers < Minitest::Test
   include RubyAnswers
 
@@ -10350,6 +10376,873 @@ class TestPlainRubyAnswers < Minitest::Test
         start_over :play if passes == 3
       end
     end
+  end
+
+  # An object in an Array goes back with the part whose line made the object, as one a name holds
+  # does.
+
+  def test_start_over_puts_back_the_fields_of_structs_in_an_array
+    agrees("[Pt.new, Pt.new], every y stepped, start_over on the third pass", reads: %i[a b], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      part :play
+      list = [AnswerPlain.new(1, 2), AnswerPlain.new(3, 4)]
+      game_loop do
+        list.each { |pt| pt.y += 1 }
+        passes += 1
+        start_over :play if passes == 3
+        a = list[1].y
+        b = list[0].y
+      end
+    end
+  end
+
+  def test_start_over_puts_back_the_fields_of_structs_a_block_made
+    agrees("Array.new(2) { Pt.new }, start_over on the third pass", reads: %i[a], passes: 6) do
+      a = 0
+      passes = 0
+      part :play
+      list = Array.new(2) { |n| AnswerPlain.new(1 + (n * 2), 2 + (n * 2)) }
+      game_loop do
+        list.each { |pt| pt.y += 1 }
+        passes += 1
+        start_over :play if passes == 3
+        a = list[1].y
+      end
+    end
+  end
+
+  def test_start_over_puts_back_the_fields_of_objects_of_a_class_in_an_array
+    agrees("[Holder.new], a field of what each made, start_over on the third pass", reads: %i[a], passes: 6) do
+      a = 0
+      passes = 0
+      part :play
+      list = [AnswerSetKeeper.new, AnswerSetKeeper.new]
+      game_loop do
+        list.each { |keeper| keeper.hits += 1 }
+        passes += 1
+        start_over :play if passes == 3
+        a = list[1].hits
+      end
+    end
+  end
+
+  def test_start_over_puts_back_the_fields_of_structs_in_a_frozen_array
+    agrees("[Pt.new, Pt.new].freeze, start_over on the third pass", reads: %i[a], passes: 6) do
+      a = 0
+      passes = 0
+      part :play
+      list = [AnswerPlain.new(1, 2), AnswerPlain.new(3, 4)].freeze
+      game_loop do
+        list.each { |pt| pt.y += 1 }
+        passes += 1
+        start_over :play if passes == 3
+        a = list[1].y
+      end
+    end
+  end
+
+  def test_start_over_puts_back_the_fields_of_structs_made_in_the_block_of_a_part
+    agrees("part(:play) { list = [Pt.new, Pt.new] }, start_over on the third pass", reads: %i[a b], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      list = nil
+      part(:play) { list = [AnswerPlain.new(1, 2), AnswerPlain.new(3, 4)] }
+      rest = [AnswerPlain.new(5, 6)]
+      game_loop do
+        list.each { |pt| pt.y += 1 }
+        rest[0].y += 1
+        passes += 1
+        start_over :play if passes == 3
+        a = list[1].y
+        b = rest[0].y
+      end
+    end
+  end
+
+  def test_start_over_puts_back_structs_added_to_an_array_on_later_lines_of_the_part
+    agrees("list << Pt.new above the loop, a field given again there", reads: %i[a b], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      part :play
+      list = []
+      list << AnswerPlain.new(1, 2)
+      2.times { |n| list << AnswerPlain.new(3, n) }
+      list[2].y = 4
+      game_loop do
+        list.each { |pt| pt.y += 1 }
+        passes += 1
+        start_over :play if passes == 3
+        a = list[2].y
+        b = list[0].y
+      end
+    end
+  end
+
+  # The part is that of the line that made the object, whatever part the Array was made in.
+  def test_start_over_leaves_the_structs_of_an_array_that_lines_of_no_part_made
+    agrees("list above the part line, one more struct below it", reads: %i[a b], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      list = [AnswerPlain.new(1, 2)]
+      part :play
+      list << AnswerPlain.new(3, 4)
+      game_loop do
+        list.each { |pt| pt.y += 1 }
+        passes += 1
+        start_over :play if passes == 3
+        a = list[0].y
+        b = list[1].y
+      end
+    end
+  end
+
+  def test_start_over_leaves_a_struct_a_name_above_the_part_line_holds_too
+    agrees("pt above the part line, list = [Pt.new, pt] below it", reads: %i[a b], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      pt = AnswerPlain.new(3, 4)
+      part :play
+      list = [AnswerPlain.new(1, 2), pt]
+      game_loop do
+        list.each { |each| each.y += 1 }
+        passes += 1
+        start_over :play if passes == 3
+        a = pt.y
+        b = list[0].y
+      end
+    end
+  end
+
+  def test_start_over_leaves_a_struct_whose_name_above_the_part_line_holds_it_no_more
+    agrees("pt above the part line, list = [Pt.new, pt] below it, pt = nil", reads: %i[a b], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      pt = AnswerPlain.new(3, 4)
+      part :play
+      list = [AnswerPlain.new(1, 2), pt]
+      pt = nil
+      game_loop do
+        list.each { |each| each.y += 1 }
+        passes += 1
+        start_over :play if passes == 3
+        a = list[1].y
+        b = list[0].y
+      end
+    end
+  end
+
+  def test_start_over_leaves_an_object_a_block_took_from_above_the_part_line
+    agrees("keeper above the part line, list = [0, 1].map { ... keeper }", reads: %i[a b], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      keeper = AnswerSetKeeper.new
+      part :play
+      list = [0, 1].map { |n| n == 0 ? AnswerSetKeeper.new : keeper }
+      keeper = nil
+      game_loop do
+        list.each { |each| each.hits += 1 }
+        passes += 1
+        start_over :play if passes == 3
+        a = list[1].hits
+        b = list[0].hits
+      end
+    end
+  end
+
+  # Ruby reports one line for them all, so which statement made the Struct cannot be told.
+  def test_start_over_of_structs_in_an_array_on_one_line_with_the_part_line_is_refused
+    refused("part :play; list = [Pt.new]", /of an object in the Array .list.*make each object on the line .list = \[AnswerPlain\.new\(\.\.\.\)/m) do
+      passes = 0
+      part :play; list = [AnswerPlain.new(1, 2), AnswerPlain.new(3, 4)] # rubocop:disable Style/Semicolon -- the case
+      game_loop do
+        list.each { |pt| pt.y += 1 }
+        passes += 1
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  # A second name taken from the Array: the words name the object's own class, and what they say to
+  # write is the case after this one.
+  def test_start_over_of_a_struct_a_name_takes_from_an_array_is_refused
+    refused("boss = list[1]", /of the object in .boss.*.boss = AnswerPlain\.new\(\.\.\.\)/m) do
+      passes = 0
+      part :play
+      list = [AnswerPlain.new(1, 2), AnswerPlain.new(3, 4)]
+      boss = list[1]
+      game_loop do
+        boss.y += 1
+        passes += 1
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  def test_start_over_puts_back_a_struct_made_on_the_line_of_its_name_and_put_in_an_array
+    agrees("boss = Pt.new; list = [Pt.new, boss]", reads: %i[a], passes: 6) do
+      a = 0
+      passes = 0
+      part :play
+      boss = AnswerPlain.new(3, 4)
+      list = [AnswerPlain.new(1, 2), boss]
+      game_loop do
+        list.each { |pt| pt.y += 1 }
+        passes += 1
+        start_over :play if passes == 3
+        a = boss.y
+      end
+    end
+  end
+
+  def test_start_over_of_a_struct_two_arrays_hold_is_refused
+    refused("other = [list[1]]", /\(.y.\).*keep the object in one local of the game block, .thing = AnswerPlain\.new\(\.\.\.\)/m) do
+      passes = 0
+      part :play
+      list = [AnswerPlain.new(1, 2), AnswerPlain.new(3, 4)]
+      other = [list[1]]
+      game_loop do
+        other[0].y += 1
+        passes += 1
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  # What the words of the last refusal say to write.
+  def test_start_over_puts_back_a_struct_one_name_holds_and_two_arrays_use
+    agrees("thing = Pt.new; list = [Pt.new, thing]; other = [thing]", reads: %i[a], passes: 6) do
+      a = 0
+      passes = 0
+      part :play
+      thing = AnswerPlain.new(3, 4)
+      list = [AnswerPlain.new(1, 2), thing]
+      other = [thing]
+      game_loop do
+        other[0].y += 1
+        passes += 1
+        start_over :play if passes == 3
+        a = list[1].y
+      end
+    end
+  end
+
+  def test_start_over_in_a_game_that_adds_objects_to_an_array_is_refused
+    refused("list << Pt.new in the loop", /adds objects to the Array .list. or takes them out.*make every object .* above .game_loop./m) do
+      passes = 0
+      part :play
+      list = [AnswerPlain.new(1, 2), AnswerPlain.new(3, 4)]
+      game_loop do
+        list << AnswerPlain.new(5, 6) if list.size < 4
+        list.each { |pt| pt.y += 1 }
+        passes += 1
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  # What the words of the last refusal say to write.
+  def test_start_over_puts_back_an_array_made_whole_with_a_count_of_the_objects_in_use
+    agrees("Array.new(4) { Pt.new } and used, walked by each_with_index", reads: %i[a b used], passes: 8) do
+      a = 0
+      b = 0
+      passes = 0
+      part :play
+      used = 2
+      list = Array.new(4) { |n| AnswerPlain.new(n, 2) }
+      game_loop do
+        list.each_with_index { |item, n| item.y = 6 if n == used }
+        used += 1 if used < 4
+        list.each_with_index { |item, n| item.y += 1 if n < used }
+        passes += 1
+        start_over :play if passes == 3
+        a = list[1].y
+        b = list[2].y
+      end
+    end
+  end
+
+  def test_start_over_in_a_game_that_reads_an_object_at_a_place_it_works_out_is_refused
+    refused("list[at].y += 1", /reads an object of the Array .list. at a place it works out.*.list\.each_with_index \{ \|item, n\|/m) do
+      passes = 0
+      part :play
+      list = [AnswerPlain.new(1, 2), AnswerPlain.new(3, 4)]
+      game_loop do
+        at = passes % 2
+        list[at].y += 1
+        passes += 1
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  # What the words of the last refusal say to write.
+  def test_start_over_puts_back_an_object_picked_by_its_place_in_a_walk
+    agrees("list.each_with_index { |item, n| item.y += 1 if n == at }", reads: %i[a b], passes: 8) do
+      a = 0
+      b = 0
+      passes = 0
+      part :play
+      list = [AnswerPlain.new(1, 2), AnswerPlain.new(3, 4)]
+      game_loop do
+        at = passes % 2
+        list.each_with_index { |item, n| item.y += 1 if n == at }
+        passes += 1
+        start_over :play if passes == 3
+        a = list[0].y
+        b = list[1].y
+      end
+    end
+  end
+
+  # A number of the game block itself: the words name it, and the local to write in its place
+  # (test_start_over_puts_back_the_last_number_setup_gave plays one).
+  def test_start_over_of_a_number_the_game_block_itself_holds_is_refused
+    refused("@score", /\(.@score.\).*write .score. in place of .@score./m) do
+      part :play
+      @score = 3
+      game_loop do
+        @score += 1
+        start_over :play if @score == 6
+      end
+    end
+  end
+
+  # The `part` line and the local's line are one line of the file.
+
+  def test_maker_part_puts_back_objects_made_by_a_block_on_the_part_line
+    agrees("part :play; list = [...].map on one line", reads: %i[a b], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      part :play; list = [3, 13].map { |n| AnswerHolding.new([13], n) }
+      game_loop do
+        list.each { |box| box.n += 1 }
+        passes += 1
+        start_over :play if passes == 3
+        a = list[0].n
+        b = list[1].n
+      end
+    end
+  end
+
+  # An Array inside an object goes with the statement that made the object.
+
+  def test_maker_part_puts_back_an_array_in_a_struct_that_was_pushed
+    agrees("a Struct holding an Array, pushed in the part", reads: %i[a b], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      list = []
+      part :play
+      list << AnswerHolding.new([13], 3)
+      game_loop do
+        list.each { |box| box.n += 1 }
+        list[0].items[0] += 1
+        passes += 1
+        start_over :play if passes == 3
+        a = list[0].n
+        b = list[0].items[0]
+      end
+    end
+  end
+
+  def test_maker_part_puts_back_an_array_an_object_made_in_initialize
+    agrees("an object holding an Array, pushed in the part", reads: %i[a b], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      list = []
+      part :play
+      list << AnswerArmed.new(3)
+      game_loop do
+        list.each { |foe| foe.step }
+        passes += 1
+        start_over :play if passes == 3
+        a = list[0].hp
+        b = list[0].pos[0]
+      end
+    end
+  end
+
+  def test_maker_part_leaves_the_array_of_an_object_made_above_and_popped_below
+    agrees("pool above the part, list = [pool.pop]", reads: %i[a b], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      pool = [AnswerArmed.new(3)]
+      part :play
+      list = [pool.pop]
+      game_loop do
+        list.each { |foe| foe.step }
+        passes += 1
+        start_over :play if passes == 3
+        a = list[0].hp
+        b = list[0].pos[0]
+      end
+    end
+  end
+
+  # The answer key puts back an Array a name holds but not the Arrays inside it, so these answers
+  # are worked out by hand: they go back as the numbers of a part do.
+  def test_maker_part_puts_back_nested_arrays_written_whole_in_the_part
+    seen = (1..6).map do |count|
+      player = played_game(count, :compiled) do
+        a = 0
+        b = 0
+        passes = 0
+        part :play
+        grid = [[3], [13]]
+        game_loop do
+          grid[0][0] += 1
+          grid[1][0] += 1
+          passes += 1
+          start_over :play if passes == 3
+          a = grid[0][0]
+          b = grid[1][0]
+        end
+      end
+      [player[:a], player[:b]]
+    end
+    assert_equal [[4, 14], [5, 15], [3, 13], [4, 14], [5, 15], [6, 16]], seen
+  end
+
+  # An Array made empty or blank says nothing of what is put in it later.
+
+  def test_maker_part_puts_back_what_is_pushed_to_an_array_new_in_the_part
+    agrees("list = Array.new above, pushes on both sides", reads: %i[a b], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      list = Array.new
+      list << AnswerPlain.new(0, 3)
+      part :play
+      list << AnswerPlain.new(0, 13)
+      game_loop do
+        list.each { |pt| pt.y += 1 }
+        passes += 1
+        start_over :play if passes == 3
+        a = list[0].y
+        b = list[1].y
+      end
+    end
+  end
+
+  def test_maker_part_puts_back_what_is_put_in_a_blank_array_made_above
+    agrees("Array.new(2) above the part, filled in it", reads: %i[a b], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      list = Array.new(2)
+      part :play
+      list[0] = AnswerPlain.new(0, 3)
+      list[1] = AnswerPlain.new(0, 13)
+      game_loop do
+        list.each { |pt| pt.y += 1 }
+        passes += 1
+        start_over :play if passes == 3
+        a = list[0].y
+        b = list[1].y
+      end
+    end
+  end
+
+  def test_maker_part_puts_back_what_is_pushed_to_an_array_of_a_capacity_made_above
+    agrees("Array.new(capacity: 4) above, pushes in the part", reads: %i[a b], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      list = Array.new(capacity: 4)
+      part :play
+      list << AnswerPlain.new(0, 3)
+      list << AnswerPlain.new(0, 13)
+      game_loop do
+        list.each { |pt| pt.y += 1 }
+        passes += 1
+        start_over :play if passes == 3
+        a = list[0].y
+        b = list[1].y
+      end
+    end
+  end
+
+  def test_maker_part_leaves_what_another_part_put_in_a_blank_array
+    agrees("Array.new(2) in :play, filled in :other", reads: %i[a b], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      part :play
+      list = Array.new(2)
+      part :other
+      list[0] = AnswerPlain.new(0, 3)
+      list[1] = AnswerPlain.new(0, 13)
+      game_loop do
+        list.each { |pt| pt.y += 1 }
+        passes += 1
+        start_over :play if passes == 3
+        a = list[0].y
+        b = list[1].y
+      end
+    end
+  end
+
+  def test_maker_part_leaves_a_struct_array_new_was_handed_from_above
+    agrees("pt above, Array.new(1, pt) below, pt = nil", reads: %i[a], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      pt = AnswerPlain.new(0, 3)
+      part :play
+      list = Array.new(1, pt)
+      pt = nil
+      seen = 0
+      game_loop do
+        list.each { |pt| pt.y += 1 }
+        seen += 1
+        passes += 1
+        start_over :play if passes == 3
+        a = list[0].y
+      end
+    end
+  end
+
+  # An object put in a field of an older object goes with the statement that made it.
+
+  def test_maker_part_puts_back_a_struct_put_in_a_field_of_an_older_struct
+    agrees("box above, box.y = Pt.new in the part", reads: %i[a b], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      box = AnswerPlain.new(0, nil)
+      other = AnswerPlain.new(0, nil)
+      part :play
+      box.y = AnswerPlain.new(0, 3)
+      other.y = AnswerPlain.new(0, 13)
+      game_loop do
+        box.y.y += 1
+        other.y.y += 1
+        passes += 1
+        start_over :play if passes == 3
+        a = box.y.y
+        b = other.y.y
+      end
+    end
+  end
+
+  def test_maker_part_puts_back_objects_an_older_object_added_in_the_part
+    agrees("spawner above, spawner.add in the part", reads: %i[a b], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      spawner = AnswerGrower.new
+      part :play
+      spawner.add(3)
+      spawner.add(13)
+      game_loop do
+        spawner.made.each { |pt| pt.y += 1 }
+        passes += 1
+        start_over :play if passes == 3
+        a = spawner.made[0].y
+        b = spawner.made[1].y
+      end
+    end
+  end
+
+  def test_maker_part_leaves_a_struct_made_above_and_held_by_a_struct_of_the_part
+    agrees("pt above, box = Box.new(pt) in the part, pt = nil", reads: %i[a], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      pt = AnswerPlain.new(0, 3)
+      part :play
+      box = AnswerHolding.new(pt, 0)
+      pt = nil
+      seen = 0
+      game_loop do
+        box.items.y += 1
+        seen += 1
+        passes += 1
+        start_over :play if passes == 3
+        a = box.items.y
+      end
+    end
+  end
+
+  def test_maker_part_more_objects_than_a_walk_writes_out_is_refused_with_the_count
+    refused("65 Structs walked by each", /Array .list., which holds 65 objects.*Arrays of 64 or fewer.*rest = Array\.new\(1\)/m) do
+      passes = 0
+      part :play
+      list = Array.new(65) { |n| AnswerPlain.new(0, n) }
+      game_loop do
+        list.each { |pt| pt.y += 1 }
+        passes += 1
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  # What the words of the last refusal say to write.
+
+  def test_maker_part_puts_back_objects_kept_in_arrays_of_a_walks_size
+    agrees("Array.new(64) and Array.new(1)", reads: %i[a b], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      part :play
+      list = Array.new(64) { |n| AnswerPlain.new(0, n) }
+      rest = Array.new(1) { AnswerPlain.new(0, 90) }
+      game_loop do
+        list.each { |pt| pt.y += 1 }
+        rest.each { |pt| pt.y += 1 }
+        passes += 1
+        start_over :play if passes == 3
+        a = list[63].y
+        b = rest[0].y
+      end
+    end
+  end
+
+  def test_maker_part_a_swap_is_refused_as_moving_objects
+    refused("list[0], list[1] = list[1], list[0]", /moves objects from one place to another in the Array .list.*swap what is in their fields.*list\[0\]\.y, list\[1\]\.y =/m) do
+      passes = 0
+      part :play
+      list = [AnswerPlain.new(0, 3), AnswerPlain.new(0, 13)]
+      game_loop do
+        list[0], list[1] = list[1], list[0] if passes == 1
+        passes += 1
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  # What the words of the last refusal say to write.
+
+  def test_maker_part_puts_back_fields_swapped_in_place
+    agrees("list[0].y, list[1].y swapped", reads: %i[a b], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      part :play
+      list = [AnswerPlain.new(0, 3), AnswerPlain.new(0, 13)]
+      game_loop do
+        list.each { |pt| pt.y += 1 }
+        list[0].y, list[1].y = list[1].y, list[0].y if passes == 1
+        passes += 1
+        start_over :play if passes == 3
+        a = list[0].y
+        b = list[1].y
+      end
+    end
+  end
+
+  def test_maker_part_puts_back_structs_beside_a_scene_given_to_a_name
+    agrees("title = scene(:title), after the Array", reads: %i[a b], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      part :play
+      list = [AnswerPlain.new(0, 3), AnswerPlain.new(0, 13)]
+      title = scene(:title) { }
+      game_loop do
+        list.each { |pt| pt.y += 1 }
+        passes += 1
+        start_over :play if passes == 3
+        a = list[0].y
+        b = list[1].y
+      end
+    end
+  end
+
+  def test_maker_part_nested_arrays_filled_after_the_part_line_are_refused
+    refused("grid << [3] below the part line", /inside .grid.*make all of .grid. on one line/m) do
+      passes = 0
+      grid = []
+      part :play
+      grid << [3]
+      game_loop do
+        grid[0][0] += 1
+        passes += 1
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  def test_maker_part_an_array_made_above_and_handed_to_a_holder_is_refused
+    refused("pt = [3] above, box = Box.new(pt)", /inside .box.*on the line that makes the AnswerHolding/m) do
+      passes = 0
+      pt = [3]
+      part :play
+      box = AnswerHolding.new(pt, 0)
+      pt = nil
+      game_loop do
+        box.items[0] += 1
+        passes += 1
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  def test_maker_part_an_array_filled_by_another_name_in_a_later_part_is_refused
+    refused("g2 = grid, g2 << [13] in :play", /inside .grid.*make all of .grid. on one line/m) do
+      passes = 0
+      grid = [[3]]
+      g2 = grid
+      part :play
+      g2 << [13]
+      game_loop do
+        grid[1][0] += 1
+        passes += 1
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  def test_maker_part_an_array_given_to_an_older_object_is_refused
+    refused("box.items = [13] in the part", /inside .box.*on the line that makes the AnswerHolding/m) do
+      passes = 0
+      box = AnswerHolding.new(nil, 0)
+      part :play
+      box.items = [13]
+      game_loop do
+        box.items[0] += 1
+        passes += 1
+        start_over :play if passes == 3
+      end
+    end
+  end
+
+  # What the words of the last refusal say to write.
+
+  def test_maker_part_puts_back_an_array_given_on_the_line_of_its_holder
+    agrees("box = Box.new([13]) in the part", reads: %i[a], passes: 6) do
+      a = 0
+      b = 0
+      passes = 0
+      part :play
+      box = AnswerHolding.new([13], 0)
+      game_loop do
+        box.items[0] += 1
+        passes += 1
+        start_over :play if passes == 3
+        a = box.items[0]
+      end
+    end
+  end
+
+  # A load puts back what a kept part's lines made, and nothing else. The Ruby run has no save
+  # memory, so these answers are worked out by hand: saved on pass 2, loaded on pass 5.
+
+  private def read_after_load(&game)
+    [2, 4, 5].map { |passes| played_game(passes, :compiled, &game).then { |player| [player[:a], player[:b]] } }
+  end
+
+  def test_maker_part_a_load_puts_back_an_array_in_a_pushed_struct
+    seen = read_after_load do
+      a = 0
+      b = 0
+      m = 0
+      list = []
+      part :play
+      list << AnswerHolding.new([13], 3)
+      files = save_data(:game) { keep part: :play }
+      game_loop do
+        m += 1
+        list.each { |box| box.n += 1 }
+        list[0].items[0] += 1
+        files[0].save if m == 2
+        files[0].load if m == 5
+        a = list[0].n
+        b = list[0].items[0]
+      end
+    end
+    assert_equal [[5, 15], [7, 17], [5, 15]], seen
+  end
+
+  def test_maker_part_a_load_leaves_the_array_of_an_object_made_above_and_popped_below
+    seen = read_after_load do
+      a = 0
+      b = 0
+      m = 0
+      pool = [AnswerArmed.new(3)]
+      part :play
+      list = [pool.pop]
+      ticks = 0
+      files = save_data(:game) { keep part: :play }
+      game_loop do
+        m += 1
+        ticks += 1
+        list.each { |foe| foe.step }
+        files[0].save if m == 2
+        files[0].load if m == 5
+        a = list[0].hp
+        b = list[0].pos[0]
+      end
+    end
+    assert_equal [[5, 15], [7, 17], [8, 18]], seen
+  end
+
+  def test_maker_part_a_load_of_objects_of_two_parts_read_at_a_worked_out_place_is_refused
+    refused("list[at].x in a kept part", /AnswerPlain objects of different parts are kept together.*make every AnswerPlain .* in one part/m) do
+      m = 0
+      list = [AnswerPlain.new(0, 3)]
+      part :play
+      list << AnswerPlain.new(0, 13)
+      files = save_data(:game) { keep part: :play }
+      game_loop do
+        m += 1
+        list[m % 2].x += 1
+        files[0].save if m == 2
+      end
+    end
+  end
+
+  def test_maker_part_a_load_puts_back_objects_of_one_part_read_at_a_worked_out_place
+    seen = read_after_load do
+      a = 0
+      b = 0
+      m = 0
+      part :play
+      list = [AnswerPlain.new(0, 3), AnswerPlain.new(0, 13)]
+      files = save_data(:game) { keep part: :play }
+      game_loop do
+        m += 1
+        list.each { |pt| pt.y += 1 }
+        list[m % 2].x += 1
+        files[0].save if m == 2
+        files[0].load if m == 5
+        a = list[0].y
+        b = list[1].y
+      end
+    end
+    assert_equal [[5, 15], [7, 17], [5, 15]], seen
+  end
+
+  def test_maker_part_a_load_leaves_objects_made_above_the_part_read_at_a_worked_out_place
+    seen = read_after_load do
+      a = 0
+      b = 0
+      m = 0
+      list = [AnswerPlain.new(0, 3), AnswerPlain.new(0, 13)]
+      part :play
+      files = save_data(:game) { keep part: :play }
+      game_loop do
+        m += 1
+        list.each { |pt| pt.y += 1 }
+        list[m % 2].x += 1
+        files[0].save if m == 2
+        files[0].load if m == 5
+        a = list[0].y
+        b = list[1].y
+      end
+    end
+    assert_equal [[5, 15], [7, 17], [8, 18]], seen
   end
 
   def test_start_over_keeps_a_number_worked_out_from_a_draw_that_no_line_changes

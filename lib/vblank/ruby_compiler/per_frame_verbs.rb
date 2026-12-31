@@ -701,6 +701,7 @@ module VBlank
         @ruby_compiler_start_overs = []
         @ruby_compiler_part_calls = 0
         @ruby_compiler_unplaced_parts = []
+        @ruby_compiler_objects_read_at_place = nil
         @ruby_compiler_part_places = []
         @ruby_compiler_fixed_turns = []
         @ruby_compiler_list_starts = {}
@@ -2625,6 +2626,42 @@ module VBlank
             lists.each { |list| add_part_member(:list, list.name) }
           end
         end
+        place_room_lists.each do |room, owners|
+          names = room.saved_lists.map(&:name)
+          part_members.each_value { |members| members.reject! { |each| each.kind == :list && names.include?(each.thing) } }
+          with_part_owners(owners) { names.each { |name| add_part_member(:list, name) } }
+        end
+      end
+
+      # The parts each room's lists go with, where setup made objects in the room: those the
+      # objects are in, whatever part was open on the line that first needed a list. A save puts a
+      # room's lists back whole, so objects of different parts in one room are a place with no part.
+      private def place_room_lists
+        return {} if @ruby_compiler_part_resets.empty?
+
+        object_rooms.each_with_object({}) do |room, placed|
+          pinned = room.pinned_objects
+          lists = room.saved_lists
+          next if pinned.empty? || lists.nil?
+
+          found = pinned.map { |object, place| @ruby_compiler_places.object_part_owners(object, place).sort }.uniq
+          found |= [parts_holding_lists(lists)] if room.makes_objects?
+          next placed[room] = found.first if found.size == 1
+
+          note_unplaced_part(pinned.first.last, objects_of_two_parts(room.kind))
+        end
+      end
+
+      private def parts_holding_lists(lists)
+        names = lists.map(&:name)
+        part_members.select { |_part, members| members.any? { |each| each.kind == :list && names.include?(each.thing) } }.keys.sort
+      end
+
+      private def objects_of_two_parts(kind)
+        name = Kinds::Variable.kind_words(kind).sub(/\A(a|an) /, "")
+        SetupParts::Unknown.new(words: "where #{name} objects of different parts are kept together",
+                                fix: "To fix this, make every #{name} of the game in one part: put each line that makes one below the same " \
+                                     "`part` line, or each above every `part` line.")
       end
 
       # `part`, counted: SetupParts tells a local's part from the `part` lines of the game block,
@@ -2662,7 +2699,7 @@ module VBlank
         found = own ? @ruby_compiler_setup_parts.owners(key.name, setup_binding) : nil
         # A list a line gave back from what a method holds was made before it, in another part.
         older = own && @ruby_compiler_setup_parts.ask_if_older(key.name, setup_binding)
-        found = @ruby_compiler_setup_parts.older_object_unknown(key.name) if found.is_a?(Array) && older
+        found = @ruby_compiler_setup_parts.older_object_unknown(key.name, setup_binding) if found.is_a?(Array) && older
         return found if found.is_a?(Array)
 
         found ||= SetupParts::Unknown.new(words: "where setup makes `#{key.name}` inside a block",
@@ -2681,9 +2718,9 @@ module VBlank
         found.nil? ? @ruby_compiler_places.older_object_in_game_block?(name) : found
       end
 
-      # The locals of the game block whose lines the next round must watch
-      # (SetupParts#unwatched_locals_asked): those this round was asked about, in a game that puts a
-      # part back or keeps one. Any other game never asks what part an object is in, so none.
+      # What the next round must watch (SetupParts#unwatched_locals_asked): the lines of the locals
+      # this round was asked about, or every statement, in a game that puts a part back or keeps
+      # one. Any other game never asks what part an object is in, so none.
       def part_locals_to_watch
         return [] if @ruby_compiler_part_resets.empty? || @ruby_compiler_setup_parts.nil?
 
@@ -2719,6 +2756,40 @@ module VBlank
 
         @ruby_compiler_part_places << place
         found = @ruby_compiler_setup_parts.made_owners(name, @ruby_compiler_setup_binding) { |local| setup_object_older?(local) }
+        return found if found.is_a?(Array)
+
+        note_unplaced_part(place, found)
+        []
+      end
+
+      # The parts +item+, an object the Array in the game block's local +name+ holds, belongs to
+      # (SetupParts#item_owners), as #setup_part_owners has them.
+      def setup_item_part_owners(name, item, place)
+        return [] unless @ruby_compiler_setup_parts
+
+        @ruby_compiler_part_places << place
+        found = @ruby_compiler_setup_parts.item_owners(name, item, made: made_part_owners_found(name), binding: setup_binding)
+        return found if found.is_a?(Array)
+
+        note_unplaced_part(place, found)
+        []
+      end
+
+      # The parts +container+, an Array or Hash inside what the game block's local +name+ holds,
+      # belongs to (SetupParts#container_owners), as #setup_part_owners has them.
+      def setup_container_part_owners(name, container, holder:, place:)
+        return [] unless @ruby_compiler_setup_parts
+
+        # With no object between them, the local's own value must be one its line made
+        # (#setup_part_owners, which notes why where it is not).
+        unless holder
+          unplaced = @ruby_compiler_unplaced_parts.size
+          setup_part_owners(game_block_key(name), place)
+          return [] if @ruby_compiler_unplaced_parts.size > unplaced
+        end
+
+        @ruby_compiler_part_places << place
+        found = @ruby_compiler_setup_parts.container_owners(name, container, holder, made: made_part_owners_found(name), binding: setup_binding)
         return found if found.is_a?(Array)
 
         note_unplaced_part(place, found)
@@ -2775,10 +2846,62 @@ module VBlank
         end
         unless @ruby_compiler_rooms.empty? || @ruby_compiler_start_overs.empty?
           place = @ruby_compiler_start_overs.compact.first || object_rooms.first.made_at
+          changed = @ruby_compiler_places.array_rooms.grep(ObjectArrayRoom).first
+          raise start_over_of_changed_array(place, changed) if changed
+          raise start_over_of_array_read_at_place(*@ruby_compiler_objects_read_at_place) if @ruby_compiler_objects_read_at_place
           raise Refused.not_built_yet(place,
                                       "`start_over` or `keep part:` in a game whose objects live in a room (#{object_rooms.first.kind.name} objects " \
                                       "kept after the pass),")
         end
+      end
+
+      # The refusal of a `start_over` at +place+ in a game that changes which objects the Array
+      # +room+ (an ObjectArrayRoom) holds.
+      private def start_over_of_changed_array(place, room)
+        return start_over_of_moved_objects(place, room) unless room.objects_added_or_removed?
+
+        made = SetupParts.making_written(room.array.first) unless room.array.empty?
+        made ||= "#{room.object_room.kind.name}.new(...)"
+        Refused.at(place, "`start_over` in a game that adds objects to the Array `#{room.written}` or takes them out",
+                   why: "Putting the part back would have to put back which objects the Array holds, and the build does not do that yet.",
+                   fix: "To fix this, make every object the game can need in one line above `game_loop`, " \
+                        "`#{room.written} = Array.new(8) { #{made} }`, and count the ones in use in a number of the same part. " \
+                        "Then change them inside `#{room.written}.each_with_index { |item, n| ... }`, where `n` tells which are in use.")
+      end
+
+      # The refusal of a `start_over` at +place+ in a game that only moves objects about in the
+      # Array +room+, as a swap does.
+      private def start_over_of_moved_objects(place, room)
+        kind = room.object_room.kind
+        field = kind <= Struct ? kind.members.last : room.array.first&.instance_variables&.first.to_s.delete_prefix("@")
+        field = :x if field.empty?
+        name = room.written
+        Refused.at(place, "`start_over` in a game that moves objects from one place to another in the Array `#{name}`",
+                   why: "Putting the part back would have to put back which object is at each place, and the build does not do that yet.",
+                   fix: "To fix this, keep each object in its place and swap what is in their fields, as in " \
+                        "`#{name}[0].#{field}, #{name}[1].#{field} = #{name}[1].#{field}, #{name}[0].#{field}`.")
+      end
+
+      # Per-frame code at +place+ reads an object of the Array +written+, of +size+ objects, at a
+      # place it works out, which keeps the Array's objects in a room (ObjectArrayTable). A walk of
+      # more objects than are written out reads so too. The first one met is kept.
+      def note_objects_read_at_place(written, size, place) = @ruby_compiler_objects_read_at_place ||= [written, size, place]
+
+      # The refusal of a `start_over` in a game with such a read.
+      private def start_over_of_array_read_at_place(written, size, place)
+        most = Loops::MOST_ROUNDS_WRITTEN_OUT
+        if size > most
+          return Refused.at(place, "`start_over` in a game that walks the Array `#{written}`, which holds #{size} objects,",
+                            why: "A walk of more than #{most} objects reads each one at a place the game works out, and " \
+                                 "putting the part back would have to put back the objects such a read can give. The build does not do that yet.",
+                            fix: "To fix this, keep the objects in Arrays of #{most} or fewer, such as " \
+                                 "`first = Array.new(#{most}) { ... }` and `rest = Array.new(#{size - most}) { ... }`, and walk each one.")
+        end
+
+        Refused.at(place, "`start_over` in a game that reads an object of the Array `#{written}` at a place it works out",
+                   why: "Putting the part back would have to put back the objects such a read can give, and the build does not do that yet.",
+                   fix: "To fix this, walk the Array and pick the object by its place: " \
+                        "`#{written}.each_with_index { |item, n| item.x += 1 if n == at }`, with the field and the place of your own.")
       end
 
       # Refuses `start_over` and `keep part:` in a game with a place whose part cannot be told

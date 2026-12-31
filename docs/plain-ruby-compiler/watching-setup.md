@@ -173,6 +173,20 @@ one, and the hints a build keeps say which lines to watch, so the next build sta
 Pinball the 36 million events came from one line, which unpacks the music, and nothing asks about
 it.
 
+**An object that no name of its own holds asks more.** The line `list = [boss, Pt.new]` made one of the
+two, and `list << Pt.new` or `box.pt = Pt.new` made one on a line of its own. Where the line of the name
+made the object, as in `list = [Pt.new]`, or `hero = Hero.new` for what its `initialize` makes, only
+that line is watched.
+Otherwise the next round notes what each statement of the game block makes, and the object is in the part
+open on the one that made it (`SetupParts#item_owners`). That watch sees every call of setup, so it
+costs as much as setup makes calls, a large table's too. A statement that declares code of the game's
+(`game_loop`, `scene Title`, `title = scene Title`) is left out, since the build compiles inside it.
+
+**One case watches nothing, for its cost.** In a game with one `part` line, an object of the game's
+made below it, by a line that is not watched for its own (inside an `if`), gives its part to what it
+holds. A watch of every line there costs a large game minutes. An object made above the `part` line
+and then given to that object is not seen, and goes back with it.
+
 A shorter rule was tried first and was wrong: that no line above the first `part` line need be
 watched. A scene is a part too, with no `part` line to look for, and an object found above the line
 may still not have been made there. A game then built with an object that `start_over` did not put

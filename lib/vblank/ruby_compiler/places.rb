@@ -1791,13 +1791,57 @@ module VBlank
 
         root = owning_root(object)
         if root && !root.once
-          @structs_placed << [object, name, place] if root.local && object.is_a?(Struct)
+          # The walk for Structs kept outside is asked of one whose making the line of its local
+          # does not show: any Struct, and anything in an Array the line did not make.
+          if root.local
+            unseen = object.is_a?(Struct) || (root.object.is_a?(Array) && !@builder.made_part_owners_found(root.local).is_a?(Array))
+            @structs_placed << [object, name, place] if unseen
+            return inner_part_owners(root, object, place) unless object.equal?(root.object) && !object.is_a?(Array)
+          end
+
           return root_part_owners(root, place, array: false)
         end
 
         @builder.note_unplaced_part(place, field_unplaced(object, name))
         []
       end
+
+      # The parts of +object+, which is inside what the local of +root+ (an OwningRoot) holds. An
+      # object of the game's goes with the statement that made it, and an Array or a Hash with
+      # the object that holds it (SetupParts#container_owners).
+      private def inner_part_owners(root, object, place)
+        return @builder.setup_item_part_owners(root.local, object, place) unless Array === object || Hash === object
+
+        @builder.setup_container_part_owners(root.local, object, holder: holder_between(root.object, object), place: place)
+      end
+
+      # The object of the game's nearest to +target+ on the way to it from +start+, or nil where
+      # only Arrays and Hashes are between them.
+      private def holder_between(start, target)
+        seen = {}.compare_by_identity
+        queue = [[start, nil]]
+        until queue.empty?
+          each, above = queue.shift
+          next if seen.key?(each) || unchanging?(each) || each.is_a?(Module)
+
+          seen[each] = true
+          holder = Array === each || Hash === each ? above : each
+          each_part(each, held_copy(each, copy: false)) do |_step, part|
+            return holder if part.equal?(target)
+
+            queue << [part, holder] unless unchanging?(part)
+          end
+        end
+        nil
+      end
+
+      # The parts +object+, which a room keeps a slot for, belongs to, as a field's are found
+      # (#field_part_owners).
+      def object_part_owners(object, place)
+        name = object.is_a?(Struct) ? object.members.first : object.instance_variables.first
+        field_part_owners(nil, object, name, place)
+      end
+      public :object_part_owners
 
       # Why the part of the field +name+ of +object+ cannot be told (SetupParts::Unknown).
       def field_unplaced(object, name)
@@ -1807,10 +1851,25 @@ module VBlank
                 "To fix this, do not keep the object in that place. Make it in a local of the game block, or do not change its fields. " \
                   "`start_over` cannot tell whether making the scene again gives a new object or hands back the one kept there."
               else
-                "To fix this, keep the object in one local of the game block."
+                one_local_fix(object, name)
               end
         SetupParts::Unknown.new(words: words, fix: fix)
       end
+
+      # What to write for +object+, which more than one place holds. The parts of a scene are the
+      # scene's to make, so there no line is written out. A field of the game block itself
+      # (`@score`) is a local's to hold.
+      def one_local_fix(object, name)
+        if object.equal?(@builder)
+          local = name.to_s.delete("@")
+          return "To fix this, write `#{local}` in place of `#{name}`, and give `#{local}` its first value on a line of its own in the game block."
+        end
+        return "To fix this, keep the object in one local of the game block." if @builder.scene_objects.any? || @once_made.key?(object)
+
+        "To fix this, keep the object in one local of the game block, `thing = #{SetupParts.making_written(object)}`, " \
+          "and write `thing` in each place that holds it."
+      end
+      private :one_local_fix
 
       # An object that a `||=` or a `once` of the game block's own made while building (Once):
       # +owners+ are the parts and the scene its line is in, nil where lines in different ones give
@@ -2178,7 +2237,11 @@ module VBlank
         return @builder.setup_part_owners(@builder.game_block_key(holder), place) if holder
 
         root = owning_root(array)
-        return root_part_owners(root, place, array: true) if root && !root.once
+        if root && !root.once
+          return inner_part_owners(root, array, place) if root.local && !array.equal?(root.object)
+
+          return root_part_owners(root, place, array: true)
+        end
 
         @builder.note_unplaced_part(place, array_unplaced)
         []

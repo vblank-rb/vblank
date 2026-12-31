@@ -66,6 +66,7 @@ module VBlank
         raise Making::NeedsRoom.new(kind, @builder) unless @builder.room_class?(kind)
 
         @builder.array_tables.note_read(array, place(node))
+        @builder.note_objects_read_at_place(array_named(node), array.size, place(node))
         ObjectArrayTable.new(@builder, array, @builder.object_room_holding(array.first, place(node)), written: array_named(node),
                                                                                                       place: place(node))
       end

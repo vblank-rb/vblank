@@ -27,8 +27,28 @@ module VBlank
       # Why a local's part cannot be told, as words for the refusal.
       Unknown = Data.define(:words, :fix)
 
-      # +found+ is the game block's tree (Source::Found), and +watched_locals+ the locals whose
-      # lines are watched for whether they make their object (#unwatched_locals_asked).
+      # A local of the game block given by a line `name = Kind.new(...)` or
+      # `name = [Kind.new, ...]`, as #unwatched_locals_asked names it where the build must see what
+      # that line made (#item_owners).
+      HolderLine = Data.define(:name)
+
+      # What one line of the game block does for the watch (#finish_and_start): the locals whose
+      # line watch ends there and starts there, the locals to read between its statements where it
+      # holds two or more with a call and those to read there for the line before, and the lines
+      # whose made objects are noted (#start_noting_made).
+      LineWatch = Data.define(:ending, :starting, :read_within, :read_before, :noting) do
+        def self.empty = new(ending: [], starting: [], read_within: [], read_before: [], noting: [])
+        def add(other)
+          ending.concat(other.ending)
+          starting.concat(other.starting)
+          read_within.concat(other.read_within)
+          read_before.concat(other.read_before)
+          noting.concat(other.noting)
+        end
+      end
+
+      # +found+ is the game block's tree (Source::Found), and +watched_locals+ what the builds
+      # before were asked to watch (#unwatched_locals_asked).
       def initialize(found, watched_locals: [])
         @file = found.file
         @block = found.node
@@ -39,7 +59,14 @@ module VBlank
         @owners = {}
         @call_lines, unwatched = game_block_call_lines.partition { |_lineno, name| watched_locals.include?(name) }.map(&:to_h)
         @unwatched_locals = unwatched.values.to_set
+        watched_holders, unwatched_holders = game_block_new_lines.partition { |_lineno, name| watched_locals.include?(HolderLine.new(name: name)) }.map(&:to_h)
+        @call_lines.merge!(watched_holders)
+        @unwatched_holders = unwatched_holders.values.to_set
         @unwatched_locals_asked = Set.new
+        @watches_makers = watched_locals.include?(EVERY_LINE)
+        @made_in_statement = {}
+        @born_by_local = {}
+        @containers_held = {}.compare_by_identity
         @older = {}
         @marked = {}
         @sets = {}
@@ -50,6 +77,22 @@ module VBlank
         @watched_names = @block.locals | @outer_names
         @names_to_read = names_each_line_may_change
         @seen = {}
+      end
+
+      # What #unwatched_locals_asked holds where the build must know which statement of the game
+      # block made an object (#item_owners): no name of a local is written so.
+      EVERY_LINE = :"every line"
+
+      # What a line of a game that makes an object such as +held+ is given, as its author writes it.
+      def self.making_written(held)
+        case held
+        when Array then "[...]"
+        when Hash then "{ ... }"
+        when String then '"..."'
+        else
+          kind = HeldBy.ruby_name(Kernel.instance_method(:class).bind_call(held))
+          kind ? "#{kind}.new(...)" : "..." # a class with no name has none to write
+        end
       end
 
       # The nodes that write a local, an instance variable or a constant.
@@ -128,9 +171,11 @@ module VBlank
 
       # Line watches for the game block +setup+: for each line `name = call { ... }` whose local is
       # one to watch (#unwatched_locals_asked), one on that line and one on the next line of the
-      # game block, so the build pays for the one statement and for no other line. Setup runs as
-      # Ruby, so this asks which calls of the line made the object (#watch_constructors) and never
-      # who reaches it: an object only a constant or a method's local holds is older too.
+      # game block, so the build pays for the one statement and for no other line. Where the build
+      # was asked for every line (EVERY_LINE), each statement is watched for the objects it makes.
+      # Setup runs as Ruby, so this asks which calls of the line made the object
+      # (#watch_constructors) and never who reaches it: an object only a constant or a method's
+      # local holds is older too.
       def watching_lines(setup, marker)
         @marker = marker
         @game_path = setup.source_location.first
@@ -155,7 +200,7 @@ module VBlank
           else
             if depth == 1
               watch = watches.fetch(point.lineno, nil)
-              finish_and_start(*watch, point.lineno, point.binding) if watch
+              finish_and_start(watch, point.lineno, point.binding) if watch
             elsif @within_trace && point.lineno == @within_lineno
               note_within_line
             end
@@ -169,6 +214,7 @@ module VBlank
       ensure
         traces&.each(&:disable)
         stop_watching_within_line
+        stop_noting_made
       end
 
       # +watches+ moved to the lines of +setup+ where Ruby reports a line. A statement that starts
@@ -177,9 +223,9 @@ module VBlank
       def watches_on_event_lines(setup, watches)
         points = RubyVM::InstructionSequence.of(setup).trace_points
         event_lines = points.filter_map { |line, event| line if event == :line }.sort
-        watches.each_with_object(Hash.new { |hash, lineno| hash[lineno] = [[], [], [], []] }) do |(lineno, found), moved|
+        watches.each_with_object(Hash.new { |hash, lineno| hash[lineno] = LineWatch.empty }) do |(lineno, found), moved|
           at = event_lines.find { |event_line| event_line >= lineno } || lineno
-          found.each_with_index { |names, part| moved[at][part].concat(names) }
+          moved[at].add(found)
         end
       end
 
@@ -584,6 +630,7 @@ module VBlank
       def finish_watches(binding)
         begin
           stop_watching_within_line
+          stop_noting_made
           observe_locals(binding, nil, @last_names) if binding && @marker
           settle_rebinds
           @finished = true
@@ -677,13 +724,133 @@ module VBlank
         return found unless found.is_a?(Array)
         return found if placed_writes_of(name) == 1 && placed_lines.any? { |line| made_on_line?(line, name, &older) }
 
-        older_object_unknown(name)
+        older_object_unknown(name, binding)
+      end
+
+      # The parts the object +item+ belongs to, an Array, or an Unknown. It is held by what the
+      # game block's local +name+ holds, and +made+ is what #made_owners has for the local. The
+      # local's line may have made none of what is in it, so the part is the one open on the
+      # statement of the game block that made +item+.
+      #
+      # Where the line of the local made +item+ too, only that line is watched. Otherwise every
+      # statement is. Until the lines asked for are watched (#unwatched_locals_asked) the object is
+      # in every part, so a save that keeps one is not refused as keeping nothing. The answer
+      # stands only in a game that puts no part back and keeps none.
+      def item_owners(name, item, made:, binding:)
+        return [] if @part_lines.zero? # no part is open on any statement
+
+        born = @born_by_local[name]
+        return part_open_on(local_line(name)) || (made if made.is_a?(Array)) || item_unknown(name, item, binding) if born&.key?(item)
+        return ask_for(HolderLine.new(name: name)) if born.nil? && @unwatched_holders.include?(name)
+        # A block line not watched yet: #ask_if_older has noted the name.
+        return every_part if born.nil? && made.is_a?(Array) && @unwatched_locals.include?(name)
+        return made if born.nil? && held_below_only_part_line?(made, binding.local_variable_get(name))
+        return ask_for(EVERY_LINE) unless @watches_makers
+
+        lineno = @made_in_statement.find { |_lineno, objects| objects.key?(item) }&.first
+        (lineno && part_open_on(lineno)) || item_unknown(name, item, binding)
+      end
+
+      # The parts +container+, an Array or Hash the game changes, belongs to, an Array, or an
+      # Unknown. It is inside what the game block's local +name+ holds, +holder+ is the nearest
+      # object of the game's between the two, or nil, and +made+ is what #made_owners has for the
+      # local.
+      #
+      # Ruby shows no call where a literal is made, so a container is its holder's where the
+      # holder held it when the statement that made the holder ended. With no holder it is told
+      # only where every statement that names the local is in one part.
+      def container_owners(name, container, holder, made:, binding:)
+        return [] if @part_lines.zero?
+        return part_naming(names_holding(name, binding)) || container_unknown(name, holder) unless holder
+
+        root = holder.equal?(binding.local_variable_get(name))
+        parts = root ? made : item_owners(name, holder, made: made, binding: binding)
+        return parts unless parts.is_a?(Array)
+
+        held = @containers_held[holder]
+        return held.key?(container) ? parts : container_unknown(name, holder) if held
+
+        # The statement that made the holder is not watched yet. #item_owners has asked for it
+        # for any holder but the local's own object.
+        return parts unless root
+        return ask_for(HolderLine.new(name: name)) if @unwatched_holders.include?(name)
+        return parts if @unwatched_locals.include?(name) # #ask_if_older has noted the name
+        return parts if held_below_only_part_line?(parts, holder)
+        return ask_for(EVERY_LINE) unless @watches_makers
+
+        container_unknown(name, holder)
+      end
+
+      # Is +root+, the object of the game's that a local holds, made below the one `part` line of
+      # the game block? +parts+ is what the local's line has. Then what the object holds goes with
+      # it, and no line is watched for it: a watch of every line of setup costs the build much time.
+      #
+      # ### What is not seen
+      #
+      # An object made above the `part` line and handed to +root+ is put back with it. An Array
+      # is not such a `root`: which of its items were made above decides what a part holds.
+      private def held_below_only_part_line?(parts, root) = @part_lines == 1 && Array === parts && !parts.empty? && !(Array === root || Hash === root)
+
+      private def ask_for(what)
+        @unwatched_locals_asked << what
+        every_part
+      end
+
+      private def every_part = @lines.filter_map { |line| part_named(line) }.uniq
+
+      # The locals of the game block that hold what the local +name+ holds, +name+ one of them.
+      private def names_holding(name, binding)
+        held = binding.local_variable_get(name)
+        binding.local_variables.select { |each| binding.local_variable_get(each).equal?(held) }
+      end
+
+      # The one part of every statement of the game block that names one of the locals +names+, as
+      # [part] or [], or nil where they differ or cannot be told. A statement that declares code
+      # of the game's (`game_loop`) is not run by setup, so it is left out. A lambda can run on
+      # any later line, so a statement that makes one tells nothing.
+      private def part_naming(names)
+        walking = walking_lines
+        naming = @lines.each_with_index.select do |line, at|
+          !walking.include?(@start_lines.fetch(at)) && any_node?(line) { |node| node.respond_to?(:name) && names.include?(node.name) && node.class.name.include?("LocalVariable") }
+        end
+        parts = naming.map do |line, at|
+          next if any_node?(line) { |node| node.is_a?(Prism::LambdaNode) }
+
+          part_open_on(@start_lines.fetch(at))
+        end.uniq
+        parts.first if parts.size == 1
+      end
+
+      # Why the part of an Array or Hash inside what +name+ holds cannot be told.
+      private def container_unknown(name, holder)
+        kind = holder && HeldBy.ruby_name(Kernel.instance_method(:class).bind_call(holder))
+        fix = if kind
+                "To fix this, make the Array or Hash on the line that makes the #{kind} that holds it, and give the #{kind} no other one later."
+              else
+                "To fix this, make all of `#{name}` on one line of the game block, `#{name} = [...]`, and name `#{name}` above the game loop on lines of that part only."
+              end
+        Unknown.new(words: "where setup puts an Array or Hash the game changes inside `#{name}`", fix: fix)
+      end
+
+      # Why the part of +item+, an object that what +name+ holds reaches, cannot be told.
+      private def item_unknown(name, item, binding)
+        root = binding.local_variable_get(name)
+        unless root.is_a?(Array)
+          return Unknown.new(words: "where setup makes a field the game changes, of an object that `#{name}` holds",
+                             fix: "To fix this, make that object with `#{SetupParts.making_written(item)}` on a line of the game block.")
+        end
+
+        held = root.find { |each| item.equal?(each) } || root.find { |each| !special_object?(each) }
+        Unknown.new(words: "where setup makes a field the game changes, of an object in the Array `#{name}`",
+                    fix: "To fix this, make each object on the line `#{name} = [#{SetupParts.making_written(held)}, ...]`, a line of its own in the game block.")
       end
 
       # Why the part of the object in +name+ cannot be told: the line that gave it did not make it.
-      def older_object_unknown(name)
+      # +binding+ is the game block's, which tells what the object is.
+      def older_object_unknown(name, binding)
+        held = binding.local_variable_get(name) if binding&.local_variable_defined?(name)
         Unknown.new(words: "where setup makes a field the game changes, of the object in `#{name}`",
-                    fix: "To fix this, make the object with `#{name} = #{name.capitalize}.new` on a line of the game block, and set `#{name}` nowhere else.")
+                    fix: "To fix this, make the object with `#{name} = #{SetupParts.making_written(held)}` on a line of the game block, and set `#{name}` nowhere else.")
       end
 
       private
@@ -814,6 +981,21 @@ module VBlank
         names_given_in(@block.body) - declared.to_a
       end
 
+      # The local each line of the game block that is `name = Kind.new(...)`, or a literal Array
+      # with a call in it, sets, by the line's number.
+      def game_block_new_lines
+        @lines.each_with_object({}) do |line, found|
+          next unless line.is_a?(Prism::LocalVariableWriteNode)
+
+          value = line.value
+          made = value.is_a?(Prism::CallNode) ? value.name == :new && value.block.nil? : value.is_a?(Prism::ArrayNode) && calls_inside?(value)
+          found[line.location.start_line] = line.name if made
+        end
+      end
+
+      # The number of the first watched line that sets the local +name+.
+      def local_line(name) = @call_lines.filter_map { |lineno, each| lineno if each == name }.min
+
       # The local each line of the game block that is `name = call { ... }` sets, by the line's
       # number.
       def game_block_call_lines
@@ -824,23 +1006,22 @@ module VBlank
         end
       end
 
-      # For each line of the game block: [the names whose watch ends there, the names whose watch
-      # starts there, the names to read between its statements where it holds two or more with a
-      # call, the names to read there for the line before]. A marked line starts a watch, and
-      # the next statement of the game block ends it. One line can do both, and ends first, so the
-      # table a new watch clears is never one a watch before it still has to read.
+      # The LineWatch of each line of the game block, by its number. A marked line starts a watch,
+      # and the next statement of the game block ends it. One line can do both, and ends first, so
+      # the table a new watch clears is never one a watch before it still has to read.
       def watches_by_line
-        by_line = Hash.new { |hash, lineno| hash[lineno] = [[], [], [], []] }
+        by_line = Hash.new { |hash, lineno| hash[lineno] = LineWatch.empty }
         @last_names = []
+        walking = @watches_makers ? walking_lines : []
         @line_after.each do |lineno, following|
-          by_line[lineno]
-          (following ? by_line[following][3] : @last_names).concat(@names_to_read.fetch(lineno))
+          by_line[lineno].noting << lineno if @watches_makers && !walking.include?(lineno)
+          (following ? by_line[following].read_before : @last_names).concat(@names_to_read.fetch(lineno))
         end
-        @shared_lines.each { |lineno| by_line[lineno][2].concat(@names_to_read.fetch(lineno)) }
+        @shared_lines.each { |lineno| by_line[lineno].read_within.concat(@names_to_read.fetch(lineno)) }
         @call_lines.each do |lineno, name|
-          by_line[lineno][1] << name
+          by_line[lineno].starting << name
           following = @line_after.fetch(lineno)
-          by_line[following].first << name if following
+          by_line[following].ending << name if following
         end
         by_line
       end
@@ -914,13 +1095,49 @@ module VBlank
         @within_trace = nil
       end
 
-      def finish_and_start(finishing, starting, shared, reading, lineno, binding)
+      def finish_and_start(watch, lineno, binding)
         stop_watching_within_line
-        observe_locals(binding, nil, reading)
-        finishing.each { |name| finish_mark(name, binding) }
-        starting.each { |name| start_mark(name, binding) }
-        open_within_line(binding, shared, lineno) unless shared.empty?
+        stop_noting_made
+        observe_locals(binding, nil, watch.read_before)
+        watch.ending.each { |name| finish_mark(name, binding) }
+        watch.starting.each { |name| start_mark(name, binding) }
+        open_within_line(binding, watch.read_within, lineno) unless watch.read_within.empty?
+        start_noting_made(watch.noting.last) unless watch.noting.empty?
       end
+
+      # From here to the next statement of the game block, notes each object made as made on line
+      # +lineno+ (#item_owners).
+      def start_noting_made(lineno)
+        made = @noting = (@made_in_statement[lineno] ||= {}.compare_by_identity)
+        @making_trace = TracePoint.new(:c_call, :c_return, :call, :return) do |point|
+          object = object_made(point)
+          made[object] = true unless NOT_MADE.equal?(object)
+        end
+        @making_trace.enable(target_thread: Thread.current)
+      end
+
+      def stop_noting_made
+        @making_trace&.disable
+        @making_trace = nil
+        note_containers_held(@noting) if @noting
+        @noting = nil
+      end
+
+      # What each object in +made+ holds now, at the end of the statement that made it
+      # (#container_owners).
+      def note_containers_held(made)
+        made.each_key { |object| @containers_held[object] ||= HeldBy.containers_within(object) unless literal_value?(object) }
+      end
+
+      # What each object a watched line made holds now, leaving out what the line could reach before
+      # it ran (HeldBy.reachable_before), which it was handed and did not make.
+      private def note_containers_made_by_line
+        @born.each_key do |object|
+          @containers_held[object] = HeldBy.containers_within(object).reject { |held, _| @before.key?(held) }.to_h.compare_by_identity unless literal_value?(object)
+        end
+      end
+
+      private def literal_value?(object) = special_object?(object) || HeldBy::LITERAL_KINDS.any? { |kind| kind === object }
 
       # Allocations from here are the line's: the ones made before are forgotten, and so their objects are told older.
       def start_mark(name, binding)
@@ -937,6 +1154,8 @@ module VBlank
 
         object = binding.local_variable_get(name)
         @older[name] = older_than_line?(object)
+        @born_by_local[name] = @born
+        note_containers_made_by_line
         stop_watching_constructors if @marked.empty?
       end
 
@@ -994,35 +1213,43 @@ module VBlank
         @held_at_call = {}.compare_by_identity
         @held_by_thread = HeldBy.thread_locals
         @constructor_trace = TracePoint.new(:c_call, :c_return, :call, :return) do |point|
+          object = object_made(point)
+          @born[object] = true unless NOT_MADE.equal?(object)
           case point.event
-          when :c_call
-            @born[point.self] = true if INITIALIZERS.include?(point.method_id)
-          when :c_return
-            @born[point.return_value] = true if CONSTRUCTORS.include?(point.method_id)
-          when :call
-            note_called(point)
-          else
-            note_returned(point)
+          when :call then note_called(point)
+          when :return then note_returned(point)
           end
         end
         @constructor_trace.enable(target_thread: Thread.current)
       end
 
-      # A method of the line began: note an object Ruby is initializing, and what the method's
-      # object holds before the method runs (once for each object, at its first method).
+      NOT_MADE = Object.new.freeze
+      private_constant :NOT_MADE
+
+      # The object the call or return at +point+ shows Ruby making (#watch_constructors), or
+      # NOT_MADE. Some of Ruby's own constructors, `Marshal.load` one, are written in Ruby.
+      def object_made(point)
+        case point.event
+        when :call, :c_call then return point.self if INITIALIZERS.include?(point.method_id)
+        when :c_return then return point.return_value if CONSTRUCTORS.include?(point.method_id)
+        when :return
+          return point.return_value if CONSTRUCTORS.include?(point.method_id) && point.path.start_with?("<internal:")
+        end
+        NOT_MADE
+      end
+
+      # A method of the line began: note what the method's object holds before the method runs (once
+      # for each object, at its first method).
       def note_called(point)
         owner = point.self
-        @born[owner] = true if INITIALIZERS.include?(point.method_id)
         # An object the line made held nothing before the line, so it is not looked at.
         @held_at_call[owner] ||= @born.key?(owner) ? NOTHING_HELD : HeldBy.containers_of(owner)
       end
 
-      # A method of the line returned: note an object Ruby's own constructor made, or a container
-      # it gave back from what its object, or the thread, held before it began.
+      # A method of the line returned: note a container it gave back from what its object, or the
+      # thread, held before it began.
       def note_returned(point)
         value = point.return_value
-        # Some of Ruby's own constructors, `Marshal.load` one, are written in Ruby.
-        @born[value] = true if CONSTRUCTORS.include?(point.method_id) && point.path.start_with?("<internal:")
         @held[value] = true if @held_at_call[point.self]&.key?(value) || @held_by_thread.key?(value)
       end
 
@@ -1032,7 +1259,8 @@ module VBlank
       end
 
       # Is +object+ one Ruby has no allocation of: nil, true, false, a number or a Symbol?
-      def special_object?(object) = object.nil? || object == true || object == false || object.is_a?(Integer) || object.is_a?(Symbol) || object.is_a?(Float)
+      # Asked by identity and class, since a number the game keeps answers `==` by asking the game.
+      def special_object?(object) = nil.equal?(object) || true.equal?(object) || false.equal?(object) || Integer === object || Symbol === object || Float === object
 
       # Is +line+ `name = Kind.new(...)`, or a call given a block (`name = list.each_with_object({}) { ... }`) that gave an object
       # that was not older than the line (+older+ asks it of the local), so the block made it as the line ran?
@@ -1178,13 +1406,48 @@ module VBlank
         nil
       end
 
+      # The parts open on the statement of the game block that starts on line +lineno+, or nil
+      # where it cannot be told: Ruby reports a line once, so a statement that shares a line with a
+      # `part` line may run on either side of it.
+      def part_open_on(lineno)
+        at = @start_lines.index(lineno)
+        statements = @lines.each_index.filter_map { |each| @lines.fetch(each) if @start_lines.fetch(each) == lineno }
+        return nil if at.nil? || statements.any? { |statement| shares_line_with_part?(statement) }
+        return [@lines.first(at).filter_map { |line| plain_part(line) }.last].compact unless part_line?(statements.first)
+
+        named = part_named(statements.first)
+        named && [named]
+      end
+
+      def shares_line_with_part?(statement)
+        lines = statement.location.start_line..statement.location.end_line
+        @lines.any? do |line|
+          part_line?(line) && !line.equal?(statement) && lines.overlap?(line.location.start_line..line.location.end_line)
+        end
+      end
+
+      # The lines whose statement declares code of the game's (`game_loop { ... }`, `scene Title`),
+      # which is compiled there: a watch of all it calls would see the whole build.
+      def walking_lines
+        @lines.each_with_index.filter_map do |line, at|
+          line = line.value while line.is_a?(Prism::LocalVariableWriteNode) || line.is_a?(Prism::InstanceVariableWriteNode)
+          next unless line.is_a?(Prism::CallNode) && line.receiver.nil? && !part_line?(line) && line.name != :loop
+
+          @start_lines.fetch(at) if line.block || line.name == :scene
+        end
+      end
+
       # Is +line+ a call of `part`, with a block or without?
       def part_line?(line) = line.is_a?(Prism::CallNode) && line.receiver.nil? && line.name == :part
 
       # The part +line+ opens from here on (`part :play`), or nil.
-      def plain_part(line)
+      def plain_part(line) = (part_named(line) if part_line?(line) && line.block.nil?)
+
+      # The part a `part` line names, with a block or without, or nil where no Symbol is written
+      # there.
+      def part_named(line)
         case line
-        in Prism::CallNode[receiver: nil, name: :part, block: nil, arguments: Prism::ArgumentsNode[arguments: [Prism::SymbolNode => named]]]
+        in Prism::CallNode[receiver: nil, name: :part, arguments: Prism::ArgumentsNode[arguments: [Prism::SymbolNode => named]]]
           named.unescaped.to_sym
         else nil
         end

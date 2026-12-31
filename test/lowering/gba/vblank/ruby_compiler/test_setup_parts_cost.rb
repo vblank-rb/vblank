@@ -7,11 +7,20 @@ require "tmpdir"
 # that writes a local is found among the statements of the game block by a table made once, not by a
 # search from the first line.
 class TestSetupPartsCost < Minitest::Test
-  # Counts the locals each read asks for. The watch runs inside a trace, where nothing is traced, so
-  # the count is made where the read is asked.
+  # An object of the game's that is given another after it is made.
+  Holder = Struct.new(:item)
+  Held = Struct.new(:x)
+
+  # Counts the locals each read asks for, and the lines watched for the objects they make. The watch
+  # runs inside a trace, where nothing is traced, so each count is made where it is asked.
   module CountReads
     def observe_locals(binding, mark, names, **)
       Ractor.current[:setup_parts_reads] += names.size if Ractor.current[:setup_parts_reads]
+      super
+    end
+
+    def start_noting_made(lineno)
+      Ractor.current[:setup_parts_noted] += 1 if Ractor.current[:setup_parts_noted]
       super
     end
   end
@@ -38,6 +47,26 @@ class TestSetupPartsCost < Minitest::Test
     assert_equal [28 + 14 * 8, 28 + 14 * 32], [local_reads_with_shared_line_for(8), local_reads_with_shared_line_for(32)]
   end
 
+  # A watch of every line of setup costs a large game minutes. With one `part` line and the
+  # object that holds the other made below it, both are that part's, and no line is watched.
+  def test_an_object_given_to_an_older_object_below_the_one_part_line_asks_for_no_watch_of_every_line
+    assert_equal 0, lines_noted_for(<<~GAME)
+      VBlank.game("WATCHED", consoles: %i[gba]) do
+        screen :bitmap
+        part :play
+        if true
+          holder = TestSetupPartsCost::Holder.new(nil)
+          holder.item = TestSetupPartsCost::Held.new(3)
+        end
+        game_loop do
+          start_over :play if pressed(:a)
+          holder.item.x += 1
+          fill_rect holder.item.x, 10, 4, 4, :red
+        end
+      end
+    GAME
+  end
+
   # The asks for each local written twice of the game block: the two writes of each local, and the
   # three statements around them (the screen, the clear and the game loop). Before the table, each
   # write also searched the statements from the first, and 8 locals took 184 asks and 32 took 2,272.
@@ -58,6 +87,20 @@ class TestSetupPartsCost < Minitest::Test
       end
       trace.enable(target_thread: Thread.current) { game.program }
       asks
+    end
+  end
+
+  # How many times a build of the game +text+ watches a line of setup for the objects it makes.
+  private def lines_noted_for(text)
+    Dir.mktmpdir("setup-parts-cost") do |folder|
+      path = File.join(folder, "game.rb")
+      File.write(path, text)
+      game = eval(File.read(path), TOPLEVEL_BINDING, path) # rubocop:disable Security/Eval -- the game must be a file Prism can read
+      Ractor.current[:setup_parts_noted] = 0
+      game.program
+      Ractor.current[:setup_parts_noted]
+    ensure
+      Ractor.current[:setup_parts_noted] = nil
     end
   end
 

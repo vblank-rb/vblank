@@ -109,6 +109,37 @@ class TestSetupPartsClassMemos < Minitest::Test
     end
   end
 
+  # The same object, in an Array: Ruby would put what the class keeps in the Array it makes again.
+  def test_an_object_a_class_keeps_and_an_array_holds_is_refused
+    { "Struct" => ["ClassMemosPoint", -> { [ClassMemosPoint.new(0), ClassMemos.point] }],
+      "object" => ["ClassMemosBall", -> { [ClassMemosBall.new, ClassMemos.ball] }] }.each do |name, (kind, make)|
+      ClassMemos.forget
+      refused(name, /`@?x`\).*keep the object in one local of the game block, `thing = #{kind}\.new\(\.\.\.\)`/m, on: :compiled) do
+        part :play
+        list = make.call
+        game_loop do
+          list[1].x += 1
+          start_over :play if list[1].x == 3
+        end
+      end
+    end
+  end
+
+  # What the words of the last refusal say to write.
+  def test_a_struct_one_local_holds_and_an_array_uses_is_made_again_by_start_over
+    assert_equal [1, 2, 3, 1, 2, 3], values_by_pass {
+      t = 0
+      part :play
+      thing = ClassMemosPoint.new(0)
+      list = [ClassMemosPoint.new(0), thing]
+      game_loop do
+        list[1].x += 1
+        t = list[1].x
+        start_over :play if list[1].x == 3
+      end
+    }
+  end
+
   # Ruby names the file of a constant as the command line does: `game.rb`, with no folder.
   def test_a_struct_a_class_keeps_is_refused_in_a_game_run_from_its_own_folder
     Dir.mktmpdir do |folder|
@@ -140,7 +171,7 @@ class TestSetupPartsClassMemos < Minitest::Test
 
   # Asked for before the line, the class held the list already, so the line did not make it.
   def test_a_list_a_class_held_before_the_line_is_refused
-    refused("class list", REFUSED_WORDS, on: :compiled) do
+    refused("class list", /#{REFUSED_WORDS}.*make the object with `list = \[\.\.\.\]`/m, on: :compiled) do
       ClassMemos.list
       t = 0
       part :play

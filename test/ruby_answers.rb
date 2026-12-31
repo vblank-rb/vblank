@@ -237,10 +237,18 @@ module RubyAnswers
     end
 
     # VBlank's `part` line: what is made from here on, the scenes and the objects of the game block, is in the part.
+    #
+    # With a block, only what the block makes is.
     def part(name)
       note_part_locals
+      around = [@part_open, @created_into]
       @part_open = name
       @created_into = (@part_created ||= Hash.new { |parts, part| parts[part] = [] })[name]
+      return unless block_given?
+
+      yield
+      note_part_locals
+      @part_open, @created_into = around
     end
 
     # The locals of the game block given their first value since the last `part` line are that
@@ -270,7 +278,8 @@ module RubyAnswers
       @local_starts&.fetch(name, nil)&.each do |local, start|
         next @setup_binding.local_variable_set(local, start) unless start.is_a?(Array)
 
-        @setup_binding.local_variable_get(local).replace(start)
+        held = @setup_binding.local_variable_get(local)
+        held.replace(start) unless held.frozen?
       end
     end
 
