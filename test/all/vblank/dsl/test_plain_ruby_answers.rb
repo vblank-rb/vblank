@@ -8313,6 +8313,18 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # --- Arrays of Structs ---
 
+  # A name that can be either of two Arrays of Structs cannot be given a thing yet.
+  def test_a_thing_added_to_a_name_that_holds_one_of_two_arrays_of_structs_is_refused
+    refused("a, b = b, a then a << s", /`a` or `b` holds one of several Arrays of AnswerPoint.*under a name of its own/m) do
+      a = Array.new(capacity: 4)
+      b = Array.new(capacity: 4)
+      game_loop do
+        a << AnswerPoint.new(1, 1, 0) if a.size < 2
+        a, b = b, a
+      end
+    end
+  end
+
   def test_a_thing_kept_past_its_walk
     agrees("last = s after a walk", reads: %i[out]) do
       pts = Array.new(capacity: 4)

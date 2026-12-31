@@ -164,6 +164,8 @@ module VBlank
       # +value+, an object, given to +room+, an Array of numbers or one that is empty: an empty Array of setup's holds
       # objects of its class from the next build on (Places::ArrayKindKey), whose objects are slots of a room.
       def object_given(node, room, value)
+        # A name that can hold one of several Arrays of Structs, as after `a, b = b, a`.
+        refuse_object_added_to_picked_array!(node, room) if room.kind && !ArrayRoom::KINDS.key?(room.kind)
         refuse_not_built!(node, "One of several objects, or nil, added to an Array,") unless value.is_a?(Kinds::Made) || Kinds::MadeVariable.keepable?(value)
 
         kind = value.is_a?(Kinds::Made) ? value.kind : value.class
@@ -180,6 +182,13 @@ module VBlank
 
         @places.note_found(Places::ArrayKindKey.new(path: @places.path_of(room.array), kind: kind.name))
         room
+      end
+
+      def refuse_object_added_to_picked_array!(node, room)
+        refuse_not_built_with_fix!(node, "A thing added where `#{room.written}` holds one of several Arrays of #{room.kind} objects,",
+                                   why: "The game can add to an Array of Structs only under a name that always holds that one Array.",
+                                   fix: "To fix this, keep each Array under a name of its own, and pick where you add: " \
+                                        "`if first then a << thing else b << thing end`.")
       end
 
       # Can +room+, an Array setup made, learn to hold objects: it holds nothing but what no line met so far gave it?
