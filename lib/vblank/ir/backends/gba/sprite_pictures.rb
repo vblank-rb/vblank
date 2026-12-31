@@ -71,30 +71,39 @@ module VBlank
           # shares one run between them, and its stride is then 0, which is the truth.
           def stride = starts.length > 1 ? starts[1].first : 0
 
-          # The room one frame takes, piece by piece, for a sprite kept to one frame at a time:
-          # the most any pose needs for that piece, and a blank tile where a pose has none.
-          def one_frame_piece_bytes
-            blank = place.narrow? ? 32 : 64
-            (0...pieces).map { |piece| encoded.compact.map { |list| list[piece]&.bytesize || blank }.max }
-          end
+          # The room one frame takes, for a sprite kept to one frame at a time: the most any
+          # pose's pieces come to together.
+          def frame_bytes = frame_piece_bytes.map(&:sum).max
 
-          def frame_bytes = one_frame_piece_bytes.sum
-
-          # Where each piece sits in that room, in the 32-byte units a tile number counts in —
-          # the same for every pose, which is what lets the room be filled by a copy.
+          # Where each pose's pieces sit in that room, in the 32-byte units a tile number counts
+          # in. A pose's pieces follow one another, and the pose table names each one's place.
           def room_starts
-            at = one_frame_piece_bytes.each_index.map { |piece| one_frame_piece_bytes.first(piece).sum / 32 }
-            node.poses.map { at.dup }
+            frame_piece_bytes.map { |sizes| sizes.each_index.map { |piece| sizes.first(piece).sum / 32 } }
           end
 
           # Every frame, laid out the way the room is and back to back, for the cartridge: a
           # mirrored pose holds the pictures of the pose it mirrors, and a piece a pose does not
           # have holds nothing, which the console draws as nothing.
           def frames
-            node.poses.each_index.map do |k|
-              list = encoded[mirrors[k]&.source || k]
-              one_frame_piece_bytes.each_with_index.map { |bytes, piece| (list[piece] || "".b).ljust(bytes, "\0".b) }.join
+            room = frame_bytes
+            frame_piece_bytes.each_with_index.map do |sizes, k|
+              list = frame_pieces(k)
+              sizes.each_with_index.map { |bytes, piece| (list[piece] || "".b).ljust(bytes, "\0".b) }.join
+                                   .ljust(room, "\0".b)
             end.join.b
+          end
+
+          private
+
+          def frame_pieces(k) = encoded[mirrors[k]&.source || k]
+
+          # The bytes of each piece of each pose in its frame, a blank tile where it has none.
+          def frame_piece_bytes
+            blank = place.narrow? ? 32 : 64
+            node.poses.each_index.map do |k|
+              list = frame_pieces(k)
+              (0...pieces).map { |piece| list[piece]&.bytesize || blank }
+            end
           end
         end
 

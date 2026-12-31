@@ -2748,7 +2748,8 @@ module VBlank
           end
 
           # Each of a sprite's pictures with the first tile of each of its pieces. A sprite kept to
-          # one frame lays every picture out the same way in its room, so they all start alike.
+          # one frame has every picture start where its room does, with its pieces following one
+          # another from there.
           #
           # A sprite whose pictures come by groups has each pose's tiles written in its table of
           # poses, since a grouped pose is drawn from its place in its set's room and not from the

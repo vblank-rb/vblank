@@ -182,6 +182,78 @@ class TestSpriteOneFrameAtATime < Minitest::Test
     [3, 12, 30].each { |frames| assert_backends_agree(big_character_screen, frames: frames, name: "GIANT") }
   end
 
+  # --- poses cut to different sizes ---
+
+  # One pose of a tall character: a 64x64 block at one end of 64x128, and a small mark at the
+  # other where +marked+. The pieces of one pose are all one size: a marked pose is cut into three
+  # of 64x32, and an unmarked one into a single 64x64.
+  def two_ended_art(number, block_at:, marked: true)
+    (0...128).flat_map do |y|
+      (0...64).map do |x|
+        in_block = block_at == :top ? y < 64 : y >= 64
+        in_mark = marked && x < 8 && (block_at == :top ? y >= 120 : y < 8)
+        in_block || in_mark ? INKS[((x * 5) + (y * 3) + (number * 7) + (x * y * number)) % 15] : :transparent
+      end
+    end
+  end
+
+  # Ten of them, every other one a pose ahead. The last pose of each has no mark, so it is cut
+  # into one piece fewer.
+  private def two_ended_screen
+    t = self
+    program do
+      screen :tiled
+      10.times do |n|
+        image :"high_#{n}", width: 64, height: 128, data: t.two_ended_art(3 * n, block_at: :top), transparent: true
+        image :"low_#{n}", width: 64, height: 128, data: t.two_ended_art((3 * n) + 1, block_at: :bottom),
+                           transparent: true
+        image :"bare_#{n}", width: 64, height: 128,
+                            data: t.two_ended_art((3 * n) + 2, block_at: :top, marked: false), transparent: true
+        poses = [:"high_#{n}", :"low_#{n}", :"bare_#{n}"]
+        sprite :"tall_#{n}", at: [n * 19, 16], frames: poses.rotate(n % 2), rate: 1
+      end
+      game_loop {}
+    end
+  end
+
+  # Room for the biggest of each piece would be the 64x64 piece and two of 64x32, 4096 bytes, and
+  # ten of those do not fit. Room for the biggest pose is 3072.
+  def test_one_frame_has_room_for_the_largest_pose_not_the_largest_of_each_piece
+    assert_operator sprite_memory_used(two_ended_screen), :<=, SPRITE_MEMORY
+    [1, 2, 3, 4].each { |frames| assert_backends_agree(two_ended_screen, frames: frames, name: "ENDS") }
+  end
+
+  # Two 8x8 marks down the left of a 64x128 picture, far enough apart to be cut as two pieces.
+  def two_marks_art(number)
+    (0...128).flat_map do |y|
+      (0...64).map { |x| x < 8 && (y.between?(48, 55) || y >= 120) ? INKS[(x + y + number) % 15] : :transparent }
+    end
+  end
+
+  # Eight of them, two poses a solid block in one piece and the third two small marks. So the
+  # block poses are filled out with a blank piece, which needs a place in the frame's room as a
+  # drawn piece does: past the room it would draw the next character's frame.
+  private def filled_out_screen
+    t = self
+    program do
+      screen :tiled
+      8.times do |n|
+        poses = [:"block_#{n}", :"other_#{n}", :"marks_#{n}"]
+        poses.first(2).each_with_index do |name, k|
+          image name, width: 64, height: 128,
+                      data: t.two_ended_art((2 * n) + k + 1, block_at: :bottom, marked: false), transparent: true
+        end
+        image poses.last, width: 64, height: 128, data: t.two_marks_art(n), transparent: true
+        sprite :"tall_#{n}", at: [n * 19, 16], frames: poses, rate: 1
+      end
+      game_loop {}
+    end
+  end
+
+  def test_the_blank_piece_of_a_shorter_pose_is_inside_its_frame
+    [1, 2, 3].each { |frames| assert_backends_agree(filled_out_screen, frames: frames, name: "FILLED") }
+  end
+
   # --- scenes ---
 
   # A scene's pictures go into the same memory another scene's used. So a character that keeps

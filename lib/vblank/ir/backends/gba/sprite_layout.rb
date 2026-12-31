@@ -274,11 +274,11 @@ module VBlank
             { starts: pictures.starts, alike: true, per_pose: 0, tiles: nil, tile_units: units, tile_index: unit }
           end
 
-          # The room for one frame. Every pose is laid out the same way inside it, so the
-          # table the drawing reads points at the room and never changes, and copying a frame
-          # in is all that showing it takes. Every frame goes into the cartridge at the room's
-          # stride, where the copy finds it, and stays as it is there — a frame is found by
-          # where it starts, so the bytes must not be packed.
+          # The room for one frame. Each pose's pieces follow one another from its start, and the
+          # table the drawing reads names where each one is, so the table never changes and
+          # copying a frame in is all that showing it takes. Every frame goes into the cartridge at
+          # the room's stride, where the copy finds it, and stays as it is there — a frame is found
+          # by where it starts, so the bytes must not be packed.
           def one_frame_placement(pictures)
             blob = :"__obj_frames_#{pictures.name}"
             @blobs.store_unpacked(blob, pictures.frames)
@@ -292,9 +292,9 @@ module VBlank
           # A room shared with the other sprites of this screen showing the same pictures (see
           # SharedRooms). The first of them to be placed lays out every room and stores the
           # frames, once for all of them; each is numbered among them, which is how the running
-          # game names which room it holds. A pose's pieces are laid out the same way in every
-          # room, so its record points at the first room, and the room it draws from is added
-          # while the game runs.
+          # game names which room it holds. A pose's pieces sit at the same places in whichever
+          # room holds it, so its record points at the first room, and the room it draws from is
+          # added while the game runs.
           def shared_room_placement(pictures, sharing)
             rooms = (@rooms_of[sharing] ||= lay_out_shared_rooms(pictures, sharing.size))
             { starts: pictures.room_starts, alike: pictures.one_shape?, per_pose: 0,
