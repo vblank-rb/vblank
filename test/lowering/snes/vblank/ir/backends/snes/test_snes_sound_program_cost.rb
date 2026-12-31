@@ -466,13 +466,15 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
-  # Parts that pan at a music volume (EffectWakeCost::KEY_WRITE_SIDES_KEPT, SONG_PART_LEVEL_SIDES,
-  # SWELL_START_SIDES and SWELL_STEP_VOICE_SIDES), which the program plays on a driver's timer:
-  # every voice's note held or swelling under a music volume that moves every pass, so the held
-  # notes are written again and the swelling ones struck. What each phase of a wake takes more than
-  # the same game whose parts are heard from both speakers is within what the sum adds for them.
+  # Parts that pan at a music volume (EffectWakeCost::KEY_WRITE_SIDES_KEPT, SONG_PART_LEVEL_SIDES
+  # and SWELL_STEP_VOICE_SIDES), which the program plays on a driver's timer: every voice's note
+  # held or swelling under a music volume that moves every pass, so the held notes are written again
+  # and the swelling ones struck. What each phase of a wake takes more than the same game whose
+  # parts are heard from both speakers is within what the sum adds for them. A wake's walk is
+  # dearest where the first square holds its note while the others strike swelling ones: its held
+  # note is written again, and theirs taken up, both out of SONG_PART_LEVEL_SIDES a part.
   def test_pans_at_a_music_volume_cost_at_most_their_terms
-    [false, true].each do |swells|
+    [false, true, :beside_a_held_note].each do |swells|
       plain, panned = [false, true].map { |pans| panned_volumes_game(swells: swells, pans: pans) }
       assert SNES::Lowering::Sound.sound_program?(panned.program(console: :snes))
       terms = [plain, panned].map { |game| SNES::EffectWakeCost.from_program(game.program(console: :snes)).wake_parts }.transpose.map { |without, with| with - without }
@@ -481,7 +483,7 @@ class TestSNESSoundProgramCost < Minitest::Test
         more = without.zip(with).map { |one, other| other.fetch(phase) - one.fetch(phase) }.max
         # Each span is read in whole samples, so a difference can read a sample over.
         assert_operator (more - 1) * SNES::EffectWakeCost::CYCLES_A_SAMPLE, :<=, terms[part],
-                        "#{swells ? 'swelling' : 'held'}: #{phase}, in cycles, against the terms the sum adds for pans"
+                        "swells #{swells}: #{phase}, in cycles, against the terms the sum adds for pans"
       end
     end
   end
@@ -504,7 +506,11 @@ class TestSNESSoundProgramCost < Minitest::Test
           voice(:"part#{n}", plays: plays) do
             pan(n.even? ? :left : :right) if pans
             said = swells && plays != :sine ? { swell: :slow } : {}
-            8.times { |i| note(%i[C5 E5][i % 2], :whole, **said) }
+            if swells == :beside_a_held_note # the first square holds its note while the others strike theirs
+              8.times { |i| note(%i[C5 E5][i % 2], n.zero? ? :whole : :quarter, **(n.zero? ? {} : said)) }
+            else
+              8.times { |i| note(%i[C5 E5][i % 2], :whole, **said) }
+            end
           end
         end
       end

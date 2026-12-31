@@ -118,9 +118,8 @@ module VBlank
           SWELL_STEP = 130       # ...and in a game that holds swelling notes under the music volume, the voices looked at for a swell
           SWELL_STEP_VOICE = 375 # ...each voice a song's note swells on: struck where the music volume stops it, logged, and counted
           SWELL_START = 245      # Each note or rest heard in such a game, a song's or an effect's, its swell taken up or let go, and the chip's envelope put where the count starts
-          SWELL_START_SIDES = 29 # ...and in a game whose notes pan, the top volumes written from the note's side (counted from the code)
           SWELL_STEP_VOICE_SIDES = 33 # ...and each swelling voice struck in such a game, its two volumes written from its side (counted from the code)
-          SONG_PART_LEVEL_SIDES = 33  # ...and in such a game each song part's held note given a new level, the same
+          SONG_PART_LEVEL_SIDES = 33  # ...and in such a game each song part's held note given a new level, the same, or its swelling note taken up, which writes less: never both in a wake, as a voice written in a wake is not told the new level in it
           SWELL_RISE = 60        # Each note or rest heard in a game whose square notes fade or swell or whose drum hits swell, its gain set rising where it swells
           CLAIM_ALONE = 11       # Each note or rest heard in a game at the music volume whose square notes change by themselves, its envelope looked at as it is claimed (three instructions, counted)
           SLIDE_START = 150      # Each note or rest heard in a game whose notes slide, its slide taken up or let go
@@ -533,7 +532,7 @@ module VBlank
             voices_keyed = @key_on_parts.sum
             heard = voices + resting(kept_pairs.map(&:last)).size # every note heard, a song's or an effect's
             sides_at_levels = levels && sides
-            each_heard = (swelling.positive? ? SWELL_START + (sides_at_levels ? SWELL_START_SIDES : 0) : 0) + (fades || drums_swell ? SWELL_RISE : 0) + (slides ? SLIDE_START : 0) +
+            each_heard = (swelling.positive? ? SWELL_START : 0) + (fades || drums_swell ? SWELL_RISE : 0) + (slides ? SLIDE_START : 0) +
                          (alone ? CLAIM_ALONE : 0) + (steps ? HEARD_STEPS : 0)
             # The parts whose notes name volumes, in the song with the most ("The music volume").
             named = levels ? tunes.map { |song| song.voices.count { |part| CompactSongs.note_volumes_in?(part) } }.max.to_i : 0
