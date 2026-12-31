@@ -8184,6 +8184,133 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # --- `sample` ---
+
+  # The game's random numbers are not Ruby's, so each case holds `sample` to the item at a place
+  # `rand` draws from the same seed, and to the draw after it: one number is drawn, once.
+  def test_sample_is_the_item_at_a_random_place
+    agrees("sample", reads: %i[same after colored], passes: 6) do
+      numbers = [30, 10, 40, 15, 90]
+      colors = %i[red green blue]
+      pass = same = after = colored = 0
+      game_loop do
+        pass += 1
+        seed pass
+        one = numbers.sample
+        next_one = rand(1000)
+        seed pass
+        same += 1 if one == numbers[rand(0...numbers.size)]
+        after += 1 if next_one == rand(1000)
+        colored += 1 if %i[red green blue].include?(colors.sample)
+      end
+    end
+  end
+
+  def test_sample_of_an_array_the_game_changes
+    agrees("sample, changed items", reads: %i[same sum], passes: 6) do
+      numbers = [30, 10, 40]
+      pass = same = sum = 0
+      game_loop do
+        pass += 1
+        numbers[pass % 3] += 1
+        seed pass
+        one = numbers.sample
+        seed pass
+        same += 1 if one == numbers[rand(0...3)]
+        sum = numbers.sum
+      end
+    end
+  end
+
+  def test_sample_of_an_array_that_grows_and_empties
+    agrees("sample, changed size", reads: %i[same empty size], passes: 14) do
+      numbers = Array.new(capacity: 4)
+      pass = same = empty = size = 0
+      game_loop do
+        pass += 1
+        if pass % 7 < 4 then numbers << (pass * 3)
+        elsif !numbers.empty? then numbers.shift
+        end
+        seed pass
+        one = numbers.sample
+        empty += 1 if one.nil?
+        seed pass
+        same += 1 if numbers.size == 3 && one == numbers[rand(0...3)]
+        same += 10 if one && numbers.include?(one)
+        size = numbers.size
+      end
+    end
+  end
+
+  def test_sample_of_one_of_two_arrays_one_of_them_empty
+    agrees("sample, picked Array", reads: %i[empty found], passes: 6) do
+      full = [4, 6]
+      none = []
+      pass = empty = found = 0
+      game_loop do
+        pass += 1
+        from = pass.odd? ? full : none
+        one = from.sample
+        if one.nil? then empty += 1
+        elsif one.between?(4, 6) then found += 1
+        end
+      end
+    end
+  end
+
+  def test_sample_of_an_empty_array
+    agrees("sample, empty Array", reads: %i[given], passes: 3) do
+      none = []
+      given = 0
+      game_loop { given += none.sample || 5 }
+    end
+  end
+
+  def test_sample_of_structs
+    # Which of the three moves is by chance, so only their sum is held to Ruby's.
+    agrees("sample, Structs", reads: %i[total], passes: 6, wrong_by_name: %i[points]) do
+      points = [AnswerPlain.new(1, 2), AnswerPlain.new(3, 4), AnswerPlain.new(5, 6)]
+      total = 0
+      game_loop do
+        points.sample.x += 10
+        total = points.sum { |point| point.x }
+      end
+    end
+  end
+
+  def test_sample_of_structs_that_come_and_go
+    agrees("sample, Structs that come and go", reads: %i[empty held named], passes: 12, wrong_by_name: %i[points one]) do
+      points = Array.new(capacity: 4)
+      pass = empty = held = named = 0
+      game_loop do
+        pass += 1
+        if pass % 6 < 3 then points << AnswerPlain.new(pass, 0)
+        elsif !points.empty? then points.shift
+        end
+        one = points.sample
+        one.y += 1 if one
+        empty += 1 if one.nil?
+        named += points.sample ? 1 : 100
+        held = points.size
+        named += 1000 if (points.sample&.x || 0).zero?
+      end
+    end
+  end
+
+  def test_sample_given_a_count_or_a_generator_is_refused
+    refused("sample(2)", /argument `2` of `sample` is not built.*write `numbers\.sample`/m) do
+      numbers = [1, 2, 3]
+      kept = 0
+      game_loop { kept = numbers.sample(2).size }
+    end
+    refused("sample(random:)", /argument `random: random` of `sample` is not built.*write `numbers\.sample`/m) do
+      numbers = [1, 2, 3]
+      random = Random.new(4)
+      kept = 0
+      game_loop { kept = numbers.sample(random: random) }
+    end
+  end
+
   # --- Arrays of Structs ---
 
   def test_a_thing_kept_past_its_walk

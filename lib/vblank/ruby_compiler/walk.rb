@@ -2078,6 +2078,10 @@ module VBlank
         return nil_and_value(name, arguments.first) if receiver.nil? && VALUE_COMPARES.include?(name) && arguments.one? && played?(arguments.first)
         return same_known_array(receiver, arguments.first) if name == :equal? && receiver.is_a?(PlayedArray) && arguments.one?
         return value_compared_with_array(receiver, name) if name_compares_with_items?(receiver, name, arguments)
+        if name == :sample && array_sampled?(receiver)
+          refuse_sample_arguments!(node) unless arguments.empty? && keywords.empty?
+          return sample_of_array(node, receiver)
+        end
         return drawn_array_call(node, receiver, name, arguments, keywords) if receiver.is_a?(DrawnArray)
         # A pool's thing, as a draw order's block is handed one: its fields and its verbs
         # (DrawnArrayCalls::THING_VERBS).

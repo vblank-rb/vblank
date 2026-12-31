@@ -833,14 +833,24 @@ class TestMemoOfWhatSetupFixes < Minitest::Test
     end
   end
 
-  def test_a_sample_of_an_array_is_refused
-    refused("a_sample_of_an_array", /because it calls `sample`/) do
+  # The once is not worked out while the game builds: it draws when the game first asks, as
+  # `rand` does there, and keeps what it drew.
+  # Which item it draws is by chance, so the item itself is not held to Ruby's.
+  def test_a_sample_of_an_array_is_drawn_as_the_game_plays
+    agrees("a_sample_of_an_array", reads: %i[same], passes: 6, wrong_by_name: %i[floor first]) do
       floor = SampleOfAnArray.new
-      a = 0
+      first = 0
+      same = 0
       p = 0
       game_loop do
         p += 1
-        a = floor.ask
+        if p == 3
+          seed 7
+          first = floor.ask
+          seed 7
+          same += 1 if first == [3, 4, 5, 6, 7, 8][rand(0...6)]
+        end
+        same += 10 if p > 3 && floor.ask == first
       end
     end
   end

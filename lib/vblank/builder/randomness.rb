@@ -117,16 +117,7 @@ module VBlank
       # * `range` - an ordinary Ruby range to draw from, such as `0..239` or `0...100`.
       def roll(name, range)
         lo, width = range_bounds(range)
-        mark_rng_used
-        ensure_var(name)
-        emit_rng_step
-        # Take the random high bits of the state, fold them non-negative, then fit
-        # them into the range: value = (high mod width) + lo.
-        drawing = [record(Build.set(name, Build.binop(:/, Build.var_ref(RNG_STATE), Build.int(RNG_HIGH_DIV)))),
-                   record(Build.abs(name)),
-                   record(Build.set(name, range_reduce(name, lo, width)))]
-        note_draw_lines(drawing) if name.start_with?("__rand_")
-        DSL::Value.new(self, Build.var_ref(name), name: name)
+        draw_into(name, lo, Build.int(width))
       end
 
       # Draws a random number and gives it back as a value to use right away.
@@ -199,6 +190,14 @@ module VBlank
               "`shuffle(random: Random.new(#{value}))`."
       end
 
+      # Draws a number from 0 to below +size+, a number above 0 that the game works out and that is
+      # never more than +most+: the number `rand(0...size)` gives where the size is written in the
+      # program. For the plain Ruby compiler's `sample`.
+      def draw_place_below(size, most:)  # :nodoc:
+        range_bounds(0...most)
+        draw_into(next_rng_var, 0, DSL::Value.node_for(size))
+      end
+
       # Starts the stream at +seed+ as the game powers on, which is where a `Random` made in setup starts (the plain
       # Ruby compiler's stand-in for it). It is `seed` written before the game runs, with nothing drawn before it.
       def start_random_numbers_at(seed)  # :nodoc:
@@ -227,12 +226,27 @@ module VBlank
         record(Build.set(RNG_STATE, step))
       end
 
+      # Draws a number into the variable +name+: one of the +width+ numbers from +lo+ up, +width+
+      # being a node.
+      def draw_into(name, lo, width)
+        mark_rng_used
+        ensure_var(name)
+        emit_rng_step
+        # Take the random high bits of the state, fold them non-negative, then fit
+        # them into the range: value = (high mod width) + lo.
+        drawing = [record(Build.set(name, Build.binop(:/, Build.var_ref(RNG_STATE), Build.int(RNG_HIGH_DIV)))),
+                   record(Build.abs(name)),
+                   record(Build.set(name, range_reduce(name, lo, width)))]
+        note_draw_lines(drawing) if name.start_with?("__rand_")
+        DSL::Value.new(self, Build.var_ref(name), name: name)
+      end
+
       # Fit a non-negative draw into [lo, lo+width): value = (draw mod width) + lo.
       # There's no modulo op, so spell it out as draw - (draw / width) * width; with
       # a non-negative draw, division-toward-zero makes that a true remainder.
       def range_reduce(name, lo, width)
-        quotient = Build.binop(:/, Build.var_ref(name), Build.int(width))
-        modulo = Build.binop(:-, Build.var_ref(name), Build.binop(:*, quotient, Build.int(width)))
+        quotient = Build.binop(:/, Build.var_ref(name), width)
+        modulo = Build.binop(:-, Build.var_ref(name), Build.binop(:*, quotient, width))
         lo.zero? ? modulo : Build.binop(:+, modulo, Build.int(lo))
       end
 

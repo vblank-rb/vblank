@@ -415,6 +415,59 @@ module VBlank
         end
       end
 
+      # --- `sample` ---
+
+      # Is +receiver+ an Array that `sample` can read by a place?
+      def array_sampled?(receiver) = receiver.instance_of?(Array) || receiver.is_a?(ArrayRoom) || receiver.is_a?(Walk::PlayedArray)
+
+      # `sample` at +node+ is given a count or a generator, which it cannot take here.
+      def refuse_sample_arguments!(node)
+        refuse_not_built_with_fix!(node, "The argument `#{node.arguments&.slice}` of `sample`",
+                                   why: "`sample` here picks one item, with the random numbers of the game.",
+                                   fix: "To fix this, write `#{node.receiver&.slice}.sample`, which gives one item.")
+      end
+
+      # `items.sample` at +node+ is `items[rand(0...items.size)]`: one draw from the game's random
+      # numbers, then the read any place gets. It is nil, with no draw, where +array+ is empty.
+      def sample_of_array(node, array)
+        size = apply(node, array, :size, [], {})
+        return sample_of_changing_size(node, array, size) unless size.is_a?(Integer)
+        return nil if size.zero?
+
+        at = apply(node, @builder, :rand, [0...size], {})
+        sampled(node, @builder.counting_below(at.name, size) { apply(node, array, :[], [at], {}) })
+      end
+
+      # `sample` of +array+, which holds +size+ items, a number the game works out. The place stays
+      # 0 where that is none, and a read there gives nil.
+      def sample_of_changing_size(node, array, size)
+        at = @builder.hidden_variable(:copy)
+        at.write_value(0)
+        some = size > 0 # rubocop:disable Style/NumericPredicate -- the game's test
+        some.open_branch
+        at.write_value(@builder.draw_place_below(size, most: array.capacity))
+        @builder.close_branch
+        return object_or_nil(array, at) if array.is_a?(ObjectArrayRoom)
+
+        sampled(node, @builder.counting_below(at.name, array.capacity) { apply(node, array, :[], [at], {}) })
+      end
+
+      # The object of +room+ at +at+, or nil where +room+ holds none.
+      def object_or_nil(room, at)
+        number = @builder.hidden_variable(:read_item)
+        number.write_value(Kinds::OrNil::NIL_SLOT)
+        (!array_empty(room)).open_branch
+        number.write_value(room.read_number(at))
+        @builder.close_branch
+        Kinds::OrNil.new(:object, number, room: room.object_room)
+      end
+
+      # +item+, what `sample` at +node+ gives. A line that is `sample` alone still draws.
+      def sampled(node, item)
+        unused_until_asked(item) if unused?(node)
+        item
+      end
+
       # --- `==` of two Arrays ---
 
       # Is +other+ an Array, or the room of one, which `==` compares item by item?

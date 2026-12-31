@@ -479,37 +479,4 @@ end
 
 </details>
 
-<details>
-<summary>Don't: <code>sample</code> in the game. Do: <code>fetch</code> a place picked by <code>rand</code></summary>
-
-`sample` works in setup, and not yet while you play.
-
-Refused:
-
-```ruby
-screen :bitmap
-colors = %i[red blue]
-game_loop do
-  clear_screen colors.sample
-end
-```
-
-VBlank says:
-
-```
-`sample` on Array cannot run on the console yet.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-colors = %i[red blue]
-game_loop do
-  clear_screen colors.fetch(rand(0...colors.size))
-end
-```
-
-</details>
-
 Found something Ruby does that your game does not? That is our bug, and we want it. [Open an issue](https://github.com/vblank-rb/vblank/issues) with the line that did the wrong thing.
