@@ -282,14 +282,15 @@ class TestStandIns < Minitest::Test
     end
   end
 
-  def test_rand_below_a_number_the_game_changes_is_refused
-    words = /`rand` below a number the game changes cannot run.*stays the same/m
-    refused("rand of a number", words, on: :compiled) do
+  # A number the game counts can be any, so the build has no line for each it can be. The words are
+  # those of the same draw in the game loop, with the line's own number in them.
+  def test_rand_below_a_number_the_game_counts_is_refused_as_in_the_loop
+    refused("rand of a number", /rand needs numbers that are written in the program.*`rand\(1000\) % @top`/m, on: :compiled) do
       dice = Dice.new
       drawn = 0
       game_loop { drawn = dice.below }
     end
-    refused("rand of a range", words, on: :compiled) do
+    refused("rand of a range", /rand needs numbers that are written in the program.*`rand\(1000\) % \(@top \+ 1\)`/m, on: :compiled) do
       dice = Dice.new
       drawn = 0
       game_loop { drawn = dice.up_to }

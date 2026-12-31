@@ -2815,7 +2815,7 @@ module VBlank
         return number_for_verb(node, name, given) if mixed?(given) && !library_walk?
         return list_given_to_verb(node, name, given) if given.is_a?(ArrayRoom) && LIST_VERBS.include?(name)
         return unchanged_list_for_verb(node, name, given) if unchanged_list_given?(name, given)
-        return range_for_verb(node, given) if given.is_a?(PlayedRange)
+        return range_for_verb(node, name, given) if given.is_a?(PlayedRange)
         return given unless given.is_a?(PlayedArray)
 
         items = given.items.map { |item| settled(item, node) }
@@ -2825,10 +2825,13 @@ module VBlank
 
       # +given+, a Range with an end the game works out, as the Ruby Range of those numbers that a
       # verb is handed in setup, where both ends are numbers. The verb's own words can then quote
-      # it.
-      def range_for_verb(node, given)
+      # it. `rand` draws from no other Range, so for it an end with a fraction, or with no number,
+      # is kept too, for its refusal to quote.
+      def range_for_verb(node, name, given)
         range = settled_range(given, node)
-        numbers = [range.low, range.high].all? { |each_end| each_end.is_a?(Integer) || each_end.is_a?(DSL::Value) }
+        numbers = [range.low, range.high].all? do |each_end|
+          each_end.is_a?(Integer) || each_end.is_a?(DSL::Value) || (name == :rand && (each_end.nil? || each_end.is_a?(Float)))
+        end
         numbers ? Range.new(range.low, range.high, range.exclusive) : given
       end
 

@@ -133,8 +133,9 @@ module VBlank
       # star_x = rand(24) * 10       # a column ten pixels apart
       # ```
       #
-      # * `limit_or_range` - how many numbers to draw from, counted from 0: a whole number above 0, written in
-      #   the program. Or an ordinary Ruby range to draw from.
+      # * `limit_or_range` - how many numbers to draw from, counted from 0: a whole number above 0. Or an
+      #   ordinary Ruby range to draw from. The number, and each end of the range, is written in the program,
+      #   or in a plain Ruby game is picked by the game from values the build can list, such as a record's.
       def rand(limit_or_range = nil)
         written = @written_draw
         @written_draw = nil

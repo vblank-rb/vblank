@@ -245,12 +245,10 @@ module VBlank
             stand_in_refusal(node, "`rand` of #{given}", "Ruby needs a number above 0 here.", "To fix this, give a number above 0.") unless given.positive?
             given = 0...given
           end
-          if given.is_a?(DSL::Value) || given.is_a?(Walk::PlayedRange)
-            stand_in_refusal(node, "`rand` below a number the game changes",
-                             "The console draws from a number the build knows.",
-                             "To fix this, give a number that stays the same as the game plays, or keep a draw " \
-                             "below it with `%`: `rand(1000) % n`.")
-          end
+          # A number the game works out is drawn from as a line of the game loop draws from it: the
+          # verb's line once for each number it can be (PickedNameCalls#written_value_call).
+          return apply(node, @builder, :rand, [given], {}) if given.is_a?(DSL::Value) || given.is_a?(Walk::PlayedRange)
+
           unless given.is_a?(Range)
             stand_in_refusal(node, "`rand` of #{Kinds::Variable.class_words(given)}",
                              "The console draws whole numbers from a number or a range, and a fraction from nothing.",

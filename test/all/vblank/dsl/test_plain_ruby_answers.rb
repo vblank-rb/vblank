@@ -8383,6 +8383,161 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # Draws from the speeds of the model picked last, each class below in its own way.
+  class AnswerDriver
+    attr_reader :low, :high
+
+    def initialize(random)
+      @random = random
+      @model = 0
+      @kept = ANSWER_SPEEDS[0]
+      @low = 2
+      @high = 5
+    end
+
+    def pick(model)
+      @model = model
+      @kept = ANSWER_SPEEDS[model]
+      @low = ANSWER_SPEEDS[model].slowest
+      @high = ANSWER_SPEEDS[model].fastest
+    end
+
+    def draw = rand(ANSWER_SPEEDS[@model].slowest..ANSWER_SPEEDS[@model].fastest)
+  end
+
+  class AnswerDriverOfKeptRecord < AnswerDriver
+    def draw = rand(@kept.slowest..@kept.fastest)
+  end
+
+  class AnswerDriverOfLocals < AnswerDriver
+    def draw
+      low = ANSWER_SPEEDS[@model].slowest
+      high = ANSWER_SPEEDS[@model].fastest
+      rand(low..high)
+    end
+  end
+
+  class AnswerDriverOfArguments < AnswerDriver
+    def draw = between(@low, @high)
+    def between(low, high) = rand(low..high)
+  end
+
+  class AnswerDriverWithoutTheEnd < AnswerDriver
+    def high = @high + 1 - 1
+    def draw = rand(@low...(@high + 1))
+  end
+
+  class AnswerDriverBelow < AnswerDriver
+    def low = 0
+    def high = @high - 1
+    def draw = rand(@high)
+  end
+
+  class AnswerDriverByKernel < AnswerDriver
+    def draw = Kernel.rand(@low..@high)
+  end
+
+  class AnswerDriverByRandom < AnswerDriver
+    def draw = Random.rand(@low..@high)
+  end
+
+  class AnswerDriverBySetupsRandom < AnswerDriver
+    def draw = @random.rand(@low..@high)
+  end
+
+  # Every draw of `driver.draw` is in the range of the model of that pass, and both its ends come.
+  private def draws_inside_the_range(kind)
+    agrees("rand of numbers worked out: #{kind}", reads: %i[outside ends], passes: 3) do
+      driver = kind.new(Random.new(5))
+      drawn = AnswerRangeSeen.new
+      turn = outside = ends = 0
+      game_loop do
+        driver.pick(turn)
+        drawn.start
+        90.times { drawn.note(driver.draw, driver.low, driver.high) }
+        outside = drawn.outside
+        ends = drawn.ends
+        turn = (turn + 1) % 3
+      end
+    end
+  end
+
+  def test_rand_in_a_method_between_numbers_of_a_record = draws_inside_the_range(AnswerDriver)
+  def test_rand_in_a_method_between_numbers_of_a_kept_record = draws_inside_the_range(AnswerDriverOfKeptRecord)
+  def test_rand_in_a_method_between_two_locals = draws_inside_the_range(AnswerDriverOfLocals)
+  def test_rand_in_a_method_another_method_calls_between_its_arguments = draws_inside_the_range(AnswerDriverOfArguments)
+  def test_rand_in_a_method_up_to_a_number_left_out = draws_inside_the_range(AnswerDriverWithoutTheEnd)
+  def test_rand_in_a_method_below_a_number_worked_out = draws_inside_the_range(AnswerDriverBelow)
+  def test_kernel_rand_between_numbers_worked_out = draws_inside_the_range(AnswerDriverByKernel)
+  def test_random_rand_between_numbers_worked_out = draws_inside_the_range(AnswerDriverByRandom)
+  def test_rand_of_a_random_of_setup_between_numbers_worked_out = draws_inside_the_range(AnswerDriverBySetupsRandom)
+
+  # The same draw written in the loop, in a `func` and in a scene.
+  def test_rand_in_the_loop_between_numbers_worked_out
+    agrees("rand(low..high) in the loop", reads: %i[outside ends], passes: 3) do
+      drawn = AnswerRangeSeen.new
+      turn = outside = ends = 0
+      game_loop do
+        drawn.start
+        90.times do
+          drawn.note(rand(ANSWER_SPEEDS[turn].slowest..ANSWER_SPEEDS[turn].fastest), ANSWER_SPEEDS[turn].slowest, ANSWER_SPEEDS[turn].fastest)
+        end
+        outside = drawn.outside
+        ends = drawn.ends
+        turn = (turn + 1) % 3
+      end
+    end
+  end
+
+  def test_rand_in_the_loop_below_a_number_worked_out
+    agrees("rand(n) and rand(low...high) in the loop", reads: %i[outside ends others], passes: 3) do
+      drawn = AnswerRangeSeen.new
+      other = AnswerRangeSeen.new
+      turn = outside = ends = others = 0
+      game_loop do
+        low = ANSWER_SPEEDS[turn].slowest
+        high = ANSWER_SPEEDS[turn].fastest
+        drawn.start
+        other.start
+        90.times do
+          drawn.note(rand(high), 0, high - 1)
+          other.note(rand(low...(high + 1)), low, high)
+        end
+        outside = drawn.outside + other.outside
+        ends = drawn.ends
+        others = other.ends
+        turn = (turn + 1) % 3
+      end
+    end
+  end
+
+  def test_rand_in_a_func_and_in_a_scene_between_numbers_worked_out
+    agrees("rand(low..high) in a func and a scene", reads: %i[outside ends others], passes: 3) do
+      drawn = AnswerRangeSeen.new
+      other = AnswerRangeSeen.new
+      driver = AnswerDriver.new(nil)
+      turn = outside = ends = others = 0
+      mode = :play
+      func(:draw_some) do
+        drawn.start
+        90.times { drawn.note(rand(driver.low..driver.high), driver.low, driver.high) }
+      end
+      scene(:play) do
+        other.start
+        90.times { other.note(driver.draw, driver.low, driver.high) }
+      end
+      game_loop do
+        driver.pick(turn)
+        call :draw_some
+        call mode
+        outside = drawn.outside + other.outside
+        ends = drawn.ends
+        others = other.ends
+        turn = (turn + 1) % 3
+      end
+    end
+  end
+
   # Two numbers picked on one line, in a loop whose lines the build reads twice.
   def test_rand_between_two_locals_of_a_loop
     agrees("times { low = ; high = ; rand(low..high) }", reads: %i[outside ends], passes: 3) do
@@ -8507,6 +8662,95 @@ class TestPlainRubyAnswers < Minitest::Test
         call :run_job
         job = turn > 0 ? :draw_none : :draw_one
         turn = 1
+      end
+    end
+  end
+
+  # Ruby gives nil for `rand(5..3)`, a fraction for `rand(0)` and 0 to 2 for `rand(-3)`. The game
+  # stops on each, since the number it would give is another one.
+  class AnswerDrawsAtLast
+    attr_reader :drawn
+
+    def initialize(numbers)
+      @numbers = numbers
+      @turn = @drawn = 0
+    end
+
+    def below
+      @drawn = rand(@numbers[@turn])
+      @turn = 1
+    end
+
+    def between
+      @drawn = rand(5..@numbers[@turn])
+      @turn = 1
+    end
+  end
+
+  def test_rand_in_a_method_stops_where_the_numbers_leave_nothing_to_draw
+    { "0" => [9, 0], "-3" => [9, -3] }.each do |written, numbers|
+      stops("rand(n), n = #{written} on the second pass", /`rand` was given #{written}, which it does not take.*To fix this/, passes: 3) do
+        draws = AnswerDrawsAtLast.new(numbers)
+        out = 0
+        game_loop do
+          draws.below if out < 100
+          out = draws.drawn
+        end
+      end
+    end
+    stops("rand(5..n), n = 3 on the second pass", /`rand` was given 3, which it does not take.*To fix this/, passes: 3) do
+      draws = AnswerDrawsAtLast.new([9, 3])
+      out = 0
+      game_loop do
+        draws.between if out < 100
+        out = draws.drawn
+      end
+    end
+  end
+
+  # A range the build can list, whose numbers are not all whole or have no end, says what it was
+  # given in the words of a range, in a method and in the loop.
+  class AnswerDrawsOfOddRanges
+    def initialize
+      @speeds = [2.5, 4.5]
+      @lows = [1, 3]
+      @turn = 0
+    end
+
+    def fractions = rand(1..@speeds[@turn])
+    def endless = rand(@lows[@turn]..)
+  end
+
+  def test_rand_of_a_range_that_is_not_of_whole_numbers_says_what_it_was_given
+    words = /needs a range of whole numbers, like 0\.\.9 or 0\.\.\.10\. You gave 1\.\.2\.5\./
+    refused("a method's rand(1..@speeds[@turn])", words) do
+      draws = AnswerDrawsOfOddRanges.new
+      out = 0
+      game_loop { out = draws.fractions }
+    end
+    refused("rand(1..speeds[t]) in the loop", words) do
+      speeds = [2.5, 4.5]
+      t = out = 0
+      game_loop do
+        out = rand(1..speeds[t])
+        t = 1
+      end
+    end
+  end
+
+  def test_rand_of_a_range_with_no_end_says_what_it_was_given
+    words = /needs a range of whole numbers, like 0\.\.9 or 0\.\.\.10\. You gave 1\.\.\./
+    refused("a method's rand(@lows[@turn]..)", words) do
+      draws = AnswerDrawsOfOddRanges.new
+      out = 0
+      game_loop { out = draws.endless }
+    end
+    refused("rand(lows[t]..) in the loop", words) do
+      lows = [1, 3]
+      t = out = 0
+      game_loop do
+        out = rand(lows[t]..)
+        t = 1
       end
     end
   end
