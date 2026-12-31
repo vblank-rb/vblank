@@ -44,6 +44,27 @@ module VBlank
         show_headings
       end
 
+      # The settings the keys and gamepads are in changed, as a window's do when the game it plays
+      # turns out to seat two or more. The menu starts again on its first heading.
+      def controls=(controls)
+        @controls = controls
+        show_headings
+      end
+
+      # The seats that have a gamepad (Seats#taken), which a game for two or more lists under
+      # Controls. The menu stays where it is, and a chosen gamepad stays chosen while it is plugged
+      # in; pulled out, the bar is chosen, rather than a line that means something else.
+      def gamepads=(seats)
+        return if seats == @gamepads
+
+        chosen = lines[@row] if @row >= 0
+        heading, page, row = @heading, @page, @row
+        @gamepads = seats
+        show_headings
+        @heading, @page = heading, page
+        @row = chosen&.kind == :gamepad ? lines.index { |line| line.kind == :gamepad && line.place == chosen.place } || -1 : row
+      end
+
       # What the box about the settings file says above the problems themselves.
       SETTINGS_PROBLEMS_INTRO = "The window cannot use some of the settings file. It uses the rest, and the game plays as usual."
       # The title of that box.
@@ -72,6 +93,7 @@ module VBlank
         @match_players = WindowMenu::MATCH_PLAYERS.min # how many a host waits for, the Players line's
         @match_request = nil
         @typing = nil # the match line being typed into, and what is typed: [line, text]
+        @gamepads = [] # the seats that have a gamepad
         self.states = states
         self.settings = settings
         @picture = picture
@@ -84,6 +106,7 @@ module VBlank
         @recording = false
         @recordings_offered = false
         @heading = 0
+        @page = nil # the line whose page shows in place of its heading's lines
         @row = -1
       end
 
@@ -167,6 +190,7 @@ module VBlank
       def toggle
         @open = !@open
         @heading = 0
+        @page = nil
         @row = -1
         @typing = nil
         @controls.capture_cancel
@@ -175,13 +199,27 @@ module VBlank
       # The heading whose lines are showing, while the menu is open.
       def open_heading = (@headings[@heading].name if @open)
 
+      # The label of the line whose page shows in place of the open heading's lines, or nil. Asked
+      # by the test that holds the web page's menu to this one.
+      def page_shown = (@headings[@heading].lines[@page].label if @open && @page)
+
       # The line chosen under it, or nil while the bar is.
       def chosen_line = (label_of(lines[@row]) if @open && @row >= 0)
+
+      # Goes back from a page a line opened to the heading's own lines, with that line chosen. Gives
+      # whether a page was open, so a window whose Escape closes it can go back first.
+      def leave_page
+        return false unless @open && @page
+
+        @row = @page
+        @page = nil
+        true
+      end
 
       # One of :up, :down, :left, :right, :enter or :close, pressed while the menu is open.
       def press(key)
         return cancel_typing if key == :close && typing?
-        return toggle if key == :close
+        return leave_page || toggle if key == :close
         return press_on_bar(key) if @row.negative?
         return ask_typed_match if key == :enter && typing?
 
@@ -340,15 +378,20 @@ module VBlank
 
       def problems_texts = [@problems_intro, @problems]
 
-      def lines = @headings[@heading].lines
+      # The lines in the box: the open heading's, or the page one of them opened.
+      def lines
+        own = @headings[@heading].lines
+        @page ? own[@page].opens : own
+      end
 
       # The headings shown, for the states, the console's buttons and the match offered now, from the
       # first heading.
       def show_headings
         @headings = WindowMenu.headings(states: @states ? true : false, match: !@match_most.nil?, records: @controls.records?,
-                                        recordings: @recordings_offered,
+                                        recordings: @recordings_offered, players: @controls.players, gamepads: @gamepads,
                                         buttons: IR::Buttons::NAMES.select { |button| @controls.console_has?(button) })
         @heading = 0
+        @page = nil
         @row = -1
       end
 
@@ -405,6 +448,7 @@ module VBlank
 
       def move_heading(key)
         @heading = (@heading + (key == :right ? 1 : -1)) % @headings.size
+        @page = nil
         @row = -1
       end
 
@@ -428,7 +472,10 @@ module VBlank
       def enter(line)
         case line.kind
         when :check then @settings = @settings.with(line.setting => !@settings.setting(line.setting))
-        when :button then @controls.capture_for_button(line.place)
+        when :button then @controls.capture_for_button(line.place, line.player)
+        when :gamepad then @controls.cycle_gamepad(line.place)
+        when :page then open_page
+        when :back then leave_page
         when :hotkey then @controls.capture_for_hotkey(line.place)
         when :state then ask_state_and_close(line.request)
         when :match then line.asks ? start_typing(line) : ask_match_and_close(line, nil)
@@ -440,6 +487,12 @@ module VBlank
           @controls.reset_keys if line.does == :reset_keys
           @controls.reset_hotkeys if line.does == :reset_hotkeys
         end
+      end
+
+      # The page of the chosen line, its first line chosen.
+      def open_page
+        @page = @row
+        @row = 0
       end
 
       RECORDINGS_ACTIONS = %i[record show_recordings open_recordings].freeze
@@ -616,9 +669,10 @@ module VBlank
         case line.kind
         when :slider then size(:slider)
         when :check then size(:check)
-        when :button, :hotkey then width_of(@controls.text_for(line))
+        when :button, :hotkey, :gamepad then width_of(@controls.text_for(line))
         when :state then width_of(state_line_words(line))
         when :match then [width_of(match_line_words(line)), *(width_of("W" * 16) if line.asks)].max
+        when :page then width_of(WindowMenu::PAGE_ARROW)
         else line.shortcut ? width_of(line.shortcut) : 0
         end
       end
@@ -640,11 +694,13 @@ module VBlank
         right = x + inner
         case line.kind
         when :action then add_words_in_row(line.shortcut, right - width_of(line.shortcut), y, row, :dim) if line.shortcut
+        when :back then add_words_in_row(line.shortcut, right - width_of(line.shortcut), y, row, :dim)
+        when :page then add_words_in_row(WindowMenu::PAGE_ARROW, right - width_of(WindowMenu::PAGE_ARROW), y, row, :dim)
         when :check then add_words_in_row("✓", right - width_of("✓"), y, row, :text) if @settings.setting(line.setting)
         when :slider then draw_slider(line, right - size(:slider), y + pixels(2), size(:slider), row - pixels(4))
-        when :button, :hotkey
+        when :button, :hotkey, :gamepad
           text = @controls.text_for(line)
-          add_words_in_row(text, right - width_of(text), y, row, line.place == @controls.capture_place(line.kind) ? :fast : :dim)
+          add_words_in_row(text, right - width_of(text), y, row, @controls.choosing?(line) ? :fast : :dim)
         when :state
           text = state_line_words(line)
           add_words_in_row(text, right - width_of(text), y, row, :dim)

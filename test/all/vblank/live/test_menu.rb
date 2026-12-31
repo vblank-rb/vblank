@@ -294,14 +294,14 @@ class TestMenu < Minitest::Test
     assert_operator dot.y, :>=, WindowMenu::SIZES.fetch(:bar)
   end
 
-  # The Keys heading, on the line of the console button at +place+.
+  # The Controls heading, on the line of the console button at +place+.
   private def on_key_line(menu, place)
     menu.toggle
     3.times { menu.press(:right) }
     (place + 1).times { menu.press(:down) }
   end
 
-  # Every line of the Keys heading, from the first down to Reset.
+  # Every line of the Controls heading, from the first down to Reset.
   private def key_lines(menu)
     on_key_line(menu, 0)
     lines = [menu.chosen_line]
@@ -371,7 +371,8 @@ class TestMenu < Minitest::Test
     assert_equal :east, menu.controls.pad_of(:a)
   end
 
-  # The Keys heading lists the console's buttons: a Genesis pad's X, Y and C, and no Select, L or R.
+  # The Controls heading lists the console's buttons: a Genesis pad's X, Y and C, and no Select, L
+  # or R.
   def test_the_keys_heading_lists_the_buttons_the_console_has
     controls = VBlank::Live::Settings.new(key_names: Menu::NumberedKeys.new, buttons: VBlank::Console::GENESIS.buttons)
 
@@ -409,7 +410,7 @@ class TestMenu < Minitest::Test
   def test_the_bar_shows_every_heading_and_the_open_headings_lines
     words = drawn_words(opened)
 
-    assert_equal %w[Game Window Sound Keys Hotkeys Developer Resume F1 Fast\ forward 4x Quit Esc], words.map(&:text)
+    assert_equal %w[Game Window Sound Controls Hotkeys Developer Resume F1 Fast\ forward 4x Quit Esc], words.map(&:text)
   end
 
   def test_a_closed_menu_draws_nothing_but_what_the_window_is_doing
@@ -744,6 +745,141 @@ class TestMenu < Minitest::Test
     refute menu.typing?
     assert menu.open?
     refute menu.cancel_typing, "nothing left to give up"
+  end
+
+  # --- a game for two or more players ---
+
+  # The bar keeps one heading, Controls. Its lines open each keyboard player's page of keys, and
+  # after them a line for each gamepad says which player it plays.
+  def test_a_game_for_two_keeps_one_controls_heading_that_lists_the_players_and_gamepads
+    menu = opened_for_two
+    menu.gamepads = [1, 2]
+
+    assert_equal ["Game", "Window", "Sound", "Controls", "Hotkeys", "Developer"], heading_names(menu)
+    assert_equal heading_names(opened), heading_names(menu)
+
+    go_to_line(menu, "Controls", "Player 1")
+    words = words_of(menu)
+
+    assert_equal ["Player 1", ">", "Player 2", ">", "Gamepad 1", "Player 1", "Gamepad 2", "Player 2"], words.drop(6)
+  end
+
+  def test_a_players_page_shows_back_with_the_players_name_then_the_buttons_and_reset
+    menu = opened_for_two
+    menu.gamepads = [1]
+    open_page(menu, "Player 2")
+
+    assert_equal "Back", menu.chosen_line
+    assert_equal ["Back", "Player 2", "A"], words_of(menu).drop(6).first(3)
+    assert_includes words_of(menu), "Reset"
+    refute_includes words_of(menu), "Gamepad 1"
+  end
+
+  def test_player_twos_page_changes_player_twos_keys
+    controls = two_player_controls
+    menu = opened_for_two(controls)
+    open_page(menu, "Player 2")
+    20.times { menu.press(:down) unless menu.chosen_line == "Up" }
+    menu.press(:enter)
+    controls.capture_key(12)
+
+    assert_equal [[12], [82]], [controls.keys_of(:up, 2), controls.keys_of(:up, 1)]
+    assert_includes words_of(menu), "key 12 / d-pad up"
+  end
+
+  # Back, the close of a gamepad's B and Escape (#leave_page) each go from a page to the list with
+  # the line it was opened from chosen, and from the list do what they always did.
+  def test_back_and_close_go_from_a_page_to_the_list
+    menu = opened_for_two
+    open_page(menu, "Player 2")
+    menu.press(:enter)
+    assert_equal "Player 2", menu.chosen_line
+
+    menu.press(:enter)
+    menu.press(:down)
+    menu.press(:close)
+    assert_equal "Player 2", menu.chosen_line
+
+    menu.press(:enter)
+    assert menu.leave_page
+    assert_equal "Player 2", menu.chosen_line
+    refute menu.leave_page
+
+    menu.press(:close)
+    refute menu.open?
+  end
+
+  def test_leaving_the_heading_or_closing_the_menu_forgets_the_page
+    menu = opened_for_two
+    open_page(menu, "Player 2")
+    menu.press(:right)
+    assert_equal "Hotkeys", menu.open_heading
+
+    menu.press(:left)
+    menu.press(:down)
+    assert_equal "Player 1", menu.chosen_line
+
+    menu.press(:down)
+    menu.press(:enter)
+    menu.toggle
+    menu.toggle
+    go_to_line(menu, "Controls", "Player 1")
+  end
+
+  def test_the_chosen_gamepad_stays_chosen_as_gamepads_come_and_go
+    controls = two_player_controls
+    menu = opened_for_two(controls)
+    menu.gamepads = [1, 2]
+    go_to_line(menu, "Controls", "Gamepad 2")
+    menu.gamepads = [2]
+    assert_equal "Gamepad 2", menu.chosen_line
+
+    menu.press(:enter)
+    assert_equal 1, controls.player_of_gamepad(2)
+
+    menu.gamepads = [1, 2]
+    assert_equal "Gamepad 2", menu.chosen_line
+
+    menu.gamepads = [1]
+    assert_equal ["Controls", nil], [menu.open_heading, menu.chosen_line]
+  end
+
+  private def two_player_controls(**options)
+    VBlank::Live::Settings.new(key_names: Menu::NumberedKeys.new, players: 2, **options)
+  end
+
+  private def opened_for_two(controls = two_player_controls)
+    menu = Menu.new(controls: controls)
+    menu.toggle
+    menu
+  end
+
+  # A player's page opened from the list under Controls.
+  private def open_page(menu, player)
+    go_to_line(menu, "Controls", player)
+    menu.press(:enter)
+  end
+
+  private def heading_names(menu)
+    names = [menu.open_heading]
+    loop do
+      menu.press(:right)
+      return names if menu.open_heading == names.first
+
+      names << menu.open_heading
+    end
+  end
+
+  # Presses bounded, so a heading or line that is not there fails rather than goes round for good.
+  private def go_to_line(menu, heading, line)
+    20.times { menu.press(:right) unless menu.open_heading == heading }
+    assert_equal heading, menu.open_heading
+    40.times { menu.press(:down) unless menu.chosen_line == line }
+    assert_equal line, menu.chosen_line
+  end
+
+  private def words_of(menu)
+    menu.drawing(width: 720, height: 480, density: 1).grep(WindowMenu::Words).map(&:text)
   end
 
   private

@@ -32,6 +32,10 @@ extern const char rg_game_title[];
 extern const int32_t rg_game_controls[];
 /* The most players the build seats (`players:`), 0 for none named: one number (rg_seats.h). */
 extern const int32_t rg_game_seats[];
+/* The two keyboard players' keys a game for two or more starts on: how many entries, then a player
+ * (1 or 2), a button (its place in a, b, select, start, right, left, up, down, r, l, x, y, c, l2, r2)
+ * and the key's USB number each; a count of 0 for a game for one (IR::ComputerControls). */
+extern const int32_t rg_game_keyboard[];
 
 /* What the game does when one of its timers ticks. The runtime calls it once for each tick with
  * one timer in mind, and the game runs that timer's handler, if it has one:

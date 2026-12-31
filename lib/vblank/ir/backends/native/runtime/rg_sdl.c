@@ -69,8 +69,8 @@
  * read exactly as a real one plugged in beside it is. One way in means a real controller needs
  * nothing of its own, and a test that presses keys goes down the same path a player's fingers do.
  * The keyboard's gamepad is player 1's. In a game for several players each real gamepad is the
- * player it took when it was plugged in, and the keyboard's right hand is player 2 (rg_seats.h
- * explains which keys, and why).
+ * player it took when it was plugged in, and player 2 has keys of their own on the keyboard
+ * (rg_window.c keeps both players' keys).
  *
  * The keys start as mGBA's, so a player who has used it already knows them: the arrows for
  * the pad, X for A, Z for B, A and S for the shoulders, Return for Start and Backspace for
@@ -363,9 +363,9 @@ _Static_assert(SOUND_NUDGE_MOST_PERCENT > RG_FASTEST_PERCENT_OVER_MONITOR, "the 
 static SDL_Gamepad *pads[MOST_PADS]; /* every gamepad open, the keyboard's among them */
 static SDL_Joystick *keyboard_pad;   /* the gamepad SDL makes up for the keyboard to press */
 static SDL_JoystickID keyboard_pad_id;
-static uint32_t keys_down;           /* the keys down now, a bit per button */
+static uint32_t keys_down;           /* the keys down now, player 1's, a bit per button */
 static uint32_t keys_tapped;         /* ...and those that went down since the buttons were last read */
-static uint32_t second_keys_down;    /* player 2's keys down now, a bit per button (rg_seats.h) */
+static uint32_t second_keys_down;    /* player 2's keys down now, a bit per button */
 static uint32_t second_keys_tapped;  /* ...and those that went down since the buttons were last read */
 static rg_seats seats;               /* the player each real gamepad is */
 
@@ -870,6 +870,7 @@ static char *settings_file_in(const char *folder) {
 static void load_settings(const char *asked, int usual_files_asked) {
   rg_window_use_key_names(scancode_name, scancode_named);
   rg_window_use_game_controls(rg_game_controls);
+  rg_window_use_keyboard(rg_game_keyboard);
   rg_window_use_console_buttons(RG_CONSOLE_BUTTONS);
   rg_window_use_y_pad(RG_Y_PAD_BUTTON, RG_Y_ON_ITS_OWN_LINE);
   rg_window_use_defaults();
@@ -1427,6 +1428,34 @@ static bool opens_menu(int code, int hotkey) {
   return window_has_menu() && (hotkey == RG_HOTKEY_MENU || (code == MENU_KEY_ABOVE_TAB && rg_window_key_button(code) < 0));
 }
 
+/* Each key down now as what it was when it went down: 0 for none, else one past the button, and
+ * player 2's past every button of player 1's. */
+static uint8_t key_down_as[SDL_SCANCODE_COUNT];
+
+static void note_keys_down(void) {
+  keys_down = second_keys_down = 0;
+  for (int code = 0; code < SDL_SCANCODE_COUNT; code++) {
+    if (!key_down_as[code]) continue;
+    int as = key_down_as[code] - 1;
+    if (as < RG_WINDOW_BUTTONS) keys_down |= 1u << (uint32_t)as;
+    else second_keys_down |= 1u << (uint32_t)(as - RG_WINDOW_BUTTONS);
+  }
+}
+
+static void press_key(int code, int player, int button) {
+  if (code < 0 || code >= SDL_SCANCODE_COUNT) return;
+  int second = player == 2;
+  key_down_as[code] = (uint8_t)(1 + button + (second ? RG_WINDOW_BUTTONS : 0));
+  *(second ? &second_keys_tapped : &keys_tapped) |= 1u << (uint32_t)button;
+  note_keys_down();
+}
+
+static void release_key(int code) {
+  if (code < 0 || code >= SDL_SCANCODE_COUNT || !key_down_as[code]) return;
+  key_down_as[code] = 0;
+  note_keys_down();
+}
+
 /* A key went down or came up. A key held makes the keyboard send it again and again, which is
  * not a second press, so those are passed over, but for moving about the open menu.
  *
@@ -1446,10 +1475,9 @@ static void key_changed(const SDL_KeyboardEvent *key) {
     if (key->down && code == SDL_SCANCODE_BACKSPACE) rg_window_menu_type_key(code);
     return;
   }
-  /* One of player 2's keys coming up lets go of player 2's button whoever has the key now, so a key
-   * given to player 1 or a hotkey while it was held does not leave player 2's button held. */
-  int second_up = rg_seats_second_player_button(code);
-  if (!key->down && second_up >= 0) second_keys_down &= ~(1u << (uint32_t)second_up);
+  /* A key coming up lets go of what it was when it went down, whoever has the key now, so a key
+   * given to another button or player or a hotkey while it was held leaves nothing held. */
+  if (!key->down) release_key(code);
   if (key->down && rg_window_capture_key(code)) return;
   /* The window of the game's variables, open with the menu shut, has the keys that type a name and
    * the arrows that scroll it; the game plays on with the rest. */
@@ -1477,23 +1505,9 @@ static void key_changed(const SDL_KeyboardEvent *key) {
     return;
   }
   int button = rg_window_key_button(code);
-  /* In a game for several players, a key no button of player 1's and no hotkey has may be one of
-   * player 2's (rg_seats.h). */
-  int second = rg_seats_several_players(rg_game_seats[0]) ? rg_seats_second_player_button(code) : -1;
-  if (!rg_window_console_has(second)) second = -1; /* a button the console lacks */
-  if (button < 0 && second >= 0 && key->down) {
-    second_keys_down |= 1u << (uint32_t)second;
-    second_keys_tapped |= 1u << (uint32_t)second;
-  }
-  if (button < 0) return;
-  uint32_t bit = 1u << (uint32_t)button;
-  if (key->down) {
-    keys_down |= bit;
-    keys_tapped |= bit;
-    rg_window_menu_answer_messages();
-  } else {
-    keys_down &= ~bit;
-  }
+  if (button < 0 || !key->down) return;
+  press_key(code, rg_window_key_player(code), button);
+  rg_window_menu_answer_messages();
 }
 
 /* The menu's way of moving for a gamepad button, or -1: the D-pad, A (the right face button, as the
@@ -1713,7 +1727,7 @@ static void trace_frame(uint32_t held) {
  * a player has chosen for it; the keyboard's has the console's layout, whatever was chosen.
  *
  * In a game for several players each gamepad is the player it took when it was plugged in
- * (rg_seats.h), the keyboard's own gamepad is player 1's, and the keyboard's right hand presses
+ * (rg_seats.h), the keyboard's own gamepad is player 1's, and player 2's keys press
  * player 2's buttons directly; in any other game every one of them is player 1's. The menu is
  * everybody's: any gamepad opens and works it.
  *
@@ -2502,6 +2516,7 @@ static char *pick_shell_copy(int folder) {
   read_events();
   keys_down = keys_tapped = 0;
   second_keys_down = second_keys_tapped = 0;
+  memset(key_down_as, 0, sizeof key_down_as);
   return picked.path;
 }
 
@@ -2639,22 +2654,25 @@ static void attach_keyboard_pad(void) {
   read_events(); /* takes it up as a gamepad, with any real ones already plugged in */
 }
 
-/* Player 2's keys for the console's buttons other than the pad, as --help says them ("O is A"),
- * after the words before them on the line, kept within 80 columns, with a full stop. */
+/* Player 2's keys as --help says them: the four that move, then "H is A" for each other button of
+ * the console's, the words before them on the line, kept within 80 columns, with a full stop. */
 static void print_second_player_keys(void) {
-  /* O, U, 7, 9, 8, 0, H, Y, B, 6 and minus, in the order they are said; rg_seats.h says which button
-   * each is. */
-  static const int keys[] = {18, 24, 36, 38, 37, 39, 11, 28, 5, 35, 45};
-  int column = 57; /* the end of "  Player 2 can also use these keys: I, J, K and L move," */
+  /* Up, left, down and right, in the order W A S D is said; then the rest. */
+  static const int pad[] = {6, 5, 7, 4};
+  static const int rest[] = {0, 1, 9, 8, 2, 3, 10, 11, 12, 13, 14};
+  printf(" %s, %s, %s and %s move,", rg_window_key_name(rg_window_player_button_key(2, pad[0], 0)),
+         rg_window_key_name(rg_window_player_button_key(2, pad[1], 0)), rg_window_key_name(rg_window_player_button_key(2, pad[2], 0)),
+         rg_window_key_name(rg_window_player_button_key(2, pad[3], 0)));
+  int column = 57; /* the end of "  Player 2 can also use these keys: W, A, S and D move," */
   int left = 0;
-  for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++)
-    if (rg_window_console_has(rg_seats_second_player_button(keys[i]))) left++;
-  for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++) {
-    int button = rg_seats_second_player_button(keys[i]);
-    if (!rg_window_console_has(button)) continue;
+  for (size_t i = 0; i < sizeof rest / sizeof rest[0]; i++)
+    if (rg_window_console_has(rest[i])) left++;
+  for (size_t i = 0; i < sizeof rest / sizeof rest[0]; i++) {
+    if (!rg_window_console_has(rest[i])) continue;
     char words[48];
     left--;
-    snprintf(words, sizeof words, "%s is %s%s", rg_window_key_name(keys[i]), rg_window_button_name(button), left ? "," : ".");
+    snprintf(words, sizeof words, "%s is %s%s", rg_window_key_name(rg_window_player_button_key(2, rest[i], 0)),
+             rg_window_button_name(rest[i]), left ? "," : ".");
     int length = (int)strlen(words);
     if (column + 1 + length > 78) {
       printf("\n  %s", words);
@@ -2680,6 +2698,7 @@ static void print_usage(const char *program) {
   }
   rg_window_use_key_names(scancode_name, scancode_named);
   rg_window_use_game_controls(rg_game_controls);
+  rg_window_use_keyboard(rg_game_keyboard);
   rg_window_use_console_buttons(RG_CONSOLE_BUTTONS);
   rg_window_use_y_pad(RG_Y_PAD_BUTTON, RG_Y_ON_ITS_OWN_LINE);
   rg_window_use_defaults();
@@ -2718,7 +2737,7 @@ static void print_usage(const char *program) {
     printf("More players:\n"
            "  Each gamepad is one player. The first gamepad is player 1, the second is\n"
            "  player 2, and so on. A gamepad keeps its player until you disconnect it.\n"
-           "  Player 2 can also use these keys: I, J, K and L move,");
+           "  Player 2 can also use these keys:");
     print_second_player_keys();
   }
   printf("Files:\n"

@@ -7,7 +7,6 @@
  *   player ID      prints the player gamepad ID is, 0 for none
  *   several N      prints 1 when a game whose build seats N players (0 for none named) seats them
  *                  apart, 0 when every gamepad and key is player 1's
- *   key KEY        prints the console button scancode KEY presses for player 2, -1 for none
  *   count M...     prints how many players the masks M (up to 16) are handed to the runtime as;
  *                  the line ends with "."
  */
@@ -30,10 +29,6 @@ int main(void) {
       int32_t most;
       if (scanf("%" SCNd32, &most) != 1) return 1;
       printf("%d\n", rg_seats_several_players(most));
-    } else if (strcmp(question, "key") == 0) {
-      int key;
-      if (scanf("%d", &key) != 1) return 1;
-      printf("%d\n", rg_seats_second_player_button(key));
     } else if (strcmp(question, "count") == 0) {
       uint32_t masks[16] = {0};
       int32_t n = 0;

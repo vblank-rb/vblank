@@ -2,11 +2,13 @@
 
 require "test_helper"
 require "web_page"
+require "json"
 
-# More than one player on a web page: the keyboard is player 1 and its right hand player 2 (I J K
-# L, O, U, 7 to 0), and each controller is the player it took when it was connected, the lowest
-# no controller has. The desktop window and vblank run keep the same rule (test_native_seats.rb,
-# test_seats.rb). Each picture is held to the interpreter's with the same players' buttons held.
+# More than one player on a web page: the keyboard is player 1 (the arrows and the keys beside them)
+# and player 2 (W A S D and the keys beside those), and each controller is the player it took when
+# it was connected, the lowest no controller has. The desktop window and vblank run keep the same
+# rule (test_native_seats.rb, test_seats.rb). Each picture is held to the interpreter's with the
+# same players' buttons held.
 class TestJSPagePlayers < Minitest::Test
   include WebPage
 
@@ -39,23 +41,41 @@ class TestJSPagePlayers < Minitest::Test
 
   # The key words under the game name player 2's only for a game more than one person plays.
   def test_the_page_names_player_twos_keys_for_a_game_of_more_players
-    assert_match(%r{Player 2: <kbd>I</kbd>}, built_page(players_game))
+    assert_match(%r{Player 2: <kbd>W</kbd>}, built_page(players_game))
     refute_match(%r{Player 2: <kbd>}, built_page)
   end
 
   # Each of player 2's keys (IR::ComputerControls::SECOND_PLAYER_KEYS, by the browser's name for
   # it) holds its button, and the arrows stay player 1's. The keys of X, Y and C press nothing for
   # the Advance, which has none of them.
-  def test_the_keyboards_right_hand_is_player_two
+  def test_player_two_plays_with_w_a_s_d_and_the_keys_beside_them
     keys = VBlank::IR::ComputerControls::SECOND_PLAYER_KEYS
-    codes = keys.keys.map { |name| name.is_a?(Integer) ? "Digit#{name}" : "Key#{name.upcase}" }
-    held = keys.values.select { |button| advance_buttons.include?(button) }.map { |button| :"p2_#{button}" }
+    codes = keys.values.flatten.map { |name| name.is_a?(Integer) ? "Digit#{name}" : "Key#{name.upcase}" }
+    held = keys.keys.select { |button| advance_buttons.include?(button) }.map { |button| :"p2_#{button}" }
 
     assert_page_holds([*codes.map { |code| "down #{code}" }, "down ArrowLeft"], held + %i[left],
                       "with every one of player 2's keys held, and the left arrow")
   end
 
-  # On a Super Nintendo page player 2's H is X and Y is Y, as in the other two windows.
+  # In a game for two, player 1's other keys sit by the arrows, and A and B have a second key each.
+  def test_player_ones_other_keys_are_beside_the_arrows_in_a_game_for_two
+    assert_page_holds(["down Period", "down KeyK", "down Slash"], %i[a l], "with . K and / held")
+  end
+
+  # What a browser kept from a game for one player, A on L, does not take player 2's Left.
+  def test_keys_kept_for_one_player_leave_a_game_for_two_as_it_starts
+    Dir.mktmpdir do |dir|
+      kept = File.join(dir, "kept.json")
+      File.write(kept, JSON.generate("vblank-settings" => JSON.generate("keys" => { "l" => ["KeyA"] })))
+      picture = pictures_in(played_page(["down KeyA", "play 2", "picture"], players_game, browser: ["local-storage:#{kept}"])).first
+      interpreter = Reference.new.input_each_frame { |frame| frame >= 2 ? %i[p2_left] : [] }
+                             .run(players_game.checked_program(err: nil, console: :gba), frames: 2)
+
+      assert_same_picture interpreter.screen.shown, picture, "with A held"
+    end
+  end
+
+  # On a Super Nintendo page player 2's Y is X and T is Y, as in the other two windows.
   def test_player_twos_x_and_y_keys_on_a_super_nintendo_page
     game = VBlank.game "PLAYERS", consoles: %i[snes], players: { computer: 1..2, else: 1 } do
       screen :bitmap
@@ -64,11 +84,11 @@ class TestJSPagePlayers < Minitest::Test
         %i[x y].each_with_index { |button, i| fill_rect i * 10, 10, 8, 8, :white if held(button, player: 2) }
       end
     end
-    picture = pictures_in(played_page(["down KeyH", "down KeyY", "play 2", "picture"], game)).first
+    picture = pictures_in(played_page(["down KeyY", "down KeyT", "play 2", "picture"], game)).first
     interpreter = Reference.new.input_each_frame { |frame| frame >= 2 ? %i[p2_x p2_y] : [] }
                            .run(game.checked_program(err: nil, console: :snes), frames: 2)
 
-    assert_same_picture interpreter.screen.shown, picture, "with player 2's H and Y held"
+    assert_same_picture interpreter.screen.shown, picture, "with player 2's Y and T held"
   end
 
   # A PlayStation game's L2 and R2 on a page: E and R, and a controller's triggers (buttons 6 and

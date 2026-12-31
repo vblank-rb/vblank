@@ -79,25 +79,56 @@ class TestComputerControls < Minitest::Test
     assert_match(/:west :north :left_stick :right_stick/, said)
   end
 
-  # A game for two or more players has player 2 on the keyboard's right hand (I J K L, O, U and
-  # the digits 7 to 0), so none of those can be one of player 1's added keys. A game for one
-  # player has no player 2, and is free to take them.
+  # A game for two or more players has keys of player 2's own (W A S D and those beside them), so
+  # none of those can be one of player 1's added keys. A game for one player has no player 2, and is
+  # free to take them.
   def test_a_game_for_more_players_keeps_player_twos_keys
-    said = assert_raises(ArgumentError) { built_for_players(2) { computer_keys a: :o } }.message
+    said = assert_raises(ArgumentError) { built_for_players(2) { computer_keys l: :w } }.message
 
-    assert_match(/presses player 2's :a on a computer/, said)
-    assert built_for_players(2) { computer_keys a: :d }
-    assert built_for_players(1) { computer_keys a: :o, l: 7 }
-    assert built_with { computer_keys a: :o }
+    assert_match(/presses player 2's :up on a computer/, said)
+    assert built_for_players(2) { computer_keys l: :space }
+    assert built_for_players(1) { computer_keys a: :w, l: 7 }
+    assert built_with { computer_keys a: :w }
   end
 
-  # Player 2's X, Y and C keys (H, Y and B) are kept only where the console has the button.
+  # In a game for more players, player 1's keys are beside the arrows, and those are kept too.
+  def test_a_game_for_more_players_keeps_player_ones_keys_by_the_arrows
+    said = assert_raises(ArgumentError) { built_for_players(2) { computer_keys l: :period } }.message
+
+    assert_match(/already presses :a on a computer/, said)
+    assert built_for_players(2) { computer_keys l: :q }, "q is nobody's where the console has no L2"
+    assert built_for_players(1) { computer_keys l: :period }
+  end
+
+  # Player 2's X and Y keys (Y and T) are kept only where the console has the button.
   def test_player_twos_x_y_and_c_keys_are_kept_only_where_the_console_has_them
     snes = VBlank::Cartridge::Options.new(console: :snes, players: 2)
-    said = assert_raises(ArgumentError) { Builder.new(options: snes).instance_eval { computer_keys a: :y } }.message
+    said = assert_raises(ArgumentError) { Builder.new(options: snes).instance_eval { computer_keys l: :t } }.message
 
     assert_match(/presses player 2's :y on a computer/, said)
-    assert built_for_players(2) { computer_keys a: :y, b: :h }
+    assert built_for_players(2) { computer_keys l: :t, r: :y }
+  end
+
+  # The key an error suggests is one this game takes.
+  def test_the_key_an_error_suggests_is_taken
+    [[2, { l: :right }], [2, { l: :d }], [2, { l: :p }], [2, { l: :f13 }], [1, { l: :x }],
+     [2, { l: :right, r: :space }]].each do |players, keys|
+      said = assert_raises(ArgumentError) { built_for_players(players) { computer_keys(**keys) } }.message
+      suggested = said[/:(\w+) is free/, 1]
+
+      refute_nil suggested, said
+      assert built_for_players(players) { computer_keys(**keys, l: suggested.to_sym) }, "#{suggested}, for #{keys}"
+    end
+  end
+
+  # A button that has its two keys already has no room for a key that is free.
+  def test_a_button_with_two_keys_is_not_told_of_a_free_one
+    %i[d right p].each do |key|
+      said = assert_raises(ArgumentError) { built_for_players(2) { computer_keys a: key } }.message
+
+      assert_match(/:a has 2 keys already/, said)
+      refute_match(/is free/, said)
+    end
   end
 
   private def built_for_players(most, &block)

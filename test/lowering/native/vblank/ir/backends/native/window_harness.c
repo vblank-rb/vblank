@@ -3,7 +3,7 @@
  * answer to a line of standard output. See test_native_window.rb.
  *
  * The keys have the names SDL gives them, for the few this knows: some letters, Return, Escape,
- * Backspace, Tab, Space, ",", F1, F3, F11, the arrows and Right Shift.
+ * Backspace, Tab, Space, ",", ".", F1, F3, F11, the arrows and Right Shift.
  */
 #define _DEFAULT_SOURCE
 #include <stdio.h>
@@ -19,6 +19,7 @@ static const struct {
   {"Z", 29},     {"Q", 20},   {"Return", 40},   {"Escape", 41}, {"Backspace", 42},  {"Tab", 43}, {"Space", 44},
   {",", 54},     {"F1", 58},  {"F3", 60},       {"F11", 68},    {"Right", 79},      {"Left", 80}, {"Down", 81},
   {"Up", 82},    {"Right Shift", 229}, {"E", 8},     {"R", 21},
+  {"H", 11},     {"I", 12},   {".", 55},
 };
 #define KEYS (sizeof key_table / sizeof key_table[0])
 
@@ -87,6 +88,24 @@ int main(void) {
       rg_window_use_console_buttons(buttons);
       rg_window_use_defaults();
     }
+    else if (!strcmp(c, "keyboard")) {
+      /* The two players' keys as a game for two is built with them (rg_game_keyboard), its numbers
+       * on lines up to one that is just a full stop. The window starts again. */
+      static int32_t table[1 + 3 * 80];
+      size_t used = 0;
+      while (fgets(line, sizeof line, stdin) && strcmp(line, ".\n") != 0)
+        for (char *word = strtok(line, " \t\r\n"); word && used < sizeof table / sizeof table[0]; word = strtok(NULL, " \t\r\n"))
+          table[used++] = atoi(word);
+      rg_window_use_keyboard(table);
+      rg_window_use_defaults();
+    }
+    else if (!strcmp(c, "player_keys_of")) {
+      /* The player's keys for a button, by scancode: 0 for none. */
+      int b = button_word(words[2]);
+      printf("%d %d\n", rg_window_player_button_key(n, b, 0), rg_window_player_button_key(n, b, 1));
+    }
+    else if (!strcmp(c, "bind_player_key"))
+      said(rg_window_bind_player_key(n, button_word(words[2]), atoi(words[3]), atoi(words[4])));
     else if (!strcmp(c, "paused")) printf("%d\n", rg_window_paused());
     else if (!strcmp(c, "pause")) rg_window_pause();
     else if (!strcmp(c, "resume")) rg_window_resume();

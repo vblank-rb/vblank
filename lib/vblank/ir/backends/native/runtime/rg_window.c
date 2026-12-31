@@ -76,6 +76,13 @@ static const button_kind button_kinds[RG_WINDOW_BUTTONS] = {
   {{KEY_R, 0}, RG_PAD_RIGHT_TRIGGER, "R2", "r2"},
 };
 
+/* The rows of keys there are. A game for one player reads row ONE_PLAYER, whose keys start as
+ * button_kinds has them. A game for two or more has two keyboard players and reads rows 1 and 2,
+ * whose keys start as the game was built with (rg_window_use_keyboard). Every row is kept, read
+ * and written back whatever the game, since one settings file serves them all. */
+#define ONE_PLAYER 0
+#define KEY_ROWS 3
+
 /* A hotkey: the key it starts on, its names, and what it does. The keys are ones the console has
  * no use for, so no button is ever mapped to one: tab is held to fast forward as an emulator does,
  * and the others are near enough to the letters they stand for. Fast forward is the one that is
@@ -130,13 +137,13 @@ static const char *const panel_names[RG_PANEL_COUNT] = {"variables"};
 #define SETTINGS_FLAGS 7
 typedef struct {
   int scale, fullscreen, volume, muted, show_frame_rate, show_frame_time, fast_speed;
-  int keys[RG_WINDOW_BUTTONS][RG_WINDOW_KEYS_A_BUTTON];
+  int keys[KEY_ROWS][RG_WINDOW_BUTTONS][RG_WINDOW_KEYS_A_BUTTON];
   int pad[RG_WINDOW_BUTTONS + 1][RG_WINDOW_PADS_A_BUTTON]; /* the last row is OTHER_Y_ROW */
   int hotkeys[RG_HOTKEY_COUNT];
 } settings;
 /* The gamepad buttons of the Y line this console does not read, kept to be written back. */
 #define OTHER_Y_ROW RG_WINDOW_BUTTONS
-_Static_assert(sizeof(settings) == sizeof(int) * (SETTINGS_FLAGS + BUTTON_KEY_SLOTS + (RG_WINDOW_BUTTONS + 1) * RG_WINDOW_PADS_A_BUTTON + RG_HOTKEY_COUNT),
+_Static_assert(sizeof(settings) == sizeof(int) * (SETTINGS_FLAGS + KEY_ROWS * BUTTON_KEY_SLOTS + (RG_WINDOW_BUTTONS + 1) * RG_WINDOW_PADS_A_BUTTON + RG_HOTKEY_COUNT),
                "every setting is an int, so owner_flag finds its flag in the same place");
 
 static settings now;
@@ -255,10 +262,32 @@ static void set_as_own(settings *in, int *setting, int value) {
   *owner_flag(in, setting) = 1;
 }
 
-/* Whether any key of +button+ is the file's own: its keys are written together, a line each. */
-static int button_keys_owned(int button) {
+/* The build's keys for two keyboard players: how many, then a player, a button and a key each.
+ * NULL, or a count of 0, for a game for one player. */
+static const int32_t *keyboard;
+
+void rg_window_use_keyboard(const int32_t *table) { keyboard = table; }
+
+static int two_players(void) { return keyboard && keyboard[0] > 0; }
+static int first_row(void) { return two_players() ? 1 : ONE_PLAYER; }
+static int rows_read(void) { return two_players() ? 2 : 1; }
+
+/* The key +slot+ of +button+ starts on in row +row+. */
+static int start_key(int row, int button, int slot) {
+  if (row == ONE_PLAYER) return button_kinds[button].keys[slot] ? button_kinds[button].keys[slot] : RG_NO_KEY;
+  int found = 0;
+  for (int i = 0; keyboard && i < keyboard[0]; i++) {
+    if (keyboard[1 + 3 * i] != row || keyboard[2 + 3 * i] != button) continue;
+    if (found++ == slot) return keyboard[3 + 3 * i];
+  }
+  return RG_NO_KEY;
+}
+
+/* Whether any key of +button+ in row +row+ is the file's own: its keys are written together, a
+ * line each. */
+static int button_keys_owned(int row, int button) {
   for (int s = 0; s < RG_WINDOW_KEYS_A_BUTTON; s++)
-    if (owned.keys[button][s]) return 1;
+    if (owned.keys[row][button][s]) return 1;
   return 0;
 }
 
@@ -447,12 +476,27 @@ int rg_window_panel_shown(int panel) { return panel >= 0 && panel < RG_PANEL_COU
 
 /* --- keys and gamepad buttons --- */
 
-int rg_window_key_button(int key) {
+/* The console button +key+ is in the rows the game reads, and in +row+ whose; -1 for none. */
+static int key_owner(int key, int *row) {
   if (key == RG_NO_KEY) return -1;
-  for (int b = 0; b < RG_WINDOW_BUTTONS; b++)
-    for (int s = 0; s < RG_WINDOW_KEYS_A_BUTTON; s++)
-      if (rg_window_console_has(b) && now.keys[b][s] == key) return b;
+  for (int r = first_row(); r < first_row() + rows_read(); r++)
+    for (int b = 0; b < RG_WINDOW_BUTTONS; b++)
+      for (int s = 0; s < RG_WINDOW_KEYS_A_BUTTON; s++)
+        if (rg_window_console_has(b) && now.keys[r][b][s] == key) {
+          *row = r;
+          return b;
+        }
   return -1;
+}
+
+int rg_window_key_button(int key) {
+  int row;
+  return key_owner(key, &row);
+}
+
+int rg_window_key_player(int key) {
+  int row;
+  return key_owner(key, &row) < 0 ? -1 : row;
 }
 
 int rg_window_key_hotkey(int key) {
@@ -462,10 +506,11 @@ int rg_window_key_hotkey(int key) {
   return -1;
 }
 
-int rg_window_button_key(int button, int slot) {
-  if (!is_button(button) || slot < 0 || slot >= RG_WINDOW_KEYS_A_BUTTON) return RG_NO_KEY;
-  return now.keys[button][slot];
+int rg_window_player_button_key(int player, int button, int slot) {
+  if (player < ONE_PLAYER || player >= KEY_ROWS || !is_button(button) || slot < 0 || slot >= RG_WINDOW_KEYS_A_BUTTON) return RG_NO_KEY;
+  return now.keys[player][button][slot];
 }
+int rg_window_button_key(int button, int slot) { return rg_window_player_button_key(first_row(), button, slot); }
 int rg_window_hotkey_key(int hotkey) { return is_hotkey(hotkey) ? now.hotkeys[hotkey] : RG_NO_KEY; }
 int rg_window_pad_button(int button, int slot) {
   return is_button(button) && slot >= 0 && slot < RG_WINDOW_PADS_A_BUTTON ? now.pad[button][slot] : RG_NO_PAD;
@@ -519,9 +564,10 @@ static int game_added(int button, int is_key, int code) {
 }
 
 static int key_taken(const settings *in, int key) {
-  for (int b = 0; b < RG_WINDOW_BUTTONS; b++)
-    for (int s = 0; s < RG_WINDOW_KEYS_A_BUTTON; s++)
-      if (rg_window_console_has(b) && in->keys[b][s] == key) return 1;
+  for (int r = first_row(); r < first_row() + rows_read(); r++)
+    for (int b = 0; b < RG_WINDOW_BUTTONS; b++)
+      for (int s = 0; s < RG_WINDOW_KEYS_A_BUTTON; s++)
+        if (rg_window_console_has(b) && in->keys[r][b][s] == key) return 1;
   for (int h = 0; h < RG_HOTKEY_COUNT; h++)
     if (in->hotkeys[h] == key) return 1;
   return 0;
@@ -538,8 +584,9 @@ static int pad_taken(const settings *in, int pad) {
  * gave them to (a second gamepad button only: the first is the player's choice). */
 static void remove_game_controls(settings *in) {
   for (int b = 0; b < RG_WINDOW_BUTTONS; b++) {
+    int *keys = in->keys[first_row()][b];
     for (int s = 0; s < RG_WINDOW_KEYS_A_BUTTON; s++)
-      if (in->keys[b][s] != RG_NO_KEY && game_added(b, 1, in->keys[b][s])) in->keys[b][s] = RG_NO_KEY;
+      if (keys[s] != RG_NO_KEY && game_added(b, 1, keys[s])) keys[s] = RG_NO_KEY;
     for (int s = 1; s < RG_WINDOW_PADS_A_BUTTON; s++)
       if (in->pad[b][s] != RG_NO_PAD && game_added(b, 0, in->pad[b][s])) in->pad[b][s] = RG_NO_PAD;
   }
@@ -554,9 +601,10 @@ static void add_game_controls(settings *in, int keys, int pads) {
     if (!rg_window_console_has(button)) continue;
     if (game_control_is_key(i)) {
       if (!keys || key_taken(in, code)) continue;
+      int *taken = in->keys[first_row()][button]; /* player 1's, in a game for two */
       for (int s = 0; s < RG_WINDOW_KEYS_A_BUTTON; s++)
-        if (in->keys[button][s] == RG_NO_KEY) {
-          in->keys[button][s] = code;
+        if (taken[s] == RG_NO_KEY) {
+          taken[s] = code;
           break;
         }
     } else {
@@ -618,11 +666,16 @@ static const char *say(const char *format, ...) {
 
 /* Why +key+ cannot be a button's or a hotkey's, when another has it: a sentence, or NULL when it
  * is free. +button+ and +hotkey+ are the one asking, -1 for neither. */
-static const char *refusal(int key, int button, int hotkey) {
-  int owner = rg_window_key_button(key);
-  if (owner >= 0 && owner != button)
-    return say("%s is already the %s button. Clear it there first, then it can be used here.", rg_window_key_name(key),
+static const char *refusal(int key, int player, int button, int hotkey) {
+  int row = ONE_PLAYER;
+  int owner = key_owner(key, &row);
+  if (owner >= 0 && (owner != button || row != player)) {
+    if (row == ONE_PLAYER || row == player)
+      return say("%s is already the %s button. Clear it there first, then it can be used here.", rg_window_key_name(key),
+                 button_kinds[owner].name);
+    return say("%s is already player %d's %s button. Change it there first, then it can be used here.", rg_window_key_name(key), row,
                button_kinds[owner].name);
+  }
   int taken = rg_window_key_hotkey(key);
   if (taken >= 0 && taken != hotkey)
     return say("%s is the hotkey for \"%s\". Change that hotkey first, then this key can be used here.", rg_window_key_name(key),
@@ -630,26 +683,30 @@ static const char *refusal(int key, int button, int hotkey) {
   return NULL;
 }
 
-const char *rg_window_bind_key(int button, int slot, int key) {
-  if (!is_button(button) || slot < 0 || slot >= RG_WINDOW_KEYS_A_BUTTON) return say("There is no such button.");
+const char *rg_window_bind_player_key(int player, int button, int slot, int key) {
+  if (player < ONE_PLAYER || player >= KEY_ROWS || !is_button(button) || slot < 0 || slot >= RG_WINDOW_KEYS_A_BUTTON)
+    return say("There is no such button.");
+  int *keys = now.keys[player][button];
   if (key != RG_NO_KEY) {
     if (key == RG_KEY_ESCAPE) return say("Escape gives up choosing a key, so it cannot be one.");
-    const char *why = refusal(key, button, -1);
+    const char *why = refusal(key, player, button, -1);
     if (why) return why;
     /* Already this button's other key: it moves here, rather than being the button's twice. */
     for (int s = 0; s < RG_WINDOW_KEYS_A_BUTTON; s++)
-      if (s != slot && now.keys[button][s] == key) set_int(&now.keys[button][s], RG_NO_KEY);
+      if (s != slot && keys[s] == key) set_int(&keys[s], RG_NO_KEY);
   }
-  set_int(&now.keys[button][slot], key);
+  set_int(&keys[slot], key);
   rg_window_clear_notice();
   return NULL;
 }
+
+const char *rg_window_bind_key(int button, int slot, int key) { return rg_window_bind_player_key(first_row(), button, slot, key); }
 
 const char *rg_window_bind_hotkey(int hotkey, int key) {
   if (!is_hotkey(hotkey)) return say("There is no such hotkey.");
   if (key != RG_NO_KEY) {
     if (key == RG_KEY_ESCAPE) return say("Escape gives up choosing a key, so it cannot be one.");
-    const char *why = refusal(key, -1, hotkey);
+    const char *why = refusal(key, -1, -1, hotkey);
     if (why) return why;
   }
   set_int(&now.hotkeys[hotkey], key);
@@ -688,20 +745,50 @@ void rg_window_reset_pad(void) {
 }
 
 /* Every key a button or a hotkey has, in the order a clash is settled in: the later one of two
- * that share a key is the one that loses it. Each slot is told as an index into this walk. */
-#define KEY_SLOTS (BUTTON_KEY_SLOTS + RG_HOTKEY_COUNT)
+ * that share a key is the one that loses it. Each slot is told as an index into this walk, the
+ * rows the game reads first and then the hotkeys. */
+#define MOST_KEY_SLOTS (KEY_ROWS * BUTTON_KEY_SLOTS + RG_HOTKEY_COUNT)
+static int button_slots(void) { return rows_read() * BUTTON_KEY_SLOTS; }
+static int key_slot_count(void) { return button_slots() + RG_HOTKEY_COUNT; }
+static int slot_row(int index) { return first_row() + index / BUTTON_KEY_SLOTS; }
+static int slot_button(int index) { return index % BUTTON_KEY_SLOTS / RG_WINDOW_KEYS_A_BUTTON; }
+
 static int *key_slot(settings *in, int index) {
-  if (index < BUTTON_KEY_SLOTS) return &in->keys[index / RG_WINDOW_KEYS_A_BUTTON][index % RG_WINDOW_KEYS_A_BUTTON];
-  return &in->hotkeys[index - BUTTON_KEY_SLOTS];
+  if (index >= button_slots()) return &in->hotkeys[index - button_slots()];
+  return &in->keys[slot_row(index)][slot_button(index)][index % RG_WINDOW_KEYS_A_BUTTON];
 }
 
 /* Whether the window reads the key in slot +index+: a hotkey's, or a button's of the console. */
-static int slot_read(int index) {
-  return index >= BUTTON_KEY_SLOTS || rg_window_console_has(index / RG_WINDOW_KEYS_A_BUTTON);
+static int slot_read(int index) { return index >= button_slots() || rg_window_console_has(slot_button(index)); }
+
+/* Whose slot +index+ is, as a problem names it: whose button too, where there are two players. */
+static void slot_owner_name(int index, char *name, size_t room) {
+  if (index >= button_slots()) snprintf(name, room, "%s", hotkey_kinds[index - button_slots()].name);
+  else if (slot_row(index) == ONE_PLAYER) snprintf(name, room, "%s", button_kinds[slot_button(index)].name);
+  else snprintf(name, room, "player %d's %s", slot_row(index), button_kinds[slot_button(index)].name);
 }
 
-static const char *slot_owner_name(int index) {
-  return index < BUTTON_KEY_SLOTS ? button_kinds[index / RG_WINDOW_KEYS_A_BUTTON].name : hotkey_kinds[index - BUTTON_KEY_SLOTS].name;
+/* Whether slot +index+ is a two players' key still as it starts, that no file or player set. */
+static int unchosen(settings *in, int index) {
+  if (!two_players() || index >= button_slots()) return 0;
+  int *key = key_slot(in, index);
+  return !*owner_flag(in, key) && *key == start_key(slot_row(index), slot_button(index), index % RG_WINDOW_KEYS_A_BUTTON);
+}
+
+/* Where two players have keys of their own, a starting key nobody chose gives way to the same key
+ * chosen for anything else: a hotkey given W while a game had one player takes it from player 2's
+ * Up, and nothing is said. */
+static void yield_unchosen_keys(settings *in) {
+  int gives_way[MOST_KEY_SLOTS];
+  int count = key_slot_count();
+  for (int i = 0; i < count; i++) {
+    gives_way[i] = 0;
+    if (!slot_read(i) || !unchosen(in, i)) continue;
+    for (int other = 0; other < count; other++)
+      if (slot_read(other) && !unchosen(in, other) && *key_slot(in, other) == *key_slot(in, i)) gives_way[i] = 1;
+  }
+  for (int i = 0; i < count; i++)
+    if (gives_way[i]) *key_slot(in, i) = RG_NO_KEY;
 }
 
 /* Appends a sentence and a newline to +out+, which holds +room+ bytes; a sentence that does not
@@ -727,18 +814,21 @@ static void append(char *out, size_t room, const char *format, ...) {
  * for. Only the console's buttons are looked at. Gives how many keys were taken off. */
 static int clear_clashing_keys(settings *in, char *problems, size_t room) {
   int found = 0;
-  for (int later = 1; later < KEY_SLOTS; later++) {
+  for (int later = 1; later < key_slot_count(); later++) {
     int *key = key_slot(in, later);
     if (*key == RG_NO_KEY || !slot_read(later)) continue;
     for (int earlier = 0; earlier < later; earlier++) {
       if (!slot_read(earlier) || *key_slot(in, earlier) != *key) continue;
       /* Two keys of the same button are the same thing set twice, and are not a clash. */
-      if (later < BUTTON_KEY_SLOTS && earlier / RG_WINDOW_KEYS_A_BUTTON == later / RG_WINDOW_KEYS_A_BUTTON) {
+      if (later < button_slots() && earlier / RG_WINDOW_KEYS_A_BUTTON == later / RG_WINDOW_KEYS_A_BUTTON) {
         set_as_own(in, key, RG_NO_KEY);
         break;
       }
-      append(problems, room, "%s is used for both %s and %s. It stays with %s and is taken off %s.", rg_window_key_name(*key),
-             slot_owner_name(earlier), slot_owner_name(later), slot_owner_name(earlier), slot_owner_name(later));
+      char first[48], second[48];
+      slot_owner_name(earlier, first, sizeof first);
+      slot_owner_name(later, second, sizeof second);
+      append(problems, room, "%s is used for both %s and %s. It stays with %s and is taken off %s.", rg_window_key_name(*key), first,
+             second, first, second);
       set_as_own(in, key, RG_NO_KEY);
       found++;
       break;
@@ -749,12 +839,13 @@ static int clear_clashing_keys(settings *in, char *problems, size_t room) {
 
 void rg_window_reset_keys(void) {
   settings fresh = now;
-  for (int b = 0; b < RG_WINDOW_BUTTONS; b++)
-    for (int s = 0; s < RG_WINDOW_KEYS_A_BUTTON; s++) fresh.keys[b][s] = button_kinds[b].keys[s];
+  for (int r = first_row(); r < first_row() + rows_read(); r++)
+    for (int b = 0; b < RG_WINDOW_BUTTONS; b++)
+      for (int s = 0; s < RG_WINDOW_KEYS_A_BUTTON; s++) fresh.keys[r][b][s] = start_key(r, b, s);
   add_game_controls(&fresh, 1, 0);
   char said[256] = "";
   clear_clashing_keys(&fresh, said, sizeof said);
-  for (int i = 0; i < KEY_SLOTS; i++) set_int(key_slot(&now, i), *key_slot(&fresh, i));
+  for (int i = 0; i < key_slot_count(); i++) set_int(key_slot(&now, i), *key_slot(&fresh, i));
   if (said[0]) say("Keys are back as they were. %s", said);
   else rg_window_clear_notice();
 }
@@ -774,8 +865,9 @@ void rg_window_use_defaults(void) {
   now.volume = 100;
   now.show_frame_rate = 1;
   now.fast_speed = 4;
-  for (int b = 0; b < RG_WINDOW_BUTTONS; b++)
-    for (int s = 0; s < RG_WINDOW_KEYS_A_BUTTON; s++) now.keys[b][s] = button_kinds[b].keys[s];
+  for (int r = 0; r < KEY_ROWS; r++)
+    for (int b = 0; b < RG_WINDOW_BUTTONS; b++)
+      for (int s = 0; s < RG_WINDOW_KEYS_A_BUTTON; s++) now.keys[r][b][s] = start_key(r, b, s);
   for (int h = 0; h < RG_HOTKEY_COUNT; h++) now.hotkeys[h] = hotkey_kinds[h].key;
   add_game_controls(&now, 1, 0);
   fill_starting_pads(&now);
@@ -934,16 +1026,32 @@ size_t rg_window_settings_text(char *out, size_t room, rg_settings_part part) {
   LINE("\n# Keys, as SDL names them (Backspace, Right Shift, Left, X). A button has a line for each of its keys.\n");
   /* The game's own keys and gamepad buttons are left out: the game adds them again as it starts,
    * and the file every game shares must not give them to every game. */
-  for (int b = 0; b < RG_WINDOW_BUTTONS; b++) {
-    if (!all && !button_keys_owned(b)) continue;
-    int written = 0;
-    for (int s = 0; s < RG_WINDOW_KEYS_A_BUTTON; s++) {
-      if (now.keys[b][s] == RG_NO_KEY || game_added(b, 1, now.keys[b][s])) continue;
-      LINE("key.%s = %s\n", button_kinds[b].setting, rg_window_key_name(now.keys[b][s]));
-      written++;
+#define KEY_LINES(row, b)                                                                                    \
+  do {                                                                                                       \
+    char name[16];                                                                                           \
+    if ((row) == ONE_PLAYER) snprintf(name, sizeof name, "key.%s", button_kinds[b].setting);                 \
+    else snprintf(name, sizeof name, "key.p%d.%s", (row), button_kinds[b].setting);                          \
+    int written = 0;                                                                                         \
+    for (int s = 0; s < RG_WINDOW_KEYS_A_BUTTON; s++) {                                                      \
+      int key = now.keys[row][b][s];                                                                         \
+      if (key == RG_NO_KEY || ((row) == first_row() && game_added(b, 1, key))) continue;                     \
+      LINE("%s = %s\n", name, rg_window_key_name(key));                                                      \
+      written++;                                                                                             \
+    }                                                                                                        \
+    if (!written) LINE("%s = none\n", name);                                                                 \
+  } while (0)
+  for (int b = 0; b < RG_WINDOW_BUTTONS; b++)
+    if (all || button_keys_owned(ONE_PLAYER, b)) KEY_LINES(ONE_PLAYER, b);
+  /* The two players' lines are written only where somebody chose them, so that a starting key that
+   * changes still reaches a player who never chose one. */
+  int two_said = 0;
+  for (int r = 1; r < KEY_ROWS; r++)
+    for (int b = 0; b < RG_WINDOW_BUTTONS; b++) {
+      if (!button_keys_owned(r, b)) continue;
+      if (!two_said++) LINE("\n# Two players at one keyboard (p1 and p2), and the player each gamepad plays.\n");
+      KEY_LINES(r, b);
     }
-    if (!written) LINE("key.%s = none\n", button_kinds[b].setting);
-  }
+#undef KEY_LINES
   LINE("\n# Gamepad buttons: south, east, west, north, back, guide, start, left_stick, right_stick,\n");
   LINE("# left_shoulder, right_shoulder, dpad_up, dpad_down, dpad_left, dpad_right, left_trigger, right_trigger.\n");
   LINE("# A button has a line for each of its own.\n");
@@ -1042,7 +1150,7 @@ int rg_window_settings_read(const char *text, char *problems, size_t room) {
   /* The game's own keys come off first and go back on at the end, wherever the file leaves them
    * free: a key the file gives to something else is the player's, and is no clash. */
   remove_game_controls(&candidate);
-  int touched_keys[RG_WINDOW_BUTTONS] = {0};
+  int touched_keys[KEY_ROWS][RG_WINDOW_BUTTONS] = {{0}};
   int touched_pads[RG_WINDOW_BUTTONS + 1] = {0};
   int said = 0;
   int line_number = 0;
@@ -1106,22 +1214,31 @@ int rg_window_settings_read(const char *text, char *problems, size_t room) {
         set_as_own(&candidate, &candidate.show_frame_time, flag);
       }
     } else if (strncmp(name, "key.", 4) == 0) {
-      int button = button_with_setting(name + 4);
+      /* "key.a" is a game for one player's; "key.p1.a" and "key.p2.a" the two players'. */
+      int row = name[4] == 'p' && (name[5] == '1' || name[5] == '2') && name[6] == '.' ? name[5] - '0' : ONE_PLAYER;
+      const char *button_setting = name + (row == ONE_PLAYER ? 4 : 7);
+      int button = button_with_setting(button_setting);
       int key = equal_ignoring_case(value, "none") ? RG_NO_KEY : key_named(value);
+      char label[48] = "";
+      if (button >= 0) {
+        if (row == ONE_PLAYER) snprintf(label, sizeof label, "%s", button_kinds[button].name);
+        else snprintf(label, sizeof label, "player %d's %s", row, button_kinds[button].name);
+      }
       if (button < 0) {
-        NO_SUCH_BUTTON(name + 4);
+        NO_SUCH_BUTTON(button_setting);
       } else if (key == RG_NO_KEY && !equal_ignoring_case(value, "none")) {
-        PROBLEM("\"%s\" is not a key's name, so %s keeps the key it had.", value, button_kinds[button].name);
+        PROBLEM("\"%s\" is not a key's name, so %s keeps the key it had.", value, label);
       } else {
         /* The first line for a button replaces the keys it had; each after that adds one. */
-        if (!touched_keys[button])
-          for (int s = 0; s < RG_WINDOW_KEYS_A_BUTTON; s++) set_as_own(&candidate, &candidate.keys[button][s], RG_NO_KEY);
-        touched_keys[button] = 1;
+        int *keys = candidate.keys[row][button];
+        if (!touched_keys[row][button])
+          for (int s = 0; s < RG_WINDOW_KEYS_A_BUTTON; s++) set_as_own(&candidate, &keys[s], RG_NO_KEY);
+        touched_keys[row][button] = 1;
         int slot = 0;
-        while (slot < RG_WINDOW_KEYS_A_BUTTON && candidate.keys[button][slot] != RG_NO_KEY) slot++;
+        while (slot < RG_WINDOW_KEYS_A_BUTTON && keys[slot] != RG_NO_KEY) slot++;
         if (key == RG_NO_KEY) continue;
-        if (slot == RG_WINDOW_KEYS_A_BUTTON) PROBLEM("%s has room for %d keys, so \"%s\" is left out.", button_kinds[button].name, RG_WINDOW_KEYS_A_BUTTON, value);
-        else set_as_own(&candidate, &candidate.keys[button][slot], key);
+        if (slot == RG_WINDOW_KEYS_A_BUTTON) PROBLEM("%s has room for %d keys, so \"%s\" is left out.", label, RG_WINDOW_KEYS_A_BUTTON, value);
+        else set_as_own(&candidate, &keys[slot], key);
       }
     } else if (strncmp(name, "pad.", 4) == 0) {
       int button = equal_ignoring_case(name + 4, y_setting(1))   ? OTHER_Y_ROW
@@ -1156,13 +1273,16 @@ int rg_window_settings_read(const char *text, char *problems, size_t room) {
 #undef PROBLEM
 
   /* Escape gives up choosing a key, so it is no button's and no hotkey's. */
-  for (int i = 0; i < KEY_SLOTS; i++)
+  for (int i = 0; i < key_slot_count(); i++)
     if (slot_read(i) && *key_slot(&candidate, i) == RG_KEY_ESCAPE) {
-      if (room) append(problems, room, "Escape gives up choosing a key, so %s cannot use it and has no key.", slot_owner_name(i));
+      char owner[48];
+      slot_owner_name(i, owner, sizeof owner);
+      if (room) append(problems, room, "Escape gives up choosing a key, so %s cannot use it and has no key.", owner);
       set_as_own(&candidate, key_slot(&candidate, i), RG_NO_KEY);
       said++;
     }
 
+  yield_unchosen_keys(&candidate);
   char clashes[512] = "";
   said += clear_clashing_keys(&candidate, clashes, sizeof clashes);
   if (room && clashes[0]) {

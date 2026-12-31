@@ -396,7 +396,7 @@ module VBlank
              *(@scenes.empty? ? [] : [Statements::Global.new(name: @names.own("scene"), value: -1)]),
              *(loops_ending_passes.empty? ? [] : [Statements::Global.new(name: running_loop_variable, value: 0)]),
              *held_colors_globals, *sprites_hidden_globals,
-             *tables, *picked_tile_arrays, *art, *@drawing_arrays, title_array, controls_array, seats_array, *sound_tables,
+             *tables, *picked_tile_arrays, *art, *@drawing_arrays, title_array, controls_array, seats_array, keyboard_array, *sound_tables,
              save_memory_table,
              *@called.map { |name| Statements::Prototype.new(name: routine(name)) }, *build_start_file_prototypes,
              *routine_table_declarations,
@@ -418,6 +418,13 @@ module VBlank
           def controls_array
             Statements::ConstArray.new(name: @names.own("controls"), type: "int32_t",
                                        values: ComputerControls.runtime_numbers(@program.computer_controls), exported: true)
+          end
+
+          # The two keyboard players' keys a game for two or more starts on, as the window and the
+          # web page read them (IR::ComputerControls.keyboard_numbers): [0] for a game for one.
+          def keyboard_array
+            Statements::ConstArray.new(name: @names.own("keyboard"), type: "int32_t",
+                                       values: ComputerControls.keyboard_numbers(@program.max_players), exported: true)
           end
 
           # The most players the build seats (`players:`), 0 for a game that names none, as the

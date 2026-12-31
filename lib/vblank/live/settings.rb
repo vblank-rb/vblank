@@ -18,6 +18,18 @@ module VBlank
     #   pad.a = east
     #   hotkey.pause = P
     #
+    # A game whose `players:` seats two or more has two keyboard players, each with keys of their
+    # own (IR::ComputerControls.keys_by_player), and gives each gamepad to one of its players:
+    #
+    #   key.p1.up = Up
+    #   key.p2.up = W
+    #   gamepad.1 = 2
+    #
+    # Those lines are kept apart from `key.up`, a game for one player's, which the file every game
+    # shares holds with its starting values: read as two players' keys, those would undo theirs.
+    # They are written only where somebody chose them, so a starting key that changes still reaches
+    # a player who never chose one. `gamepad.1` is the first gamepad plugged in.
+    #
     # A key is named as SDL names it, "none" for no key. A line that cannot be used is said in
     # plain words, and the rest are used: a file never stops the window opening.
     #
@@ -62,6 +74,16 @@ module VBlank
       PAD_BUTTONS = %i[south east west north back guide start left_stick right_stick left_shoulder right_shoulder
                        dpad_up dpad_down dpad_left dpad_right left_trigger right_trigger].freeze
 
+      # Which button a key is, and whose: +player+ 1 or 2 where a game has two keyboard players,
+      # 0 where it has one.
+      KeyOwner = Data.define(:player, :button)
+
+      # The keyboard player of a game for one, which has the one-player layout.
+      ONE_PLAYER = 0
+      KEYBOARD_PLAYERS = [ONE_PLAYER, 1, 2].freeze
+      # The most players a gamepad can be given to.
+      MOST_PLAYERS = 16
+
       KEYS_A_BUTTON = 2 # The most keys one button can have
       PADS_A_BUTTON = 2 # The most gamepad buttons one button can have
       ESCAPE = 41 # Gives up choosing a key, and so can be no button's or hotkey's
@@ -97,8 +119,13 @@ module VBlank
       # they are read, shown and checked for a key two of them share: a button the console lacks
       # keeps what it has, in the window and in the file, for a game of a console that has it. This
       # is rg_window.c's rg_window_use_console_buttons.
-      def initialize(key_names:, game_controls: nil, buttons: WindowMenu::ADVANCE_BUTTONS, records: false)
+      #
+      # +players+ is the most players the game seats (0 for none named): two or more and the
+      # keyboard is two players' (#key_players). The game's own keys are player 1's there.
+      def initialize(key_names:, game_controls: nil, buttons: WindowMenu::ADVANCE_BUTTONS, records: false, players: 1)
         @key_names = key_names
+        @players = [players.to_i, 1].max
+        @key_players = IR::ComputerControls.several_players?(@players) ? [1, 2].freeze : [ONE_PLAYER].freeze
         @records = records
         @console_buttons = BUTTONS.select { |button| buttons.include?(button.setting) }
         # Where this console's Y starts on a gamepad, the line it is kept under, and the line of the
@@ -108,9 +135,7 @@ module VBlank
         @y_line, @other_y_line = @other_y_line, @y_line if IR::ComputerControls.y_beside_c?(buttons)
         @game_keys, @game_pads = game_controls_in(game_controls)
         @now = STARTING.dup
-        BUTTONS.each do |button|
-          KEYS_A_BUTTON.times { |slot| @now[[:key, button.setting, slot]] = button.keys[slot] }
-        end
+        put_starting_keys(@now)
         HOTKEYS.each { |hotkey| @now[[:hotkey, hotkey.setting]] = hotkey.key }
         add_game_keys(@now)
         fill_starting_pads(@now)
@@ -120,6 +145,12 @@ module VBlank
 
       def records? = @records
 
+      # The most players the game seats, at least 1.
+      attr_reader :players
+
+      # The keyboard players: [ONE_PLAYER] in a game for one, [1, 2] in a game for more.
+      attr_reader :key_players
+
       # A window that starts to record, as a shell's does once its game plays. A button or another
       # hotkey that has the Record key keeps it, and Record has none.
       def records=(records)
@@ -127,7 +158,7 @@ module VBlank
         key = @now[[:hotkey, :record]]
         return unless records && key
 
-        taken = button_of_key(key) || HOTKEYS_WITHOUT_RECORD.any? { |hotkey| hotkey_of(hotkey.setting) == key }
+        taken = key_owner(key) || HOTKEYS_WITHOUT_RECORD.any? { |hotkey| hotkey_of(hotkey.setting) == key }
         @now[[:hotkey, :record]] = nil if taken
       end
 
@@ -152,52 +183,88 @@ module VBlank
         end
       end
 
-      # The console buttons whose keys are down, as +down+ (given a scancode) returns.
-      def buttons_held(&down)
-        @console_buttons.filter_map { |button| button.setting if keys_of(button.setting).any?(&down) }
+      # The console buttons whose keys are down for keyboard player +player+, as +down+ (given a
+      # scancode) returns.
+      def buttons_held(player = @key_players.first, &down)
+        @console_buttons.filter_map { |button| button.setting if keys_of(button.setting, player).any?(&down) }
       end
 
       # Whether the console has +button+ (a setting's name, :x), so the window reads and shows it.
       def console_has?(button) = @console_buttons.any? { |each| each.setting == button }
 
       # The keys a console button has, by scancode, and the gamepad buttons it is, the first first.
-      def keys_of(button) = Array.new(KEYS_A_BUTTON) { |slot| @now[[:key, button, slot]] }.compact
+      def keys_of(button, player = @key_players.first) = Array.new(KEYS_A_BUTTON) { |slot| @now[[:key, player, button, slot]] }.compact
       def pads_of(button) = Array.new(PADS_A_BUTTON) { |slot| @now[[:pad, button, slot]] }.compact
       def pad_of(button) = @now[[:pad, button, 0]]
 
       # The key a hotkey has, or nil.
       def hotkey_of(hotkey) = @now[[:hotkey, hotkey]]
 
-      # The console button a key is, or the hotkey; nil for neither.
-      def button_of_key(key) = key && @console_buttons.find { |button| keys_of(button.setting).include?(key) }&.setting
+      # Whose console button a key is (a KeyOwner), the console button alone, or the hotkey; nil
+      # for none.
+      def key_owner(key)
+        return unless key
+
+        @key_players.each do |player|
+          button = @console_buttons.find { |each| keys_of(each.setting, player).include?(key) }
+          return KeyOwner.new(player: player, button: button.setting) if button
+        end
+        nil
+      end
+
+      def button_of_key(key) = key_owner(key)&.button
       def hotkey_of_key(key) = key && listed_hotkeys.find { |hotkey| hotkey_of(hotkey.setting) == key }&.setting
+
+      # --- gamepads ---
+
+      # The player the gamepad plugged in +seat+th (Seats) plays: the one chosen for it, or else
+      # the player of its own number; nil where the game has no such player. A choice of a player
+      # the game does not seat is no choice here, and stays kept for the game that does.
+      def player_of_gamepad(seat)
+        chosen = @now[[:gamepad, seat]]
+        player = chosen && chosen <= @players ? chosen : seat
+        player if player <= @players
+      end
+
+      # The next player after the one gamepad +seat+ plays, round to player 1.
+      def cycle_gamepad(seat) = change([:gamepad, seat], ((player_of_gamepad(seat) || 0) % @players) + 1)
 
       # --- choosing keys and gamepad buttons, as rg_window.c's rg_window_bind_* and rg_window_capture_* ---
 
       # The last thing to say about a choice that did not go through, or nil.
       attr_reader :notice
 
-      # Waits for a key or a gamepad button for the console button at +place+, or a key for the hotkey.
-      def capture_for_button(place)
+      # What the next key or gamepad button pressed is for: the line of +kind+ (:button or
+      # :hotkey) at +place+, a button's for +player+.
+      Waiting = Data.define(:kind, :place, :player)
+
+      # Waits for a key or a gamepad button for the console button at +place+, keyboard player
+      # +player+'s, or a key for the hotkey.
+      def capture_for_button(place, player = @key_players.first)
         @notice = nil
-        @waiting = [:button, place]
+        @waiting = Waiting.new(kind: :button, place: place, player: player)
       end
 
       def capture_for_hotkey(place)
         @notice = nil
-        @waiting = [:hotkey, place]
+        @waiting = Waiting.new(kind: :hotkey, place: place, player: nil)
       end
 
       def capture_cancel = @waiting = nil
       def capturing? = !@waiting.nil?
 
-      # The place of the line of +kind+ being chosen, or nil.
-      def capture_place(kind) = (@waiting.last if @waiting&.first == kind)
+      # Whether the WindowMenu line +line+ (of kind :button or :hotkey) is the one being chosen.
+      def choosing?(line)
+        return false unless @waiting && @waiting.kind == line.kind && @waiting.place == line.place
+
+        line.kind == :hotkey || @waiting.player == line.player
+      end
 
       def capture_prompt
         return nil unless @waiting
 
-        kind, place = @waiting
+        kind = @waiting.kind
+        place = @waiting.place
         return "Press a key or a gamepad button for #{BUTTONS[place].name} (Escape to give up)..." if kind == :button
 
         "Press a key for \"#{HOTKEYS[place].name}\" (Escape to give up)..."
@@ -209,29 +276,35 @@ module VBlank
         return false unless @waiting
         return (capture_cancel; true) if key == ESCAPE
 
-        kind, place = @waiting
-        why = kind == :button ? bind_key(BUTTONS[place].setting, 0, key) : bind_hotkey(HOTKEYS[place].setting, key)
+        why = if @waiting.kind == :button
+                bind_key(BUTTONS[@waiting.place].setting, 0, key, player: @waiting.player)
+              else
+                bind_hotkey(HOTKEYS[@waiting.place].setting, key)
+              end
         capture_cancel unless why
         true
       end
 
       # A gamepad button pressed, by its name: true when it was taken for the choice waiting.
       def capture_pad(pad)
-        return false unless @waiting&.first == :button
+        return false unless @waiting&.kind == :button
 
-        bind_pad(BUTTONS[@waiting.last].setting, pad)
+        bind_pad(BUTTONS[@waiting.place].setting, pad)
         capture_cancel
         true
       end
 
-      # Gives +button+'s place +slot+ the key +key+: nil when done, or why not, which is also the
-      # notice. A key another has is refused, and a key the button has in its other place moves.
-      def bind_key(button, slot, key)
-        why = refusal(key, button: button)
+      # Gives +button+'s place +slot+, of keyboard player +player+, the key +key+: nil when done, or
+      # why not, which is also the notice. A key another has is refused, and a key the button has in
+      # its other place moves.
+      def bind_key(button, slot, key, player: @key_players.first)
+        why = refusal(key, button: button, player: player)
         return why if why
 
-        KEYS_A_BUTTON.times { |other| change([:key, button, other], nil) if other != slot && @now[[:key, button, other]] == key }
-        change([:key, button, slot], key)
+        KEYS_A_BUTTON.times do |other|
+          change([:key, player, button, other], nil) if other != slot && @now[[:key, player, button, other]] == key
+        end
+        change([:key, player, button, slot], key)
         @notice = nil
       end
 
@@ -255,45 +328,48 @@ module VBlank
         @notice = @pad_map = nil
       end
 
-      # Keys and gamepad buttons as they start, the game's own among them. A key a hotkey has been
-      # given since stays with it.
+      # Keys and gamepad buttons as they start, the game's own among them, and each gamepad its own
+      # player again. A button's own key is taken off a hotkey given it since, and that is said.
       def reset_keys
         @problems = []
         @candidate = @now.dup
-        BUTTONS.each do |button|
-          KEYS_A_BUTTON.times { |slot| @candidate[[:key, button.setting, slot]] = button.keys[slot] }
-        end
+        put_starting_keys(@candidate, @key_players)
         add_game_keys(@candidate)
         clear_clashing_keys
         key_slots.each { |slot, _owner| change(slot, @candidate[slot]) }
         fresh = {}
         fill_starting_pads(fresh)
         fresh.each { |slot, pad| change(slot, pad) }
+        @now.keys.each { |name| change(name, nil) if name.is_a?(Array) && name.first == :gamepad } if @key_players.size > 1
         @notice = @problems.empty? ? nil : "Keys are back as they were. #{@problems.join(' ')}"
         @pad_map = nil
       end
 
       def reset_hotkeys
-        listed_hotkeys.each { |hotkey| change([:hotkey, hotkey.setting], button_of_key(hotkey.key) ? nil : hotkey.key) }
+        listed_hotkeys.each { |hotkey| change([:hotkey, hotkey.setting], key_owner(hotkey.key) ? nil : hotkey.key) }
         @notice = nil
       end
 
       # What a console button is on, and a hotkey, as a menu line says it.
-      def button_text(place)
+      def button_text(place, player = @key_players.first)
         button = BUTTONS[place]
-        keys = keys_of(button.setting).map { |key| key_name(key) }
+        keys = keys_of(button.setting, player).map { |key| key_name(key) }
         pads = pads_of(button.setting).map { |pad| pad.to_s.tr("_", " ").sub("dpad", "d-pad") }
         "#{keys.empty? ? 'none' : keys.join(', ')} / #{pads.join(', ')}"
       end
 
       def hotkey_text(place) = key_name(hotkey_of(HOTKEYS[place].setting))
 
-      # What a menu line of keys (a WindowMenu line of kind :button or :hotkey) says at its right:
-      # what it is on now, or that it is being chosen.
+      # What a menu line of keys or gamepads (a WindowMenu line of kind :button, :hotkey or
+      # :gamepad) says at its right: what it is on now, or that it is being chosen.
       def text_for(line)
-        return capture_prompt if line.place == capture_place(line.kind)
+        return capture_prompt if choosing?(line)
 
-        line.kind == :button ? button_text(line.place) : hotkey_text(line.place)
+        case line.kind
+        when :button then button_text(line.place, line.player)
+        when :gamepad then (player = player_of_gamepad(line.place)) ? "Player #{player}" : "no player"
+        else hotkey_text(line.place)
+        end
       end
 
       # Something has changed since the settings were last written.
@@ -323,14 +399,10 @@ module VBlank
         lines << "frame_time = #{on_off(@now[:frame_time])}" if all || @owned[:frame_time]
         lines << "fast_forward_speed = #{@now[:fast_forward_speed]}" if all || @owned[:fast_forward_speed]
         lines << "" << "# Keys, as SDL names them (Backspace, Right Shift, Left, X). A button has a line for each of its keys."
-        # The game's own keys and gamepad buttons are left out: the game adds them again as it
-        # starts, and the file every game shares must not give them to every game.
         BUTTONS.each do |button|
-          next unless all || KEYS_A_BUTTON.times.any? { |slot| @owned[[:key, button.setting, slot]] }
-
-          keys = keys_of(button.setting) - @game_keys.fetch(button.setting, [])
-          lines.concat(keys.empty? ? ["key.#{button.setting} = none"] : keys.map { |key| "key.#{button.setting} = #{key_name(key)}" })
+          lines.concat(key_lines(button.setting, ONE_PLAYER)) if all || owns_keys?(button.setting, ONE_PLAYER)
         end
+        lines.concat(player_lines)
         lines << "" << "# Gamepad buttons: south, east, west, north, back, guide, start, left_stick, right_stick,"
         lines << "# left_shoulder, right_shoulder, dpad_up, dpad_down, dpad_left, dpad_right, left_trigger, right_trigger."
         lines << "# A button has a line for each of its own."
@@ -379,6 +451,7 @@ module VBlank
           read_line(name.downcase, value)
         end
         refuse_escape
+        yield_unchosen_keys
         clear_clashing_keys
         # The file holds none of the game's own keys and gamepad buttons (#text), so they are added
         # again wherever it left them free.
@@ -391,20 +464,72 @@ module VBlank
 
       private
 
+      def owns_keys?(button, player) = KEYS_A_BUTTON.times.any? { |slot| @owned[[:key, player, button, slot]] }
+
+      # The lines of a button's keys for keyboard player +player+. The game's own keys are left out:
+      # the game adds them again as it starts, and the file every game shares must not give them to
+      # every game.
+      def key_lines(button, player)
+        name = player == ONE_PLAYER ? "key.#{button}" : "key.p#{player}.#{button}"
+        keys = keys_of(button, player)
+        keys -= @game_keys.fetch(button, []) if player == @key_players.first
+        keys.empty? ? ["#{name} = none"] : keys.map { |key| "#{name} = #{key_name(key)}" }
+      end
+
+      # The two keyboard players' keys and the players of the gamepads, those somebody chose.
+      def player_lines
+        lines = [1, 2].product(BUTTONS).flat_map do |player, button|
+          owns_keys?(button.setting, player) ? key_lines(button.setting, player) : []
+        end
+        seats = @owned.keys.filter_map { |name| name[1] if name.is_a?(Array) && name.first == :gamepad }
+        lines.concat(seats.sort.map { |seat| "gamepad.#{seat} = #{@now[[:gamepad, seat]] || seat}" })
+        return [] if lines.empty?
+
+        ["", "# Two players at one keyboard (p1 and p2), and the player each gamepad plays.", *lines]
+      end
+
+      # Every button's keys as each layout starts them, for +players+, put in +into+.
+      def put_starting_keys(into, players = KEYBOARD_PLAYERS)
+        players.each do |player|
+          BUTTONS.each do |button|
+            keys = starting_keys(button, player)
+            KEYS_A_BUTTON.times { |slot| into[[:key, player, button.setting, slot]] = keys[slot] }
+          end
+        end
+      end
+
+      def starting_keys(button, player)
+        return button.keys if player == ONE_PLAYER
+
+        IR::ComputerControls.keys_by_player.fetch(player).fetch(button.setting).map { |name| IR::ComputerControls::KEYS.fetch(name) }
+      end
+
+      # A button as a problem names it: whose, in a game with two keyboard players.
+      def button_label(name, player) = player == ONE_PLAYER ? name : "player #{player}'s #{name}"
+
       # Why +key+ cannot be given to the +button+ or +hotkey+ asking, said in #notice, or nil.
-      def refusal(key, button: nil, hotkey: nil)
+      def refusal(key, button: nil, hotkey: nil, player: nil)
         return @notice = "Escape gives up choosing a key, so it cannot be one." if key == ESCAPE
 
-        owner = button_of_key(key)
-        if owner && owner != button
-          name = BUTTONS.find { |each| each.setting == owner }.name
-          return @notice = "#{key_name(key)} is already the #{name} button. Clear it there first, then it can be used here."
+        owner = key_owner(key)
+        if owner && (owner.button != button || owner.player != player)
+          return @notice = button_refusal_message(key, owner, player)
         end
         taken = hotkey_of_key(key)
         return unless taken && taken != hotkey
 
         name = HOTKEYS.find { |each| each.setting == taken }.name
         @notice = "#{key_name(key)} is the hotkey for \"#{name}\". Change that hotkey first, then this key can be used here."
+      end
+
+      # Why +key+ is refused to +player+'s button, another having it (+owner+).
+      def button_refusal_message(key, owner, player)
+        name = BUTTONS.find { |each| each.setting == owner.button }.name
+        if owner.player == ONE_PLAYER || owner.player == player
+          return "#{key_name(key)} is already the #{name} button. Clear it there first, then it can be used here."
+        end
+
+        "#{key_name(key)} is already player #{owner.player}'s #{name} button. Change it there first, then it can be used here."
       end
 
       # A setting given a new value, to be written. The value it has is no change.
@@ -446,7 +571,9 @@ module VBlank
         when "volume" then read_number(:volume, value, 0..100)
         when "fast_forward_speed" then read_number(:fast_forward_speed, value, FAST_SPEEDS)
         when *FLAGS.keys then read_flag(name, value)
-        when /\Akey\.(.*)\z/ then read_key(Regexp.last_match(1), value)
+        when /\Akey\.p([12])\.(.*)\z/ then read_key(Regexp.last_match(2), value, Regexp.last_match(1).to_i)
+        when /\Akey\.(.*)\z/ then read_key(Regexp.last_match(1), value, ONE_PLAYER)
+        when /\Agamepad\.([1-9]\d*)\z/ then read_gamepad(Regexp.last_match(1).to_i, value)
         when /\Apad\.(.*)\z/ then read_pad(Regexp.last_match(1), value)
         when /\Ahotkey\.(.*)\z/ then read_hotkey(Regexp.last_match(1), value)
         else add_problem("there is no setting called \"#{name}\", so the line is left out.")
@@ -474,6 +601,13 @@ module VBlank
         false if %w[off no false 0].include?(value.downcase)
       end
 
+      def read_gamepad(seat, value)
+        player = value.to_i if value.match?(/\A\d+\z/)
+        return set_as_own([:gamepad, seat], player) if player && player.between?(1, MOST_PLAYERS)
+
+        add_problem("gamepad.#{seat} is a player from 1 to #{MOST_PLAYERS}, not \"#{value}\".")
+      end
+
       def button_named(name) = BUTTONS.find { |button| button.setting.to_s.casecmp?(name) }
 
       def no_such_button(name)
@@ -481,22 +615,23 @@ module VBlank
       end
 
       # The first line for a button replaces the keys it had; each after that adds one.
-      def read_key(name, value)
+      def read_key(name, value, player)
         button = button_named(name) or return no_such_button(name)
+        label = button_label(button.name, player)
         none = value.casecmp?("none")
         key = none ? nil : key_named(value)
-        return add_problem("\"#{value}\" is not a key's name, so #{button.name} keeps the key it had.") if key.nil? && !none
+        return add_problem("\"#{value}\" is not a key's name, so #{label} keeps the key it had.") if key.nil? && !none
 
-        unless @touched[button.setting]
-          KEYS_A_BUTTON.times { |slot| set_as_own([:key, button.setting, slot], nil) }
-          @touched[button.setting] = true
+        unless @touched[[player, button.setting]]
+          KEYS_A_BUTTON.times { |slot| set_as_own([:key, player, button.setting, slot], nil) }
+          @touched[[player, button.setting]] = true
         end
         return if key.nil?
 
-        slot = KEYS_A_BUTTON.times.find { |at| @candidate[[:key, button.setting, at]].nil? }
-        return add_problem("#{button.name} has room for #{KEYS_A_BUTTON} keys, so \"#{value}\" is left out.") unless slot
+        slot = KEYS_A_BUTTON.times.find { |at| @candidate[[:key, player, button.setting, at]].nil? }
+        return add_problem("#{label} has room for #{KEYS_A_BUTTON} keys, so \"#{value}\" is left out.") unless slot
 
-        set_as_own([:key, button.setting, slot], key)
+        set_as_own([:key, player, button.setting, slot], key)
       end
 
       # The button whose gamepad buttons the line "pad.+name+" holds, as its setting and the name a
@@ -542,16 +677,18 @@ module VBlank
       end
 
       # The game's keys put in +into+ (a settings hash), each in its button's first free place,
-      # wherever nothing else has it: a player who gave the key to something else keeps that.
+      # wherever nothing else has it: a player who gave the key to something else keeps that. In a
+      # game with two keyboard players they are player 1's.
       def add_game_keys(into)
+        player = @key_players.first
         @game_keys.each do |button, keys|
           next unless console_has?(button)
 
           keys.each do |key|
             next if into.any? { |name, value| value == key && in_console?(name, %i[key hotkey]) }
 
-            slot = KEYS_A_BUTTON.times.find { |at| into[[:key, button, at]].nil? } or next
-            into[[:key, button, slot]] = key
+            slot = KEYS_A_BUTTON.times.find { |at| into[[:key, player, button, at]].nil? } or next
+            into[[:key, player, button, slot]] = key
           end
         end
       end
@@ -574,7 +711,11 @@ module VBlank
       def in_console?(name, kinds)
         return false unless name.is_a?(Array) && kinds.include?(name.first)
 
-        name.first == :hotkey ? (@records || name[1] != :record) : console_has?(name[1])
+        case name.first
+        when :hotkey then @records || name[1] != :record
+        when :key then @key_players.include?(name[1]) && console_has?(name[2])
+        else console_has?(name[1])
+        end
       end
 
       # The hotkeys this window has.
@@ -583,8 +724,9 @@ module VBlank
       # The game's keys and gamepad buttons taken out of +from+, wherever they are on the button the
       # game gave them to (a second gamepad button only: the first is the player's choice).
       def remove_game_controls(from)
+        player = @key_players.first
         @game_keys.each do |button, keys|
-          KEYS_A_BUTTON.times { |slot| from[[:key, button, slot]] = nil if keys.include?(from[[:key, button, slot]]) }
+          KEYS_A_BUTTON.times { |slot| from[[:key, player, button, slot]] = nil if keys.include?(from[[:key, player, button, slot]]) }
         end
         @game_pads.each do |button, pads|
           (1...PADS_A_BUTTON).each { |slot| from[[:pad, button, slot]] = nil if pads.include?(from[[:pad, button, slot]]) }
@@ -614,8 +756,30 @@ module VBlank
       # Every key a button of the console or a hotkey has, in the order a clash is settled in, with
       # whose it is.
       def key_slots
-        @console_buttons.flat_map { |button| Array.new(KEYS_A_BUTTON) { |slot| [[:key, button.setting, slot], button.name] } } +
-          listed_hotkeys.map { |hotkey| [[:hotkey, hotkey.setting], hotkey.name] }
+        buttons = @key_players.product(@console_buttons).flat_map do |player, button|
+          Array.new(KEYS_A_BUTTON) { |slot| [[:key, player, button.setting, slot], button_label(button.name, player)] }
+        end
+        buttons + listed_hotkeys.map { |hotkey| [[:hotkey, hotkey.setting], hotkey.name] }
+      end
+
+      # Where two players have keys of their own, a starting key nobody chose gives way to the same
+      # key chosen for anything else: a hotkey given W while a game had one player takes it from
+      # player 2's Up, and nothing is said.
+      def yield_unchosen_keys
+        return if @key_players == [ONE_PLAYER]
+
+        slots = key_slots
+        chosen = slots.filter_map { |slot, _| @candidate[slot] unless unchosen?(slot) }
+        slots.each { |slot, _| @candidate[slot] = nil if unchosen?(slot) && chosen.include?(@candidate[slot]) }
+      end
+
+      # Whether +slot+ is a two players' key still as it starts, that no file or player set.
+      def unchosen?(slot)
+        kind, player, name, at = slot
+        return false unless kind == :key && !@owned[slot]
+
+        button = BUTTONS.find { |each| each.setting == name }
+        @candidate[slot] == starting_keys(button, player)[at]
       end
 
       def refuse_escape

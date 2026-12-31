@@ -11,16 +11,41 @@ class TestIRComputerControls < Minitest::Test
     assert_equal [2, 0, 0, 7, 0, 1, 2], numbers
   end
 
-  # Player 2 has a key for every button a window has keys for, X, Y and C among them, and none is
-  # player 1's or the window's own.
-  def test_player_twos_keys_are_every_button_and_nobody_elses
+  # Two people at one keyboard: each has a key for every button a window has keys for, no key is
+  # two things, and none is the window's own.
+  def test_two_players_have_keys_for_every_button_and_no_key_twice
     controls = VBlank::IR::ComputerControls
-    keys = controls::SECOND_PLAYER_KEYS
+    players = [controls::FIRST_PLAYER_KEYS, controls::SECOND_PLAYER_KEYS]
+    keys = players.flat_map { |layout| layout.values.flatten }
 
-    assert_equal controls::BUTTONS.sort, keys.values.sort
-    assert_empty keys.keys & controls::LAYOUT_KEYS.values.flatten
-    assert_empty keys.keys & controls::WINDOW_KEYS.keys
-    assert_empty keys.keys & %i[f1 f3 f5 f9 f11]
+    assert_equal [controls::BUTTONS.sort] * 2, players.map { |layout| layout.keys.sort }
+    assert_equal keys.uniq, keys
+    assert_empty keys & controls::WINDOW_KEYS.keys
+    assert_empty keys & %i[f1 f3 f5 f8 f9 f11]
+    assert(players.all? { |layout| layout.values.all? { |of_button| of_button.size <= controls::MOST_KEYS } })
+  end
+
+  # Player 1 keeps the arrows, so a game for two played by one is played as before, and player 2
+  # has W A S D.
+  def test_player_one_keeps_the_arrows_and_player_two_has_wasd
+    controls = VBlank::IR::ComputerControls
+
+    assert_equal [%i[up], %i[down], %i[left], %i[right]], controls::FIRST_PLAYER_KEYS.values_at(:up, :down, :left, :right)
+    assert_equal [%i[w], %i[s], %i[a], %i[d]], controls::SECOND_PLAYER_KEYS.values_at(:up, :down, :left, :right)
+    assert_equal [%i[enter], %i[x period], %i[z comma]], controls::FIRST_PLAYER_KEYS.values_at(:start, :a, :b)
+  end
+
+  # A computer build reads the two layouts as a count, then a player, a button and a key each; a
+  # game for one player is handed none, and keeps its own layout.
+  def test_the_runtimes_read_the_two_players_keys_only_in_a_game_for_several
+    controls = VBlank::IR::ComputerControls
+    numbers = controls.keyboard_numbers(2)
+    entries = numbers.drop(1).each_slice(3).to_a
+
+    assert_equal numbers.first, entries.size
+    assert_includes entries, [1, 0, controls::KEYS.fetch(:period)]
+    assert_includes entries, [2, 6, controls::KEYS.fetch(:w)]
+    assert_equal [[0], [0], [0]], [nil, 0, 1].map { |most| controls.keyboard_numbers(most) }
   end
 
   def test_a_game_for_the_playstation_can_add_a_key_for_l2

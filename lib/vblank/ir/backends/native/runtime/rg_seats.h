@@ -11,22 +11,14 @@
  * free, and the next one plugged in takes it: pull out player 2's gamepad and plug it in again, and
  * it is player 2 again, while player 3 stayed player 3 throughout.
  *
- * The keyboard is player 1, with the keys it has always had (and whatever the player chose). Its
- * right hand has a second, fixed set for player 2: I J K L for the pad, O for A, U for B, 7 and 9
- * for L and R, 8 for Select and 0 for Start, and on a console that has them H for X, Y for Y and B
- * for C. Those keys sit away from player 1's (the arrows, and Z X A S Q W C on the left), away from
- * the window's own hotkeys, and in the shape of the arrows and the
- * face buttons beside them. A key player 1 or a hotkey has, whether by VBlank's layout, by the game
- * (computer_keys) or by the player's settings file, stays that: player 2's set only has the keys
- * nobody else has.
+ * The keyboard is player 1's and player 2's, each with keys of their own, which rg_window.c keeps
+ * (rg_window_use_keyboard).
  *
  * Players 3 and 4 are gamepads only. Four people round one keyboard do not fit, and many keyboards
  * cannot report more than a few keys down at once: a third set would lose presses as soon as two
  * players held a direction and a button each.
  *
- * Nothing here is SDL's, so it is tested as plain C (test_native_seats.rb). Keys are SDL scancodes,
- * USB numbers, as rg_window.h keeps them; IR::ComputerControls::SECOND_PLAYER_KEYS is the same
- * layout by name, and the test holds the two to each other.
+ * Nothing here is SDL's, so it is tested as plain C (test_native_seats.rb).
  */
 #ifndef RG_SEATS_H
 #define RG_SEATS_H
@@ -79,31 +71,6 @@ static inline int rg_seats_join(rg_seats *seats, uint32_t id) {
 static inline void rg_seats_leave(rg_seats *seats, uint32_t id) {
   for (int i = 0; i < RG_SEATS_MOST; i++)
     if (seats->players[i] && seats->ids[i] == id) seats->players[i] = 0;
-}
-
-/* Player 2's keys: the console button (in rg_runtime.h's order: a, b, select, start, right, left,
- * up, down, r, l, x, y, c, l2, r2) each key presses, by scancode. H, Y and B are X, Y and C, and 6
- * and minus L2 and R2: the window reads them only on a console that has the button
- * (rg_window_console_has). */
-static inline int rg_seats_second_player_button(int key) {
-  switch (key) {
-  case 18: return 0; /* O: A */
-  case 24: return 1; /* U: B */
-  case 37: return 2; /* 8: Select */
-  case 39: return 3; /* 0: Start */
-  case 15: return 4; /* L: Right */
-  case 13: return 5; /* J: Left */
-  case 12: return 6; /* I: Up */
-  case 14: return 7; /* K: Down */
-  case 38: return 8; /* 9: R */
-  case 36: return 9; /* 7: L */
-  case 11: return 10; /* H: X */
-  case 28: return 11; /* Y: Y */
-  case 5: return 12;  /* B: C */
-  case 35: return 13; /* 6: L2 */
-  case 45: return 14; /* minus: R2 */
-  default: return -1;
-  }
 }
 
 /* How many players to hand the runtime: up to the last of +masks+ (+most+ of them) holding a

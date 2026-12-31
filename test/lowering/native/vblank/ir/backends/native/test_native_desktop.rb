@@ -329,8 +329,8 @@ class TestNativeDesktop < Minitest::Test
     end
   end
 
-  # Player 2's X and Y in a Super Nintendo game for two: H and Y, and --help names them.
-  def test_h_and_y_are_player_twos_x_and_y_in_a_super_nintendo_game
+  # Player 2's X and Y in a Super Nintendo game for two: Y and T, and --help names them.
+  def test_y_and_t_are_player_twos_x_and_y_in_a_super_nintendo_game
     Dir.mktmpdir do |dir|
       game = VBlank.game("TWO SNES", consoles: %i[snes], players: { computer: 1..2, else: 1 }) do
         screen :bitmap
@@ -344,19 +344,18 @@ class TestNativeDesktop < Minitest::Test
       end
       exe = Native.new.build_desktop(game, File.join(dir, "two"), err: nil)
       help, = Open3.capture2e(exe, "--help", chdir: dir)
-      played = play_window(exe, dir, ["0", "0 keydown:H", "0", "0 keydown:Y", "0", "0 keyup:H keyup:Y", "0"], frames: 10)
+      played = play_window(exe, dir, ["0", "0 keydown:Y", "0", "0 keydown:T", "0", "0 keyup:Y keyup:T", "0"], frames: 10)
 
-      assert_match(/H is X/, help)
-      assert_operator played.variables[:x_two], :>=, 3, "H is player 2's X"
-      assert_operator played.variables[:y_two], :>=, 2, "Y is player 2's Y"
+      assert_match(/Y is X/, help)
+      assert_operator played.variables[:x_two], :>=, 3, "Y is player 2's X"
+      assert_operator played.variables[:y_two], :>=, 2, "T is player 2's Y"
     end
   end
 
-  # PLAYER 2 on the keyboard: the keyboard's right hand presses player 2's buttons, and player 1's
-  # keys stay player 1's. Which key is which, and the gamepads' players, are tested with no window
-  # (test_native_seats.rb); this is that the window hands player 2's buttons to the game. --help
-  # names the keys.
-  def test_the_keyboards_right_hand_is_player_two
+  # Player 2 moves with W A S D in a game for two, and player 1 has the arrows and keys beside them.
+  # Which key starts on which button is tested with no window (test_native_window.rb); this is that
+  # the window hands each player's buttons to the game. --help names both players' keys.
+  def test_player_two_moves_with_w_a_s_d
     Dir.mktmpdir do |dir|
       game = VBlank.game("TWO AT ONE", consoles: %i[gba], players: { computer: 1..2, else: 1 }) do
         screen :bitmap
@@ -374,14 +373,16 @@ class TestNativeDesktop < Minitest::Test
       end
       exe = Native.new.build_desktop(game, File.join(dir, "two"), err: nil)
       help, = Open3.capture2e(exe, "--help", chdir: dir)
-      played = play_window(exe, dir, ["0", "0 keydown:L", "0", "0", "0 keydown:O", "0 keyup:L", "0 keyup:O keydown:Right", "0",
+      played = play_window(exe, dir, ["0", "0 keydown:D", "0", "0", "0 keydown:H", "0 keyup:D", "0 keyup:H keydown:Right", "0",
                                       "0 keyup:Right"], frames: 12)
 
-      assert_match(/O is A/, help)
-      assert_operator played.variables[:right_two], :>=, 3, "L is player 2's Right"
-      assert_operator played.variables[:a_two], :>=, 1, "O is player 2's A"
+      assert_match(/W, A, S and D move/, help)
+      assert_match(/H is A/, help)
+      assert_match(/^  A +X, \.$/, help, "player 1's A has a second key by the arrows")
+      assert_operator played.variables[:right_two], :>=, 3, "D is player 2's Right"
+      assert_operator played.variables[:a_two], :>=, 1, "H is player 2's A"
       assert_operator played.variables[:right_one], :>=, 1, "the right arrow is still player 1's"
-      assert_operator played.variables[:right_one], :<=, 3, "and L is not player 1's"
+      assert_operator played.variables[:right_one], :<=, 3, "and D is not player 1's"
     end
   end
 

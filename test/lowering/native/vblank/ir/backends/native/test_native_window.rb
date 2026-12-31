@@ -650,6 +650,48 @@ class TestNativeWindow < Minitest::Test
     assert_equal %w[0], ask("set_volume 100", "set_mute 0", "set_scale 3", "unwritten")
   end
 
+  # --- two players at one keyboard ---
+
+  def test_two_players_keys_are_the_ones_the_game_was_built_with
+    out = ask(two_players, "player_keys_of 2 up", "player_keys_of 1 a", "player_keys_of 2 a", "keys_of a")
+
+    assert_equal ["26 0", "27 55", "11 0", "X ."], out
+  end
+
+  def test_a_game_for_one_keeps_the_windows_own_keys
+    assert_equal ["X none", "A none"], ask("keyboard\n0\n.", "keys_of a", "keys_of l")
+  end
+
+  def test_a_key_the_other_player_has_is_refused_and_says_whose
+    out = ask(two_players, "bind_player_key 1 up 0 26", "player_keys_of 2 up")
+
+    assert_equal ["W is already player 2's Up button. Change it there first, then it can be used here.", "26 0"], out
+  end
+
+  def test_only_the_two_players_keys_that_were_chosen_are_written
+    text = ask(two_players, "bind_player_key 2 up 0 12", "write").join("\n")
+
+    assert_includes text, "key.p2.up = I\n"
+    refute_includes text, "key.p2.down"
+    refute_includes text, "key.p1."
+  end
+
+  def test_a_two_players_key_is_read_back_from_the_file
+    out = ask(two_players, "read\nkey.p2.up = I\n.", "player_keys_of 2 up", "player_keys_of 1 up")
+
+    assert_equal ["0 problems", "12 0", "82 0"], out
+  end
+
+  # A file every game shares may hold what a player chose while playing a game for one, on a key
+  # that a game for two starts one of its players with: the starting key gives way, silently.
+  def test_a_chosen_key_takes_a_two_players_starting_key_and_nothing_is_said
+    assert_equal ["0 problems", "0 0"], ask(two_players, "read\nhotkey.mute = W\n.", "player_keys_of 2 up")
+  end
+
+  def test_a_game_for_one_reads_a_two_players_file_with_nothing_said
+    assert_equal ["0 problems", "Up none"], ask("read\nkey.p2.up = I\n.", "keys_of up")
+  end
+
   # --- the game's variables ---
 
   def test_the_variables_are_kept_up_to_five_hundred_and_twelve_and_the_rest_counted
@@ -657,6 +699,9 @@ class TestNativeWindow < Minitest::Test
   end
 
   private
+
+  # The command that starts the window as a game for two is built.
+  def two_players = "keyboard\n#{VBlank::IR::ComputerControls.keyboard_numbers(2).join(" ")}\n."
 
   # What the harness answers to +commands+, a line each, as lines — run at both settings of the
   # backend, which have to agree. A command that prints nothing adds no line.

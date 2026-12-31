@@ -118,6 +118,9 @@ module VBlank
       # The game seats +max_players+ (0 for none named), told by the session before the first pass.
       def seat_players(max_players) = @seat_counts << max_players
 
+      # Whether the play is a match over a network, as the Session told it.
+      attr_accessor :in_match
+
       # The left speaker's sound is kept. The right one's is as long, so it shows nothing more about
       # when the speaker runs out. The sound is the game's own and is written over next frame, so a
       # copy is kept.

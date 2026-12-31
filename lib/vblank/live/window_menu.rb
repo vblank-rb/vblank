@@ -52,11 +52,17 @@ module VBlank
       # - :match asks for a match (a MatchRequest doing +does+): at once for a host, and for a join once
       #   what +asks+ names (:address or :code) is typed on the line and Enter pressed.
       # +shortcut+ is the key that does the same outside the menu, written dim at the right.
-      # +line_before+ draws a line across the box above it, to set it apart.
+      # +line_before+ draws a line across the box above it, to set it apart. +player+ is whose keys a
+      # :button line shows, 1 or 2 where a game has two keyboard players and 0 where it has one.
+      # - :gamepad shows the player the gamepad in seat +place+ plays, and Enter gives it the next.
+      # - :page opens the lines in +opens+ in place of the heading's own, and :back returns from them,
+      #   naming at its right (+shortcut+) what the page is of. A page opens no further page.
       # A slider's +written+ is :count too, the number alone ("4"), and its +setting+ may be one the
       # menu keeps for itself rather than a Settings one (Menu::OWN_SETTINGS).
       Line = Data.define(:label, :kind, :does, :setting, :range, :step, :written, :shortcut, :line_before, :place, :request,
-                         :asks) do
+                         :asks, :player, :opens) do
+        def initialize(player: 0, opens: nil, **line) = super
+
         def self.action(label, does, shortcut: nil, line_before: false)
           new(label, :action, does, nil, nil, nil, nil, shortcut, line_before, 0, nil, nil)
         end
@@ -66,7 +72,17 @@ module VBlank
         end
 
         def self.check(label, setting, shortcut: nil) = new(label, :check, nil, setting, nil, nil, nil, shortcut, false, 0, nil, nil)
-        def self.button(label, place) = new(label, :button, nil, nil, nil, nil, nil, nil, false, place, nil, nil)
+        def self.button(label, place, player: 0)
+          new(label, :button, nil, nil, nil, nil, nil, nil, false, place, nil, nil, player)
+        end
+
+        def self.page(label, lines) = action(label, nil).with(kind: :page, opens: lines)
+
+        def self.back(named) = action("Back", nil, shortcut: named).with(kind: :back)
+
+        def self.gamepad(seat, line_before:)
+          new("Gamepad #{seat}", :gamepad, nil, nil, nil, nil, nil, nil, line_before, seat, nil, nil)
+        end
         def self.hotkey(label, place) = new(label, :hotkey, nil, nil, nil, nil, nil, nil, false, place, nil, nil)
 
         def self.state(label, action, slot, shortcut: nil)
@@ -78,6 +94,9 @@ module VBlank
         # Whether the line saves or loads a state.
         def state? = kind == :state
       end
+
+      # What a line that opens a page shows at its right.
+      PAGE_ARROW = ">"
 
       # The heading of recorded play, which only a window that records has (headings).
       RECORDINGS = "Recordings"
@@ -111,7 +130,7 @@ module VBlank
         Heading.new("Window", [Line.slider("Size", :scale, SCALES, 1, :window), Line.check("Fullscreen", :fullscreen),
                                Line.check("Show frame rate", :frame_rate)]),
         Heading.new("Sound", [Line.slider("Volume", :volume, 0..100, 10, :percent), Line.check("Mute", :muted)]),
-        Heading.new("Keys", [*BUTTON_NAMES.each_with_index.map { |name, place| Line.button(name, place) },
+        Heading.new("Controls", [*BUTTON_NAMES.each_with_index.map { |name, place| Line.button(name, place) },
                              Line.action("Reset", :reset_keys, line_before: true)]),
         Heading.new("Hotkeys", [*HOTKEY_NAMES.each_with_index.map { |name, place| Line.hotkey(name, place) },
                                 Line.action("Reset", :reset_hotkeys, line_before: true)]),
@@ -211,27 +230,55 @@ module VBlank
       # the consoles; test_menu.rb holds the two alike.
       ADVANCE_BUTTONS = IR::Buttons::NAMES.first(10).freeze
 
-      # The headings a window shows: Keys has a line for each of the console's +buttons+ (by their
-      # names in IR::Buttons::NAMES), so a Genesis game's window lists C and no Select, and +states+
-      # false leaves out Save and Load. +records+ true lists the
-      # Record hotkey. +recordings+ adds RECORDINGS_HEADING, for a window that lists recordings and
-      # makes their videos. +match+ true puts MATCH_HEADING after Game. A line keeps its
-      # +place+ among every button's.
-      def self.headings(states: true, buttons: ADVANCE_BUTTONS, match: false, records: false, recordings: false)
+      # The heading of the buttons' keys and gamepad buttons, by the name the bar shows. What sends
+      # a player to it in words takes the name from here.
+      CONTROLS_HEADING = "Controls"
+
+      # The headings a window shows: Controls has a line for each of the console's +buttons+ (by
+      # their names in IR::Buttons::NAMES), so a Genesis game's window lists C and no Select, and
+      # +states+ false leaves out Save and Load. +records+ true lists the Record hotkey.
+      # +recordings+ adds RECORDINGS_HEADING, for a window that lists recordings and makes their
+      # videos. +match+ true puts MATCH_HEADING after Game. A line keeps its +place+ among every
+      # button's.
+      #
+      # In a game for two or more +players+, Controls opens a page of keys for each keyboard player,
+      # and lists a line for each gamepad plugged in (+gamepads+, their seats).
+      def self.headings(states: true, buttons: ADVANCE_BUTTONS, match: false, records: false, recordings: false,
+                        players: 1, gamepads: [])
         shown = states ? HEADINGS : HEADINGS.reject(&:states?)
+        if IR::ComputerControls.several_players?(players)
+          shown = shown.map { |heading| heading.name == CONTROLS_HEADING ? players_heading(heading, gamepads) : heading }
+        end
         shown = [shown.first, MATCH_HEADING, *shown.drop(1)] if match
         shown = shown.flat_map { |heading| heading.name == DEVELOPER ? [RECORDINGS_HEADING, heading] : heading } if recordings
-        shown.map do |heading|
-          lines = heading.lines.select do |line|
-            case line.kind
-            when :button then buttons.include?(IR::Buttons::NAMES.fetch(line.place))
-            when :hotkey then records || line.place != RECORD_HOTKEY_PLACE
-            else true
-            end
-          end
-          lines.length == heading.lines.length ? heading : heading.with(lines: lines)
-        end
+        shown.map { |heading| heading.with(lines: lines_listed(heading.lines, buttons: buttons, records: records)) }
       end
+
+      # +lines+ without those of a button the console lacks or of a hotkey the window lacks, the
+      # pages they open among them.
+      def self.lines_listed(lines, buttons:, records:)
+        listed = lines.select do |line|
+          case line.kind
+          when :button then buttons.include?(IR::Buttons::NAMES.fetch(line.place))
+          when :hotkey then records || line.place != RECORD_HOTKEY_PLACE
+          else true
+          end
+        end
+        listed.map { |line| line.opens ? line.with(opens: lines_listed(line.opens, buttons: buttons, records: records)) : line }
+      end
+
+      # +controls+, the Controls heading, as a game for two lists it: a page of its keys for each
+      # keyboard player, then the gamepads.
+      def self.players_heading(controls, gamepads)
+        pages = [1, 2].map do |player|
+          name = "Player #{player}"
+          keys = controls.lines.map { |line| line.kind == :button ? line.with(player: player) : line }
+          Line.page(name, [Line.back(name), *keys])
+        end
+        gamepad_lines = gamepads.each_with_index.map { |seat, at| Line.gamepad(seat, line_before: at.zero?) }
+        controls.with(lines: [*pages, *gamepad_lines])
+      end
+      private_class_method :lines_listed, :players_heading
 
       # The red dot shown while play is recorded, in points. It sits in the status box where that
       # shows, and alone in the corner with a white rim round it, so it shows on a red picture too.

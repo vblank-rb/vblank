@@ -31,6 +31,8 @@ module VBlank
     #                                (answering `state`), and how the match is set up, before the first pass
     #   seat_players(max_players)   optional: the most players the game seats (0 for none named), told
     #                                before the first pass, for a window that seats several (Seats)
+    #   in_match=(in_match)          optional: whether the play is a match over a network, told before
+    #                                the first pass, for a window with several gamepads
     #   read_variables_from(game)    optional: the game, told before the first pass, for a window that
     #                                shows its variables (answering `vars`) as it plays
     #   frame_worked(seconds)        optional: how long the game's own work took in the pass just played,
@@ -146,6 +148,7 @@ module VBlank
         @pass_began = nil # when the game was handed the buttons for the pass it is playing; nil in the first
         @setup = NO_SETUP # the pass the game set itself up in, once it has been played (#record_setup)
         @started = @frame_began = @device.now
+        @device.in_match = !@network.nil? if @device.respond_to?(:in_match=)
         @device.seat_players(@game.seats) if @device.respond_to?(:seat_players)
         @device.read_variables_from(@game) if @device.respond_to?(:read_variables_from)
         read_computer_clock

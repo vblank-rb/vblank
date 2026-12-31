@@ -95,6 +95,15 @@ class TestLockstep < Minitest::Test
     assert_same_pictures(copies)
   end
 
+  # A window is told it plays in a match, where the machine is one player however many gamepads
+  # it has.
+  def test_each_copys_device_is_told_it_is_in_a_match
+    net, copies = match_of(2)
+    play(net, copies)
+
+    assert_equal [true, true], copies.map { |copy| copy.device.in_match }
+  end
+
   def test_each_copy_reads_its_own_player_and_the_others_over_the_network
     net, copies = match_of(2)
     play(net, copies)

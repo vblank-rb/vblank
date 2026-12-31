@@ -97,41 +97,39 @@ module VBlank
           FIRST_PLAYER_SAID = %i[a b start select l x y c l2].freeze
           SECOND_PLAYER_SAID = %i[a b l start select x y c l2].freeze
 
-          # The one source of the keys, the same table the desktop window reads: player 1's layout and
-          # player 2's, by button, as the names IR::ComputerControls gives them.
-          SECOND_PLAYER_LAYOUT = IR::ComputerControls::SECOND_PLAYER_KEYS.each_with_object({}) do |(key, button), by_button|
-            (by_button[button] ||= []) << key
-          end.freeze
+          # The browser's name for each key IR::ComputerControls names that is not a letter, a digit
+          # or an arrow, and the words for one a player would not know by its name.
+          KEY_CODES = { enter: "Enter", backspace: "Backspace", right_shift: "ShiftRight", minus: "Minus", period: "Period",
+                        comma: "Comma", slash: "Slash", left_bracket: "BracketLeft", right_bracket: "BracketRight" }.freeze
+          KEY_WORDS = { enter: "Enter", backspace: "Backspace", minus: "-", period: ".", comma: ",", slash: "/",
+                        left_bracket: "[", right_bracket: "]" }.freeze
 
-          # The browser's name for a key IR::ComputerControls names (a letter, a digit, enter, backspace,
-          # right_shift or an arrow), as rg_page.js reads it.
+          # The browser's name for a key IR::ComputerControls names, as rg_page.js reads it.
           def key_code(name)
             case name
             when Integer then "Digit#{name}"
-            when :enter then "Enter"
-            when :backspace then "Backspace"
-            when :right_shift then "ShiftRight"
-            when :minus then "Minus"
             when :right, :left, :up, :down then "Arrow#{name.to_s.capitalize}"
-            else "Key#{name.to_s.upcase}"
+            else KEY_CODES.fetch(name) { "Key#{name.to_s.upcase}" }
             end
           end
 
           # The key's name as the page says it in words.
-          def key_word(name)
-            case name
-            when :enter then "Enter"
-            when :backspace then "Backspace"
-            when :minus then "-"
-            else name.to_s.upcase
-            end
+          def key_word(name) = KEY_WORDS.fetch(name) { name.to_s.upcase }
+
+          # Player 1's keys, by button: a game that seats two or more has its own, beside the
+          # arrows.
+          def first_player_layout(players)
+            return IR::ComputerControls::FIRST_PLAYER_KEYS if IR::ComputerControls.several_players?(players)
+
+            IR::ComputerControls::LAYOUT_KEYS
           end
 
           def controls(screen:, pixel_size: 1, buttons: Console::ADVANCE.buttons, players: 1)
             codes = ->(layout) { layout.slice(*buttons).transform_values { |keys| keys.map { |key| key_code(key) } } }
             Controls.new(screen: Screen.new(width: screen[0], height: screen[1], pixel_size: pixel_size),
-                         first_player: codes.call(IR::ComputerControls::LAYOUT_KEYS),
-                         second_player: (codes.call(SECOND_PLAYER_LAYOUT) if players > 1), page_keys: PAGE_KEYS)
+                         first_player: codes.call(first_player_layout(players)),
+                         second_player: (codes.call(IR::ComputerControls::SECOND_PLAYER_KEYS) if players > 1),
+                         page_keys: PAGE_KEYS)
           end
 
           # The words for the buttons of +layout+ the console has, in +order+: "X is A", and L and R
@@ -152,7 +150,7 @@ module VBlank
 
           def pieces(title:, script:, scale:, screen:, pixel_size: 1, buttons: Console::ADVANCE.buttons, players: 1,
                      saves: false)
-            said = words(IR::ComputerControls::LAYOUT_KEYS, FIRST_PLAYER_SAID, buttons).join(", ")
+            said = words(first_player_layout(players), FIRST_PLAYER_SAID, buttons).join(", ")
             keys = <<~HTML.chomp
               <p class="keys">Arrows move. #{said}, <kbd>F</kbd> fills the screen, <kbd>F1</kbd> opens the menu, where the keys can be changed.
               Press a key or click to hear the sound.#{more_players_words(buttons) if players > 1}</p>
@@ -177,10 +175,12 @@ module VBlank
               '<button id="save-import" type="button">Import save</button></p>'
           end
 
-          # Player 2's keys (rg_page.js's PAGE_SECOND_PLAYER_KEYS) and the controllers' players, for
-          # a game more than one person plays, for the console's +buttons+.
+          # Player 2's keys and the controllers' players, for a game more than one person plays, for
+          # the console's +buttons+.
           def more_players_words(buttons)
-            "\nPlayer 2: <kbd>I</kbd> <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd> move, #{words(SECOND_PLAYER_LAYOUT, SECOND_PLAYER_SAID, buttons).join(', ')}. " \
+            layout = IR::ComputerControls::SECOND_PLAYER_KEYS
+            moves = %i[up left down right].map { |button| "<kbd>#{key_word(layout.fetch(button).first)}</kbd>" }
+            "\nPlayer 2: #{moves.join(' ')} move, #{words(layout, SECOND_PLAYER_SAID, buttons).join(', ')}. " \
               "Each controller is one player, in the order you connect them."
           end
 

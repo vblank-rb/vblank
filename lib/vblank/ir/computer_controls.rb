@@ -5,7 +5,8 @@ module VBlank
     # The keys and gamepad buttons a game adds for a computer (Builder::Input#computer_keys and
     # #computer_gamepad). A build that plays on a computer (the desktop window, `vblank run`, the
     # web page) starts with VBlank's own layout — the arrows, X for A, Z for B, and the rest — and
-    # these are added to it: more keys for a button, never a key moved. So a pinball game can have
+    # these are added to it (to player 1's, in a game for two or more players): more keys for a
+    # button, never a key moved. So a pinball game can have
     # D press A as well as X, while the right arrow stays Right for its menus.
     #
     # No key presses two buttons. A key the layout already gives a button, or that the window keeps
@@ -43,27 +44,65 @@ module VBlank
       KEYS = LETTER_KEYS.merge(DIGIT_KEYS).merge(OTHER_KEYS).freeze
 
       # VBlank's own layout: the keys each button starts on (the window's, rg_window.c's
-      # button_kinds; the page's, rg_page.js's PAGE_KEYS). X, Y, C, L2 and R2 have theirs only in a
-      # window for a console that has them: L2 and R2 are E and R, on the top row beside Q and W.
+      # button_kinds; the page's, rg_page.js's PAGE_KEYS), in a game for one player. X, Y, C, L2 and
+      # R2 have theirs only in a window for a console that has them: L2 and R2 are E and R, on the
+      # top row beside Q and W.
       LAYOUT_KEYS = Ractor.make_shareable({ a: %i[x], b: %i[z], select: %i[backspace right_shift], start: %i[enter], right: %i[right],
                       left: %i[left], up: %i[up], down: %i[down], r: %i[s], l: %i[a], x: %i[w], y: %i[q], c: %i[c],
                       l2: %i[e], r2: %i[r] })
 
-      # Player 2's keys, on the keyboard's right hand, for a game two people play at one keyboard:
-      # I J K L the pad, O for A and U for B (A on the right, as the console has it), 7 and 9 the
-      # shoulders and 8 and 0 Select and Start, above them. They are away from player 1's (the
-      # arrows, and Z X A S on the left) and from the window's own keys. Each window reads them
-      # the same (rg_seats.h, Live::Seats, rg_page.js's PAGE_SECOND_PLAYER_KEYS), only in a game
-      # whose `players:` seats two or more, and only where nobody else has the key. Players 3 and 4 are gamepads only: four people do not fit round one
-      # keyboard, and most keyboards lose keys when that many are held at once.
+      # --- two people at one keyboard ---
       #
-      # On a console that has them, Y is Y and H is X, left of U and J as a Super Nintendo's Y is
-      # left of its B, and B is C, below them; each window reads only the buttons its console has,
-      # so on the Advance these three are nobody's. L2 and R2 are 6 and the minus key, either side of
-      # 7 to 0.
-      SECOND_PLAYER_KEYS = Ractor.make_shareable({ o: :a, u: :b, 8 => :select, 0 => :start, l: :right, j: :left,
-                                                   i: :up, k: :down, 9 => :r, 7 => :l, h: :x, y: :y, b: :c,
-                                                   6 => :l2, minus: :r2 })
+      # A game whose `players:` seats two or more starts its two keyboard players on these, not on
+      # LAYOUT_KEYS; players 3 and 4 are gamepads only, since four people do not fit round one
+      # keyboard. A player changes either player's keys in the window's menu. Every computer build
+      # reads these two tables (.keyboard_numbers), so no window has a copy of its own.
+      #
+      # ### Why these keys
+      #
+      # A keyboard is a grid of wires, and most laptops have no diode at each key: when three keys
+      # at three corners of a rectangle of that grid are held, the fourth corner reads as held too
+      # ("ghosting"), and a controller that sees it drops a key or presses a wrong one (D. Dribin,
+      # "Keyboard Matrix Help", https://www.dribin.org/dave/keyboard/one_html/). Against the grid of
+      # a ChromeOS standard laptop keyboard (Linux, include/dt-bindings/input/cros-ec-keyboard.h),
+      # both players' directions, A and B together never ghost; some sets with the shoulders, X or Y
+      # held too do, as they would with any choice. Player 1's X and Z against player 2's W A S D
+      # ghost often, which is why player 1's A and B each have a second key by the arrows. No button
+      # for A or B is Ctrl, Alt or Shift: a browser takes Ctrl with W to close its tab, and Windows
+      # takes five presses of Shift as a request for its sticky keys.
+      #
+      # Player 1 keeps the arrows, so a game for two played by one person plays as before. X Z C,
+      # and period, comma and slash, are A B C in the same order; so are player 2's H G J. X and Y
+      # are above them (O I, and Y T), the shoulders further along (K L, and V B), and L2 and R2 on
+      # the right of P (the brackets) and on 5 and 6. Select and Start are Backspace or right Shift
+      # and Return for player 1, and 1 and 2 for player 2.
+      FIRST_PLAYER_KEYS = Ractor.make_shareable({ a: %i[x period], b: %i[z comma], select: %i[backspace right_shift],
+                                                  start: %i[enter], right: %i[right], left: %i[left], up: %i[up],
+                                                  down: %i[down], r: %i[l], l: %i[k], x: %i[o], y: %i[i], c: %i[slash],
+                                                  l2: %i[left_bracket], r2: %i[right_bracket] })
+      SECOND_PLAYER_KEYS = Ractor.make_shareable({ a: %i[h], b: %i[g], select: [1], start: [2], right: %i[d],
+                                                   left: %i[a], up: %i[w], down: %i[s], r: %i[b], l: %i[v], x: %i[y],
+                                                   y: %i[t], c: %i[j], l2: [5], r2: [6] })
+
+      # Whether a game whose build seats +max_players+ (0 or nil for none named) has two keyboard
+      # players, and a gamepad of its own for each player.
+      def self.several_players?(max_players) = max_players.to_i > 1
+
+      # The keys each keyboard player starts on (player => button => key names) in such a game.
+      def self.keys_by_player = { 1 => FIRST_PLAYER_KEYS, 2 => SECOND_PLAYER_KEYS }
+
+      # What a computer build reads of them: how many entries, then for each a player, a button (its
+      # place in BUTTONS) and a key's USB number; [0] for a game that seats one.
+      def self.keyboard_numbers(max_players)
+        return [0] unless several_players?(max_players)
+
+        entries = keys_by_player.flat_map do |player, layout|
+          BUTTONS.each_with_index.flat_map do |button, at|
+            layout.fetch(button).map { |name| [player, at, KEYS.fetch(name)] }
+          end
+        end
+        [entries.length, *entries.flatten]
+      end
 
       # The keys the window keeps for itself, and what for: no button can have one. The desktop
       # window's hotkeys, the web page's (F for fullscreen), Escape, which stops choosing a key, and
@@ -114,9 +153,12 @@ module VBlank
       def self.keys_entries!(given, console:, max_players: nil)
         entries = entries_of(given, :computer_keys, console)
         refuse_same_twice!(entries, :computer_keys)
-        entries.each { |button, name| refuse_key!(button, name, console.buttons) }
-        entries.each { |button, name| refuse_second_player_key!(button, name, console.buttons) } if max_players && max_players > 1
-        refuse_crowded!(entries, :computer_keys, "keys", most: MOST_KEYS) { |button| LAYOUT_KEYS.fetch(button).length }
+        several = several_players?(max_players)
+        layout = several ? FIRST_PLAYER_KEYS : LAYOUT_KEYS
+        fix = ->(button) { key_fix_message(button, entries, layout: layout, several: several, buttons: console.buttons) }
+        entries.each { |button, name| refuse_key!(button, name, layout: layout, buttons: console.buttons, fix: fix) }
+        entries.each { |button, name| refuse_second_player_key!(button, name, console.buttons, fix: fix) } if several
+        refuse_crowded!(entries, :computer_keys, "keys", most: MOST_KEYS) { |button| layout.fetch(button).length }
         entries.map { |button, name| [button, :key, name] }
       end
 
@@ -161,30 +203,43 @@ module VBlank
         end
       end
 
-      def self.refuse_key!(button, name, buttons)
+      def self.refuse_key!(button, name, layout:, buttons:, fix:)
         unless KEYS.key?(name)
-          raise ArgumentError, "`computer_keys #{button}: #{name.inspect}` names no key VBlank knows. To fix this, use a letter " \
-                               "(:d), a digit (1), or one of these: #{OTHER_KEYS.keys.map { |key| ":#{key}" }.join(' ')}."
+          raise ArgumentError, "`computer_keys #{button}: #{name.inspect}` names no key VBlank knows. A key is a letter, a " \
+                               "digit, or one of these: #{OTHER_KEYS.keys.map { |key| ":#{key}" }.join(' ')}. #{fix.call(button)}"
         end
         if (reason = WINDOW_KEYS[name])
           raise ArgumentError, "`computer_keys #{button}: #{name.inspect}` names a key the window keeps for itself " \
-                               "(#{reason}). To fix this, choose another key."
+                               "(#{reason}). #{fix.call(button)}"
         end
-        owner = LAYOUT_KEYS.slice(*buttons).find { |_, keys| keys.include?(name) }&.first
+        owner = layout.slice(*buttons).find { |_, keys| keys.include?(name) }&.first
         return unless owner
 
         raise ArgumentError, "`computer_keys #{button}: #{name.inspect}` names a key that already presses :#{owner} on a " \
-                             "computer. A key presses one button, and :#{owner} must keep its key. To fix this, choose a " \
-                             "key no button has, for example :d or :space."
+                             "computer. A key presses one button, and :#{owner} must keep its key. #{fix.call(button)}"
       end
 
-      def self.refuse_second_player_key!(button, name, buttons)
-        theirs = SECOND_PLAYER_KEYS[name]
-        return unless theirs && buttons.include?(theirs)
+      def self.refuse_second_player_key!(button, name, buttons, fix:)
+        theirs = SECOND_PLAYER_KEYS.slice(*buttons).find { |_, keys| keys.include?(name) }&.first
+        return unless theirs
 
         raise ArgumentError, "`computer_keys #{button}: #{name.inspect}` names a key that presses player 2's :#{theirs} on a " \
-                             "computer. This game is for more than one player, and player 2 must keep the key. To fix " \
-                             "this, choose a key no button has, for example :d or :space."
+                             "computer. This game is for more than one player, and player 2 must keep the key. " \
+                             "#{fix.call(button)}"
+      end
+
+      # How an error says to mend the key given to +button+: with a key that is free in this game,
+      # or, where the button has all the keys it has room for, by giving it none.
+      def self.key_fix_message(button, entries, layout:, several:, buttons:)
+        if layout.fetch(button).length >= MOST_KEYS
+          return ":#{button} has #{MOST_KEYS} keys already, and a button has room for #{MOST_KEYS} keys on a computer. " \
+                 "To fix this, remove `#{button}:` from `computer_keys`."
+        end
+
+        taken = WINDOW_KEYS.keys + layout.slice(*buttons).values.flatten + entries.map(&:last)
+        taken += SECOND_PLAYER_KEYS.slice(*buttons).values.flatten if several
+        free = [:space, *:a..:z].find { |key| !taken.include?(key) }
+        "To fix this, give :#{button} a key that no button has. :#{free} is free."
       end
 
       def self.refuse_pad!(button, name, free)
@@ -208,7 +263,7 @@ module VBlank
       end
 
       private_class_method :entries_of, :refuse_button!, :refuse_same_twice!, :refuse_key!, :refuse_second_player_key!,
-                           :refuse_pad!, :refuse_crowded!
+                           :key_fix_message, :refuse_pad!, :refuse_crowded!
     end
   end
 end

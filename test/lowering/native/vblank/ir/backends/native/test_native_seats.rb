@@ -3,12 +3,12 @@
 require "test_helper"
 
 # Which player each gamepad and key is in the desktop window (runtime/rg_seats.h): a gamepad takes
-# the lowest player no gamepad has and keeps it while plugged in, and the keyboard's right hand is
-# player 2. That the window hands them to the game is test_native_desktop.rb's.
+# the lowest player no gamepad has and keeps it while plugged in. The two keyboard players' keys are
+# test_native_window.rb's, and that the window hands them all to the game is
+# test_native_desktop.rb's.
 class TestNativeSeats < Minitest::Test
   Zig = VBlank::IR::Backends::Native::Zig
   Computer = VBlank::IR::Backends::Computer
-  ComputerControls = VBlank::IR::ComputerControls
   HARNESS = Ractor.make_shareable(File.expand_path("seats_harness.c", __dir__))
 
   def test_gamepads_are_players_in_the_order_they_are_plugged_in
@@ -25,16 +25,6 @@ class TestNativeSeats < Minitest::Test
 
   def test_a_gamepad_reported_twice_keeps_its_player
     assert_equal [1, 1, 2], asked("join 40", "join 40", "join 41").flatten.map(&:to_i)
-  end
-
-  # The window's keys for player 2 are the layout IR::ComputerControls names, which is what a game's
-  # own keys are refused against.
-  def test_player_twos_keys_are_the_layout_the_build_keeps_free
-    keys = ComputerControls::SECOND_PLAYER_KEYS
-    numbers = keys.keys.map { |name| ComputerControls::KEYS.fetch(name) }
-    answers = asked(*numbers.map { |number| "key #{number}" }, "key #{ComputerControls::KEYS.fetch(:x)}").flatten.map(&:to_i)
-
-    assert_equal keys.values.map { |button| ComputerControls::BUTTONS.index(button) } + [-1], answers
   end
 
   # Only a game that seats two or more is played this way: one naming one player, or none, plays as

@@ -38,11 +38,12 @@ class TestJSPageControls < Minitest::Test
   def test_two_players_have_the_second_players_keys_for_the_consoles_buttons
     snes = controls_of(:snes, players: 2)
 
-    assert_equal ["KeyO"], snes.dig("second_player", "a")
-    assert_equal ["KeyH"], snes.dig("second_player", "x")
-    assert_equal ["KeyL"], snes.dig("second_player", "right")
+    assert_equal ["KeyH"], snes.dig("second_player", "a")
+    assert_equal ["KeyY"], snes.dig("second_player", "x")
+    assert_equal ["KeyD"], snes.dig("second_player", "right")
     assert_equal snes.fetch("first_player").keys.sort, snes.fetch("second_player").keys.sort
-    assert_equal ["KeyW"], snes.dig("first_player", "x")
+    assert_equal ["KeyO"], snes.dig("first_player", "x")
+    assert_equal %w[KeyX Period], snes.dig("first_player", "a")
   end
 
   def test_a_template_writes_the_controls_as_json
@@ -54,28 +55,30 @@ class TestJSPageControls < Minitest::Test
   end
 
   def test_the_words_on_the_default_page_come_from_the_same_keys
-    page = JS::Page.html(title: "WORDS", script: "", screen: [240, 160], players: 2)
-    keys = page[%r{<p class="keys">.*?</p>}m]
+    words = lambda do |players|
+      JS::Page.html(title: "WORDS", script: "", screen: [240, 160], players: players)[%r{<p class="keys">.*?</p>}m]
+    end
 
-    assert_includes keys, "<kbd>X</kbd> is A"
-    assert_includes keys, "<kbd>Backspace</kbd> is Select"
-    assert_includes keys, "<kbd>A</kbd> and <kbd>S</kbd> are L and R"
-    assert_includes keys, "<kbd>O</kbd> is A"
-    assert_includes keys, "<kbd>7</kbd> and <kbd>9</kbd> are L and R"
+    assert_includes words.call(1), "<kbd>X</kbd> is A"
+    assert_includes words.call(1), "<kbd>Backspace</kbd> is Select"
+    assert_includes words.call(1), "<kbd>A</kbd> and <kbd>S</kbd> are L and R"
+    assert_includes words.call(2), "<kbd>K</kbd> and <kbd>L</kbd> are L and R"
+    assert_includes words.call(2), "Player 2: <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> move, <kbd>H</kbd> is A"
+    assert_includes words.call(2), "<kbd>V</kbd> and <kbd>B</kbd> are L and R"
   end
 
-  # The data names the keys rg_page.js reads: its two tables are held to it, button for button.
+  # The data names the keys rg_page.js reads: its table for a game for one player is held to it,
+  # button for button. The two players' keys the page reads from the list the game is built with
+  # (test_js_page_players.rb plays them).
   def test_the_data_is_the_keys_rg_page_js_reads
     source = File.read(VBlank.root.join("lib/vblank/ir/backends/js/runtime/rg_page.js"))
     read = lambda do |name|
       table = source[/^const #{name} = \{(.*?)\};/m, 1]
       table.scan(/(\w+): "(\w+)"/).group_by(&:last).transform_values { |pairs| pairs.map(&:first).sort }
     end
-    controls = JSON.parse(JS::Page.controls(screen: [240, 160], buttons: VBlank::IR::Buttons::NAMES, players: 2).to_json)
-    written = lambda { |player| controls.fetch(player).transform_values(&:sort) }
+    controls = JSON.parse(JS::Page.controls(screen: [240, 160], buttons: VBlank::IR::Buttons::NAMES).to_json)
 
-    assert_equal read.call("PAGE_KEYS"), written.call("first_player")
-    assert_equal read.call("PAGE_SECOND_PLAYER_KEYS"), written.call("second_player")
+    assert_equal read.call("PAGE_KEYS"), controls.fetch("first_player").transform_values(&:sort)
     menu = File.read(VBlank.root.join("lib/vblank/ir/backends/js/runtime/rg_page_menu.js"))
     assert_includes source, %(host.fullscreenKey === undefined ? "#{controls.dig('page_keys', 'fullscreen')}")
     assert_includes menu[/^const PAGE_HOTKEY_KEYS = \[.*?\];/m], %("#{controls.dig('page_keys', 'menu')}")
@@ -89,6 +92,6 @@ class TestJSPageControls < Minitest::Test
     controls = JSON.parse(JS.new.controls(game, console: :gba).to_json)
 
     assert_equal [240, 160], controls.fetch("screen").values_at("width", "height")
-    assert_equal ["KeyO"], controls.dig("second_player", "a")
+    assert_equal ["KeyH"], controls.dig("second_player", "a")
   end
 end

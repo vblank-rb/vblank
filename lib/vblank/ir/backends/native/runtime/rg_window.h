@@ -189,9 +189,15 @@ int rg_window_console_has(int button);
 
 /* Which of the console's buttons a key is, or -1; which hotkey, or -1. A key is never both. */
 int rg_window_key_button(int key);
+/* ...and whose: 1 or 2 where a game has two keyboard players, 0 where it has one, -1 for a key
+ * that is no button. */
+int rg_window_key_player(int key);
 int rg_window_key_hotkey(int key);
 /* The keys of a button (0 for the first, 1 for the second), RG_NO_KEY for none. */
-int rg_window_button_key(int button, int slot);
+int rg_window_button_key(int button, int slot); /* player 1's, where a game has two */
+/* The key in +slot+ of player +player+'s +button+: players 1 and 2 where a game has two, 0 where it
+ * has one. */
+int rg_window_player_button_key(int player, int button, int slot);
 int rg_window_hotkey_key(int hotkey);
 /* The gamepad buttons that are a console button (0 for the first, 1 for the second), RG_NO_PAD
  * for none. */
@@ -207,11 +213,17 @@ void rg_window_button_text(int button, char *text, size_t room);
  * file never holds them, so the file every game shares never gives one game's keys to another. */
 void rg_window_use_game_controls(const int32_t *controls);
 
+/* The keys the two keyboard players of a game for two or more start on: rg_game_keyboard
+ * (rg_runtime.h), or NULL or a count of 0 for a game for one, whose keys are the window's own.
+ * Must be told before rg_window_use_defaults. */
+void rg_window_use_keyboard(const int32_t *table);
+
 /* Choosing a key. Each returns NULL when it is done, and otherwise why not, in a sentence a player
  * can read: a key that is another button's, or a hotkey's, is refused and nothing is changed
  * (the key is not taken from the one that has it behind the player's back). RG_NO_KEY clears. A
  * key a button already has in its other place is moved. The same sentence is the notice. */
-const char *rg_window_bind_key(int button, int slot, int key);
+const char *rg_window_bind_key(int button, int slot, int key); /* player 1's, where a game has two */
+const char *rg_window_bind_player_key(int player, int button, int slot, int key);
 const char *rg_window_bind_hotkey(int hotkey, int key);
 /* The button's first gamepad button. One taken by another console button as its first swaps with
  * it, so A and B can be swapped by choosing one; one another has as its second is taken off it.

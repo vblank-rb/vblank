@@ -18,7 +18,8 @@ module VBlank
     # arrows are the pad, X is A, Z is B, Enter is Start, Backspace is Select, A and S are the
     # shoulder buttons L and R; on a console that has them, W and Q are X and Y and the C key is C.
     # A gamepad plugged in plays too (PAD_BUTTONS); in a game for several
-    # players each one is the next player, and the keyboard's right hand is player 2 (Seats). As in the desktop
+    # players each one is the next player, and player 2 has keys of their own on the keyboard. As in
+    #   the desktop
     # build, P pauses and carries on, Tab held fast forwards, F3, F11 and M switch the frame rate,
     # fullscreen and mute, and F1 opens the menu (Menu, WindowMenu), which holds the game while it
     # is open; so does the key above Tab, and on a gamepad the guide button, or Back and Start
@@ -257,6 +258,8 @@ module VBlank
       #
       # +buttons+ are the console's (Console::Description#buttons): the window reads and lists only
       # those, so a Genesis game's has C, and the Advance's has no X, Y or C.
+      #
+      # A game for two or more players is told of with #seat_players, before its first pass.
       def initialize(title:, scale: nil, width: 240, height: 160, pixel_size: 1, library: nil, menu: true, settings_file: nil,
                      config_dir: nil, caption: nil, state_folder_name: nil, game_controls: nil,
                      buttons: WindowMenu::ADVANCE_BUTTONS, keeper: nil)
@@ -510,25 +513,68 @@ module VBlank
       # key pressed for the menu is not the game's until it comes up: Enter on Resume is not Start.
       #
       # Every gamepad plugged in holds buttons too, and a gamepad button pressed for the menu is kept
-      # from the game the same way. In a game for several players (#seat_players) each gamepad is
-      # the player it took when it was plugged in, and the keyboard's right hand is player 2 where
-      # no button of player 1's and no hotkey has the key (Seats); in any other, all are player 1's.
+      # from the game the same way. In a game for several players (#seat_players) the keyboard has
+      # two players' keys and each gamepad plays the player it has been given (Settings); in any
+      # other, all are player 1's.
       def held_buttons(_pass)
         keys = @sdl.SDL_GetKeyboardState(nil)
         down = ->(code) { keys[code] != 0 && !@kept_from_game.include?(code) }
-        from_keys = @player_settings.buttons_held(&down)
-        return (from_keys + @pads.values.flat_map { |pad| pad_held(pad) }).uniq unless @several_players
+        from_keys = @player_settings.key_players.flat_map do |player|
+          held = @player_settings.buttons_held(player, &down)
+          player == 2 ? Seats.buttons_as_player(held, player) : held
+        end
+        from_pads = @pads.flat_map do |id, pad|
+          next pad_held(pad) unless gamepads_seated?
 
-        second = Seats.second_player_buttons(down: down, free: ->(code) { key_free?(code) }, buttons: @console_buttons)
-        from_pads = @pads.flat_map { |id, pad| Seats.buttons_as_player(pad_held(pad), @seats.player_of(id)) }
-        (from_keys + second + from_pads).uniq
+          player = player_of_pad(id)
+          player ? Seats.buttons_as_player(pad_held(pad), player) : []
+        end
+        (from_keys + from_pads).uniq
       end
 
       # The game seats +max_players+ (0 for none named), told by the Session before the first pass.
-      def seat_players(max_players) = @several_players = Seats.several_players?(max_players)
+      # A game for two or more reads the settings file again, its keys being two players'.
+      def seat_players(max_players)
+        @several_players = Seats.several_players?(max_players)
+        players = @several_players ? max_players : 1
+        return if players == @player_settings.players
 
-      # Whether key +code+ is nobody's: no button of player 1's and no hotkey.
-      private def key_free?(code) = @player_settings.button_of_key(code).nil? && @player_settings.hotkey_of_key(code).nil?
+        write_settings if @player_settings.unwritten?
+        read_player_settings(@game_controls, @console_buttons, players: players)
+        @player_settings.records = !@recorder.nil?
+        @menu.controls = @player_settings
+        @menu.problems = @settings_problems.join("\n")
+      end
+
+      # Whether the game is played in a match over a network, told by the Session before the first
+      # pass. There the machine is one player, so no gamepad on it has a player of its own.
+      def in_match=(in_match)
+        @in_match = in_match
+        show_gamepads_in_menu
+      end
+
+      # Whether each gamepad plays the player it has been given: in a game for several on this
+      # machine.
+      private def gamepads_seated? = @several_players && !@in_match
+
+      private def show_gamepads_in_menu = @menu.gamepads = (@in_match ? [] : @seats.taken)
+
+      # The player the gamepad SDL numbers +id+ plays in a game for several, or nil.
+      private def player_of_pad(id)
+        seat = @seats.seat_of(id)
+        @player_settings.player_of_gamepad(seat) if seat
+      end
+
+      # Whether the gamepad +id+ works the menu and answers what the window says: player 1's where
+      # each gamepad has a player, and every gamepad otherwise.
+      private def works_the_menu?(id) = !gamepads_seated? || player_of_pad(id) == 1
+
+      # Whether +scancode+ is a console button's key that answers what the window says: player 1's,
+      # and in a match either player's, as both are the machine's one player.
+      private def answering_key?(scancode)
+        owner = @player_settings.key_owner(scancode)
+        !owner.nil? && (@in_match || owner.player == @player_settings.key_players.first)
+      end
 
       # A frame's sound, the left speaker's +samples+ and the +right+ one's, 16-bit numbers at +rate+
       # a second, into the speaker's queue. The speaker is opened the first time, at that rate.
@@ -930,8 +976,10 @@ module VBlank
 
       # The player's settings, with the game's own keys (+game_controls+) and the console's
       # +buttons+, read from the settings file where there is one (#initialize's +settings_file+).
-      def read_player_settings(game_controls, buttons)
-        @player_settings = Settings.new(key_names: KeyNames.new(@sdl), game_controls: game_controls, buttons: buttons)
+      def read_player_settings(game_controls, buttons, players: 1)
+        @game_controls = game_controls
+        @player_settings = Settings.new(key_names: KeyNames.new(@sdl), game_controls: game_controls, buttons: buttons,
+                                        players: players)
         @console_buttons = buttons # the ones read, of player 2's keys too
         asked = @settings_file_asked
         @settings_file = asked && SettingsFile.new(title: @title, folder_of: ->(name) { settings_folder(name) },
@@ -946,6 +994,7 @@ module VBlank
                          controls: @player_settings,
                          scales: WindowMenu::SCALES.min..[largest_scale_that_fits, scale].max, states: @states)
         offer_recordings
+        @menu.gamepads = @seats.taken
         @menu.problems = @settings_problems.join("\n") # said over the picture too, until a button is pressed
         @settings = @menu.settings # as the window last made them so
       end
@@ -1248,6 +1297,7 @@ module VBlank
           @seats.leave(id)
           @sdl.SDL_CloseGamepad(pad)
         end
+        show_gamepads_in_menu
       end
 
       # The console's buttons one gamepad holds now. A trigger is down from IR::Buttons::HELD_FROM,
@@ -1297,12 +1347,12 @@ module VBlank
         @pad_down[id] << button
         return @pad_kept << button if @recordings&.press_pad(id, button)
 
-        if @player_settings.capture_pad(Settings::PAD_BUTTONS[button])
+        if works_the_menu?(id) && @player_settings.capture_pad(Settings::PAD_BUTTONS[button])
           @pad_kept << button
           return write_settings_soon
         end
-        @menu.answer_messages if @player_settings.pad_map.key?(button)
-        return unless @has_menu
+        @menu.answer_messages if works_the_menu?(id) && @player_settings.pad_map.key?(button)
+        return unless @has_menu && works_the_menu?(id)
 
         if PAD_OPENERS.include?(button) || pad_openers_together?(id, button)
           @menu.toggle
@@ -1339,7 +1389,7 @@ module VBlank
           return write_settings_soon
         end
         return if read_typed_key(scancode, repeat)
-        return @escaped = @closed = true if scancode == ESCAPE && !repeat
+        return read_escape if scancode == ESCAPE && !repeat
         return if read_variables_key(scancode, repeat)
 
         hotkey = @player_settings.hotkey_of_key(scancode)
@@ -1362,9 +1412,16 @@ module VBlank
           switch = SWITCHED[hotkey]
           @menu.settings = @menu.settings.with(switch => !@menu.settings.setting(switch))
           apply_menu_settings
-        elsif !repeat && @player_settings.button_of_key(scancode)
+        elsif !repeat && answering_key?(scancode)
           @menu.answer_messages # a console button answers what the window says, as its OK does
         end
+      end
+
+      # Escape goes back from a page of the menu, and anywhere else stops the play.
+      def read_escape
+        return @kept_from_game << ESCAPE if @menu.leave_page
+
+        @escaped = @closed = true
       end
 
       # The window of the game's variables, open with the menu shut, has the arrows that scroll it and

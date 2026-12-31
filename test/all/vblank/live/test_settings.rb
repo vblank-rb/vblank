@@ -10,7 +10,7 @@ class TestSettings < Minitest::Test
   Settings = VBlank::Live::Settings
 
   # SDL's names for the keys these tests use, by scancode.
-  NAMES = { 4 => "A", 6 => "C", 16 => "M", 17 => "N", 19 => "P", 20 => "Q", 22 => "S", 26 => "W", 27 => "X", 29 => "Z", 40 => "Return",
+  NAMES = { 4 => "A", 6 => "C", 11 => "H", 12 => "I", 55 => ".", 16 => "M", 17 => "N", 19 => "P", 20 => "Q", 22 => "S", 26 => "W", 27 => "X", 29 => "Z", 40 => "Return",
             41 => "Escape", 42 => "Backspace", 43 => "Tab", 44 => "Space", 54 => ",", 58 => "F1", 60 => "F3",
             65 => "F8", 68 => "F11", 79 => "Right", 80 => "Left", 81 => "Down", 82 => "Up", 229 => "Right Shift" }.freeze
 
@@ -421,8 +421,144 @@ class TestSettings < Minitest::Test
     assert_nil settings.hotkey_of_key(65)
   end
 
+  # --- two people at one keyboard (a game whose players: seats two or more) ---
+
+  def test_a_game_for_two_starts_each_player_on_keys_of_their_own
+    settings = for_players(2)
+
+    assert_equal [[27, 55], [82]], [settings.keys_of(:a, 1), settings.keys_of(:up, 1)]
+    assert_equal [[11], [26]], [settings.keys_of(:a, 2), settings.keys_of(:up, 2)]
+    assert_equal %i[up], settings.buttons_held(2) { |code| code == 26 }
+    assert_empty settings.buttons_held(1) { |code| code == 26 }
+    assert_equal "H / east", settings.button_text(0, 2)
+  end
+
+  # A game for one player is as it always was, W the X button's on the consoles that have one.
+  def test_a_game_for_one_keeps_todays_keys
+    [fresh, for_players(1), for_players(0)].each do |settings|
+      assert_equal [[27], [82], [26]], [settings.keys_of(:a), settings.keys_of(:up), settings.keys_of(:x)]
+    end
+  end
+
+  def test_a_key_the_other_player_has_is_refused_naming_whose_it_is
+    settings = for_players(2)
+    settings.capture_for_button(6, 1) # player 1's Up
+    settings.capture_key(26) # W
+
+    assert_equal "W is already player 2's Up button. Change it there first, then it can be used here.", settings.notice
+    assert settings.capturing?
+
+    settings.capture_key(12) # I
+
+    assert_equal [[12], [26]], [settings.keys_of(:up, 1), settings.keys_of(:up, 2)]
+  end
+
+  def test_player_twos_keys_are_kept_in_lines_of_their_own
+    settings = for_players(2)
+    assert_nil settings.bind_key(:up, 0, 12, player: 2)
+    text = settings.text
+    again = for_players(2)
+
+    assert_includes text, "key.p2.up = I\n"
+    refute_includes text, "key.p1."
+    assert_empty again.read(text)
+    assert_equal [[12], [82]], [again.keys_of(:up, 2), again.keys_of(:up, 1)]
+  end
+
+  # A game for one keeps the lines of two players that a file holds, and writes them back.
+  def test_a_game_for_one_writes_back_the_lines_of_two_players
+    settings = fresh
+
+    assert_empty settings.read("key.p2.up = I\ngamepad.1 = 2\n")
+    assert_includes settings.text, "key.p2.up = I\n"
+    assert_includes settings.text, "gamepad.1 = 2\n"
+    assert_equal [82], settings.keys_of(:up)
+  end
+
+  # A file written before two players had keys of their own has the one-player layout on every line:
+  # it opens, and the two players' keys start as they do with no file.
+  def test_an_older_file_opens_and_leaves_two_players_keys_as_they_start
+    settings = for_players(2)
+
+    assert_empty settings.read(fresh.text)
+    assert_equal [[27, 55], [4]], [settings.keys_of(:a, 1), settings.keys_of(:left, 2)]
+  end
+
+  def test_a_key_chosen_elsewhere_takes_it_from_a_player_who_never_chose_it
+    settings = for_players(2)
+
+    assert_empty settings.read("hotkey.pause = W\n")
+    assert_equal [26, []], [settings.hotkey_of(:pause), settings.keys_of(:up, 2)]
+  end
+
+  def test_a_key_both_players_chose_stays_with_player_one_and_is_said
+    settings = for_players(2)
+
+    problems = settings.read("key.p1.up = I\nkey.p2.up = I\n")
+
+    assert_equal ["I is used for both player 1's Up and player 2's Up. It stays with player 1's Up and is taken off player 2's Up."], problems
+    assert_equal [[12], []], [settings.keys_of(:up, 1), settings.keys_of(:up, 2)]
+  end
+
+  def test_reset_puts_every_players_keys_and_gamepads_back
+    settings = for_players(2)
+    settings.bind_key(:up, 0, 12, player: 2)
+    settings.bind_key(:a, 0, 6, player: 1)
+    settings.cycle_gamepad(1)
+    settings.reset_keys
+
+    assert_equal [[26], [27, 55], 1], [settings.keys_of(:up, 2), settings.keys_of(:a, 1), settings.player_of_gamepad(1)]
+    again = for_players(2)
+    again.read(settings.text)
+    assert_equal [26, 1], [again.keys_of(:up, 2).first, again.player_of_gamepad(1)]
+  end
+
+  # The first gamepad is player 1 and the second player 2 until player 1 says otherwise; a third
+  # plays nobody in a game for two.
+  # A file a game with more players wrote can have a gamepad on a player this game does not seat.
+  # The gamepad plays its own seat here, and the line stays for the game that has the player.
+  def test_a_gamepad_kept_for_a_player_the_game_does_not_seat_plays_its_own_seat
+    settings = for_players(2)
+
+    assert_empty settings.read("gamepad.1 = 3\ngamepad.3 = 4\n")
+    assert_equal [1, nil], [1, 3].map { |seat| settings.player_of_gamepad(seat) }
+    assert_includes settings.text, "gamepad.1 = 3\n"
+  end
+
+  def test_gamepads_play_as_they_are_plugged_in_until_player_one_says_otherwise
+    settings = for_players(2)
+    assert_equal [1, 2, nil], [1, 2, 3].map { |seat| settings.player_of_gamepad(seat) }
+
+    settings.cycle_gamepad(1)
+    settings.cycle_gamepad(3)
+
+    assert_equal [2, 2, 1], [1, 2, 3].map { |seat| settings.player_of_gamepad(seat) }
+    assert_includes settings.text, "gamepad.1 = 2\n"
+    again = for_players(2)
+    assert_empty again.read(settings.text)
+    assert_equal 2, again.player_of_gamepad(1)
+  end
+
+  def test_a_gamepad_line_that_cannot_be_used_is_said
+    problems = for_players(2).read("gamepad.1 = twelve\n")
+
+    assert_equal ["Line 1: gamepad.1 is a player from 1 to 16, not \"twelve\"."], problems
+  end
+
+  # computer_keys adds to player 1, and the file never holds what the game added.
+  def test_a_games_keys_go_to_player_one_in_a_game_for_two
+    settings = Settings.new(key_names: Names.new, players: 2,
+                            game_controls: VBlank::IR::ComputerControls.runtime_numbers([%i[r key space]]))
+
+    assert_equal [[15, 44], [5]], [settings.keys_of(:r, 1), settings.keys_of(:r, 2)]
+    settings.bind_key(:r, 0, 12, player: 1)
+    assert_includes settings.text, "key.p1.r = I\n"
+    refute_includes settings.text, "key.p1.r = Space"
+  end
+
   private
 
+  def for_players(most) = Settings.new(key_names: Names.new, players: most)
   def for_console(name) = Settings.new(key_names: Names.new, buttons: VBlank::Console.described(name).buttons)
 
   def fresh = Settings.new(key_names: Names.new)

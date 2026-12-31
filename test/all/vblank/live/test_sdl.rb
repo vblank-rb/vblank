@@ -460,8 +460,8 @@ class TestSDL < Minitest::Test
     end
   end
 
-  # A Genesis game's window has C in its Keys heading, after the D-pad, and a key chosen there is
-  # C's, written to the file every console's window reads.
+  # A Genesis game's window has C in its Controls heading, after the D-pad, and a key chosen there
+  # is C's, written to the file every console's window reads.
   def test_a_genesis_window_lists_c_and_a_key_chosen_for_it_is_written
     flunk "SDL3 is not installed: #{SDL::INSTALL_LINE}" unless SDL.available?
     Dir.mktmpdir do |dir|
@@ -481,6 +481,109 @@ class TestSDL < Minitest::Test
 
       assert_includes File.read(path), "key.c = D\n"
     end
+  end
+
+  # In a game for two, player 2's Up is changed on the Player 2 page, moves player 2 at once, and is
+  # there the next time. Player 2's old key then moves nobody.
+  def test_player_twos_key_chosen_in_the_menu_moves_player_two_and_is_kept
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "settings.txt")
+      window = open_two_player_window(settings_file: path)
+      open_player_twos_page(window)
+      tap(*[DOWN] * 7, ENTER) # Up
+      show(window)
+      tap(I_KEY)
+      tap(SDL::MENU)
+      window.hold_while_paused
+
+      assert_equal %i[p2_up], held_with_key(window, I_KEY)
+      assert_empty held_with_key(window, W_KEY)
+
+      window.close
+      window = open_two_player_window(settings_file: path)
+
+      assert_equal %i[p2_up], held_with_key(window, I_KEY)
+    ensure
+      window&.close
+    end
+  end
+
+  # Player 2's keys neither open the menu nor move in it.
+  def test_player_twos_keys_do_nothing_in_the_menu
+    window = open_two_player_window(settings_file: nil)
+    tap(W_KEY, S_KEY)
+    show(window)
+
+    refute window.hold_while_paused
+
+    tap(SDL::MENU)
+    show(window)
+    tap(D_KEY, D_KEY, S_KEY, S_KEY, H_KEY)
+    show(window)
+    tap(DOWN, ENTER) # Game's first line, Resume: the menu never left its first heading
+    show(window)
+
+    refute window.hold_while_paused
+  ensure
+    window&.close
+  end
+
+  # One gamepad and two people: its line gives it to player 2, and it is still player 2's the next
+  # time. Player 2's gamepad does not work the menu.
+  def test_a_gamepad_given_to_player_two_moves_player_two_and_is_kept
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "settings.txt")
+      window = open_two_player_window(settings_file: path)
+      with_virtual_pad(window) do |pad|
+        assert_equal %i[up], held_with_pad(window, pad, :dpad_up)
+
+        open_controls_list(window)
+        tap(DOWN, DOWN, ENTER) # past the two players, to the gamepad's line
+        show(window)
+        tap(SDL::MENU)
+        window.hold_while_paused
+
+        assert_equal %i[p2_up], held_with_pad(window, pad, :dpad_up)
+
+        press_virtual_pad(window, pad, :guide)
+
+        refute window.hold_while_paused, "player 2's gamepad opened the menu"
+      end
+      window.close
+      window = open_two_player_window(settings_file: path)
+      with_virtual_pad(window) do |pad|
+        assert_equal %i[p2_up], held_with_pad(window, pad, :dpad_up)
+      end
+    ensure
+      window&.close
+    end
+  end
+
+  # On a player's page Escape goes back to the list, where it stops the play as it does anywhere;
+  # a hotkey and F1 do what they do anywhere.
+  def test_escape_on_a_players_page_goes_back_to_the_list
+    window = open_reading_window(settings_file: nil)
+    window.seat_players(2)
+    open_player_twos_page(window)
+    tap(M_KEY)
+    show(window)
+    assert window.muted?
+
+    tap(SDL::ESCAPE)
+    show(window)
+    refute window.stop?
+    assert_includes window.menu_words, "Player 2 >"
+
+    tap(ENTER, SDL::MENU)
+    show(window)
+    refute window.menu_open?
+
+    open_controls_list(window)
+    tap(SDL::ESCAPE)
+    show(window)
+    assert window.stop?
+  ensure
+    window&.close
   end
 
   # Escape while a key is being chosen gives up the choice and keeps the window open; pressed again,
@@ -907,6 +1010,15 @@ class TestSDL < Minitest::Test
   PIXELFORMAT_RGB24 = 0x17101803
   F8 = 65
   F11 = 68
+  H_KEY = 11
+  I_KEY = 12
+  W_KEY = 26
+  X_KEY = 27
+  M_KEY = 16
+  D_KEY = 7
+  S_KEY = 22
+  W_KEY = 26
+  RIGHT_KEY = 79
   TAB = 43
   LEFT = 80
   DOWN = 81
@@ -923,8 +1035,147 @@ class TestSDL < Minitest::Test
       extern "void* SDL_ConvertSurface(void*, unsigned int)"
       extern "void SDL_DestroySurface(void*)"
       extern "void* SDL_GetWindows(void*)"
+      extern "unsigned int SDL_AttachVirtualJoystick(void*)"
+      extern "int SDL_DetachVirtualJoystick(unsigned int)"
+      extern "void* SDL_OpenJoystick(unsigned int)"
+      extern "void SDL_CloseJoystick(void*)"
+      extern "int SDL_SetJoystickVirtualButton(void*, int, int)"
     end
     sdl
+  end
+
+  # A window told its game seats two, as the session tells it before the first pass.
+  # In a match over a network the machine is one player, so every gamepad on it is that player,
+  # whatever it is numbered or given, and each of them works the menu.
+  def test_in_a_match_every_gamepad_is_the_machines_one_player
+    window = open_reading_window(settings_file: nil)
+    window.in_match = true
+    window.seat_players(2)
+    with_virtual_pad(window) do |first|
+      with_virtual_pad(window) do |second|
+        with_virtual_pad(window) do |third|
+          [first, second, third].each { |pad| assert_equal %i[a], held_with_pad(window, pad, :a) }
+          press_virtual_pad(window, third, :guide)
+          assert window.menu_open?
+          tap(*[RIGHT_KEY] * 3)
+          show(window)
+          assert_includes window.menu_words, "Player 1"
+          refute_includes window.menu_words, "Gamepad 1"
+        end
+      end
+    end
+  ensure
+    window&.close
+  end
+
+  # The problems found when the game's seats are read are said over the picture, and player 2's
+  # keys and gamepad leave them there; player 1's answer them.
+  def test_a_clash_between_two_players_keys_is_told_and_only_player_one_answers_it
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "settings.txt")
+      File.write(path, "key.p1.up = I\nkey.p2.up = I\n")
+      window = open_reading_window(settings_file: path)
+      window.seat_players(2)
+      assert_includes window.menu_words, "player 1's Up and player"
+
+      tap(W_KEY, H_KEY)
+      show(window)
+      with_virtual_pad(window) do |_first|
+        with_virtual_pad(window) do |second|
+          held_with_pad(window, second, :a)
+          assert window.told?, "player 2's key or gamepad answered the box"
+        end
+      end
+      tap(X_KEY)
+      show(window)
+      refute window.told?
+    ensure
+      window&.close
+    end
+  end
+
+  # A window whose menu a test can read: what it writes, and whether it is open or has something
+  # to tell.
+  class ReadingSDL < SDL
+    def menu_words
+      @menu.drawing(width: 720, height: 480, density: 1).grep(VBlank::Live::WindowMenu::Words).map(&:text).join(" ")
+    end
+
+    def menu_open? = @menu.open?
+    def muted? = @menu.settings.muted
+    def told? = @menu.messages_shown?
+  end
+
+  private def open_reading_window(settings_file:)
+    flunk "SDL3 is not installed: #{SDL::INSTALL_LINE}" unless SDL.available?
+
+    ReadingSDL.new(title: "TEST", scale: (1 unless settings_file), settings_file: settings_file)
+  end
+
+  private def open_two_player_window(settings_file:)
+    window = open_window(settings_file: settings_file)
+    window.seat_players(2)
+    window
+  end
+
+  private def open_player_twos_page(window)
+    open_controls_list(window)
+    tap(DOWN, ENTER)
+  end
+
+  # The menu opened on Controls, its first line chosen: in a game for two, Player 1.
+  private def open_controls_list(window)
+    tap(SDL::MENU)
+    show(window)
+    tap(*[RIGHT_KEY] * 3, DOWN)
+  end
+
+  # The buttons held with the key down, as SDL's own record of the keyboard has it.
+  private def held_with_key(window, scancode)
+    keys = SDL.binding_for(nil).SDL_GetKeyboardState(nil)
+    keys[scancode] = 1
+    window.held_buttons(1)
+  ensure
+    keys[scancode] = 0 if keys
+  end
+
+  # A gamepad SDL makes up, plugged in while the block runs, which the window opens as it would a
+  # real one. Gives the block SDL's handle for pressing its buttons.
+  private def with_virtual_pad(window)
+    sdl = sdl_for_tests
+    description = Fiddle::Pointer.malloc(VIRTUAL_PAD_BYTES, Fiddle::RUBY_FREE)
+    description[0, VIRTUAL_PAD_BYTES] = virtual_pad_description
+    id = sdl.SDL_AttachVirtualJoystick(description)
+    pad = sdl.SDL_OpenJoystick(id)
+    show(window)
+    yield pad
+  ensure
+    sdl.SDL_CloseJoystick(pad) if pad
+    sdl.SDL_DetachVirtualJoystick(id) if id
+    show(window)
+  end
+
+  VIRTUAL_PAD_BYTES = 136 # SDL_VirtualJoystickDesc on a 64-bit machine, which it takes as its version
+
+  # SDL_VirtualJoystickDesc of a gamepad with every button and six axes: its version, type
+  # (gamepad), no vendor or product, six axes, fifteen buttons, and which of each it has.
+  private def virtual_pad_description
+    fields = [VIRTUAL_PAD_BYTES, 1, 0, 0, 0, 6, 15, 0, 0, 0, 0, 0, 0, 0x7FFF, 0x3F].pack("L S12 L2")
+    fields.ljust(VIRTUAL_PAD_BYTES, "\0".b)
+  end
+
+  # SDL reads the made-up pad on the poll after the one that empties its queue of events, so the
+  # window is shown twice.
+  private def press_virtual_pad(window, pad, button, down: true)
+    sdl_for_tests.SDL_SetJoystickVirtualButton(pad, SDL::PAD_CODES.fetch(button), down ? 1 : 0)
+    2.times { show(window) }
+  end
+
+  private def held_with_pad(window, pad, button)
+    press_virtual_pad(window, pad, button)
+    held = window.held_buttons(1)
+    press_virtual_pad(window, pad, button, down: false)
+    held
   end
 
   private def windows_up
