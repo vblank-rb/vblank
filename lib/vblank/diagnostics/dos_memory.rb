@@ -29,6 +29,31 @@ module VBlank
 
       def bytes(core, offset, count) = core.peek(linear(core, offset), count)
 
+      # Where the program's code runs, as a linear address: the one answer for every reader
+      # that has to find an instruction by its offset (+places+, DOS::Places). A 32-bit program
+      # says it in its code segment's descriptor, which the tables in the loaded copy hold: the
+      # block above 1 MB for a game whose code is moved there, and else where DOS loaded it. A
+      # 16-bit program's code is where DOS loaded it. Ask once the program is up (it has stored
+      # its data segment), and after it has passed its gate where the code moves.
+      def code_at(core, places)
+        loaded = loaded_code_at(core, places)
+        tables = places.labels["rt_gdt"]
+        return loaded unless tables
+
+        entry = core.peek(loaded + tables + CODE_DESCRIPTOR_AT, 8)
+        base = entry.unpack1("@2v") | (entry.getbyte(4) << 16) | (entry.getbyte(7) << 24)
+        base.zero? ? loaded : base
+      end
+
+      # Where DOS loaded the program's code: the data segment less the paragraphs the build put
+      # between them. A game whose code moves above 1 MB still runs the few routines that call
+      # DOS from here.
+      def loaded_code_at(core, places) = linear(core, 0) - (places.data_segment << 4)
+
+      # The code segment's descriptor is the second of the table, each eight bytes (the first
+      # is never used).
+      CODE_DESCRIPTOR_AT = 8
+
       # The first +count+ pixels of the picture the game draws in, a palette entry each: its own, in a segment
       # past its data, which the card is sent as each retrace begins (IR::Backends::DOS::Runtime, "THE PICTURE").
       # +after_data+ is how many paragraphs past the data segment the picture is: the game's own, or for a

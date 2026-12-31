@@ -35,7 +35,7 @@ module VBlank
 
         ensure_rendered! # the machine, held at its start
         offsets = built.labels.values_at(*CUT_LABELS).compact
-        @probe.watch_code(offsets, data_segment: built.data_segment) unless offsets.empty?
+        @probe.watch_code(offsets, built) unless offsets.empty?
       end
 
       def count_cut_off(counter, frame) = counter.add_cut(frame, @probe.take_arrival_count)

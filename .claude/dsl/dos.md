@@ -8,8 +8,11 @@ processor draws, colours of fifteen bits and lists of 256. A frame is one vertic
 the card: 70 a second in mode 13h, 60 in the taller modes. The build makes an MZ EXE, the file
 DOS loads and DOSBox runs.
 
-It is a 32-bit program for a 486. Its pictures and tables can be as large as the PC's memory holds;
-its maps, backgrounds and music together are held to 64K. `variants: { dos: :sixteen_bit }`
+It is a 32-bit program for a 486. Its code, pictures and tables can be as large as
+the PC's memory holds. Its recordings, save memory and the pictures on the screen
+stay in the first 640K, and a game that does not fit there is refused when it is
+built. Its maps, backgrounds and music together are held to 64K.
+`variants: { dos: :sixteen_bit }`
 makes a 16-bit one, for a 386, or for a machine that a memory manager or Windows already has in
 protected mode. Its code is held to 64K, and its pictures, tables, maps and music together to
 another 64K. `:mode_x`, the 320 × 240 screen, is a 32-bit program too, so a machine that needs
@@ -81,7 +84,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `iris_shut?` — **refused**: see `iris_in`.
 - `pulse` — works: the processor draws the sprite bigger or smaller.
 - `camera_follows` — works: the same as on the Advance.
-- `image` — **partly**: a picture is kept in memory, a byte a pixel, each a number into the card's palette of 256 colours, which shows 254 besides black. Pictures share the palette where their colours fit. A game with more colours than that builds when each of its scenes fits: the card gets the colours of the scene that ran last in each pass. For this, the game loop must pick every scene, by one number, and wait for one frame in each pass. One `case` straight in the game loop does this, and so do scene classes, whose `update` can be on any line of the game loop. Where the colours a scene leaves on the screen do not fit beside the next scene's, each scene must clear the screen, with `clear_screen` as a line of its own in it: not in an `if`, a `repeat` or a `func`, and above any `next` and any line that can stop the game. A scene that loads first clears nothing on the pass it arrives. A game that cannot do this is refused when it is built. A game whose pictures do not fit in the 640K of memory beside the program is refused when it is built.
+- `image` — **partly**: a picture is kept in memory, a byte a pixel, each a number into the card's palette of 256 colours, which shows 254 besides black. Pictures share the palette where their colours fit. A game with more colours than that builds when each of its scenes fits: the card gets the colours of the scene that ran last in each pass. For this, the game loop must pick every scene, by one number, and wait for one frame in each pass. One `case` straight in the game loop does this, and so do scene classes, whose `update` can be on any line of the game loop. Where the colours a scene leaves on the screen do not fit beside the next scene's, each scene must clear the screen, with `clear_screen` as a line of its own in it: not in an `if`, a `repeat` or a `func`, and above any `next` and any line that can stop the game. A scene that loads first clears nothing on the pass it arrives. A game that cannot do this is refused when it is built.
   - A picture the game paints (`from:` an Array) — **refused**: this build does not make a game that paints a sprite's picture from a list yet.
 - `color` — works: a colour has fifteen bits, as on the Advance. The card shows six bits of each channel, so every colour the game names is shown whole.
 - `rgb` — works: see `color`.

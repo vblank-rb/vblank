@@ -159,9 +159,14 @@ module VBlank
           end
 
           # A flat program that faulted is said to have faulted, and at which vector, not to be stuck in a pass
-          # (Runtime::Flat::FAULT_MARK_AT).
+          # (Runtime::Flat::FAULT_MARK_AT). One whose A20 line stayed off is said to be that.
           def refuse_stuck_game!(pass)
             mark, vector = @core.peek(Runtime::Flat::FAULT_MARK_AT, 2).bytes
+            if mark == Runtime::Flat::FAULT_MARK && vector == Runtime::Flat::A20_LOST_FAULT
+              raise RunComparison::StuckPass,
+                    "The DOS program ended, in or before pass #{pass}: the computer would " \
+                    "not turn on its memory above 1 MB again after a call to DOS."
+            end
             if mark == Runtime::Flat::FAULT_MARK
               raise RunComparison::StuckPass, "The DOS program stopped on a processor fault (vector #{vector}) " \
                                               "in 32-bit protected mode, in or before pass #{pass}."
@@ -437,7 +442,9 @@ module VBlank
             return unless sound? && on_timer?
 
             data_at = Diagnostics::DOSMemory.linear(@core, 0)
-            @sound_clock = SoundClock.new(code_at: data_at - (@places.data_segment << 4), labels: @places.labels, data_at: data_at,
+            code_at = Diagnostics::DOSMemory.code_at(@core, @places)
+            @sound_clock = SoundClock.new(code_at: code_at, labels: @places.labels,
+                                          data_at: data_at,
                                           place: ->(name) { runtime_place(name) })
             @core.watch_arrivals(@sound_clock.watches)
             @sound_clock.read_raises(*@core.take_raises) # what the machine did before it was held at its gate

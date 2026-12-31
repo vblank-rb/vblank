@@ -162,9 +162,11 @@ module VBlank
           # to an area: a game that does none has none of them.
           def reserve(memory, saves:, clock:, area:, sprites:, walks:, view: false, turned: false, stacked: false, overlaps: false,
                       sound: false, music: false, effects: 0, music_level: false, music_changes: Music::NO_CHANGES, samples: false, chip_logs: false,
-                      real_call: false, extended_art: false, driver_timer: nil,
-                      channel_fades: false)
-            Flat.reserve(memory, extended_art: extended_art) if real_call
+                      real_call: false, extended_art: false, code_moved: false,
+                      driver_timer: nil, channel_fades: false)
+            if real_call
+              Flat.reserve(memory, extended_art: extended_art, code_moved: code_moved)
+            end
             Overlap.reserve(memory) if overlaps
             Fades.reserve(memory, channel_fades: channel_fades) if walks
             View.reserve(memory) if view
@@ -226,9 +228,13 @@ module VBlank
             emit_picture_shown(asm, memory, sprites: sprites, view: view) if second
             emit_keyboard(asm, memory)
             emit_timer(asm, memory)
-            Flat.emit_exception_handler(asm, fault_address: real_call) if memory.screen.flat?
-            Flat.emit_real_interrupt(asm, memory) if real_call
-            Flat.emit_load_art(asm, memory, extended_art) if extended_art
+            # A build whose code moves above 1 MB has these already, low, before the game's
+            # code (Flat.emit_low_code).
+            unless extended_art && extended_art.code_moved?
+              Flat.emit_exception_handler(asm, fault_address: real_call) if memory.screen.flat?
+              Flat.emit_real_interrupt(asm, memory) if real_call
+              Flat.emit_load_art(asm, memory, extended_art) if extended_art
+            end
             emit_number_routines(asm)
             emit_fraction_divide(asm) if fractions
             Lists.emit(asm, memory, sorts: sorts, shown_sorts: shown_sorts, packs: packs) if lists
@@ -363,9 +369,36 @@ module VBlank
           # them (Flat): the interrupt controller's IRQs moved off the vectors the processor keeps for faults, the
           # timer set, and the interrupts let in. BL is still the byte the command tail asked for the gate with.
           def emit_start_in_protected_mode(asm, memory, palette, starts, clock, second, extended_art = nil, samples = false, real_call = false, saves = false)
-            ica = Diagnostics::DOSMemory
-            h = Console::DOSHardware
             asm.label("rt_protected")
+            emit_protected_segments(asm)
+            if extended_art && extended_art.code_moved?
+              # rt_load_code did the clearing, kept what the start found and read the file:
+              # this is the copy above 1 MB.
+              asm.mov(X86.mem(nil, memory[Flat::CODE_IS_UP], size: 32), 1)
+            else
+              emit_numbers_cleared(asm, memory)
+              Flat.emit_real_call_start(asm, memory) if real_call
+              asm.call("rt_load_art") if extended_art
+            end
+            # The file's name and what it holds, read before the timer starts so DOS's own
+            # timer serves the call.
+            if saves
+              asm.push(:ebx) # BL holds the held-run flag DOS gave at entry
+              asm.call("rt_save_start")
+              asm.pop(:ebx)
+            end
+            ([:back] + (second ? [:shown] : [])).each do |picture|
+              Rows.emit_picture_segment(asm, memory, picture)
+              asm.xor(:eax, :eax)
+              Rows.emit_fill_picture(asm, memory, "rt_start_#{picture}")
+            end
+            emit_start_after_pictures(asm, memory, palette, starts: starts, clock: clock, samples: samples)
+          end
+
+          # What protected mode begins with: the non-maskable interrupt back on, and each
+          # segment register given its descriptor, the stack at the top of the numbers'
+          # segment.
+          def emit_protected_segments(asm)
             asm.xor(:al, :al)
             asm.out_byte(Flat::CMOS_INDEX_PORT) # the non-maskable interrupt back on, now it has a table
             asm.mov_segment(:ax, :data)
@@ -378,22 +411,21 @@ module VBlank
             asm.mov_segment(:ax, :art)
             asm.mov(:gs, :ax) # a real selector, so a stray read through GS cannot fault
             asm.cld
+          end
+
+          # The numbers the program keeps made nought. ES is the data segment. Changes EAX, ECX
+          # and EDI.
+          def emit_numbers_cleared(asm, memory)
             asm.xor(:di, :di)
             asm.mov(:cx, memory.cleared_bytes / 4)
             asm.xor(:eax, :eax)
             asm.stos(32, rep: true)
-            Flat.emit_real_call_start(asm, memory) if real_call
-            asm.call("rt_load_art") if extended_art
-            if saves # the file's name and what it holds, read before the timer starts so DOS's own timer serves the call
-              asm.push(:ebx) # BL holds the held-run flag DOS gave at entry
-              asm.call("rt_save_start")
-              asm.pop(:ebx)
-            end
-            ([:back] + (second ? [:shown] : [])).each do |picture|
-              Rows.emit_picture_segment(asm, memory, picture)
-              asm.xor(:eax, :eax)
-              Rows.emit_fill_picture(asm, memory, "rt_start_#{picture}")
-            end
+          end
+
+          # The rest of the start in protected mode, from the clock on.
+          def emit_start_after_pictures(asm, memory, palette, starts:, clock:, samples:)
+            ica = Diagnostics::DOSMemory
+            h = Console::DOSHardware
             if clock
               asm.push(:ebx) # BL holds the held-run flag DOS gave at entry, which the clock's start clobbers
               asm.call("rt_clock_start")

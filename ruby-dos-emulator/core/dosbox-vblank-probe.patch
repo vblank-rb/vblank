@@ -350,7 +350,7 @@ diff --color -ruN a/libretro/link.T b/libretro/link.T
 diff --color -ruN a/src/cpu/core_normal.cpp b/src/cpu/core_normal.cpp
 --- a/src/cpu/core_normal.cpp	2026-10-01 15:29:32
 +++ b/src/cpu/core_normal.cpp	2026-12-17 13:56:04
-@@ -32,6 +32,147 @@
+@@ -32,6 +32,151 @@
  #include "debug.h"
  #endif
  
@@ -376,7 +376,12 @@ diff --color -ruN a/src/cpu/core_normal.cpp b/src/cpu/core_normal.cpp
 +#include <stdlib.h>
 +#include <string.h>
 +extern Bit32s CPU_CycleLeft;
-+#define PROBE_ADDRESSES (1 << 21)
++/* The addresses counted: the 16 MB of the machine this gem makes where nothing else is asked for, all of
++   which a program with its code above the first megabyte can run in. An address past the end is left out,
++   never folded onto another. The tables are 8 and 4 bytes an address, 192 MB asked for in each process
++   that profiles, and only the pages written take memory: calloc hands over pages that read as nought
++   until then, and the list of addresses is filled from its start. */
++#define PROBE_ADDRESSES (1 << 24)
 +static unsigned long long *probe_spent = NULL;
 +static unsigned int *probe_touched = NULL;
 +static unsigned int probe_touched_count = 0;
@@ -384,8 +389,7 @@ diff --color -ruN a/src/cpu/core_normal.cpp b/src/cpu/core_normal.cpp
 +
 +static void probe_profile_add(unsigned int address, Bit64s cycles)
 +{
-+	if (cycles <= 0) return;
-+	address &= PROBE_ADDRESSES - 1;
++	if (cycles <= 0 || address >= PROBE_ADDRESSES) return;
 +	if (!probe_spent[address]) probe_touched[probe_touched_count++] = address;
 +	probe_spent[address] += (unsigned long long)cycles;
 +}
@@ -498,7 +502,7 @@ diff --color -ruN a/src/cpu/core_normal.cpp b/src/cpu/core_normal.cpp
  #if (!C_CORE_INLINE)
  #define LoadMb(off) mem_readb(off)
  #define LoadMw(off) mem_readw(off)
-@@ -139,8 +280,19 @@
+@@ -139,8 +284,19 @@
  #define EALookupTable (core.ea_table)
  
  Bits CPU_Core_Normal_Run(void) {
@@ -518,7 +522,7 @@ diff --color -ruN a/src/cpu/core_normal.cpp b/src/cpu/core_normal.cpp
  		core.opcode_index=cpu.code.big*0x200;
  		core.prefixes=cpu.code.big;
  		core.ea_table=&EATable[cpu.code.big*256];
-@@ -182,6 +334,8 @@
+@@ -182,6 +338,8 @@
  		}
  		SAVEIP;
  	}

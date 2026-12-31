@@ -148,14 +148,21 @@ module VBlank
       # Puts down the buttons +buttons+ (their names) as keys, and lets go of the others.
       def self.press(core, buttons) = core.press(buttons.filter_map { |button| DOSProbe::KEYS[button] })
 
-      # +spent+ (linear address to cycles, as the core counts) by the offset in the program's code segment. DOS
-      # chose the segment, and the program says where its data segment is (DOSMemory), which the build says is
-      # +places.data_segment+ paragraphs past it. Every address outside the code is DOS_AND_BIOS's.
+      # +spent+ (linear address to cycles, as the core counts) by the offset in the program's
+      # code segment, which is where DOSMemory.code_at says. A game whose code is above 1 MB
+      # calls DOS from the copy DOS loaded, so an address in that low part is its offset there
+      # too. Every address outside the code is DOS_AND_BIOS's.
       def self.offsets_in_code(core, places, spent)
-        code_at = (core.peek(DOSMemory::DATA_SEGMENT_AT, 2).unpack1("v") - places.data_segment) << 4
+        code_at = DOSMemory.code_at(core, places)
+        loaded_at = DOSMemory.loaded_code_at(core, places)
+        low_end = places.labels.fetch(IR::Backends::DOS::Runtime::Flat::LOW_END, 0)
         spent.each_with_object(Hash.new(0)) do |(address, cycles), by_offset|
           offset = address - code_at
-          by_offset[offset.between?(0, places.code - 1) ? offset : places.code] += cycles
+          unless offset.between?(0, places.code - 1)
+            offset = address - loaded_at
+            offset = places.code unless offset.between?(0, low_end - 1)
+          end
+          by_offset[offset] += cycles
         end
       end
 

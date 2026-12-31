@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "tmpdir"
+require "dos_moved_build"
 
 # THE TIMER'S TICKS DURING A CALL BACK TO REAL MODE (Runtime::Flat, "The timer during a call"). DOSBox answers DOS's calls
 # itself, so a timer tick never lands inside one and a build that lost those ticks would pass every other test. These make it
@@ -68,9 +69,13 @@ class TestDOSFlatTicksInCalls < Minitest::Test
     end
   end
 
+  private def build_of(program) = DOS.new.build(program)
+
+  private def slow_run(_program) = SlowDOSRun.new
+
   # The timer's ticks the game counted over +frames+ frames, with DOS made slow once the game is running.
   private def ticks_counted(game, frames)
-    built = DOS.new.build(game.program(console: :dos))
+    built = build_of(game.program(console: :dos))
     Dir.mktmpdir("dos-flat-ticks") do |dir|
       path = File.join(dir, "GAME.EXE")
       built.write(path)
@@ -98,7 +103,7 @@ class TestDOSFlatTicksInCalls < Minitest::Test
   # The song's wait is 300 ticks at 700 a second: 25 frames at 60 a second, whatever the saves in between take.
   def test_a_song_keeps_time_through_saves_that_take_timer_ticks
     program = singing_and_saving.program(console: :dos)
-    run = SlowDOSRun.new
+    run = slow_run(program)
     run.run(program, frames: 90)
     screen = DOS::Screen.of(program)
     start = run.opl_writes.find { |_, register, value| register == 0xb0 && value == 0x32 }&.first
@@ -128,7 +133,7 @@ class TestDOSFlatTicksInCalls < Minitest::Test
         seen += 1 if held(:left)
       end
     end
-    built = DOS.new.build(game.program(console: :dos))
+    built = build_of(game.program(console: :dos))
     Dir.mktmpdir("dos-flat-keys") do |dir|
       path = File.join(dir, "GAME.EXE")
       built.write(path)
@@ -146,4 +151,28 @@ class TestDOSFlatTicksInCalls < Minitest::Test
       assert_equal 0, buffered, "the key reached the BIOS's buffer"
     end
   end
+end
+
+# The same tests with the code above 1 MB (DOS::Runtime::Flat, "Code above 1 MB"), where what a
+# return from a call runs depends on the code being up: the ticks and keys of a call must reach
+# the game as they do when the code is below.
+class TestDOSFlatTicksInCallsMoved < TestDOSFlatTicksInCalls
+  include DOSMovedBuild
+
+  # A slow-DOS checked run of a moved build.
+  class SlowDOSMovedRun < SlowDOSRun
+    include DOSMovedBuild::MovedCartridge
+  end
+
+  # These games have little code past the low part, so the limit is put only just under what
+  # they take built plain.
+  UNDER_SMALL_PLAIN_BYTES = 512
+
+  private def build_of(program) = moved_build(program, limit: small_limit(program))
+
+  private def slow_run(program)
+    SlowDOSMovedRun.new(conventional_bytes: small_limit(program))
+  end
+
+  private def small_limit(program) = limit_for(program, under: UNDER_SMALL_PLAIN_BYTES)
 end

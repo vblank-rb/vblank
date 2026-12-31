@@ -112,9 +112,9 @@ module VBlank
       def audio_by_frame = @last_audio.dup
 
       # Keeps each time the processor reaches one of +offsets+ in the program's code, for
-      # #take_arrival_count. The code is +data_segment+ paragraphs before the data.
-      def watch_code(offsets, data_segment:)
-        code_at = DOSMemory.linear(@core, 0) - (data_segment << 4)
+      # #take_arrival_count. +places+ (DOS::Places) says where the code is (DOSMemory.code_at).
+      def watch_code(offsets, places)
+        code_at = DOSMemory.code_at(@core, places)
         @core.watch_arrivals(offsets.to_h { |offset| [code_at + offset, []] })
       end
 

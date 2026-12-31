@@ -63,6 +63,14 @@ module VBlank
 
       def size = @bytes.bytesize
 
+      # How many bytes the header of a file with +relocation_count+ relocations takes, in front
+      # of the image.
+      def self.header_size_for(relocation_count)
+        return HEADER_SIZE if relocation_count <= ROOM_BEFORE_TITLE
+
+        HEADER_SIZE + (((relocation_count * 4) + 15) & ~15)
+      end
+
       # The console a program of this kind is for; whether +bytes+ are one; and its title field.
       def self.console = :dos
       def self.header?(bytes) = bytes.bytesize >= HEADER_SIZE && bytes.byteslice(0, MAGIC.bytesize) == MAGIC
@@ -135,7 +143,7 @@ module VBlank
 
       def header(title, entry, stack, relocations, extra_paragraphs, image_size)
         table_at = relocations.size > ROOM_BEFORE_TITLE ? HEADER_SIZE : TABLE_AT
-        header_size = table_at == TABLE_AT ? HEADER_SIZE : HEADER_SIZE + (((relocations.size * 4) + 15) & ~15)
+        header_size = self.class.header_size_for(relocations.size)
         file_size = header_size + image_size
         bytes = "\0".b * header_size
         bytes[0, 2] = MAGIC

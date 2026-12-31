@@ -78,6 +78,10 @@ module VBlank
           # number (Diagnostics::DOSMemory) finds them here. Only the stack differs a little: ESP
           # starts at the top of the numbers' first 64K, as SP did.
           #
+          # A game too big for that keeps its art, and then its code too, above 1 MB (the two
+          # sections below). The image DOS loads is then without the art, and where the code
+          # moves, with only the low part of the code.
+          #
           # ### One selector for the art, held for the whole run
           #
           # GS names the art and is loaded once, at the start of protected mode. Every routine that loads GS for itself
@@ -164,19 +168,62 @@ module VBlank
           # game's own keyboard routine after the call, so the game's buttons see it and the BIOS's buffer stays empty. DOS's
           # question about Control-C (INT 23h) is answered as its question about a disk error is (INT 24h): by the program.
           #
-          # The game's pictures and numbers stay in the first megabyte (DMA and the card need that); only the art
-          # moves. A build that fits below the first megabyte keeps its art in the image as it always did, and one
-          # that does not is built again with the art above it (DOS#build), so no game pays for what it does not use.
+          # The game's pictures and numbers stay in the first megabyte (DMA and the card need
+          # that); the art moves first, and the code after it. A build that fits below the
+          # first megabyte keeps its art in the image as it always did, and one that does not
+          # is built again with the art above it (DOS#build), so no game pays for what it does
+          # not use.
+          #
+          # ### Code above 1 MB
+          #
+          # A game whose code does not fit below the first megabyte even with its art above it
+          # is built a third way (DOS#build). The whole code goes in the file's tail with the
+          # art, and is read into the same block, the code first and the art after it, each
+          # from a whole paragraph. DOS loads only a low part, the start of the very same code:
+          # the start, the tables, the real-mode routines, the faults' handlers, the call back
+          # to DOS, rt_load_art and rt_load_code, written right after the tables and before the
+          # game's code. Every place in the low copy and in the copy above 1 MB has the same
+          # offset in the code, so no routine, call or jump changes. Every word DOS relocates
+          # is in the low part, so what is read from the file is right wherever it is put (the
+          # build checks this).
+          #
+          # The start jumps to rt_load_code, which does what rt_protected does up to the
+          # loading, reads the code and the art, and then writes the two descriptors' bases,
+          # through FS since a code segment cannot be written through. A far jump to the same
+          # selector makes the processor read the descriptor again, so from there the program
+          # runs above 1 MB, at rt_protected. A call to DOS goes down to the low copy by CODE16
+          # and comes back up by the code's selector. While the code is loading, a call to DOS
+          # runs none of the routines that are not read yet (CODE_IS_UP); the interrupt
+          # controller has not been moved yet, so the keys pressed then go to the BIOS as they
+          # would in real mode.
+          #
+          # Code above 1 MB is reached only with the A20 line on. The XMS 3.0 specification
+          # requires the line to be left as it was by the memory manager's own move function
+          # (0Bh) and by the BIOS's block move (INT 15h, AH=87h), so any other call to DOS or
+          # to the BIOS can come back with it off. So after each call a build whose code moved
+          # looks at it again, in real mode, and turns it on with port 92h if it is off. It
+          # looks several times, since the specification calls the switch slow. A line that
+          # stays off ends the program: the interrupt controller, its masks and the timer are
+          # put back as DOS had them, the memory manager's block is given back, and the start's
+          # words for the line are shown (emit_real_a20_lost).
+          #
+          # What the start says when there is not enough memory above 1 MB names the amount
+          # this game needs. A file cut short would give as many bytes from its end as the code
+          # and art, but not theirs, so the loader also checks where its seek came to. A reader
+          # outside the program that has to find an instruction asks one place where the code
+          # is, Diagnostics::DOSMemory.code_at, which reads the base of the code's descriptor.
           #
           # ### What is not made yet
           #
-          # Variables past 64K, and the maps, background records and music of the art past its first
-          # 64K, are held to the limits of the 16-bit build (pictures, tile pixels and tables are
-          # reached by 32-bit places). The Sound Blaster's DMA buffer must stay in the first
-          # megabyte and not cross a 64K boundary, because the DMA chip counts 16 bits of address
-          # and has 24 in all: that is a place in the numbers' segment, and a hardware address is
-          # its base added to its offset (Samples.emit_buffer_address_flat). Recordings stay in the
-          # first megabyte.
+          # Variables past 64K, and the maps, background records and music of the art past its
+          # first 64K, are held to the limits of the 16-bit build (pictures, tile pixels and
+          # tables are reached by 32-bit places). The Sound Blaster's DMA buffer must stay in
+          # the first megabyte and not cross a 64K boundary, because the DMA chip counts 16
+          # bits of address and has 24 in all: that is a place in the numbers' segment, and a
+          # hardware address is its base added to its offset
+          # (Samples.emit_buffer_address_flat). Recordings stay in the first megabyte. A build
+          # with only its art above 1 MB does not look at the A20 line again after a call to
+          # DOS.
           module Flat
             # The selectors, each descriptor's number times 8 (bits 0 to 2 of a selector say its table and ring,
             # both nought here). The names are the segments of the 16-bit build, and +video+ and
@@ -249,6 +296,12 @@ module VBlank
             CMOS_INDEX_PORT = 0x70
             NMI_OFF = 0x80
             A20_BIT = 2
+            # How many times the line is looked at after the port turns it on again, before
+            # it is taken to stay off.
+            A20_LOOKS = 0x1000
+            # What a reader finds beside the fault mark where the line stayed off. The
+            # processor's own faults are numbered below 20h.
+            A20_LOST_FAULT = 0xA2
 
             # Where the art of a game that does not fit below the first megabyte is kept: the first byte above it. The most a
             # build holds a game to is what the BIOS call that reports extended memory (INT 15h, AH=88h) can say on
@@ -262,7 +315,47 @@ module VBlank
             # from the end of the program's file.
             ExtendedArt = Data.define(:bytes) do
               def kilobytes = (bytes + 1023) / 1024
+              def seek_high = ((-bytes) & 0xFFFF_FFFF) >> 16
+              def seek_low = (-bytes) & 0xFFFF
+              def code_moved? = false
             end
+
+            # The code and the art both kept above 1 MB, in one block, the code first. How big
+            # the code is, and where in the file the two start, are known only once the program
+            # is written, so each number the start and the loader use is a name the assembler
+            # fills in (X86::Later) from #numbers. +art_bytes+ is the art's size.
+            ExtendedCodeAndArt = Data.define(:art_bytes) do
+              def bytes = X86.later(:tail_bytes)
+              def kilobytes = X86.later(:tail_kilobytes)
+              def code_bytes = X86.later(:code_bytes)
+              def seek_high = X86.later(:tail_seek_high)
+              def seek_low = X86.later(:tail_seek_low)
+              def seek_end_high = X86.later(:tail_at_high)
+              def seek_end_low = X86.later(:tail_at_low)
+              def code_moved? = true
+
+              # Every number by its name, for +code_bytes+ of code, which with the art are the
+              # last bytes of a file where they start +tail_at+ bytes in.
+              def numbers(code_bytes:, tail_at:)
+                total = code_bytes + art_bytes
+                back = (-total) & 0xFFFF_FFFF
+                kilobytes = (total + 1023) / 1024
+                { tail_bytes: total, tail_kilobytes: kilobytes, code_bytes: code_bytes,
+                  tail_seek_high: back >> 16, tail_seek_low: back & 0xFFFF,
+                  tail_at_high: tail_at >> 16, tail_at_low: tail_at & 0xFFFF,
+                  no_extended_text: "This game needs more memory above 1 MB than " \
+                                    "this computer has free. It needs #{kilobytes}K. " \
+                                    "Close other programs, or add memory.\r\n$" }
+              end
+            end
+
+            # The bytes kept for the words that say how much memory a computer lacks.
+            NO_EXTENDED_TEXT_BYTES = 160
+            # A number in the data segment that is 1 once the code is above 1 MB, in a build
+            # whose code moves.
+            CODE_IS_UP = "rt code is up"
+            # The label after the last byte the loader needs low, in a build whose code moves.
+            LOW_END = "rt_low_end"
 
             # The numbers a call back to DOS keeps in the data segment (emit_real_call): the registers handed over and
             # taken back, the flags that came back, where the routine called is, whether it is called as an interrupt
@@ -429,10 +522,7 @@ module VBlank
               asm.mov(X86.mem(nil, ica::DATA_SEGMENT_AT, seg: :es), :ax)
               emit_table_pointer(asm, "rt_gdtr", "rt_gdt")
               emit_table_pointer(asm, "rt_idtr", "rt_idt")
-              asm.in_byte(FAST_A20_PORT)
-              asm.or(:al, A20_BIT)
-              asm.and(:al, 0xFE) # bit 0 of this port resets the machine
-              asm.out_byte(FAST_A20_PORT)
+              emit_a20_gate_opened(asm)
               emit_a20_check(asm)
               emit_interrupt_masks_kept(asm) if real_call
               asm.mov(:al, NMI_OFF) # no non-maskable interrupt while the tables are changed: it has no handler yet
@@ -444,9 +534,14 @@ module VBlank
               asm.mov_from_cr0(:eax)
               asm.or(:eax, PROTECTION_ENABLE)
               asm.mov_to_cr0(:eax)
-              asm.jmp_far_to_code32(SELECTORS.fetch(:code), "rt_protected")
+              code_moved = !extended_art.nil? && extended_art.code_moved?
+              entry = code_moved ? "rt_load_code" : "rt_protected"
+              asm.jmp_far_to_code32(SELECTORS.fetch(:code), entry)
               emit_refusals_in_words(asm, extended_art)
-              emit_real_call(asm, memory, extended: !extended_art.nil?) if real_call
+              extended = !extended_art.nil?
+              if real_call
+                emit_real_call(asm, memory, extended: extended, code_moved: code_moved)
+              end
               asm.bits(32)
             end
 
@@ -517,20 +612,94 @@ module VBlank
             end
             private_class_method :emit_interrupt_masks_kept
 
-            # Address line 20 must be on, or memory past 1 MB wraps to the start of it. Written to be seen from a segment
-            # at FFFFh: a word at 0000:0000 changed must not show at FFFF:0010, which it does with the line off.
-            def emit_a20_check(asm)
+            # The A20 line turned on by the port that does it on every machine since the PS/2.
+            def emit_a20_gate_opened(asm)
+              asm.in_byte(FAST_A20_PORT)
+              asm.or(:al, A20_BIT)
+              asm.and(:al, 0xFE) # bit 0 of this port resets the machine
+              asm.out_byte(FAST_A20_PORT)
+            end
+            private_class_method :emit_a20_gate_opened
+
+            # After a call to DOS in a build whose code is above 1 MB, before the code up there
+            # is run again. A call to DOS or to the BIOS can come back with A20 off: the XMS
+            # 3.0 specification requires it to be kept only by the memory manager's move
+            # function and the BIOS's block move. It is looked at and turned on again, and
+            # looked at up to A20_LOOKS times, since the switch can act late. A machine on
+            # which it stays off ends the program (emit_real_a20_lost), which must not run
+            # code at addresses that have wrapped.
+            def emit_a20_kept_on(asm, memory)
+              emit_a20_check(asm, off: "rt_real_a20_off")
+              asm.jmp("rt_real_a20_on")
+              asm.label("rt_real_a20_off")
+              emit_a20_gate_opened(asm)
+              asm.mov(:cx, A20_LOOKS)
+              asm.label("rt_real_a20_look")
+              # A second word, so a byte above 1 MB that happened to match the first is not
+              # taken for a line that is off.
+              emit_a20_check(asm, off: "rt_real_a20_still_off", flip: 0x5555)
+              asm.jmp("rt_real_a20_on")
+              asm.label("rt_real_a20_still_off")
+              asm.dec(:cx)
+              asm.jne("rt_real_a20_look")
+              emit_real_a20_lost(asm, memory)
+              asm.label("rt_real_a20_on")
+            end
+            private_class_method :emit_a20_kept_on
+
+            # A20 stayed off, so the program ends. The processor is in real mode with
+            # interrupts off and the program's stack. What the program moved is put back so
+            # that DOS and the BIOS work as they did: the first interrupt controller to the
+            # BIOS's vectors (it can have been moved, or not yet), both controllers' masks, and
+            # the timer to the BIOS's rate. A reader is told (FAULT_MARK_AT), the memory
+            # manager's block is given back, and the start's words for the line are shown.
+            def emit_real_a20_lost(asm, memory)
+              field = ->(name, size = 32) { real_field(memory, name, size) }
+              h = Console::DOSHardware
+              asm.mov_segment(:ax, :data)
+              asm.mov(:ds, :ax)
+              asm.xor(:ax, :ax)
+              asm.mov(:es, :ax)
+              mark = FAULT_MARK | (A20_LOST_FAULT << 8) # the vector's byte follows the mark
+              asm.mov(X86.mem(nil, FAULT_MARK_AT, seg: :es, size: 16), mark)
+              # ICW1 to ICW4: set up again, the second controller on IRQ 2, 8086 mode.
+              asm.mov(:al, 0x11)
+              asm.out_byte(MASTER_COMMAND_PORT)
+              [BIOS_INTERRUPT_BASE, 4, 1].each do |word|
+                asm.mov(:al, word)
+                asm.out_byte(0x21)
+              end
+              emit_interrupt_masks(asm, field.call(:pic_master, 8), field.call(:pic_slave, 8))
+              asm.mov(:al, h::PIT_SET_COUNTER_0)
+              asm.out_byte(h::PIT_COMMAND)
+              asm.xor(:al, :al) # a count of 65536, the rate the BIOS sets
+              2.times { asm.out_byte(h::PIT_COUNTER_0) }
+              # A byte the keyboard was waiting to hand over is read: the controller lost its
+              # request when it was set up, and the keyboard sends no more until it is read.
+              asm.in_byte(0x60)
+              asm.sti
+              emit_xms_free_in_real_mode(asm, "rt_real_a20_nothing_to_free")
+              asm.jmp("rt_no_a20")
+            end
+            private_class_method :emit_real_a20_lost
+
+            # Address line 20 must be on, or memory past 1 MB wraps to the start of it. Written
+            # to be seen from a segment at FFFFh: a word at 0000:0000 changed must not show at
+            # FFFF:0010, which it does with the line off, and then it jumps to +off+. The
+            # change is the word's bits inverted, or those of +flip+. Changes AX, DX, DS and
+            # ES.
+            def emit_a20_check(asm, off: "rt_no_a20", flip: nil)
               asm.xor(:ax, :ax)
               asm.mov(:es, :ax)
               asm.mov(:ax, 0xFFFF)
               asm.mov(:ds, :ax)
               asm.mov(:ax, X86.mem(nil, 0, seg: :es))
               asm.mov(:dx, :ax)
-              asm.not(:ax)
+              flip ? asm.xor(:ax, flip) : asm.not(:ax)
               asm.mov(X86.mem(nil, 0, seg: :es), :ax)
               asm.cmp(:ax, X86.mem(nil, 0x10, seg: :ds))
               asm.mov(X86.mem(nil, 0, seg: :es), :dx) # the word put back
-              asm.je("rt_no_a20")
+              asm.je(off)
             end
 
             # In real mode: the memory manager's block, if the start took one, unlocked and freed (a refusal after taking it).
@@ -580,7 +749,13 @@ module VBlank
               return unless extended_art
 
               asm.label("rt_no_extended_text")
-              asm.bytes("This game needs more memory above 1 MB than this computer has free. Close other programs, or add memory.\r\n$")
+              if extended_art.code_moved?
+                # With the amount this game needs.
+                asm.bytes_later(:no_extended_text, NO_EXTENDED_TEXT_BYTES)
+              else
+                asm.bytes("This game needs more memory above 1 MB than this computer " \
+                          "has free. Close other programs, or add memory.\r\n$")
+              end
               asm.label(XMS_CELLS)
               asm.dword(0) # the manager's routines, as a segment and an offset
               asm.word(0) # the block's handle
@@ -682,14 +857,17 @@ module VBlank
               asm.jmp("rt_exception_wait")
             end
 
-            # The data segment's room for a call back to DOS (emit_real_call).
-            # +extended_art+ is whether the art is read by rt_load_art, which is what the file's name and the bounce buffer are for.
-            def reserve(memory, extended_art: false)
+            # The data segment's room for a call back to DOS (emit_real_call). +extended_art+
+            # is whether the art is read by rt_load_art, which is what the file's name and the
+            # bounce buffer are for, and +code_moved+ whether the code is read with it (see
+            # "Code above 1 MB").
+            def reserve(memory, extended_art: false, code_moved: false)
               memory.reserve(REAL_REGISTERS, REAL_FIELDS.size * 4)
               return unless extended_art
 
               memory.reserve(REAL_PATH, REAL_PATH_BYTES)
               memory.reserve(REAL_BOUNCE, REAL_BOUNCE_BYTES)
+              memory.reserve(CODE_IS_UP, 4) if code_moved
             end
 
             # Where the program kept the environment's segment (emit_real_call_start), for the save file's name.
@@ -702,7 +880,7 @@ module VBlank
             # in the first 64K of the image where a 16-bit offset reaches it. See the comment atop this file, "Calling DOS
             # from protected mode". It is entered from rt_real_interrupt, with the stack pointer saved and interrupts off, in
             # 16-bit protected mode (CODE16, whose limit is 64K); it ends at rt_real_returned in the 32-bit code.
-            def emit_real_call(asm, memory, extended: false)
+            def emit_real_call(asm, memory, extended: false, code_moved: false)
               field = ->(name, size = 32) { real_field(memory, name, size) }
               asm.label("rt_real_idtr")
               asm.word(0x3FF) # the interrupt table real mode has: 256 vectors of four bytes at address nought
@@ -778,6 +956,7 @@ module VBlank
               asm.mov(field.call(:flags), :eax)
               asm.cli
               emit_interrupt_masks(asm, field.call(:game_master, 8), field.call(:game_slave, 8))
+              emit_a20_kept_on(asm, memory) if code_moved
               asm.mov_offset(:si, "rt_gdtr")
               asm.lgdt(X86.mem(:si, 0, seg: :cs))
               asm.mov_offset(:si, "rt_idtr")
@@ -891,8 +1070,12 @@ module VBlank
             # data segment, FS as the first megabyte and GS as the art, the way the program holds
             # them.
             #
-            # See "The timer during a call" atop this file for what the call does with the timer's ticks.
-            def emit_real_interrupt(asm, memory)
+            # See "The timer during a call" atop this file for what the call does with the
+            # timer's ticks. Where the code moves above 1 MB (+code_moved+), the calls made
+            # while it is being loaded run none of the routines that are not loaded yet
+            # (CODE_IS_UP): no key is kept then, as the interrupt controller has not been
+            # moved.
+            def emit_real_interrupt(asm, memory, code_moved: false)
               field = ->(name, size = 32) { real_field(memory, name, size) }
               asm.label("rt_real_interrupt")
               asm.movzx(:eax, :al)
@@ -938,11 +1121,16 @@ module VBlank
               asm.mov(:ecx, field.call(:missed_ticks))
               asm.mov(field.call(:missed_ticks), 0)
               asm.add(X86.mem(nil, memory[Frame::TIMER_TICKS], size: 32), :ecx)
+              if code_moved
+                asm.cmp(X86.mem(nil, memory[CODE_IS_UP], size: 32), 0)
+                asm.je("rt_real_returned_loading")
+              end
               if memory.reserved?(ChipLogs::VOICE_TABLE)
                 asm.mov(:ebp, :ecx)
                 asm.call("rt_chiplog_catch_up")
               end
               emit_real_keys_replayed(asm, memory)
+              asm.label("rt_real_returned_loading") if code_moved
               %i[edi esi ebp ebx].each { |register| asm.pop(register) }
               asm.pop(:es)
               asm.popf # the interrupt flag as the caller had it
@@ -1015,13 +1203,22 @@ module VBlank
               asm.mov(:ebx, field.call(:eax))
               asm.and(:ebx, 0xFFFF)
               asm.mov(field.call(:file_handle), :ebx)
-              back = (-art.bytes) & 0xFFFF_FFFF # the art is at the end: its start is this far from it
+              # What is read is at the end: its start is this far from it.
               asm.mov(field.call(:eax), 0x4202)
               asm.mov(field.call(:ebx), :ebx)
-              asm.mov(field.call(:ecx), back >> 16)
-              asm.mov(field.call(:edx), back & 0xFFFF)
+              asm.mov(field.call(:ecx), art.seek_high)
+              asm.mov(field.call(:edx), art.seek_low)
               call_dos.call
               fail_unless_clear.call("rt_load_art_failed_read")
+              if art.code_moved?
+                # A file cut short would still give as many bytes from its end, and not the
+                # code's. So the place the seek came to must be where the build put what
+                # follows the image.
+                asm.cmp(field.call(:eax, 16), art.seek_end_low)
+                asm.jne("rt_load_art_failed_read")
+                asm.cmp(field.call(:edx, 16), art.seek_end_high)
+                asm.jne("rt_load_art_failed_read")
+              end
               asm.mov(:ebp, art.bytes)
               asm.xor(:edi, :edi)
               asm.label("rt_load_art_next")
@@ -1062,6 +1259,53 @@ module VBlank
               asm.ret
               emit_load_art_failure(asm, memory)
             end
+
+            # What a build whose code moves above 1 MB keeps low, written after the tables and
+            # before the game's code (see "Code above 1 MB"): the faults' handlers, the call
+            # back to DOS, the loader and rt_load_code, which is where the start jumps to.
+            # +art+ is an ExtendedCodeAndArt. Ends at the label LOW_END.
+            def emit_low_code(asm, memory, art)
+              emit_exception_handler(asm, fault_address: true)
+              emit_real_interrupt(asm, memory, code_moved: true)
+              emit_load_art(asm, memory, art)
+              emit_load_code(asm, memory, art)
+              asm.label(LOW_END)
+            end
+
+            # rt_load_code: protected mode entered in the low copy of the code. It clears the
+            # numbers and keeps what the start found as rt_protected does, reads the code and
+            # the art into the block, moves the two descriptors there, and jumps up to
+            # rt_protected in the copy just read.
+            def emit_load_code(asm, memory, art)
+              asm.label("rt_load_code")
+              Runtime.emit_protected_segments(asm)
+              Runtime.emit_numbers_cleared(asm, memory)
+              emit_real_call_start(asm, memory)
+              asm.call("rt_load_art")
+              # EAX is the block's address and EDX the GDT's, which the real-mode start kept.
+              asm.mov_offset(:di, XMS_CELLS)
+              asm.mov(:eax, X86.mem(:edi, XMS_BASE_AT, seg: :cs, size: 32))
+              asm.mov_offset(:di, "rt_gdtr")
+              asm.mov(:edx, X86.mem(:edi, 2, seg: :cs, size: 32))
+              emit_base_through_flat0(asm, :code)
+              asm.add(:eax, art.code_bytes) # the art follows the code in the block
+              emit_base_through_flat0(asm, :art)
+              asm.jmp_far_reloading_code(SELECTORS.fetch(:code), "rt_protected")
+            end
+            private_class_method :emit_load_code
+
+            # The base in EAX written into the descriptor +name+ of the GDT at the address in
+            # EDX, through FS, the first megabyte's selector (a code segment cannot be written
+            # through). EAX is kept.
+            def emit_base_through_flat0(asm, name)
+              at = (NAMES.index(name) + 1) * 8
+              asm.mov(X86.mem(:edx, at + 2, seg: :fs, size: 16), :ax)
+              asm.ror(:eax, 16)
+              asm.mov(X86.mem(:edx, at + 4, seg: :fs, size: 8), :al)
+              asm.mov(X86.mem(:edx, at + 7, seg: :fs, size: 8), :ah)
+              asm.ror(:eax, 16)
+            end
+            private_class_method :emit_base_through_flat0
 
             # What the start says when the art cannot be read, and how it leaves: the file closed, the memory manager's
             # block given back, the screen in text mode, the file's name and what went wrong in words, and out to DOS

@@ -81,6 +81,13 @@ module VBlank
           # What an assembled run holds: its bytes, and where its words that name a segment are.
           Assembled = Data.define(:bytes, :segment_words)
 
+          # A number known only once the whole program is written, such as how many bytes it
+          # comes to. An instruction that names one is written at its full size with nought
+          # there, and the assembling fills it in from the numbers given by +name+.
+          Later = Data.define(:name)
+
+          def self.later(name) = Later.new(name: name)
+
           def self.mem(base = nil, disp = 0, index: nil, seg: nil, size: nil, scale: 1, wide: false)
             wide ||= [base, index].compact.any? { |register| REGISTERS_32.include?(register) }
             raise Error, "#{size} bits is not a size memory can be read in" unless [nil, 8, 16, 32].include?(size)
@@ -156,6 +163,16 @@ module VBlank
           # Where label +name+ is, once placed.
           def offset_of(name) = @labels.fetch(name) { raise Error, "the label #{name.inspect} is not placed" }
 
+          # How many words name a segment so far, which DOS adds the load place to: the count
+          # of the relocations the file's header lists.
+          def segment_word_count = @fixups.count { |_, kind, _| kind == :segment }
+
+          # +size+ bytes for a string +name+ that #assemble is given, filled out with noughts.
+          def bytes_later(name, size)
+            fixup(:later_bytes, [name, size])
+            emit("\0".b * size)
+          end
+
           # Plain bytes, for data.
           def bytes(data) = emit(data.b)
           def byte(value) = emit([value].pack("C"))
@@ -180,7 +197,7 @@ module VBlank
             return move_accumulator(destination, source) if accumulator_with_address?(destination, source)
 
             case source
-            when Integer then move_number(destination, source)
+            when Integer, Later then move_number(destination, source)
             when Symbol then emit_modrm(opcode_for(source, 0x88, 0x89), source, nil, destination)
             else emit_modrm(opcode_for(destination, 0x8A, 0x8B), destination, nil, source)
             end
@@ -388,11 +405,25 @@ module VBlank
           def jmp_far_to_code16(selector, label)
             raise Error, "the jump into 16-bit code is made from 32-bit code" unless code32?
 
+            jmp_far_with_offset32(selector, label)
+          end
+
+          # A far jump from 32-bit code to +label+ in the 32-bit code segment +selector+. A far
+          # jump makes the processor read the selector's descriptor again, which is how code
+          # goes on at the new base of a descriptor that was just changed.
+          def jmp_far_reloading_code(selector, label)
+            raise Error, "only 32-bit code reloads its code segment this way" unless code32?
+
+            jmp_far_with_offset32(selector, label)
+          end
+
+          def jmp_far_with_offset32(selector, label)
             emit([0xEA].pack("C"))
             fixup(:offset32, label)
             dword(0)
             word(selector)
           end
+          private :jmp_far_with_offset32
 
           # A far jump from 16-bit code to +label+ with the processor in real mode, whose segment is the program's code:
           # EAh, a 16-bit offset, and a word that holds the segment the loader fixed (relocated, as every word that
@@ -457,8 +488,8 @@ module VBlank
 
           # The finished run: every jump's distance filled, and where each word that names a segment is.
           # +segments+ is the segment numbers to put in those words (the header adds the load place to each),
-          # by name.
-          def assemble(segments = {})
+          # by name, and +numbers+ the numbers and strings known only now (Later), by name.
+          def assemble(segments = {}, numbers = {})
             bytes = @bytes.dup
             words = []
             @fixups.each do |at, kind, name|
@@ -478,6 +509,18 @@ module VBlank
               when :segment
                 bytes[at, 2] = [segments.fetch(name) { raise Error, "no segment is named #{name.inspect}" }].pack("v")
                 words << at
+              when :later_number
+                number_name, size = name
+                bytes[at, size / 8] = packed_number(number_named(numbers, number_name), size)
+              when :later_bytes
+                text_name, size = name
+                text = number_named(numbers, text_name).b
+                if text.bytesize > size
+                  length = text.bytesize
+                  raise Error, "#{text_name.inspect} is #{length} bytes and #{size} are kept"
+                end
+
+                bytes[at, size] = text.ljust(size, "\0".b)
               end
             end
             Assembled.new(bytes: bytes, segment_words: words)
@@ -550,20 +593,33 @@ module VBlank
             raise Error, "#{memory.disp} does not fit a 16-bit address"
           end
 
-          # A number as +size+ bits, low byte first: a signed or an unsigned one that fits.
+          # A number as +size+ bits, low byte first: a signed or an unsigned one that fits. A
+          # number not known yet (Later) is nought until #assemble.
           def emit_number(number, size)
-            raise Error, "#{number} does not fit #{size} bits" unless number.between?(-(1 << (size - 1)), (1 << size) - 1)
+            return emit(packed_number(number, size)) unless number.is_a?(Later)
 
-            emit([number & ((1 << size) - 1)].pack({ 8 => "C", 16 => "v", 32 => "V" }.fetch(size)))
+            fixup(:later_number, [number.name, size])
+            emit("\0".b * (size / 8))
+          end
+
+          def packed_number(number, size)
+            fits = number.between?(-(1 << (size - 1)), (1 << size) - 1)
+            raise Error, "#{number} does not fit #{size} bits" unless fits
+
+            [number & ((1 << size) - 1)].pack({ 8 => "C", 16 => "v", 32 => "V" }.fetch(size))
+          end
+
+          def number_named(numbers, name)
+            numbers.fetch(name) { raise Error, "no number is named #{name.inspect}" }
           end
 
           # arithmetic with a register, memory or number on the right. A number must fit the destination's size
           # (signed or unsigned); one that fits a signed byte takes the short form (83h), sign-extended.
           def arithmetic(name, destination, source)
             opcode, digit = ARITHMETIC.fetch(name)
-            if source.is_a?(Integer)
+            if source.is_a?(Integer) || source.is_a?(Later)
               size = size_of(destination)
-              short = size != 8 && source.between?(-128, 127)
+              short = size != 8 && source.is_a?(Integer) && source.between?(-128, 127)
               return arithmetic_with_accumulator(digit, destination, source, size) if ACCUMULATORS.include?(destination) && !short
 
               emit_modrm(size == 8 ? 0x80 : (short ? 0x83 : 0x81), nil, digit, destination, size: size)

@@ -176,13 +176,40 @@ module VBlank
         # The most code a 16-bit program can have: it is one segment, reached by a 16-bit offset.
         MOST_CODE_BYTES = Console::DOSHardware::SEGMENT_SIZE
 
-        # +program+ as an MZ EXE (Cartridge::DOSEXE), carrying its Places. The code is first, the runtime
-        # behind the game's, and the data segment starts on the first paragraph after it, in memory the loader
-        # gives beyond the file (EXTRA_PARAGRAPHS), cleared by the program as it starts.
+        # +conventional_bytes+ is the most a flat build keeps below the first megabyte. A test
+        # gives a smaller figure to have a small game built as a big one is.
+        def initialize(conventional_bytes: MOST_CONVENTIONAL_BYTES)
+          @conventional_bytes = conventional_bytes
+        end
+
+        # +program+ as an MZ EXE (Cartridge::DOSEXE), carrying its Places. The code is first,
+        # the runtime behind the game's, and the data segment starts on the first paragraph
+        # after it, in memory the loader gives beyond the file (EXTRA_PARAGRAPHS), cleared by
+        # the program as it starts. A 32-bit program that does not fit below the first megabyte
+        # keeps its art above it, and if it still does not fit, its code too (Runtime::Flat).
         def build(program, title: "VBLANK", cache: BuildCache.for(DOS, program))
           build_keeping_art(program, title, cache, extended_art: nil)
         rescue ExtendedMemoryNeeded => needed
-          build_keeping_art(program, title, cache, extended_art: Runtime::Flat::ExtendedArt.new(bytes: needed.art_bytes))
+          build_with_art_above(program, title, cache, art_bytes: needed.art_bytes)
+        end
+
+        # What a build writes its code with. A test of a build past 600K of code gives one that
+        # pads a small game out to that.
+        private def assembler(flat:) = X86.new(flat: flat)
+
+        private def build_with_art_above(program, title, cache, art_bytes:)
+          art = Runtime::Flat::ExtendedArt.new(bytes: art_bytes)
+          build_keeping_art(program, title, cache, extended_art: art)
+        rescue CodeMoveNeeded
+          code_and_art = Runtime::Flat::ExtendedCodeAndArt.new(art_bytes: art_bytes)
+          build_keeping_art(program, title, cache, extended_art: code_and_art)
+        end
+
+        # Raised by a flat build with its art above the first megabyte that still does not fit
+        # below it, and caught by #build, which builds again with the code above it too
+        # (Runtime::Flat, "Code above 1 MB").
+        class CodeMoveNeeded < StandardError
+          def initialize = super("the code does not fit below the first megabyte")
         end
 
         # Raised by a flat build whose pictures and tables do not fit below the first megabyte, and caught by #build, which
@@ -199,6 +226,7 @@ module VBlank
 
         private def build_keeping_art(program, title, cache, extended_art:)
           memory = Memory.new(Screen.of(program))
+          code_moved = !extended_art.nil? && extended_art.code_moved?
           # A flat build goes back to real mode to call DOS for its art above 1 MB and for its save file.
           real_call = !extended_art.nil? || (memory.screen.flat? && SaveLayout.named_by?(program))
           sprites = Lowering::Sprites.count_in(program)
@@ -216,13 +244,14 @@ module VBlank
                                   music_level: Lowering::Sound.follows_level?(program), driver_timer: Lowering::Sound.driver_timer(program),
                                   music_changes: Lowering::Sound.changes_of(program),
                                   samples: Lowering::Sound.samples?(program), chip_logs: Lowering::Sound.chip_logs?(program),
-                                  real_call: real_call, extended_art: !extended_art.nil?)
+                                  real_call: real_call, extended_art: !extended_art.nil?,
+                                  code_moved: code_moved)
           memory.reserve(Runtime::Frame::LAST_PASS, 4) if cache.plan.keeps_last_pass_number?
           Lowering::Sprites.reserve(memory, program)
           Lowering::Scenery.reserve(memory, program)
           lowering = Lowering.new(program, memory: memory, cache: cache)
           flat = memory.screen.flat?
-          asm = X86.new(flat: flat)
+          asm = assembler(flat: flat)
           if flat
             # The start is 16-bit code at the top of the image, and the tables of the switch follow it
             # (Runtime::Flat); the game's code and the runtime's after them are 32-bit.
@@ -231,6 +260,9 @@ module VBlank
             Runtime::Flat.emit_tables(asm, Runtime::Flat.handlers_by_irq(timer: "rt_timer", keyboard: "rt_keyboard",
                                                                                     sound_blaster: (Lowering::Sound.samples?(program) ? "rt_sample_irq" : nil)),
                                       screen: memory.screen, real_call: real_call)
+            # The few routines that run before the code is above 1 MB, ahead of the game's in
+            # the image.
+            Runtime::Flat.emit_low_code(asm, memory, extended_art) if code_moved
           else
             asm.jmp("start")
           end
@@ -256,25 +288,42 @@ module VBlank
           # (the sines, the palette fades) are read through wide places, and what is too much for the machine
           # is refused with the memory (refuse_too_much_memory!).
           refuse_too_much_code!(asm.here, memory.screen) unless flat
-          art_segment = (asm.here + 15) / 16
           art = lowering.art.ljust((lowering.art.bytesize + 15) / 16 * 16, "\0")
           DOS.refuse_too_much_art!(art.bytesize) unless flat
-          raise "the art changed size between two builds of one game" if extended_art && extended_art.bytes != art.bytesize
+          sized_for = code_moved ? extended_art.art_bytes : extended_art&.bytes
+          if sized_for && sized_for != art.bytesize
+            raise "the art changed size between two builds of one game"
+          end
 
+          # The bytes of the code DOS loads: all of it, or where the code moves above 1 MB, the
+          # low part alone.
+          loaded_code = code_moved ? asm.offset_of(Runtime::Flat::LOW_END) : asm.here
+          art_segment = (loaded_code + 15) / 16
           layout = DOS.layout_after_code(art_segment: art_segment, art_bytes: art.bytesize, sound_bytes: lowering.sound_region.bytesize,
                                          art_in_file_tail: !extended_art.nil?)
+          code_bytes = (asm.here + 15) / 16 * 16 # the code in the file's tail, where it moves
           sounds_segment = layout.sounds_segment
           data_segment = layout.data_segment
           shown = DOS.picture_shown_after_data(memory.screen, second: second)
           after_pictures = shown + Runtime::Rows.picture_paragraphs(memory.screen)
           if flat
-            refuse_too_much_extended_art!(art.bytesize)
-            conventional_image = layout.image_bytes
-            refuse_too_much_memory!(conventional_image, after_pictures, art_bytes: art.bytesize, save_bytes: save_bytes,
-                                                                        extended: !extended_art.nil?)
+            above = code_moved ? code_bytes + art.bytesize : art.bytesize
+            refuse_too_much_extended_art!(above, code_moved: code_moved)
+            refuse_too_much_memory!(layout.image_bytes, after_pictures,
+                                    art_bytes: art.bytesize, save_bytes: save_bytes,
+                                    extended_art: extended_art)
           end
-          assembled = asm.assemble(code: 0, art: art_segment, sounds: sounds_segment, data: data_segment, back: data_segment + PICTURE_AFTER_DATA,
-                                   shown: data_segment + shown, save: data_segment + after_pictures)
+          numbers = {}
+          if code_moved
+            header_bytes = Cartridge::DOSEXE.header_size_for(asm.segment_word_count)
+            numbers = extended_art.numbers(code_bytes: code_bytes,
+                                           tail_at: header_bytes + layout.image_bytes)
+          end
+          segments = { code: 0, art: art_segment, sounds: sounds_segment, data: data_segment,
+                       back: data_segment + PICTURE_AFTER_DATA, shown: data_segment + shown,
+                       save: data_segment + after_pictures }
+          assembled = asm.assemble(segments, numbers)
+          refuse_segment_words_past!(assembled, loaded_code) if code_moved
           places = Places.new(variables: lowering.variables, lists: lowering.lists,
                               runtime: Runtime.places(memory, sprites: sprites.positive?, view: view, sound: Lowering::Sound.used_by?(program),
                                                           samples: Lowering::Sound.samples?(program)),
@@ -283,11 +332,25 @@ module VBlank
                               routines: DOS.game_routines(asm.labels, asm.here),
                               sound_entries: lowering.sound_entries, own_sound_entries: lowering.own_sound_entries,
                               labels: asm.labels, data_segment: data_segment)
-          image = assembled.bytes.ljust(art_segment * 16, "\0") + (extended_art ? lowering.sound_region : art + lowering.sound_region)
-          Cartridge::DOSEXE.new(image, title: title, entry: [0, 0], overlay: extended_art ? art : "".b,
+          image = assembled.bytes.byteslice(0, loaded_code).ljust(art_segment * 16, "\0") +
+                  (extended_art ? lowering.sound_region : art + lowering.sound_region)
+          overlay = if code_moved then assembled.bytes.ljust(code_bytes, "\0") + art
+                    elsif extended_art then art
+                    else "".b
+                    end
+          Cartridge::DOSEXE.new(image, title: title, entry: [0, 0], overlay: overlay,
                                 stack: [data_segment, 0xFFFE], relocations: assembled.segment_words.map { |at| [0, at] },
                                 extra_paragraphs: after_pictures + ((save_bytes.to_i + 15) / 16),
                                 built: places)
+        end
+
+        # The code above 1 MB is read from the file as it is, with no relocation done to it by
+        # DOS, so a word naming a segment may be only in the part DOS loads.
+        private def refuse_segment_words_past!(assembled, loaded_code)
+          past = assembled.segment_words.select { |at| at + 2 > loaded_code }
+          return if past.empty?
+
+          raise "a word naming a segment is past the code DOS loads, at #{past.first}"
         end
 
         # Where the segments after the code are, in paragraphs, and how many bytes DOS loads.
@@ -372,44 +435,66 @@ module VBlank
 
         private
 
-        # What DOS leaves a program below the first megabyte is about 600K once DOS, the drivers and the display's memory are
-        # taken out. A flat build holds its image, the 64K of numbers and the pictures after it there; when they do not fit
-        # with the art, the art goes above the first megabyte (Runtime::Flat), and when they do not fit without it the game
-        # is refused in words.
+        # What DOS leaves a program below the first megabyte is about 600K once DOS, the
+        # drivers and the display's memory are taken out. A flat build holds its image, the 64K
+        # of numbers and the pictures after it there; when they do not fit with the art, the
+        # art goes above the first megabyte (Runtime::Flat), when they do not fit without the
+        # art, the code goes above it too, and when what is left still does not fit the game is
+        # refused in words.
         MOST_CONVENTIONAL_BYTES = 600 * 1024
 
         # The first 32K of a save is not counted, so a game whose save is 32K is held to the same
         # figure as before. A longer save is counted with the rest (+save_bytes+ is nil for a game
         # that saves nothing).
-        def refuse_too_much_memory!(image_bytes, paragraphs_after_image, art_bytes:, save_bytes:, extended:)
+        def refuse_too_much_memory!(image_bytes, paragraphs_after_image,
+                                    art_bytes:, save_bytes:, extended_art:)
           long_save = [save_bytes.to_i - SaveLayout::SIZE, 0].max
           total = image_bytes + (paragraphs_after_image * 16) + long_save
-          return if total <= MOST_CONVENTIONAL_BYTES
-          raise ExtendedMemoryNeeded, art_bytes unless extended
+          return if total <= @conventional_bytes
+          raise ExtendedMemoryNeeded, art_bytes unless extended_art
+          raise CodeMoveNeeded unless extended_art.code_moved?
 
           refuse_too_long_save!(total + SaveLayout::SIZE, save_bytes) if long_save.positive?
-          raise Lowering::NotMadeYet.new("This game's code and pictures need #{total / 1024}K of memory below the first megabyte, where " \
-                                         "#{MOST_CONVENTIONAL_BYTES / 1024}K is free. To fix this, make the game's code smaller or use " \
-                                         "fewer pictures on the screen.", part: "a program of more than #{MOST_CONVENTIONAL_BYTES / 1024}K")
+          raise conventional_memory_error(
+            "#{conventional_need_message(total)} " \
+            "Its code and pictures are above 1 MB already. " \
+            "Its pictures on the screen and its recordings must stay below. " \
+            "To fix this, use fewer or shorter recordings."
+          )
+        end
+
+        def conventional_need_message(total)
+          "This game needs #{total / 1024}K of memory below the first megabyte, where " \
+            "#{@conventional_bytes / 1024}K is free."
+        end
+
+        def conventional_memory_error(message)
+          part = "a program of more than #{@conventional_bytes / 1024}K"
+          Lowering::NotMadeYet.new(message, part: part)
         end
 
         def refuse_too_long_save!(total, save_bytes)
-          raise Lowering::NotMadeYet.new("This game's code, pictures and save memory need #{total / 1024}K of memory below the first " \
-                                         "megabyte, where #{MOST_CONVENTIONAL_BYTES / 1024}K is free. The save memory is " \
-                                         "#{save_bytes / 1024}K of that. To fix this, use fewer copies in `save_data`, or keep less " \
-                                         "in each record, or make the game's code smaller.",
-                                         part: "a program of more than #{MOST_CONVENTIONAL_BYTES / 1024}K")
+          raise conventional_memory_error(
+            "#{conventional_need_message(total)} " \
+            "The save memory is #{save_bytes / 1024}K of that. " \
+            "To fix this, use fewer copies in `save_data`, or keep less in each record."
+          )
         end
 
         # The pictures and tables of a flat build are kept above the first megabyte when they do not fit below it, up to the
         # most the BIOS can say a machine has there (Runtime::Flat::MOST_EXTENDED_BYTES).
-        def refuse_too_much_extended_art!(bytes)
+        def refuse_too_much_extended_art!(bytes, code_moved:)
           return if bytes <= Runtime::Flat::MOST_EXTENDED_BYTES
 
           most = Runtime::Flat::MOST_EXTENDED_BYTES / (1024 * 1024)
-          raise Lowering::NotMadeYet.new("This game's pictures and tables are #{(bytes + 1024 * 1024 - 1) / (1024 * 1024)} MB. A DOS game can have #{most} MB of " \
-                                         "them. To fix this, use fewer or smaller pictures and tables.",
-                                         part: "pictures and tables of more than #{most} MB")
+          what = code_moved ? "code, pictures and tables" : "pictures and tables"
+          megabytes = (bytes + 1024 * 1024 - 1) / (1024 * 1024)
+          raise Lowering::NotMadeYet.new(
+            "This game's #{what} are #{megabytes} MB. " \
+            "A DOS game can have #{most} MB of them. " \
+            "To fix this, use fewer or smaller pictures and tables.",
+            part: "#{what} of more than #{most} MB"
+          )
         end
 
         def refuse_too_much_code!(bytes, screen)

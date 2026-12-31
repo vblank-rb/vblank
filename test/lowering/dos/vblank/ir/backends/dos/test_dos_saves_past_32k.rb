@@ -112,21 +112,32 @@ class TestDOSSavesPast32k < Minitest::Test
   end
 
   # The build holds the program to 600K below the first megabyte, the first 32K of the save
-  # not counted. The largest save memory is worked out from what a smaller build takes beside
-  # its own, then built, run and saved in; a K more is refused. Each of the 28 copies has two
-  # halves of the list and 24 bytes, so 4 items more are 224 bytes more.
+  # not counted, and moves the code above it to fit a long one. The largest save memory is
+  # worked out from what a smaller build built that way takes beside its own, then built, run
+  # and saved in; a K more is refused. Each of the 28 copies has two halves of the list and 24
+  # bytes, so 4 items more are 224 bytes more.
   def test_the_largest_save_memory_that_fits_is_kept_and_a_k_more_is_refused
     items_for = ->(kilobytes) { ((((kilobytes * 1024) - 4680) / 56) - 24) / 4 * 4 }
     build = ->(items) { keeping(items, copies: 28).program(console: :dos, variant: :none) }
     smaller = build.call(items_for.call(300))
-    exe = DOS.new.build(smaller)
-    header_paragraphs, extra_paragraphs = exe.bytes.unpack("v6").values_at(4, 5)
-    beside = exe.size - (header_paragraphs * 16) + (extra_paragraphs * 16) - (300 * 1024)
+    plain = DOS.new.build(smaller)
+    # A limit just under what the plain build takes, so the smaller build moves its code too.
+    moved = DOS.new(conventional_bytes: held_below_1_mb(plain) - 2048).build(smaller)
+    assert moved.built.labels.key?(DOS::Runtime::Flat::LOW_END), "the code was not moved"
+    beside = held_below_1_mb(moved) + (32 * 1024) - (300 * 1024)
     most = (DOS::MOST_CONVENTIONAL_BYTES + (32 * 1024) - beside) / 1024
 
     assert_equal most * 1024, file_after(build.call(items_for.call(most))).bytesize
     error = assert_raises(DOS::Lowering::NotMadeYet) { DOS.new.build(build.call(items_for.call(most + 1))) }
     assert_match(/save memory/, error.message)
+  end
+
+  # What the build counts of +exe+ below the first megabyte: what DOS loads and the pictures
+  # and save memory after it, the save's first 32K left out.
+  private def held_below_1_mb(exe)
+    last_page, pages, header_paragraphs, extra_paragraphs = exe.bytes.unpack("@2vv@8vv")
+    loaded = (pages * 512) - (last_page.zero? ? 0 : 512 - last_page) - (header_paragraphs * 16)
+    loaded + (extra_paragraphs * 16) - (32 * 1024)
   end
 
   # 40 copies are 802K, more than a PC has below the first megabyte.
