@@ -96,13 +96,16 @@ module VBlank
       # `width: :unsigned_half`: each is cut to its slot by statements written after this pass.
       # +prove+ is asked for each check, with the proof that it cannot fail as a block, and gives the block's answer where the caller allows the shortcut.
       #
-      # The same ranges also let a divide that Ruby rounds down, which a game writes as the number less its remainder, divided
-      # exactly (`(n - n % d) / d`), be written as the plain divide where +prove_floors+ allows it: a number of 0 or more
-      # and a divisor above 0 round the same way down and toward zero, and the plain divide is one instruction fewer than
-      # the remainder and the subtraction.
+      # The same ranges also let a divide that Ruby rounds down, which a game writes as the number
+      # less its remainder, divided exactly (`(n - n % d) / d`), be written as the plain divide
+      # where +prove_floors+ allows it: a number of 0 or more and a divisor above 0 round the same
+      # way down and toward zero, and the plain divide is one instruction fewer than the remainder
+      # and the subtraction. The number may be a variable or a
+      # sum, where the ranges of the whole run (+run_ranges+) show that it is 0 or more and the same
+      # at both reads.
       #
       # +run_ranges+, where given, is a block that answers the NumberRanges of the program (the range
-      # each variable stays in through the whole run), asked at most once. A game's own check of two
+      # each variable stays in through the whole run), made at most once. A game's own check of two
       # ends in order, which stops the game where they are not, is left out where those ranges rule
       # its test out, such as a ceiling that only ever holds numbers from the floor up.
       def drop!(program, outside, fraction_var:, prove:, prove_floors: nil, run_ranges: nil, prove_run: nil,
@@ -195,7 +198,7 @@ module VBlank
           node.set_operand(:lhs, lhs) unless lhs.equal?(node.lhs)
           node.set_operand(:rhs, rhs) unless rhs.equal?(node.rhs)
           number = floored_number(node) or return node
-          return node unless @context.prove_floors.call { whole_number_of_0_or_more?(number, known) }
+          return node unless @context.prove_floors.call { whole_number_of_0_or_more?(number, known) || never_negative_same_twice_in_run?(number) }
 
           Build.binop(:/, number, node.rhs)
         end
@@ -208,16 +211,22 @@ module VBlank
           return nil unless taken.kind == :binop && taken.op == :- && taken.rhs.kind == :binop && taken.rhs.op == :%
 
           remainder = taken.rhs
-          same = remainder.lhs.kind == :var_ref && taken.lhs.kind == :var_ref && remainder.lhs.name == taken.lhs.name
+          same = taken.lhs.same_shape?(remainder.lhs)
           same && remainder.rhs.kind == :int && remainder.rhs.value == node.rhs.value ? taken.lhs : nil
         end
 
         def whole_number_of_0_or_more?(number, known)
+          return false unless number.kind == :var_ref
           return false if @context.fraction_var.call(number.name) || !tracked?(number.name)
 
           range = known.variables[number.name]
           !range.nil? && range.first >= 0
         end
+
+        # Is +number+, a variable or a sum, 0 or more through the whole run, and the same each time
+        # it is read? The lines before it often show nothing: a turn number times 3, a count kept to
+        # its low bits, a variable another routine writes.
+        def never_negative_same_twice_in_run?(number) = !@context.run_ranges.nil? && @context.run_ranges.call.never_negative_and_same_twice?(number)
 
         def set_line(statement, known)
           name = statement.var

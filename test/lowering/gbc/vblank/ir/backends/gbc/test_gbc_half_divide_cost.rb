@@ -23,11 +23,20 @@ require "stringio"
 #
 # The pins are those with 3 or 4 cycles over for the profiler's rounding, so a version 20 cycles
 # slower fails, and they are a long way under the 186 and 195 the four-byte divide took.
+#
+# A sum of the turn number, `place = n * 3` then `place / 20`, costs 72 more than the same loop
+# using place itself: the quotient's own 3 + 21 + 16 + 16 + 2 = 58, and 14 because a number to
+# divide is worked out in four bytes, where the sum next to it asks for two. Those are LD D,A, RLA,
+# SBC A,A, LD C,A and LD B,A 5, less 1 for the shorter load of the 3, and 10 between rt_mul32_byte
+# and rt_mul16. It is one divide only while the build proves that place is never negative. If that
+# proof is lost, the remainder is taken off first, as a number that can be negative needs, and the
+# round costs 276, or 393 through the long divide.
 class TestGBCHalfDivideCost < Minitest::Test
   ROUNDS = 300
   UNITS_A_FRAME = 154 * 228 * 4
   MOST_CYCLES_A_DIVIDE = 74
   MOST_CYCLES_A_REMAINDER = 99
+  MOST_CYCLES_A_DIVIDE_OF_A_SUM = 75
 
   NOTHING_PRESSED = VBlank::Playthroughs::Tape.parse(<<~TAPE)
     vblank tape 1
@@ -44,10 +53,13 @@ class TestGBCHalfDivideCost < Minitest::Test
           # A `next` keeps IR::StepsBesideTurn from stepping a column and row for these reads.
           next if acc < 0
 
+          place = n * 3
           case kind
           when :base then acc = (acc * 3 + n) & 0xFFFF
           when :divide then acc = (acc * 3 + n / 20) & 0xFFFF
           when :remainder then acc = (acc * 3 + n % 20) & 0xFFFF
+          when :sum_base then acc = (acc * 3 + place) & 0xFFFF
+          when :sum_divided then acc = (acc * 3 + place / 20) & 0xFFFF
           end
         end
       end
@@ -73,5 +85,11 @@ class TestGBCHalfDivideCost < Minitest::Test
     each_round = (cycles_a_pass(:remainder) - base) / ROUNDS
 
     assert_operator each_round, :<=, MOST_CYCLES_A_REMAINDER, "a remainder cost #{each_round.round(1)} cycles"
+  end
+
+  def test_a_sum_that_is_never_negative_divided_by_a_written_number_costs_one_divide
+    each_round = (cycles_a_pass(:sum_divided) - cycles_a_pass(:sum_base)) / ROUNDS
+
+    assert_operator each_round, :<=, MOST_CYCLES_A_DIVIDE_OF_A_SUM, "a divide of a sum cost #{each_round.round(1)} cycles"
   end
 end

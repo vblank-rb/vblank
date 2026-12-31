@@ -3,8 +3,10 @@
 require "test_helper"
 require "ruby_answers"
 
-# A divide Ruby rounds down is written as the plain divide where the lines above tested the number to be 0 or more
-# (`:floors_of_nonnegatives`, IR::KnownSizes). Each case plays as Ruby does, where the number is and is not known to be 0 or more.
+# A divide Ruby rounds down is written as the plain divide where the lines above tested the number
+# to be 0 or more (`:floors_of_nonnegatives`, IR::KnownSizes), or where it is a sum that stays 0 or
+# more over the whole run. Each case plays as Ruby does, where the number is and is not known to be
+# 0 or more.
 class TestFloorsOfNonnegatives < Minitest::Test
   include RubyAnswers
 
@@ -144,6 +146,39 @@ class TestFloorsOfNonnegatives < Minitest::Test
       end
     end
   end
+
+  def test_sums_that_stay_0_or_more_and_ones_that_do_not
+    agrees("a masked count, a sum of it, an item of an Array and a sum that goes below 0", reads: %i[m n o low], passes: 40, on: COMPILER) do
+      count = 0
+      held = Array.new(4, 0)
+      m = 0
+      n = 0
+      o = 0
+      low = 0
+      game_loop do
+        count = (count + 7) & 63
+        held[count & 3] = count * 5
+        m = (count & 31) / 10
+        n = ((count * 3) + 2) / 7
+        o = held[count & 3] / 20
+        low = ((count * 3) - 90) / 20
+      end
+    end
+  end
+
+  def test_a_fraction_of_0_or_more_and_one_that_goes_below
+    agrees("fractions divided by whole numbers and rounded down", reads: %i[m n], passes: 12, on: COMPILER) do
+      count = 0
+      m = 0
+      n = 0
+      game_loop do
+        count = (count + 1) & 15
+        m = ((count * 1.5) / 4).floor
+        n = (((count - 8) * 1.5) / 4).floor
+      end
+    end
+  end
+
   # A loop's test is worked out again before every round, so it cannot use what was known before the loop.
   def test_a_while_test_that_divides_a_number_the_loop_changes
     agrees("a while test dividing a number its block lowers", reads: %i[a m], passes: 4, on: COMPILER) do

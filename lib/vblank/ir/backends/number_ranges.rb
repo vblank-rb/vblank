@@ -17,7 +17,9 @@ module VBlank
       # list (it keeps the slot's low bits and reads them back with their sign,
       # Reference::ListValue), a list's length (no more than its capacity), an entry of a table (the
       # table never changes), a comparison (1 or 0), a mask, a remainder, a shift, and sums,
-      # differences and products of those, each only where Int32's answer cannot wrap.
+      # differences and products of those, each only where Int32's answer cannot wrap. A number of
+      # nought or more less its own remainder is nought or more too (#difference_range), which is
+      # how a divide that rounds down is written.
       #
       # A variable's and a list's range are worked out together, as the lowest and highest numbers
       # it can hold through the whole run. Each starts with what it holds as the game starts (a
@@ -124,6 +126,8 @@ module VBlank
           @readings_whole = readings_whole
           @masked_lists = masked_lists
           @first_sets = starts_from_first_sets ? first_set_numbers(program) : {}
+          @program = program
+          @also_whole = also_whole
           @tables = program.walk.select { |node| node.kind == :table }.to_h { |node| [node.name, node] }
           @lists = lists_declared_once(program)
           @writes = Hash.new { |all, name| all[name] = [] }
@@ -209,6 +213,13 @@ module VBlank
           range_of(node, ->(name) { known&.call(name) || @ranges[name] })
         end
 
+        # Is the value +node+ proven nought or more, and sure to be the same number each time one
+        # sum reads it? Then `(node - node % k) / k`, for a k above nought, is `node / k`.
+        def never_negative_and_same_twice?(node)
+          range = range_of_value(node)
+          !range.nil? && range.begin >= 0 && same_number_twice?(node, node)
+        end
+
         # Whether +range+ (nil for nothing known) lies inside +bounds+.
         def self.inside?(range, bounds) = !range.nil? && range.begin >= bounds.begin && range.end <= bounds.end
 
@@ -221,6 +232,25 @@ module VBlank
           IR::Clock::OFFSETS + GBA::MapStreaming.variables_written(backgrounds) +
             GBA::BackgroundDrawing.variables_written(backgrounds) +
             lists.map { |list| IR::Nodes::ColorList.source_var(list.name) }
+        end
+
+        # Names whose number can change between two reads in one sum: what an interrupt writes on
+        # some console (a timer's tick, the rows of a bend or a light, and the routines those call),
+        # and what a lowering writes itself, as the screen's interrupt counts the frames. IR::ANY
+        # where one of the handlers can write anything, and nil in a program with a raw instruction,
+        # which can start an interrupt of its own. Worked out when first asked for, since most
+        # programs hold no sum that asks.
+        def names_interrupts_or_lowerings_write
+          return @names_interrupts_or_lowerings_write if defined?(@names_interrupts_or_lowerings_write)
+
+          @names_interrupts_or_lowerings_write = (names_written_behind_statements unless @program.walk.any? { |node| node.kind == :raw })
+        end
+
+        # With no statements named, Accesses.over answers for the handlers alone.
+        def names_written_behind_statements
+          handlers = Accesses.over(@program, [])
+          Accesses.names(handlers.variables_written, handlers.lists_written, handlers.lists_resized,
+                         @also_whole, Reach::FRAME_VARIABLES, written_by_lowerings(@program))
         end
 
         # Each list by its name. A name declared twice, as two scenes can, counts only where both
@@ -723,7 +753,7 @@ module VBlank
           left, right = range_of(node.lhs, vars), range_of(node.rhs, vars)
           case node.op
           when :+ then range_without_wrap(left.begin + right.begin, left.end + right.end) if left && right
-          when :- then range_without_wrap(left.begin - right.end, left.end - right.begin) if left && right
+          when :- then difference_range(node, left, right)
           when :* then product_range(left, right)
           when :& then masked_range(left, right)
           when :|, :^ then bits_range(left, right)
@@ -732,6 +762,38 @@ module VBlank
           when :<< then shifted_up(left, KeptWidths.written_number(node.rhs))
           when :>> then KeptWidths.written_number(node.rhs)&.then { |count| shifted_down(left, count) }
           end
+        end
+
+        # The compiler writes a divide that rounds down as `(x - x % k) / k`. Taking off the
+        # remainder by a k above nought leaves the multiple of k at or below x, so where x is nought
+        # or more the answer is too.
+        def difference_range(node, left, right)
+          return nil unless left && right
+
+          range = range_without_wrap(left.begin - right.end, left.end - right.begin)
+          return range unless range && left.begin >= 0 && range.begin.negative? && own_remainder?(node.lhs, node.rhs)
+
+          0..range.end
+        end
+
+        # Is +taken+ the remainder of +number+ itself by a number above nought written in the
+        # program?
+        def own_remainder?(number, taken)
+          return false unless taken.is_a?(Node) && taken.kind == :binop && taken.op == :%
+
+          written_divisor(taken.rhs)&.positive? && same_number_twice?(number, taken.lhs)
+        end
+
+        # Are +one+ and +other+, read in one sum, sure to be the same number? The same tree, reading
+        # only variables, lists and tables (Unchanging.reads: no button, line of the screen or
+        # clock), none of which can change between the two reads
+        # (#names_interrupts_or_lowerings_write).
+        def same_number_twice?(one, other)
+          return false unless one.is_a?(Node) && one.same_shape?(other)
+
+          reads = Unchanging.reads(one) { |list| @lists.key?(list) }
+          changing = reads && names_interrupts_or_lowerings_write
+          !changing.nil? && (reads.variables + reads.lists).none? { |name| changing.include?(name) }
         end
 
         # A divisor written in the program as Int32.div and Int32.mod read it, wrapped to 32 bits:

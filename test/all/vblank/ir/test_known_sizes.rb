@@ -24,18 +24,54 @@ class TestKnownSizes < Minitest::Test
   # The turn number of a counted loop is 0 or more inside it, so a divide that rounds down of the
   # turn number is the plain divide there, and stays as it is where the lines of the loop write it.
   def test_a_divide_of_the_turn_number_of_a_counted_loop_is_plain
-    rounded = ->(index) { Build.binop(:/, Build.binop(:-, Build.var_ref(index), Build.binop(:%, Build.var_ref(index), Build.int(20))), Build.int(20)) }
-    plain = game(Build.repeat(Build.int(84), :turn, Build.set(:row, rounded.call(:turn))))
-    written = game(Build.repeat(Build.int(84), :turn, Build.set(:turn, Build.int(-5)), Build.set(:row, rounded.call(:turn))))
-    [plain, written].each do |tree|
-      outside = VBlank::IR::UnneededCopies.names_outside_main_flow(tree)
-      VBlank::IR::KnownSizes.drop!(tree, outside, fraction_var: ->(_name) { false }, prove: ->(&proof) { proof.call },
-                                                  prove_floors: ->(&proof) { proof.call })
-    end
+    divide = rounded_down(Build.var_ref(:turn), 20)
+    plain = row_after_the_pass(Build.set(:row, divide.copy), run_ranges: false)
+    written = row_after_the_pass(Build.set(:turn, Build.int(-5)), Build.set(:row, divide), run_ranges: false)
 
-    assert_equal [:/, :var_ref], [plain.walk.find { |node| node.kind == :set && node.var == :row }.value].map { |value| [value.op, value.lhs.kind] }.first
-    assert_equal :-, written.walk.find { |node| node.kind == :set && node.var == :row }.value.lhs.op
+    assert_equal [:/, :var_ref], [plain.op, plain.lhs.kind]
+    assert_equal :-, written.lhs.op
   end
+
+  # A sum is not followed line by line, so what is known of it is the range it stays in through the
+  # whole run (NumberRanges).
+  def test_a_divide_of_a_sum_of_0_or_more_is_plain
+    turn = Build.var_ref(:turn)
+    sum = Build.binop(:*, turn, Build.int(3))
+    below = Build.binop(:-, turn, Build.int(5))
+    odd_one_out = Build.binop(:-, sum, Build.binop(:%, turn, Build.int(20)))
+
+    assert_equal :*, kept_side(rounded_down(sum, 20))
+    assert_equal :-, kept_side(rounded_down(below, 20))
+    assert_equal :-, kept_side(Build.binop(:/, odd_one_out, Build.int(20)))
+    assert_equal :-, kept_side(Build.binop(:/, rounded_down(sum, 20).lhs, Build.int(10)))
+  end
+
+  # The loop's first line has nothing known of +count+, which a later line of the loop writes.
+  def test_a_divide_of_a_variable_only_the_whole_run_shows_to_be_0_or_more_is_plain
+    divide = Build.set(:row, rounded_down(Build.var_ref(:count), 20))
+    counted = Build.set(:count, Build.binop(:&, Build.binop(:+, Build.var_ref(:count), Build.int(1)), Build.int(63)))
+
+    assert_equal :var_ref, row_after_the_pass(divide.copy, after: [counted.copy]).lhs.kind
+    assert_equal :-, row_after_the_pass(divide, after: [counted], run_ranges: false).lhs.op
+  end
+
+  private def rounded_down(number, divisor)
+    Build.binop(:/, Build.binop(:-, number, Build.binop(:%, number.copy, Build.int(divisor))), Build.int(divisor))
+  end
+
+  # What `row` is set to once the pass has run over a counted loop of +lines+, with +after+ the
+  # loop in the game's own.
+  private def row_after_the_pass(*lines, after: [], run_ranges: true)
+    tree = game(Build.repeat(Build.int(300), :turn, *lines), *after)
+    VBlank::IR::KnownSizes.drop!(tree, VBlank::IR::UnneededCopies.names_outside_main_flow(tree),
+                                 fraction_var: ->(_name) { false }, prove: ->(&proof) { proof.call }, prove_floors: ->(&proof) { proof.call },
+                                 run_ranges: (-> { VBlank::IR::Backends::NumberRanges.new(tree) } if run_ranges))
+    tree.walk.find { |node| node.kind == :set && node.var == :row }.value
+  end
+
+  # The operator of what is divided once the pass has run: `:-` where the remainder is still taken
+  # off.
+  private def kept_side(divide) = row_after_the_pass(Build.set(:row, divide)).lhs.op
 
   def test_the_second_of_two_reads_of_an_end_needs_no_check
     tree = game(not_empty_check, not_empty_check)
