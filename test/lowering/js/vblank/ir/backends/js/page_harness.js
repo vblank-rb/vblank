@@ -218,12 +218,22 @@ function canvas_size_in_html() {
   return { width: number("width"), height: number("height") };
 }
 
+/* A part of a page that holds other parts, for a page started with "dom": what the menu is drawn in.
+ * Given words, it lets go of the parts it held, as a browser's does. */
+function made_part() {
+  const made = { style: {}, children: [], appendChild(child) { this.children.push(child); } };
+  let words = "";
+  Object.defineProperty(made, "textContent", { get: () => words, set: (value) => { words = value; made.children.length = 0; } });
+  return made;
+}
+
 function element(id) {
   if (elements[id]) return elements[id];
   const checked = new RegExp(`<input[^>]*\\bid="${id}"[^>]*\\bchecked\\b|<input[^>]*\\bchecked\\b[^>]*\\bid="${id}"`).test(html);
   const left = Object.keys(elements).length * BOX * 2;
   elements[id] = {
     id, textContent: "", blur() {}, style: {}, ...(id === "screen" ? canvas_size_in_html() : {}), hidden: id === "said" || hidden_in_html(id), checked, ...listening(),
+    ...(flags.includes("dom") ? { parentNode: made_part() } : {}),
     getContext: () => ({
       createImageData: (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }),
       putImageData: (image) => { asked.pictures += 1; shown[id] = Uint8ClampedArray.from(image.data); },
@@ -456,6 +466,7 @@ const document = {
     if (tag === "a") {
       return { href: "", download: "", click() { downloads.push({ name: this.download, bytes: blobs.get(this.href).bytes }); } };
     }
+    if (tag === "div" && flags.includes("dom")) return made_part();
     if (tag !== "input") throw new Error(`page_harness: no element called ${tag} can be made`);
     const input = { ...listening(), type: "", files: [], click() { picks_asked += 1; pickers.push(this); } };
     return input;
@@ -641,6 +652,7 @@ const browser = {
                   setItem: (key, value) => { stored.set(key, value); local_write(); },
                   removeItem: (key) => { stored.delete(key); local_write(); } },
 };
+if (flags.includes("dom")) page.getComputedStyle = () => ({ position: "static" });
 for (const [name, value] of Object.entries(browser)) {
   Object.defineProperty(page, name, { value, writable: true, configurable: true, enumerable: true });
 }
@@ -653,8 +665,8 @@ if (flags.includes("no-local-storage")) {
   });
 }
 
-function key(type, code, modifier) {
-  tell(page, type, { code, metaKey: modifier === "meta", ctrlKey: modifier === "ctrl", altKey: modifier === "alt" });
+function key(type, code, modifier, repeat = false) {
+  tell(page, type, { code, repeat, metaKey: modifier === "meta", ctrlKey: modifier === "ctrl", altKey: modifier === "alt" });
 }
 
 function pad(...words) {
@@ -812,6 +824,7 @@ async function steps() {
   for (const line of fs.readFileSync(0, "utf8").split("\n")) {
     const [step, what, ...rest] = line.trim().split(" ");
     if (step === "down") key("keydown", what, rest[0]);
+    else if (step === "repeat") key("keydown", what, rest[0], true);
     else if (step === "up") key("keyup", what);
     else if (step === "pad") pad(what, ...rest);
     else if (step === "blur") { focused = false; tell(page, "blur"); }

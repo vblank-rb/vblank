@@ -250,6 +250,69 @@ class TestJSShell < Minitest::Test
     kept
   end
 
+  # A host presses and sets keys through the shell's handle as through any game's: the player is
+  # passed on to the game playing, which refuses one it does not seat.
+  def test_a_host_names_a_player_through_the_shells_handle
+    Dir.mktmpdir do |folder|
+      asked = lambda do |code|
+        "js (() => { try { pageGame.#{code}; return 'nothing'; } catch (error) { return error.message; } })()"
+      end
+      out = played_page([*CHOOSE_LOAD_ROM, "choose #{copy_at(folder)}", *unpack_and_play, asked.call("press('a', 2)"),
+                         asked.call("setKeyMap({ KeyQ: 'a' }, 2)")],
+                        html: page_keeping_its_game(shell_page_html(folder)), browser: ["idb:#{File.join(folder, 'idb.json')}"])
+
+      assert_equal 2, out.grep(/\Ajs There is no player 2\. This game seats 1 player/).size, out.grep(/\Ajs /).join(" | ")
+    end
+  end
+
+  # The shell page's game with no menu, as a host that has keys of its own makes it.
+  private def page_without_menu(folder)
+    html = page_keeping_its_game(shell_page_html(folder))
+    without = html.sub("(globalThis.pageGame = create(host))", "(globalThis.pageGame = create({ ...host, menu: false }))")
+    refute_equal html, without
+    without
+  end
+
+  private def asked_of_shell(code)
+    "js (() => { try { pageGame.#{code}; return 'nothing'; } catch (error) { return error.message; } })()"
+  end
+
+  # Before the game plays the shell knows the shape of a host's call, the menu, and the keys the
+  # host gave the other player. What is wrong with those fails at the call.
+  def test_what_the_shell_knows_is_wrong_with_a_hosts_keys_fails_at_the_call
+    Dir.mktmpdir do |folder|
+      said = played_page([asked_of_shell("setKeyMap({ KeyQ: 'a' }, 1)")], html: page_keeping_its_game(shell_page_html(folder)))
+
+      assert_match(/chosen in its menu/, said.grep(/\Ajs /).join)
+      calls = ["setKeyMap({}, 0)", "setKeyMap({}, 17)", "setKeyMap('x', 1)", "setKeyMap({ KeyQ: 'a' }, 1)",
+               "setKeyMap({ KeyQ: 'b' }, 2)"]
+      said = played_page(calls.map { |call| asked_of_shell(call) }, html: page_without_menu(folder)).grep(/\Ajs /)
+
+      assert_match(/from 1 to 16, not 0/, said[0])
+      assert_match(/from 1 to 16, not 17/, said[1])
+      assert_match(/a map of key codes/, said[2])
+      assert_equal "js nothing", said[3]
+      assert_match(/KeyQ is a key of player 1 \(a\) already/, said[4])
+    end
+  end
+
+  # What only the game can tell is written to the console as it starts, and it plays on its own
+  # keys.
+  def test_keys_the_game_cannot_take_are_written_to_the_console_and_the_game_plays
+    Dir.mktmpdir do |folder|
+      kept = "js void (console.error = (words) => { (globalThis.errors ||= []).push(String(words)); })"
+      out = played_page([kept, asked_of_shell("setKeyMap({ KeyQ: 'a' }, 2)"), asked_of_shell("setKeyMap({ KeyW: 'jump' }, 1)"),
+                         *CHOOSE_LOAD_ROM, "choose #{copy_at(folder)}", *unpack_and_play, "js JSON.stringify(globalThis.errors || [])"],
+                        html: page_without_menu(folder), browser: ["idb:#{File.join(folder, 'idb.json')}"])
+      said = out.grep(/\Ajs /)
+
+      assert_equal ["js nothing", "js nothing"], said.first(2)
+      assert_match(/There is no player 2\. This game seats 1 player/, said.last)
+      assert_match(/no button called jump/, said.last)
+      assert_same_picture all_in_one_picture, pictures_in(out).last, "with keys the game could not take"
+    end
+  end
+
   # A copy dragged over the page while the menu shows gets a dashed border, and dropped there it is
   # unpacked and kept exactly as one the picker gave.
   def test_a_copy_dropped_on_the_menu_is_unpacked_and_kept

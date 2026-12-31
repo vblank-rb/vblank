@@ -12,7 +12,7 @@ module VBlank
         # The window menu as JavaScript data, for the page's copy of it (runtime/rg_page_menu.js),
         # from Live::WindowMenu, as the desktop build's MenuData is. A page has no window
         # size of its own, so that line is left out. +menu+ false is a game that has no menu, and +states+
-        # false one with no Save or Load (a shell's parts). The Keys heading lists the console's
+        # false one with no Save or Load (a shell's parts). The Controls heading lists the console's
         # buttons (Live::WindowMenu.headings).
         #
         # A page cannot close its own tab, so Quit stops the game and leaves its last picture up.
@@ -32,23 +32,25 @@ module VBlank
 
           module_function
 
-          # +program+ gives the console, whose buttons the Keys heading lists, and the font the
+          # +program+ gives the console, whose buttons the Controls heading lists, and the font the
           # stopped words are in (#game_font).
           def source(program, menu: true, states: true)
             return "const RG_PAGE_MENU = null;\n" unless menu
 
             console = program.described_console
             font = game_font(program, console.framed_screen_size[0])
-            "const RG_PAGE_MENU = #{JSON.generate(description(states, console.buttons, font))};\n"
+            "const RG_PAGE_MENU = #{JSON.generate(description(states, console.buttons, font, players: program.max_players || 1))};\n"
           end
 
-          def description(states, buttons, font)
+          # A game for two or more +players+ has lines that open a page of keys for each keyboard
+          # player; the page adds the line for each controller connected.
+          def description(states, buttons, font, players:)
             window_menu = Live::WindowMenu
-            shown = window_menu.headings(states: states, buttons: buttons)
+            shown = window_menu.headings(states: states, buttons: buttons, players: players)
             { headings: shown.map { |heading| heading_of(heading) },
               buttons: window_menu::BUTTON_NAMES, hotkeys: window_menu::HOTKEY_NAMES,
               colors: window_menu::COLORS.transform_values { |(red, green, blue, opacity)| "rgba(#{red},#{green},#{blue},#{opacity / 255.0})" },
-              variable_rows: window_menu::VARIABLE_ROWS, filter_most: window_menu::FILTER_MOST,
+              variable_rows: window_menu::VARIABLE_ROWS, filter_most: window_menu::FILTER_MOST, page_arrow: window_menu::PAGE_ARROW,
               problems: { title: PROBLEMS_TITLE, intro: PROBLEMS_INTRO, close: Live::Menu::CLOSE_CAPTION },
               stopped: stopped_words(font).to_h }
           end
@@ -80,12 +82,16 @@ module VBlank
           # browser leaves fullscreen on it, so a page that quit on it would stop a game whose player
           # only wanted the screen back.
           def heading_of(heading)
-            lines = heading.lines.reject { |line| line.setting == :scale }.map do |line|
+            { name: heading.name, lines: lines_of(heading.lines), states: heading.states? }
+          end
+
+          def lines_of(lines)
+            lines.reject { |line| line.setting == :scale }.map do |line|
               shortcut = line.does == :quit ? nil : line.shortcut
               { label: line.label, kind: line.kind, does: line.does, setting: line.setting, least: line.range&.min, most: line.range&.max,
-                step: line.step, written: line.written, shortcut: shortcut, place: line.place, action: line.request&.action }
+                step: line.step, written: line.written, shortcut: shortcut, place: line.place, action: line.request&.action,
+                player: line.player, opens: (lines_of(line.opens) if line.opens) }
             end
-            { name: heading.name, lines: lines, states: heading.states? }
           end
         end
       end

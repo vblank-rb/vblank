@@ -291,9 +291,11 @@ module VBlank
             split_unpacking?(shell, part) ? "null" : shell_factory_name(part)
           end
           workers = Array.new(shell.worker_programs.length) { |number| "createWorker#{number}" }
+          game_menu = shell.parts.find { |part| part.role == :game }.window_menu
           "rg_mount_page(rg_shell_game(#{JSON.generate(shell.facts.to_plain)}, " \
             "{ game: createGame, menu: createMenu, unpackings: [#{unpackings.join(', ')}], workers: [#{workers.join(', ')}], " \
-            "unpackWorkers: #{JSON.generate(unpack_workers)} }));\n"
+            "unpackWorkers: #{JSON.generate(unpack_workers)}, gameMenu: #{JSON.generate(game_menu)}, " \
+            "mostPlayers: #{IR::Buttons::MOST_PLAYERS} }));\n"
         end
 
         # The runtime files of +names+, their text in that order.

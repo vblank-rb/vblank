@@ -91,6 +91,111 @@ class TestJSPagePlayers < Minitest::Test
     assert_same_picture interpreter.screen.shown, picture, "with player 2's Y and T held"
   end
 
+  # A page of the host's own, around the game's createGame, with +more+ of its options.
+  private def host_page(game = players_game, more: "")
+    program = game.checked_program(err: nil, console: :gba, for_computer: true)
+    factory, = VBlank::IR::Backends::JS.new.factory_and_data_file(program, title: game.title, menu: game.menu?)
+    <<~HTML
+      <!doctype html>
+      <canvas id="one" width="240" height="160"></canvas>
+      <script>
+      (function () {
+      "use strict";
+      #{factory}
+      window.games = [createGame({ canvas: document.getElementById("one") #{more} })];
+      })();
+      </script>
+    HTML
+  end
+
+  private def assert_host_page_holds(steps, held, moment, game: players_game)
+    picture = pictures_in(played_page([*steps, "play 2", "picture one"], game, html: host_page(game))).first
+    interpreter = Reference.new.input_each_frame { |frame| frame >= 2 ? held : [] }
+                           .run(game.checked_program(err: nil, console: :gba), frames: 2)
+
+    assert_same_picture interpreter.screen.shown, picture, moment
+  end
+
+  # What +code+ run in the page stops with.
+  private def refused(code, game = players_game, more: "")
+    step = "js (() => { try { #{code}; return 'nothing'; } catch (error) { return error.message; } })()"
+    played_page([step], game, html: host_page(game, more: more)).grep(/\Ajs /).first
+  end
+
+  # A host page presses and lets go of any seated player's buttons, player 1's where none is named.
+  def test_a_host_page_presses_and_releases_each_players_buttons
+    steps = ['js games[0].press("right", 2)', 'js games[0].press("up", 2)', 'js games[0].press("a", 4)',
+             'js games[0].press("left")', "play 1", 'js games[0].release("right", 2)']
+
+    assert_host_page_holds(steps, %i[p2_up p4_a left], "with player 2's Right let go")
+  end
+
+  def test_a_press_let_go_before_the_next_frame_counts_for_that_player
+    tapped = lambda do |steps|
+      pictures_in(played_page(["play 1", *steps, "play 2", "picture one"], players_game, html: host_page)).first
+    end
+    by_the_page = tapped.call(['js games[0].press("up", 2)', 'js games[0].release("up", 2)'])
+
+    refute_equal tapped.call([]), by_the_page, "a tap of player 2's Up shows"
+    assert_same_picture tapped.call(["down KeyW", "up KeyW"]), by_the_page, "after a tap of player 2's Up"
+  end
+
+  def test_a_player_the_game_does_not_seat_is_refused
+    assert_match(/There is no player 5\. This game seats 4 players/, refused('games[0].press("a", 5)'))
+    assert_match(/There is no player 2\. This game seats 1 player/, refused('games[0].release("a", 2)', buttons_game))
+    assert_match(/There is no player 0/, refused('games[0].setKeyMap({}, 0)'))
+    assert_match(/no button called jump/, refused('games[0].setKeyMap({ KeyQ: "jump" }, 2)'))
+  end
+
+  # A key map a host sets for a player takes the place of that player's keys, and null gives the
+  # page's own back.
+  def test_a_host_page_sets_each_players_keys_as_the_game_plays
+    map = 'js games[0].setKeyMap({ KeyQ: "up" }, 2)'
+    assert_host_page_holds([map, "down KeyQ", "down KeyD", "down ArrowLeft"], %i[p2_up left], "with player 2's keys set to Q alone")
+    assert_host_page_holds([map, "js games[0].setKeyMap(null, 2)", "down KeyQ", "down KeyD"], %i[p2_right],
+                           "with player 2's keys given back")
+  end
+
+  # A key held while its player's keys change presses what it did until it comes up, and then
+  # nothing.
+  def test_a_key_held_while_the_keys_change_is_let_go_as_it_comes_up
+    steps = ["down KeyW", "play 1", 'js games[0].setKeyMap({ KeyQ: "up" }, 2)', "up KeyW"]
+
+    assert_host_page_holds(steps, [], "with W let go after the keys changed")
+  end
+
+  # A browser says a held key again and again. Each of those is the same press, so the key keeps
+  # its button until it comes up.
+  def test_a_held_key_that_repeats_keeps_its_button_while_the_keys_change
+    steps = ["down KeyW", "play 1", "js games[0].setKeyMap({}, 2)", 'js games[0].setKeyMap({ KeyW: "a" }, 1)', "repeat KeyW"]
+
+    assert_host_page_holds(steps, %i[p2_up], "with W held and said again after its player changed")
+    assert_host_page_holds([*steps, "up KeyW"], [], "with W let go")
+  end
+
+  def test_a_key_the_other_player_has_is_refused_by_name
+    assert_match(/KeyX is a key of player 1 \(a\) already/, refused('games[0].setKeyMap({ KeyX: "up" }, 2)'))
+    assert_match(/KeyW is a key of player 2 \(up\) already/, refused('games[0].setKeyMap({ KeyW: "a" }, 1)'))
+    taken = "js (() => { try { games[0].setKeyMap({ KeyX: 'up' }, 2); } catch (error) {} })()"
+    assert_host_page_holds([taken, "down KeyX"], %i[a], "with X held after it was refused to player 2")
+  end
+
+  # What the shell does with the maps a host set before its game played. Player 1's map takes
+  # player 2's W, then player 2's map is one the game cannot take: with its own W gone, player 2
+  # could not have its keys back, so every player plays on the game's keys.
+  def test_a_map_the_game_cannot_take_leaves_no_player_without_keys
+    shell = File.read(VBlank.root.join("lib/vblank/ir/backends/js/runtime/rg_shell.js"))
+    set = "js (0, eval)(#{JSON.generate(shell)}); " \
+          "rg_shell_set_key_maps(games[0], new Map([[1, { KeyW: 'a' }], [2, { KeyQ: 'jump' }]]))"
+
+    assert_host_page_holds([set, "down KeyW"], %i[p2_up], "with W held, player 2's own Up")
+    assert_host_page_holds([set, "down KeyX"], %i[a], "with X held, player 1's own A")
+  end
+
+  def test_a_page_with_the_menu_keeps_the_keys_in_the_menu
+    assert_match(/menu/, refused('games[0].setKeyMap({ KeyQ: "up" }, 2)', more: ", menu: true"))
+  end
+
   # A PlayStation game's L2 and R2 on a page: E and R, and a controller's triggers (buttons 6 and
   # 7), whose pull reaches `pulled`. A bar as long as each pull draws it, held to the interpreter's
   # with the same pulls.
