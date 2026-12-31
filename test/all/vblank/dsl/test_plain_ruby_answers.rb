@@ -5993,6 +5993,281 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # --- a `loop do` that adds objects to an Array until a `break` ---
+  #
+  # A build learns that an empty Array holds objects only for the next one, and takes its size as
+  # nought until then, so in that build no `break` on the size comes.
+
+  def test_a_loop_that_adds_structs_and_breaks_last
+    agrees("loop do shots << ...; break if shots.size == 4 end", reads: %i[n last]) do
+      shots = []
+      n = last = 0
+      game_loop do
+        shots.clear
+        loop do
+          shots << AnswerPlain.new(shots.size, 1)
+          break if shots.size == 4
+        end
+        n += shots.size
+        last = shots.last.x
+      end
+    end
+  end
+
+  def test_a_loop_that_adds_structs_and_breaks_first
+    agrees("loop do break if shots.size == 4; shots << ... end", reads: %i[n], passes: 3) do
+      shots = []
+      n = 0
+      game_loop do
+        loop do
+          break if shots.size == 4
+
+          shots << AnswerPlain.new(shots.size, 1)
+        end
+        n += shots.sum(&:x)
+      end
+    end
+  end
+
+  def test_a_loop_that_adds_structs_and_breaks_in_the_middle
+    agrees("loop do shots << ...; break if ...; k += 1 end", reads: %i[n k]) do
+      shots = []
+      n = k = 0
+      game_loop do
+        shots.clear
+        loop do
+          shots << AnswerPlain.new(k, 1)
+          break if shots.size == 4
+
+          k += 1
+        end
+        n = shots.sum(&:x)
+      end
+    end
+  end
+
+  def test_a_loop_that_adds_structs_with_two_breaks
+    agrees("loop do break if ...; shots << ...; break if ... end", reads: %i[n], passes: 4) do
+      shots = []
+      n = most = 0
+      game_loop do
+        most += 1
+        shots.clear
+        loop do
+          break if shots.size == 3
+
+          shots << AnswerPlain.new(shots.size, 1)
+          break if shots.size == most
+        end
+        n = (n * 10) + shots.size
+      end
+    end
+  end
+
+  def test_a_loop_that_adds_objects_of_a_class
+    agrees("loop do holders << AnswerHolder.new(...); break if ... end", reads: %i[n]) do
+      holders = []
+      n = 0
+      game_loop do
+        holders.clear
+        loop do
+          holders << AnswerHolder.new(holders.size + n)
+          break if holders.size == 4
+        end
+        n += holders.sum(&:held)
+      end
+    end
+  end
+
+  def test_a_loop_in_a_method_that_adds_structs
+    agrees("a method's loop do, left by break and by return", reads: %i[n free], rooms: { AnswerPlain => 16 }) do
+      magazine = AnswerMagazine.new
+      n = free = 0
+      game_loop do
+        magazine.refill
+        n += magazine.shots.sum(&:x)
+        free += magazine.fill_last_place
+      end
+    end
+  end
+
+  def test_a_loop_in_a_func_that_adds_structs
+    agrees("a func's loop do", reads: %i[n]) do
+      shots = []
+      n = 0
+      func(:refill) do
+        shots.clear
+        loop do
+          shots << AnswerPlain.new(shots.size, 1)
+          break if shots.size == 4
+        end
+      end
+      game_loop do
+        call :refill
+        n += shots.sum(&:x)
+      end
+    end
+  end
+
+  # The routine is walked after the loop that calls it, so the first build does not know in the loop
+  # that it adds to the Array, objects or numbers.
+  def test_a_loop_whose_routine_adds_to_the_array
+    agrees("loop do call :add; break if shots.size == 4 end", reads: %i[n]) do
+      shots = []
+      n = 0
+      func(:add) { shots << AnswerPlain.new(shots.size, 1) }
+      game_loop do
+        shots.clear
+        loop do
+          call :add
+          break if shots.size == 4
+        end
+        n += shots.sum(&:x)
+      end
+    end
+    agrees("loop do call :add; break if places.size == 4 end", reads: %i[n]) do
+      places = []
+      n = 0
+      func(:add) { places << 3 }
+      game_loop do
+        places.clear
+        loop do
+          call :add
+          break if places.size == 4
+        end
+        n += places.sum
+      end
+    end
+  end
+
+  def test_loops_inside_a_loop_that_add_structs
+    agrees("loop do loop do shots << ... end end", reads: %i[n rounds], rooms: { AnswerPlain => 16 }) do
+      shots = []
+      n = rounds = 0
+      game_loop do
+        shots.clear
+        loop do
+          loop do
+            shots << AnswerPlain.new(shots.size, 1)
+            break if shots.size == 3 || shots.size == 6
+          end
+          rounds += 1
+          break if shots.size == 6
+        end
+        n += shots.sum(&:x)
+      end
+    end
+  end
+
+  # A long `loop do` that the build knows the rounds of is written out, since a line in it can need
+  # its round's number while building, as the name of a routine does.
+  def test_a_long_loop_that_calls_a_routine_named_by_its_round
+    agrees('loop do call :"step_#{i % 2}"; ... break if i == 100 end', reads: %i[n]) do
+      n = 0
+      func(:step_0) { n += 1 }
+      func(:step_1) { n += 3 }
+      game_loop do
+        i = 0
+        loop do
+          call :"step_#{i % 2}"
+          i += 1
+          break if i == 100
+        end
+      end
+    end
+  end
+
+  # A build that leaves a long `loop do` to the game notes what it picks as picked while the game
+  # plays, and no later build can take the note back. So each of these is written out.
+  def test_a_loop_of_known_rounds_past_the_most_written_out_calls_lambdas_that_objects_hold
+    agrees("loop do holders[i].held.call; break if i == 65 end", reads: %i[n]) do
+      n = 0
+      holders = Array.new(100) { |at| AnswerHolder.new(at.even? ? -> { n += 1 } : -> { n += 2 }) }
+      game_loop do
+        i = 0
+        loop do
+          holders[i].held.call
+          i += 1
+          break if i == 65
+        end
+      end
+    end
+  end
+
+  # A Hash the build knows changes in place, so the local that holds it is the same object while it
+  # counts the rounds.
+  def test_a_long_loop_that_counts_in_a_hash
+    agrees("loop do holders[h[:i]].held.call; h[:i] += 1; break if h[:i] == 100 end", reads: %i[n]) do
+      n = 0
+      holders = Array.new(100) { |at| AnswerHolder.new(at.even? ? -> { n += 1 } : -> { n += 2 }) }
+      game_loop do
+        h = { i: 0 }
+        loop do
+          holders[h[:i]].held.call
+          h[:i] += 1
+          break if h[:i] == 100
+        end
+      end
+    end
+  end
+
+  def test_a_long_loop_that_counts_in_a_hash_inside_an_array_and_a_hash
+    agrees("loop do h[:rows][0][:i] += 1; break if it is 100 end", reads: %i[n]) do
+      n = 0
+      holders = Array.new(100) { |at| AnswerHolder.new(at.even? ? -> { n += 1 } : -> { n += 2 }) }
+      game_loop do
+        h = { rows: [{ i: 0 }] }
+        loop do
+          holders[h[:rows][0][:i]].held.call
+          h[:rows][0][:i] += 1
+          break if h[:rows][0][:i] == 100
+        end
+      end
+    end
+  end
+
+  def test_a_while_of_many_rounds_met_again_with_few
+    agrees("a lambda's while run for 100 rounds, then for 6", reads: %i[n], passes: 3) do
+      shots = []
+      n = 0
+      holders = Array.new(100) { |at| AnswerHolder.new(at.even? ? -> { n += 1 } : -> { n += 2 }) }
+      run = lambda do |rounds|
+        i = 0
+        while i < rounds
+          n += 1
+          holders[i].held.call if rounds < 10
+          i += 1
+        end
+      end
+      game_loop do
+        shots.clear
+        shots << AnswerPlain.new(1, 1)
+        run.call(100)
+        run.call(6)
+        n += shots.size
+      end
+    end
+  end
+
+  # An add of a thing drawn as a sprite records nothing in the first build, so no line said that the
+  # game runs the loop.
+  def test_a_loop_that_adds_things_drawn_as_sprites
+    agrees("loop do squares << AnswerDrawn.new(...); break if ... end", reads: %i[n]) do
+      screen :tiled
+      image(:square, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      squares = Array.new(capacity: 4)
+      n = 0
+      game_loop do
+        squares.clear
+        loop do
+          squares << AnswerDrawn.new(squares.size * 8, 8, 1)
+          break if squares.size == 4
+        end
+        squares.each { |square| n += square.x }
+      end
+    end
+  end
+
   def test_while_true_that_counts_up_and_leaves
     agrees("while true with a counter and break", reads: %i[m t], passes: 6) do
       s = m = t = 0

@@ -670,6 +670,79 @@ class TestTestsAndLoops < Minitest::Test
     assert_equal 6, game_player.run(built_program(&game), frames: 12)[:m]
   end
 
+  # The `break` rests on a name that no line changes, so Ruby never leaves the loop. The build ends
+  # and the game goes round.
+  def test_a_loop_do_whose_break_never_comes_runs_as_the_game_plays
+    game = proc do
+      t = 0
+      over = false
+      ticker = LoopTicker.new
+      game_loop do
+        loop do
+          ticker.tick
+          t = ticker.n
+          wait_vblank
+          break if over
+        end
+      end
+    end
+    built_within(60, &game)
+
+    assert_operator game_player.run(built_program(&game), frames: 10)[:t], :>, 3
+  end
+
+  # The first build takes the Array's size as nought, so each `while` goes round as many times as it
+  # is written out. Gone round again for each round of the one around it, four held the build for
+  # minutes. The limit here only catches that.
+  def test_whiles_inside_one_another_that_add_structs
+    game = proc do
+      balls = []
+      n = 0
+      game_loop do
+        balls.clear
+        while balls.size < 7
+          while balls.size < 6
+            while balls.size < 5
+              while balls.size < 4
+                balls << NextBall.new(balls.size, 1)
+              end
+              balls << NextBall.new(20, 1)
+            end
+            balls << NextBall.new(300, 1)
+          end
+          balls << NextBall.new(4000, 1)
+        end
+        n += balls.sum(&:x)
+      end
+    end
+    built_within(60, &game)
+
+    agrees("while ... while ... while ... while ... balls << ... end", reads: %i[n], rooms: { NextBall => 16 }, &game)
+  end
+
+  # A loop of rounds the build knows is written out, so its cost grows with the rounds alone. Left
+  # to the game, the text each round draws is picked as it plays, and it cost a hundred times more.
+  def test_a_long_loop_of_known_rounds_that_reads_a_text_field_is_written_out
+    short, long = [64, 100].map do |rounds|
+      built_program do
+        screen :bitmap
+        words = Array.new(100) { |at| AnswerHolder.new("w#{at}") }
+        n = 0
+        game_loop do
+          i = 0
+          loop do
+            draw_text words[i].held, i, 0, :red
+            n += words[i].held.size
+            i += 1
+            break if i == rounds
+          end
+        end
+      end.walk.count
+    end
+
+    assert_operator long, :<, short * 2
+  end
+
   # A `break` in a loop or a block inside ends that one, so nothing here leaves the outer
   # `loop do` either.
   def test_a_loop_do_whose_breaks_all_end_inner_loops_runs_as_the_game_plays

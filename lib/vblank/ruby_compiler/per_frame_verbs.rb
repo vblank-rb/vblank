@@ -1321,6 +1321,18 @@ module VBlank
         routines_in_walk_order << name if name && !routines_in_walk_order.include?(name)
       end
 
+      # How often the walks have changed a Hash of their own in place, while building.
+      def walk_made_hash_changes = @ruby_compiler_walk_made_hash_changes.to_i
+
+      def note_walk_made_hash_change = @ruby_compiler_walk_made_hash_changes = walk_made_hash_changes + 1
+
+      # Does a call noted since there were +count+ run a routine by a name that no walk has reached?
+      def calls_unwalked_routine_since?(count)
+        @ruby_compiler_routine_calls.drop(count).any? do |call|
+          Array(call.to).any? { |name| name.is_a?(Symbol) && !routines_in_walk_order.include?(name) }
+        end
+      end
+
       # The routines the walks have walked, in the order their walks started.
       def routines_in_walk_order = @ruby_compiler_routines_in_walk_order ||= []
 

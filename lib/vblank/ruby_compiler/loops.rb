@@ -38,6 +38,17 @@ module VBlank
       # its own in one walk: a ramp across the screen, a 16 by 16 swatch of 256.
       MOST_STATEMENTS_WRITTEN_OUT_FOR_COLOR = 1024
 
+      # Stops a reading of the game part way, to read it again with what it found
+      # (RubyCompiler.block_to_read_again). No error, so no `rescue` of the walk's keeps it.
+      class ReadAgain < Exception # rubocop:disable Lint/InheritException -- a signal of the compiler's own
+        attr_reader :builder
+
+        def initialize(builder)
+          super("the game is read again")
+          @builder = builder
+        end
+      end
+
       # What a `loop do` the game runs gives where no `break` leaves it and a way out of the method
       # may: nothing, since the lines after it run only where it never ends. A method whose last
       # line it is keeps no answer from it (Exits#keep_exit_answer).
@@ -549,6 +560,7 @@ module VBlank
       # called where its test is one the game plays, or it goes round more than +most+ times
       # (nil for no most).
       def known_while(node, stops_when, most:, otherwise:)
+        calls_before = @builder.routine_calls.size
         known_loop(otherwise, game_while: true) do |round|
           rounds = 0
           loop do
@@ -577,7 +589,16 @@ module VBlank
             refuse_bare_number_loop!(node) if number_taken_as_true && !ends_loop?(node.statements)
             # Past the most rounds written out the rounds walked are taken back and the loop is the
             # game's, as a counted walk's is.
-            raise PlayedJump, @loops.last if most && rounds > most
+            if most && rounds > most
+              # Inside another loop, a `while` can go round this far again for every round of the
+              # one around it, and whiles inside one another take minutes. With what this reading
+              # has found, the next one may see at once that the game runs the test.
+              if @loops.size > 1
+                walk_late_if_calls_unwalked_routine(calls_before)
+                read_again_if_found_new!
+              end
+              raise PlayedJump, @loops.last
+            end
             break if round_of_statements(round, node.statements) == :break
           end
         end
@@ -656,19 +677,66 @@ module VBlank
       # (#can_be_left?) is the game's after its first round: that round is taken back, as before a
       # jump under a played test, and only shows the build what a later round can read, as a Hash
       # a lower line makes. Gone round to its end while building, such a loop never ends.
+      #
+      # ### A `break` that only a later reading can answer
+      #
+      # An Array given its first object keeps its size of nought for the rest of that reading, so a
+      # `break` on the size never comes. So after many rounds, a reading that has found something
+      # for the next one is given up. A loop that calls a routine no line has walked yet, which may
+      # be what changes the size, has its own routine or game loop walked after the others first. A
+      # loop whose round moved nothing the build can count in, neither a local nor a Hash of the
+      # walk's own, can never end while building, and is the game's. These are asked again after
+      # twice as many rounds, and so on.
       def loop_forever(node, block)
         leavable = can_be_left?(block)
         played = -> { played_forever(node, block) }
+        check_after = MOST_ROUNDS_WRITTEN_OUT
+        calls_before = @builder.routine_calls.size
         known_loop(played, forever: true) do |round|
           rounds = 0
+          locals = hash_changes = nil
           loop do
             make_played_where_nil_ends_it!
             refuse_endless_build_loop!(node, rounds += 1)
+            locals, hash_changes = local_values, @builder.walk_made_hash_changes if rounds == check_after
+            if rounds > check_after
+              walk_late_if_calls_unwalked_routine(calls_before)
+              read_again_if_found_new!
+              raise PlayedJump, @loops.last if unchanged_locals?(locals) && @builder.walk_made_hash_changes == hash_changes
+
+              check_after *= 2
+            end
             break if round.call { in_scope(block_locals(block, [])) { block.body && statement(block.body) } } == :break
 
             raise PlayedJump, @loops.last unless leavable
           end
         end
+      end
+
+      private def read_again_if_found_new!
+        raise ReadAgain.new(@builder) if @places.found_new?
+      end
+
+      # Where a call made since there were +count+ calls runs a routine that no walk has reached,
+      # has the routine the walk is in, or the game loop, walked after the others from the next
+      # reading on.
+      private def walk_late_if_calls_unwalked_routine(count)
+        return unless @builder.calls_unwalked_routine_since?(count)
+
+        routine = @builder.recording_routine_name&.to_s&.delete_prefix("_scene_")&.to_sym || Places::GAME_LOOP_ROUTINE
+        @places.note_late_routine(routine) unless @places.late_routine?(routine)
+      end
+
+      private def local_values = @scopes.flat_map { |scope| scope.values.map(&:value) }
+
+      # Does each local hold what it held, +before+? Two numbers the game works out count as the
+      # same, since no test on them is answered while building. A Hash of the walk's own changes in
+      # place, so this says nothing of what is in it (#walk_made_hash_changes counts that). Nothing
+      # else a local holds changes while building: an Array or an object the game changes is the
+      # game's.
+      private def unchanged_locals?(before)
+        now = local_values
+        now.size == before.size && now.zip(before).all? { |value, was| value.equal?(was) || (played?(value) && played?(was)) }
       end
 
       def played_forever(node, block)

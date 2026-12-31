@@ -27,4 +27,22 @@ class TestSetupLoopThatNeverEnds < Minitest::Test
     assert_match(/cannot run above the game loop/, error.message)
     assert_match(/game_loop/, error.message)
   end
+
+  # Nothing the game works out is tested here, so only the count of the lines stops the build. That
+  # takes some seconds.
+  def test_a_setup_loop_do_whose_break_never_comes_is_refused
+    error = assert_raises(VBlank::BuildError) do
+      VBlank.game("NEVERENDS", consoles: [game_console]) do
+        over = false
+        loop do
+          wait_vblank
+          break if over
+        end
+        game_loop { wait_vblank }
+      end.program(console: game_console)
+    end
+
+    assert_match(/a loop here never ends/, error.message)
+    assert_match(/write the loop inside `game_loop`/, error.message)
+  end
 end

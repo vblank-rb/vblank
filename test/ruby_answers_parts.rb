@@ -1409,6 +1409,33 @@ class AnswerNestKeeper
   def spare = (@spare ||= AnswerPointKeeper.new)
 end
 
+# Fills its Array of shots in a loop that a test of its size ends.
+class AnswerMagazine
+  attr_reader :shots
+
+  def initialize = @shots = []
+
+  def full? = @shots.size == 4
+
+  def refill
+    @shots.clear
+    loop do
+      @shots << AnswerPlain.new(@shots.size, 1)
+      break if full?
+    end
+  end
+
+  # Takes the last shot out and puts another in, by a loop that a `return` leaves.
+  def fill_last_place
+    @shots.pop
+    loop do
+      return @shots.size if full?
+
+      @shots << AnswerPlain.new(9, 1)
+    end
+  end
+end
+
 # Keeps an object it is handed.
 class AnswerHolder
   attr_reader :held

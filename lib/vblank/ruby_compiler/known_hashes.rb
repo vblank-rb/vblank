@@ -774,12 +774,14 @@ module VBlank
       # one made ahead for a loop to bring round is (Choices#make_stand_in).
       private def set_walk_made_item(hash, key, given)
         hash[key] = given
+        @builder.note_walk_made_hash_change
         @places.forget_holders
         given
       end
 
       private def delete_walk_made_item(hash, key)
         item = hash.delete(key)
+        @builder.note_walk_made_hash_change
         @places.forget_holders
         item
       end

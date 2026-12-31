@@ -690,6 +690,11 @@ module VBlank
       end
 
       block.rebuilt_with(known: block.known | written)
+    rescue Loops::ReadAgain => e
+      carried = known_past_unfit_walk(block, e.builder) and return block.rebuilt_with(known: carried)
+
+      e.builder.nil_answers_found?
+      block.rebuilt_with(known: block.known | found_with_rooms(e.builder, block.known))
     rescue SelfCallingMethods::Found => e
       raise IR::InvariantError, "#{e.method_found.name} is known to call itself already" if block.known.include?(e.method_found)
       carried = known_past_unfit_walk(block, e.builder) and return block.rebuilt_with(known: carried)

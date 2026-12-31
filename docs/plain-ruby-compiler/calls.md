@@ -59,11 +59,21 @@ class and method, of pure, changes-its-receiver, or draws-a-random-number.
 on a known value compiles one branch; on a played value both, as the game's branch. `while`,
 `until`, `loop`, `times`, `upto`, `step`, `each`, `for` over played bounds or a played collection
 are loops the game runs; over known ones the build goes round while building, each round written out
-with its own known values, up to 64 rounds, and a longer count is a loop the game runs with its count
-known. A known loop with a `break` or `next` under a played test is the game's loop: the rounds
-walked are taken back and it is compiled again as one. Decision: write out at most 64 rounds, since a
-round that reads a Ruby Array by its index needs the Array as a table, which is the collections' task;
-the profile line (`rom.profile`) says which a loop became. `break`, `break value`, `next`, `redo`, `return` from a method or a routine,
+with its own known values. A counted walk or a `while` is written out up to 64 rounds, and a longer
+count is a loop the game runs with its count known. A known loop with a `break` or `next` under a
+played test is the game's loop: the rounds walked are taken back and it is compiled again as one.
+Decision: write out at most 64 rounds, since a round that reads a Ruby Array by its index needs the
+Array as a table, which is the collections' task; the profile line (`rom.profile`) says which a loop
+became.
+
+A `loop do` has no count, and is written out for as many rounds as the build can answer its `break`.
+It is not held to 64: left to the game, the objects it picks by the round's number would be picked as
+the game plays, which many lines cannot take. But what ends it can be known only to a later reading of
+the game, as where an empty Array is found to hold objects. So after 64 rounds, a reading that has
+found something for the next one is given up, and the game is read again; a `while` past 64 rounds
+inside another loop does the same. Where the loop calls a routine not walked yet, its own routine or
+game loop is walked after the others from then on. A `loop do` whose round changed no local the build
+knows, and no Hash of its own, is the game's. `break`, `break value`, `next`, `redo`, `return` from a method or a routine,
 and `next` and `break` in `game_loop` mean Ruby's jumps. `begin`, `rescue`, `ensure` and `retry`
 are compiled for the errors the game raises and for the errors Ruby raises as the game plays (the stop kind, below).
 
