@@ -870,6 +870,14 @@ class TestMenu < Minitest::Test
     end
   end
 
+  # input.md cannot take the heading's name from the menu's table, as the help texts do.
+  def test_the_reference_page_sends_a_reader_to_the_heading_by_its_name
+    words = VBlank.root.join(".claude/dsl/input.md").read
+
+    assert_includes words, "under \"#{WindowMenu::CONTROLS_HEADING}\" is a line"
+    assert_includes words, "a one-player game's \"#{WindowMenu::CONTROLS_HEADING}\" is"
+  end
+
   # At twice the screen's size a PlayStation game's page of keys, which has the most buttons, is
   # taller than the window at the usual line height, so its lines close up.
   def test_a_tall_page_closes_up_its_lines_to_stay_in_the_window

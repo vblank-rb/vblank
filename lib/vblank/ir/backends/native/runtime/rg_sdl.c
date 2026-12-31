@@ -2796,8 +2796,12 @@ static void print_usage(const char *program) {
   if (rg_seats_several_players(rg_game_seats[0])) {
     printf("More players:\n"
            "  Each gamepad is one player. The first gamepad is player 1, the second is\n"
-           "  player 2, and so on. A gamepad keeps its player until you disconnect it.\n"
-           "  Player 2 can also use these keys:");
+           "  player 2, and so on. A gamepad keeps its player until you disconnect it.\n");
+    if (rg_game_has_menu)
+      printf("  In the menu, under %s, player 1 can change the keys of each player, and\n"
+             "  the player of each gamepad. Only player 1 works the menu.\n",
+             rg_menu_controls_heading);
+    printf("  Player 2 can also use these keys:");
     print_second_player_keys();
   }
   printf("Files:\n"

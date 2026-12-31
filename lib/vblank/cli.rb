@@ -4,6 +4,7 @@ require "thor"
 require "shellwords"
 require_relative "../vblank"
 require_relative "cli/new_project"  # What `vblank new` writes
+require_relative "live/window_menu" # The names the menu's headings have, for the help
 
 module VBlank
   # Thor is required here and in bin/vblank only — never by the library — so
@@ -1101,6 +1102,15 @@ module VBlank
       why. Press Ctrl-C to stop the server. The window does not build again: stop
       the play and run the command again.
 
+      In a game for two or more players, two people share the keyboard. Player 1
+      has the arrows, X or . for A, Z or , for B, K and L for L and R, Enter for
+      Start and Backspace for Select. Player 2 has W, A, S and D for the pad, H
+      for A, G for B, V and B for L and R, 2 for Start and 1 for Select. On a
+      console with X, Y and C, they are O, I and / for player 1, and Y, T and J
+      for player 2. Each gamepad is one player, the first player 1. In the menu,
+      under #{Live::WindowMenu::CONTROLS_HEADING}, player 1 can change the keys of each
+      player, and the player of each gamepad.
+
       The keys:
         arrows                   the direction pad
         X, Z                     A, B
@@ -1111,7 +1121,7 @@ module VBlank
         C key                    C, on a console that has it (the Genesis)
         the game's own keys     a game can add keys and gamepad buttons with
                                  computer_keys and computer_gamepad. The menu's
-                                 Controls shows every key a button has.
+                                 #{Live::WindowMenu::CONTROLS_HEADING} shows every key a button has.
         F1 or `                  open the menu. On a Mac keyboard, ` (the key
                                  above Tab) needs no fn key. The game pauses
                                  while the menu is open. In the menu, you can

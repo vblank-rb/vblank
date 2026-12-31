@@ -1541,6 +1541,15 @@ class TestCLI < Minitest::Test
     end
   end
 
+  def test_the_help_for_run_names_the_heading_of_the_keys
+    out, status = cli("help", "run", dir: Dir.pwd)
+
+    assert_predicate status, :success?, out
+    words = out.split.join(" ")
+    assert_includes words, "under #{VBlank::Live::WindowMenu::CONTROLS_HEADING}, player 1"
+    assert_includes words, "The menu's #{VBlank::Live::WindowMenu::CONTROLS_HEADING} shows every key"
+  end
+
   def test_the_help_for_run_says_how_to_play_in_a_browser
     out, status = cli("help", "run", dir: Dir.pwd)
 

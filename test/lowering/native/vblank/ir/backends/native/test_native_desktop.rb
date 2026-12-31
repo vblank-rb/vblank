@@ -378,6 +378,7 @@ class TestNativeDesktop < Minitest::Test
 
       assert_match(/W, A, S and D move/, help)
       assert_match(/H is A/, help)
+      assert_match(/under #{VBlank::Live::WindowMenu::CONTROLS_HEADING}, player 1/, help)
       assert_match(/^  A +X, \.$/, help, "player 1's A has a second key by the arrows")
       assert_operator played.variables[:right_two], :>=, 3, "D is player 2's Right"
       assert_operator played.variables[:a_two], :>=, 1, "H is player 2's A"

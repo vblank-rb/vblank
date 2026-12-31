@@ -17,13 +17,14 @@ module VBlank
     # (Settings, SettingsFile), and to begin with as mGBA and the desktop build have them: the
     # arrows are the pad, X is A, Z is B, Enter is Start, Backspace is Select, A and S are the
     # shoulder buttons L and R; on a console that has them, W and Q are X and Y and the C key is C.
-    # A gamepad plugged in plays too (PAD_BUTTONS); in a game for several
-    # players each one is the next player, and player 2 has keys of their own on the keyboard. As in
-    #   the desktop
-    # build, P pauses and carries on, Tab held fast forwards, F3, F11 and M switch the frame rate,
-    # fullscreen and mute, and F1 opens the menu (Menu, WindowMenu), which holds the game while it
-    # is open; so does the key above Tab, and on a gamepad the guide button, or Back and Start
-    # together. Escape, or closing the window, stops the play.
+    # A gamepad plugged in plays too (PAD_BUTTONS). In a game for several players each one is the
+    # next player until the menu gives it another, and player 2 has keys of their own on the
+    # keyboard.
+    #
+    # As in the desktop build, P pauses and carries on, Tab held fast forwards, F3, F11 and M
+    # switch the frame rate, fullscreen and mute, and F1 opens the menu (Menu, WindowMenu), which
+    # holds the game while it is open; so does the key above Tab, and on a gamepad the guide
+    # button, or Back and Start together. Escape, or closing the window, stops the play.
     #
     # The menu is drawn over the picture in the window's own pixels, not the game's: the picture is
     # the console's few pixels made big and square, and the menu over it is as sharp as the screen

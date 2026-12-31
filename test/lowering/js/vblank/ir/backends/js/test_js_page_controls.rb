@@ -65,6 +65,9 @@ class TestJSPageControls < Minitest::Test
     assert_includes words.call(2), "<kbd>K</kbd> and <kbd>L</kbd> are L and R"
     assert_includes words.call(2), "Player 2: <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> move, <kbd>H</kbd> is A"
     assert_includes words.call(2), "<kbd>V</kbd> and <kbd>B</kbd> are L and R"
+    heading = VBlank::Live::WindowMenu::CONTROLS_HEADING
+    assert_includes words.call(1), "change the keys under #{heading}."
+    assert_includes words.call(2), "the menu (F1, under #{heading})"
   end
 
   # The data names the keys rg_page.js reads: its table for a game for one player is held to it,

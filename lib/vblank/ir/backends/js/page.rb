@@ -152,7 +152,7 @@ module VBlank
                      saves: false)
             said = words(first_player_layout(players), FIRST_PLAYER_SAID, buttons).join(", ")
             keys = <<~HTML.chomp
-              <p class="keys">Arrows move. #{said}, <kbd>F</kbd> fills the screen, <kbd>F1</kbd> opens the menu, where the keys can be changed.
+              <p class="keys">Arrows move. #{said}, <kbd>F</kbd> fills the screen, <kbd>F1</kbd> opens the menu; you can change the keys under #{Live::WindowMenu::CONTROLS_HEADING}.
               Press a key or click to hear the sound.#{more_players_words(buttons) if players > 1}</p>
             HTML
             controller = '<p id="controller"></p>'
@@ -181,7 +181,7 @@ module VBlank
             layout = IR::ComputerControls::SECOND_PLAYER_KEYS
             moves = %i[up left down right].map { |button| "<kbd>#{key_word(layout.fetch(button).first)}</kbd>" }
             "\nPlayer 2: #{moves.join(' ')} move, #{words(layout, SECOND_PLAYER_SAID, buttons).join(', ')}. " \
-              "Each controller is one player, in the order you connect them."
+              "Each controller is one player, in the order you connect them, until the menu (F1, under #{Live::WindowMenu::CONTROLS_HEADING}) gives it another."
           end
 
           # The pad on the screen, for a phone or a tablet, which has no keys: the console's buttons
