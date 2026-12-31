@@ -448,6 +448,24 @@ class TestSNESSoundProgramCost < Minitest::Test
     end
   end
 
+  # A wave or noise note that names a volume at a music volume
+  # (EffectWakeCost::SONG_PART_NOTE_VOLUME, READ_AHEAD_NOTE_VOLUME and READ_AHEAD_NAMED_VOLUME),
+  # which the program plays on a driver's timer: the walk and the read-ahead come within their parts
+  # of the sum, the songs as in the test above. A drum alone is the tightest, its read-ahead all
+  # commands.
+  def test_notes_naming_their_volumes_keep_each_phase_within_its_part_of_the_sum
+    { "a drum" => [:noise], "every voice" => EVERY_VOICE }.each do |shape, kinds|
+      game = switching_songs(kinds, {}, levels: true, notes: 2, volumes: true)
+      parts = SNES::EffectWakeCost.from_program(game.program(console: :snes)).wake_parts.map { |cycles| cycles / SNES::EffectWakeCost::CYCLES_A_SAMPLE.to_f }
+      wakes = timer_wake_phases(game, frames: 130)
+      walk = wakes.map { |wake| wake[:walked] - (wake[:switch_logged] || wake[:voices_written]) - (marks_inside(wake, wake[:switch_logged] ? :switch_logged : :voices_written, :walked) * MARK_SAMPLES) }.max
+      read = wakes.map { |wake| wake[:wake_ended] - wake[:reading_ahead] }.max
+
+      assert_operator walk - MARK_SAMPLES, :<=, parts[2], "#{shape}: the walk, in samples, against its part of the sum"
+      assert_operator read - MARK_SAMPLES, :<=, parts[4], "#{shape}: the read-ahead, in samples, against its part of the sum"
+    end
+  end
+
   # The voices' wobbles and shapes stepped at the wake's end (EffectWakeCost::STEPS) cost what the term
   # says at their dearest: every part of a song of every voice wobbling and stepping its shape, both
   # squares and the wave turning, each logging a step every wake, and both squares logging their shape
@@ -2511,7 +2529,9 @@ class TestSNESSoundProgramCost < Minitest::Test
   # and where +slides+, its first square's notes slide down and up by turns, with no vibrato, or
   # where it is :every_other, every other note slides up and the rest hold; and where +pans+, its
   # parts play from the left and the right by turns.
-  def switching_songs(kinds, effects, levels: false, notes: 32, steps: false, apart: false, holds: false, fades: false, slides: false, pans: false)
+  # With +volumes+, each wave and noise note names a volume, and the sound driver names a timer.
+  def switching_songs(kinds, effects, levels: false, notes: 32, steps: false, apart: false, holds: false, fades: false, slides: false, pans: false,
+                      volumes: false)
     wobble = { depth: 15, speed: 1, after: 0 }
     stepped = steps == true ? kinds.each_index.to_a : Array(steps)
     faded = lambda do |plays, first, i|
@@ -2522,6 +2542,7 @@ class TestSNESSoundProgramCost < Minitest::Test
       said.merge(i.even? ? { slide_down: :fast } : { slide_up: :fast }, vibrato: :none)
     end
     VBlank.game("SWITCHES", consoles: %i[gba snes]) do
+      sound_driver interrupts_per_second: Rational(8000, 133) if volumes
       other = apart ? [kinds.reverse, :eighth, 9] : [kinds, :sixteenth, nil]
       { tune: [%i[C5 E5], kinds, :sixteenth, nil], other: [%i[D5 F5], *other] }.each do |name, (keys, played, length, loudness)|
         song name do
@@ -2531,7 +2552,8 @@ class TestSNESSoundProgramCost < Minitest::Test
             voice(:"part#{n}", plays: plays) do
               volume loudness if loudness
               pan(n.even? ? :left : :right) if pans
-              notes.times { |i| note(keys[i % 2], length, **(stepped.include?(n) ? stepping : {}), **faded.call(plays, n == played.index(nil), i)) }
+              named = ->(i) { volumes && plays ? { volume: i.even? ? 6 : 9 } : {} }
+              notes.times { |i| note(keys[i % 2], length, **(stepped.include?(n) ? stepping : {}), **faded.call(plays, n == played.index(nil), i), **named.call(i)) }
             end
           end
         end
@@ -2662,6 +2684,25 @@ class TestSNESSoundProgramCost < Minitest::Test
             .group_by { |write| blanks.select { |blank| blank <= write.sample }.max }
             .map { |blank, marks| marks.to_h { |mark| [phases.fetch(mark.value), mark.sample - blank] }.merge(marks: marks.map { |mark| [phases.fetch(mark.value), mark.sample - blank] }) }
             .select { |wake| wake.key?(:wake_ended) }
+    end
+  end
+
+  # #wake_phases for a game whose sound driver names a timer, whose wakes keep no step with the
+  # blanks: each wake's marks up to its end, in samples from its first.
+  def timer_wake_phases(game, frames:)
+    phases = SNES::Runtime::SoundProgram::PHASES.invert
+    rom = SNES::Runtime::SoundProgram.marking_phases do
+      SNES::EffectWakeCost.passing_over { game.build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false, from_cache: false) }
+    end
+    VBlank::Playthroughs::Probe.open(rom) do |probe|
+      probe.watch_sound
+      writes = Array.new(frames) { probe.step.sound_writes }.drop(SETTLED_FRAMES).flatten
+      marks = writes.select { |write| write.chip == :dsp && write.address == PHASE_MARK }.map { |mark| [phases.fetch(mark.value), mark.sample] }
+      # The first of them may begin part way through a wake, and the last may not have ended.
+      marks.slice_after { |phase, _| phase == :wake_ended }.to_a[1..]
+           .select { |wake| wake.last.first == :wake_ended }
+           .map { |wake| wake.map { |phase, sample| [phase, sample - wake.first.last] } }
+           .map { |wake| wake.to_h.merge(marks: wake) }
     end
   end
 

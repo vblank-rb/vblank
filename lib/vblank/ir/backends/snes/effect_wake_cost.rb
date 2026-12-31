@@ -111,6 +111,7 @@ module VBlank
           SONG_ENDS = 32         # ...and in a game with a song that plays once, its frame counted off toward its end, at the dearest its end reached
           SONG_PART = 785        # Each part of the song, its event read and heard: its voice taken, found last among the four first taken, its row and loudness, and its log entry, at its dearest its way back, volume, a row past ROW_LIMIT and a long wait
           SONG_PART_LEVEL = 253  # ...and in a game that sets the music volume, its note at its level
+          SONG_PART_NOTE_VOLUME = 6 # ...and where its wave or noise notes name volumes, each part's note looked at for one (two instructions, counted)
           STEPS = 1_560          # The voices' wobbles and shapes stepped at the end of a wake, both squares and the wave turning
           SHAPE_COUNT = 62       # ...and on a clock that does not wake once a frame, the count of frames due moved on
           SLIDE_STEP = 145       # ...and in a game whose notes slide, the slide's step: a pitch and a source written
@@ -123,6 +124,8 @@ module VBlank
           READ_AHEAD = 60        # The song's parts due at the next wake read at the end of this one (voices_songs)
           READ_AHEAD_PART = 350  # ...each part, its commands read, at a wake where it turns back to its start: its way back and its event's volume, and a noise part's fade
           READ_AHEAD_FADE = 37   # ...and in a game whose square notes fade or swell, or change by themselves at a music volume, each square part's envelope read too
+          READ_AHEAD_NOTE_VOLUME = 6 # ...and where wave or noise notes name volumes, each part looked at for one (two instructions, counted)
+          READ_AHEAD_NAMED_VOLUME = 55 # ...and each part whose notes name them, its volume read and its commands gone round again (counted from the code)
 
           KEY_ON_CYCLES = 149 * CYCLES_A_SAMPLE # The design's budget on the blank clock: every key-on within 149 samples of its blank's first word
           CYCLES_A_COUNT = 128   # The SPC700's cycles in one count of timer 0, which counts 8000 a second (fullsnes, "SNES APU Timers")
@@ -527,7 +530,9 @@ module VBlank
             heard = voices + resting(kept_pairs.map(&:last)).size # every note heard, a song's or an effect's
             each_heard = (swelling.positive? ? SWELL_START : 0) + (fades || drums_swell ? SWELL_RISE : 0) + (slides ? SLIDE_START : 0) +
                          (alone ? CLAIM_ALONE : 0) + (steps ? HEARD_STEPS : 0)
-            song_part = (@lanes.positive? ? LANE_VOICE_PART : SONG_PART) + (levels ? SONG_PART_LEVEL : 0)
+            # The parts whose notes name volumes, in the song with the most ("The music volume").
+            named = levels ? tunes.map { |song| song.voices.count { |part| CompactSongs.note_volumes_in?(part) } }.max.to_i : 0
+            song_part = (@lanes.positive? ? LANE_VOICE_PART : SONG_PART) + (levels ? SONG_PART_LEVEL : 0) + (named.positive? ? SONG_PART_NOTE_VOLUME : 0)
             song_frame = @lanes.positive? ? song_walk_cycles(tunes, song_part) : SONG + (song_parts.to_i * song_part)
             song_frame += SONG_ENDS if ends
             song_frame += lanes_finish_cycles(lane_effects) + effect_lanes_walk_cycles(lane_effects, plan.effects.zip(effect_songs)) if @places.positive?
@@ -546,6 +551,7 @@ module VBlank
             parts_read = ticks_apart ? tunes.map { |song| parts_with_neighbouring_notes(song) }.max.to_i : song_parts.to_i
             read_ahead = READ_AHEAD + (parts_read * READ_AHEAD_PART)
             read_ahead += [square_parts(tunes), parts_read].min * READ_AHEAD_FADE if fades || alone
+            read_ahead += (parts_read * READ_AHEAD_NOTE_VOLUME) + ([named, parts_read].min * READ_AHEAD_NAMED_VOLUME) if named.positive?
             read_ahead += places_ahead_cycles if @places.positive?
             read_ahead += blank_work_cycles if @tick_cycles && @places.positive?
             stepped += STEP_PLACES + (@places * (STEP_PLACE + (@chip ? STEP_PLACE_CHIP : 0) + (@pans ? STEP_PLACE_PAN : 0))) if shaped && !@tick_cycles

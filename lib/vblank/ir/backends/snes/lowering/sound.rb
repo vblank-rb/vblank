@@ -66,8 +66,9 @@ module VBlank
             # Covered now: songs of at most two square parts (DSPWrites::SQUARE_VOICES), a wave part
             # and a noise part, each note a pitch and nothing more but these: a square note's
             # volume, shapes and fade or swell, a square or wave note's vibrato, the first square
-            # part's slide, and a drum hit's fade or swell; and, in a game that does not set the
-            # music volume, a note's pan and a wave or noise note's own volume (#plain_part?). The
+            # part's slide, and a drum hit's fade or swell; a wave or noise note's own volume, at a
+            # music volume on a driver's timer only; and, in a game that does not set the music
+            # volume, a note's pan (#plain_part?). The
             # songs come round at their end, are started with
             # `play_song` at the end of the pass, stopped with `stop_music` and held with
             # `hold_music`. Then switching the sound on; the music volume, `music_volume` and the
@@ -92,12 +93,13 @@ module VBlank
               return false unless recorded_parts_played?(program)
               return false unless ends_counted?(program)
 
+              timer = IR::SoundTimeline.of(program, program.described_console).timer?
               nodes.all? do |node|
                 case node.kind
                 when :enable_sound, :stop_music, :hold_music, :sound_effect_list then true
                 when :play_song, :play_sound_effect then (!node.sent_after_rows || rows_sent?(program)) && call_sent?(program, node)
                 when :play_from_list then (!node.sent_after_rows || rows_sent?(program)) && call_sent?(program, node) && !list_span(program, node.name).nil?
-                when :song then plain_song?(node, levels: SNES::Music.follows_level?(program))
+                when :song then plain_song?(node, levels: SNES::Music.follows_level?(program), timer: timer)
                 when :define_sound, *OWN_SOUND_KINDS then own_sounds_played?(program)
                 else !STATEMENT_KINDS.include?(node.kind)
                 end
@@ -312,21 +314,21 @@ module VBlank
 
             # A song of #sound_program?'s kind: square, wave and noise parts, plain notes, nothing set but
             # its frames. A setting left nil or false is one not set. Its recorded parts are
-            # #recorded_parts_played?'s to judge. +levels+ for a game that sets the music volume
-            # (#plain_part?).
+            # #recorded_parts_played?'s to judge. +levels+ for a game that sets the music volume and
+            # +timer+ for one whose sound driver names a timer (#plain_part?).
             #
             # A song has as many parts of each kind as the console has voices for, at most: more are refused
             # before a build (Guardrails::Checks::SongTooManyParts), as the interpreter names a third square
             # part by the wave voice's channel (Reference::Player#console_channel). The count is held here
             # for a tree made by hand.
-            def self.plain_song?(song, levels: false)
+            def self.plain_song?(song, levels: false, timer: false)
               set = song.attrs.reject { |_, value| value.nil? || value == false }.keys
               return false unless (set - PLAIN_SONG_SETTINGS).empty?
 
               kinds = song.voices.map { |part| IR::Tunes.part_kind(part) }
               return false unless kinds.tally.all? { |kind, count| kind == :recorded || count <= PLAIN_SONG_PARTS.fetch(kind, 0) }
 
-              song.voices.zip(kinds).all? { |part, kind| kind == :recorded || plain_part?(part, kind, levels: levels) }
+              song.voices.zip(kinds).all? { |part, kind| kind == :recorded || plain_part?(part, kind, levels: levels, timer: timer) }
             end
 
             # A part of #plain_song?'s, of kind +kind+: no chip envelope or file of its own, no
@@ -340,12 +342,14 @@ module VBlank
             # music volume, the wave part is loud enough to hear: its new level is written by
             # changing the waveform, and a level of nought has none recorded.
             #
-            # A part and its notes can pan, and a note can name a volume of its own: a wave note one the voice
-            # can be heard at (CompactSongs, "Sides and volumes of the console's voices"). Not in a game that
-            # sets the music volume (+levels+), whose program writes a held note's volume again at a new
-            # level and the voice's own volume for a wave or noise note (Runtime::SoundProgram, "The music
-            # volume"), each from both speakers and at the part's volume.
-            def self.plain_part?(part, kind, levels: false)
+            # A part and its notes can pan, and a note can name a volume of its own: a wave note one
+            # the voice can be heard at (CompactSongs, "Sides and volumes of the console's voices").
+            # A part and its notes do not pan in a game that sets the music volume (+levels+), whose
+            # program writes a held note's volume again at a new level from both speakers
+            # (Runtime::SoundProgram, "The music volume"). There a wave or noise note names a volume
+            # on a driver's timer only (+timer+): a game that names no timer keeps the console's
+            # player for it.
+            def self.plain_part?(part, kind, levels: false, timer: false)
               return false unless [part.chip_envelope, part.from_file].all?(&:nil?)
               return false if levels && part.pan
               return false if part.slide && kind != :square
@@ -367,17 +371,21 @@ module VBlank
                 said[VBlank::Audio::Music::Part::METALLIC_SLOT - VBlank::Audio::Music::Part::FADE_SLOT] = nil if kind == :noise && !levels
                 said[VBlank::Audio::Music::Part::WAVE_SLOT - VBlank::Audio::Music::Part::FADE_SLOT] = nil if kind == :wave && !levels
                 said.compact.empty? && event[2].nil? && event[4].nil? &&
-                  (event[3].nil? || own_volume_played?(kind, event, levels))
+                  (event[3].nil? || own_volume_played?(kind, event, levels: levels, timer: timer))
               end
             end
 
-            # Whether the sound program plays the volume note +event+ of a part of kind +kind+ names of its
-            # own (#plain_part?): a square note's, or a wave or noise note's in a game that does not set the
-            # music volume (+levels+). A rest there names none.
-            def self.own_volume_played?(kind, event, levels)
+            # Whether the sound program plays the volume note +event+ of a part of kind +kind+ names
+            # of its own (#plain_part?): a square note's, or a wave or noise note's. In a game that
+            # sets the music volume (+levels+), a wave or noise note's on a driver's timer only
+            # (+timer+), and not a wave note's too quiet for the wave voice to play. A rest there
+            # names none.
+            def self.own_volume_played?(kind, event, levels:, timer:)
               return true if kind == :square
+              return false if event[1].zero?
+              return true unless levels
 
-              !levels && !event[1].zero?
+              timer && !(kind == :wave && VBlank::Audio::Sound.wave_level(event[3]) == :mute)
             end
 
             # Whether the sound program plays +fade+ (an Audio::NoteFade) on a part of kind +kind+: a

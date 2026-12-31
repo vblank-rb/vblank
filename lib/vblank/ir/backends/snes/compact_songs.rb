@@ -48,6 +48,9 @@ module VBlank
         #   [LANE_PAN][pan]  before a recorded part's note that sits elsewhere than the one before
         #                    (CompactSongs.lane_pan)
         #   [SILENT]         before a recorded part's note at a loudness of nought (CompactSongs.note_silent?)
+        #   [NOTE_VOLUME][volume]  in a game that sets the music volume, before a wave or noise part's note
+        #                    written at another volume than the one before (### Sides and volumes of the
+        #                    console's voices)
         #
         # A noise part's row is the S-DSP's noise generator where its pitch's high byte has
         # GENERATOR_ROW set: its low byte is then the generator's clock, FLG's low five bits (DSPWrites,
@@ -170,6 +173,11 @@ module VBlank
         # takes a row of the pitch table of its own: the program logs a note by its row, and the row
         # is all that tells the two apart. A note at its part's volume never keeps one.
         #
+        # In a game that sets the music volume, the program works a wave or noise note's volume out
+        # from the volume the note is written at and its part's loudness table, so a part whose
+        # notes name volumes has each given in its stream (NOTE_VOLUME), and the program logs the
+        # volume with the note.
+        #
         # ### A note's own waveform and rattle
         #
         # A wave note that names a waveform of its own plays that waveform's recording, and a drum
@@ -220,6 +228,7 @@ module VBlank
           GLIDE_LOUD = 0xE8
           LANE_PAN = 0xE9
           SILENT = 0xEA
+          NOTE_VOLUME = 0xEB
           LONG_WAIT = 0xFF
 
           # The most rows the pitch table holds, a byte of LONG_ROW's past ROW_LIMIT.
@@ -403,7 +412,7 @@ module VBlank
 
           # The volume register's level, the two sides' levels, the envelope and a recorded part's pan a stream
           # last set, each :unknown at the way back, which the part's last event reaches too.
-          LastSet = Data.define(:level, :sides, :envelope, :pan)
+          LastSet = Data.define(:level, :sides, :envelope, :pan, :volume)
 
           # +songs+ are song nodes in the order the player numbers them. +sound_of+ is handed a part and
           # an event of it, and gives the event's EventSound: by default #part_sound's, with +waves+ the
@@ -1219,6 +1228,19 @@ module VBlank
           # rising gain.
           def drum_swells? = CompactSongs.drums_swell?(@songs)
 
+          # Whether a song's wave or noise part has a note at another volume than its part's, in a
+          # game that sets the music volume, so the program reads each note's volume (NOTE_VOLUME).
+          def note_volumes? = @follows_level && CompactSongs.note_volumes?(@songs.select.with_index { |_, number| @tunes[number] })
+
+          # Whether a wave or noise part of +tunes+ has such a note (.note_volumes_in?).
+          def self.note_volumes?(tunes) = tunes.any? { |song| song.voices.any? { |part| note_volumes_in?(part) } }
+
+          # Whether +part+ is a wave or noise part with a note at another volume than its own.
+          def self.note_volumes_in?(part)
+            %i[wave noise].include?(IR::Tunes.part_kind(part)) &&
+              part.events.any? { |event| event[1].positive? && event[3] && event[3] != part.volume }
+          end
+
           # Whether a square, wave or noise part has a note that sounds nothing (.note_unsounding?).
           def unsounding_notes? = CompactSongs.unsounding_notes?(@songs)
 
@@ -1292,6 +1314,7 @@ module VBlank
             at = placed.at
             left, read = wait_read(bytes, 0)
             level = envelope = 0
+            volume = placed.part.own_volume
             event = nil
             if left.zero?
               loop do
@@ -1302,6 +1325,8 @@ module VBlank
                                    read += 2
                 when PAN then read += 3
                 when LOOP then read = bytes[read + 1] + (bytes[read + 2] << 8) - at
+                when NOTE_VOLUME then volume = bytes[read + 1]
+                                      read += 2
                 else break
                 end
               end
@@ -1315,7 +1340,7 @@ module VBlank
                       end
             end
             PartOpening.new(stream: at + read, left: left, level: level, envelope: envelope, channel: placed.part.channel,
-                            own_volume: placed.part.own_volume, loudness: placed.loudness_at, event: event,
+                            own_volume: volume, loudness: placed.loudness_at, event: event,
                             unsounding: unsounding || false)
           end
 
@@ -1427,15 +1452,18 @@ module VBlank
                         when :wave then Reference::Player::WAVE_CHANNEL
                         when :noise then Reference::Player::NOISE_CHANNEL
                         end
-              encoded = encode_part(part, pass, song, channel || 0, loud: channel.nil? && !effect && @follows_level)
+              encoded = encode_part(part, pass, song, channel: channel || 0, loud: channel.nil? && !effect && @follows_level,
+                                                                  volumes: !effect && @follows_level && CompactSongs.note_volumes_in?(part))
               channel ? encoded : encoded.with(channel: nil, lane: (lanes += 1) - 1)
             end
           end
 
-          # A part's events on its own timeline: those of the first time through at their offsets, then
-          # those of every time round from the song's end, a time round apart. With +loud+, a song's recorded
-          # part in a game that sets the music volume, each event's level is its loudness's number (#loudness_number).
-          def encode_part(part, pass, song, channel, loud: false)
+          # A part's events on its own timeline: those of the first time through at their offsets,
+          # then those of every time round from the song's end, a time round apart. With +loud+, a
+          # song's recorded part in a game that sets the music volume, each event's level is its
+          # loudness's number (#loudness_number). With +volumes+, a song's wave or noise part whose
+          # notes name volumes in such a game, each note's is given in the stream (NOTE_VOLUME).
+          def encode_part(part, pass, song, channel:, loud: false, volumes: false)
             total = song.total_frames
             from = IR::Tunes.loop_frame(song)
             round = total - from
@@ -1450,7 +1478,8 @@ module VBlank
             loop_time = (timeline[back_to].first + round if back_to)
             sides = timeline.any? { |_, event| event_sound(song, part, event).sides }
             bytes = []
-            last = LastSet.new(level: nil, sides: nil, envelope: nil, pan: 0) # a song's lanes start in the middle
+            # A song's lanes start in the middle, and a part at its own volume.
+            last = LastSet.new(level: nil, sides: nil, envelope: nil, pan: 0, volume: (part.volume if volumes))
             loop_at = nil
             bytes.concat(wait(timeline.empty? ? 0 : timeline.first.first))
             timeline.each_with_index do |(time, event), index|
@@ -1461,6 +1490,7 @@ module VBlank
                 # The envelope at the way back is the part's last note's, which may not be the one
                 # its first time through had there.
                 last = last.with(envelope: :unknown) if names_envelopes?(part)
+                last = last.with(volume: :unknown) if volumes
               end
               written, last = event_bytes(song, part, event, last, channel, loud: loud)
               bytes.concat(written)
@@ -1529,6 +1559,11 @@ module VBlank
             if sound.pan && sound.pan != last.pan
               bytes.push(LANE_PAN, sound.pan)
               last = last.with(pan: sound.pan)
+            end
+            volume = event[3] || part.volume if last.volume
+            if volume && volume != last.volume
+              bytes.push(NOTE_VOLUME, volume)
+              last = last.with(volume: volume)
             end
             bytes << sound.prefix if sound.prefix
             row = @rows[sound.row] ||= @rows.size

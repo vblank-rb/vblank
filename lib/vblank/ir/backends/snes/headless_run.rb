@@ -1282,7 +1282,9 @@ module VBlank
               kind = IR::Tunes.part_kind(part)
               levels = compact_songs_played.follows_level?
               written = levels ? level >> 4 : level / DSPWrites::VOLUME_STEP
-              volume = kind == :square ? written : logged_volume(what, row, level: level, part: part)
+              # In a game that sets the music volume the program logs a note's written volume.
+              told = kind == :square || (levels && (what & program::RESTED).zero?)
+              volume = told ? written : logged_volume(what, row, level: level, part: part)
               name = @spc_song.name
               heard = levels ? [[:loudness, channel, level & 0x0F]] : []
               [[:note, name, frequency], IR::Tunes.voice_entry(channel, name, frequency, volume, **logged_says(what, row)),

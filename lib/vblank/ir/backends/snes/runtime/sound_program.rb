@@ -2061,7 +2061,7 @@ module VBlank
             # voice stepped at the end of every wake.
             def emit_player(spc, rows_at:, plan:, levels: false, scripts: [], first_voices: [], started: [], wobbles_at: nil, shapes_at: nil, openings: [],
                             fades: false, slides_at: nil, alone: false, swells_at: nil, drum_swells: false, lanes: nil, ends: nil, sides_at: nil,
-                            unsounding_notes: false, kept_voices: false,
+                            unsounding_notes: false, kept_voices: false, note_volumes: false,
                             timer: nil, keeps_last: false, at_rows: false, closes_groups: false, own_sounds: [])
               ports = Sound::PORTS
               effected = !plan.effects.empty?
@@ -2071,7 +2071,7 @@ module VBlank
               opened = opening_bytes(openings, levels)
               emit_switch(spc, opened, steps, lanes&.songs?, ends: !ends.nil?, lane_levels: lanes&.levels?, timer: !timer.nil?)
               emit_part_walk(spc, rows_at, levels, plan: plan, steps: steps, fades: fades, drum_swells: drum_swells, lanes: lanes, ends: !ends.nil?, sides_at: sides_at,
-                              unsounding_notes: unsounding_notes, kept_voices: kept_voices,
+                              unsounding_notes: unsounding_notes, kept_voices: kept_voices, note_volumes: note_volumes,
                               timer: timer)
               emit_lanes(spc, rows_at, lanes, timer: timer) if lanes
               emit_log_routine(spc)
@@ -2088,6 +2088,7 @@ module VBlank
               end
               emit_voice_writes_planned(spc, plan, levels, effect_lanes: lanes&.effects?, timer_songs: !timer&.song_steps.nil?,
                                                     unsounding_notes: unsounding_notes, kept_voices: kept_voices,
+                                                    note_volumes: note_volumes,
                                                     effects_tick_gated: !!(timer&.tick_can_miss_its_forecast?))
               emit_claims(spc, levels, alone: alone, lane_levels: lanes&.levels?)
               emit_own_sounds(spc, ports, own_sounds, steps: steps) unless own_sounds.empty?
@@ -4644,7 +4645,7 @@ module VBlank
             end
 
             def emit_part_walk(spc, rows_at, levels, plan:, steps:, fades:, drum_swells: false, lanes: nil, ends: false, sides_at: nil, timer: nil,
-                               unsounding_notes: false, kept_voices: false)
+                               unsounding_notes: false, kept_voices: false, note_volumes: false)
               emit_ranked_walk(spc, plan, steps, lanes: lanes, timer: timer)
               spc.label("song_frame")
               level_routine = timer&.song_steps && levels
@@ -4667,7 +4668,8 @@ module VBlank
               end
               SoundProgram.emit_song_count_stepped(spc, timer) if timer&.song_steps
               SoundProgram.emit_effects_marked_late(spc, plan.effects.size) if timer&.song_start_can_add_tick?
-              emit_part(spc, rows_at, levels, steps: steps, fades: fades, drum_swells: drum_swells, sides_at: sides_at, unsounding_notes: unsounding_notes)
+              emit_part(spc, rows_at, levels, steps: steps, fades: fades, drum_swells: drum_swells, sides_at: sides_at, unsounding_notes: unsounding_notes,
+                              note_volumes: note_volumes)
               emit_noise_note(spc, levels, drum_swells: drum_swells, sides: !sides_at.nil?)
               emit_reads(spc)
               emit_swell_rises(spc) if fades || drum_swells
@@ -5633,7 +5635,8 @@ module VBlank
             #
             # With +plan+ the event takes its voice first (player_claim), and plays nothing where it may
             # not; and an effect's note is played at its own volume, never the music's.
-            def emit_part(spc, rows_at, levels, steps:, fades:, drum_swells: false, sides_at: nil, unsounding_notes: false)
+            def emit_part(spc, rows_at, levels, steps:, fades:, drum_swells: false, sides_at: nil, unsounding_notes: false,
+                          note_volumes: false)
               compact = CompactSongs
               spc.instance_eval do
                 label "player_part"
@@ -5686,6 +5689,14 @@ module VBlank
                 call "player_rest_sounded"
                 jmp "player_wait"
                 label "player_note"
+                if note_volumes
+                  cmp :a, imm(compact::NOTE_VOLUME)
+                  bne "player_note_at_volume"
+                  call "player_read"
+                  mov direct_x(OWN_VOLUME), :a
+                  jmp "player_event"
+                  label "player_note_at_volume"
+                end
                 if unsounding_notes
                   cmp :a, imm(compact::SILENT)
                   bne "player_note_sounds"
@@ -7430,7 +7441,7 @@ module VBlank
             # song stream, as a driver's tick reads each track's next event and writes the voices
             # after (the SNESdev wiki, "Audio drivers").
             def emit_voice_writes_planned(spc, plan, levels, effect_lanes: false, timer_songs: false, effects_tick_gated: false,
-                                          unsounding_notes: false, kept_voices: false)
+                                          unsounding_notes: false, kept_voices: false, note_volumes: false)
               flagged = unsounding_notes || kept_voices
               word_bytes = (effect_words(plan.effects.size) + 7) / 8
               voices = DSPWrites::CHANNEL_VOICES.size
@@ -8140,6 +8151,16 @@ module VBlank
                 mov :y, imm(0)
                 bra "voices_part_command"
                 label "voices_part_not_loop"
+                if note_volumes
+                  cmp :a, imm(compact::NOTE_VOLUME)
+                  bne "voices_part_not_note_volume"
+                  inc :y
+                  mov :a, direct_ind_y(READ_AT)
+                  mov direct_x(OWN_VOLUME), :a
+                  inc :y
+                  bra "voices_part_command"
+                  label "voices_part_not_note_volume"
+                end
                 push :a # the stream moved on past the commands read
                 mov :a, :y
                 clrc
