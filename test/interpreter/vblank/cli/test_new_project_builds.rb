@@ -71,7 +71,7 @@ class TestNewProjectBuilds < Minitest::Test
         refute_match(/warning/i, out)
         assert_equal consoles == "all" ? VBlank::Console.kits.size : 1, built.uniq.size, out
         built.each { |file| assert_path_exists File.join(folder, file) }
-        assert_match(/3 runs, \d+ assertions, 0 failures, 0 errors/, run!(folder, RUBY, RAKE, "test"))
+        assert_match(/3 runs, \d+ assertions, 0 failures, 0 errors/, run!(folder, RUBY, "test/test_checkers.rb"))
       end
     end
   end
@@ -140,6 +140,16 @@ class TestNewProjectBuilds < Minitest::Test
         assert_includes out, ROOT if command == "bundle show vblank"
       end
       assert_equal 2, Dir.glob("build/shots/*.png", base: folder).size, "a picture for each moment of play.rb"
+    end
+  end
+
+  # A person used to other Ruby projects types `rake` with no `bundle exec` in front.
+  def test_a_plain_rake_lists_the_projects_tasks
+    in_installed_project do |folder, _dir|
+      out = run!(folder, RUBY, RAKE, "-T", env: BUNDLE_ENV)
+
+      assert_includes out, "rake test "
+      assert_includes out, "rake test:consoles"
     end
   end
 
