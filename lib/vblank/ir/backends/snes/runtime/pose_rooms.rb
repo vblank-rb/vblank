@@ -205,11 +205,10 @@ module VBlank
             # placed no sprites at all leaves the table on the screen as it was, and the rooms with
             # it.
             #
-            # A scene's tiles going in in that
-            # blank go over every room after the first place they change, so no room holds its
-            # picture then. Each room placed showing a picture not in it goes on a list: the fill
-            # list where it holds nothing, and else the queue, which goes with the sprite table. A
-            # room not placed keeps what it has.
+            # A scene's tiles going in in that blank go over every room after the first place they
+            # change, so no room holds its picture then. Each room placed showing a picture not in
+            # it goes on a list: the fill list where it holds nothing, and else the queue, which
+            # goes with the sprite table.
             def emit_prepare(asm, memory, work:, rooms:)
               wanted = memory[WANTED]
               sent = memory[SENT]
