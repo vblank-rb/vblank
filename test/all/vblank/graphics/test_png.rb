@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "open3"
+require "rbconfig"
 require "tmpdir"
 require "zlib"
 require "png_reading"
@@ -125,6 +127,25 @@ class TestPNG < Minitest::Test
 
     assert_match(/3 pixels/, err.message)
     assert_match(/4/, err.message, "and it says how many a 2 by 2 picture has")
+  end
+
+  # The Ruby in the doc comment of graphics/png.rb, which a reader copies into a script of theirs.
+  private def documented_script
+    source = File.read(VBlank.root.join("lib/vblank/graphics/png.rb"))
+    block = source[/^ *# ```ruby\n(.*?)^ *# ```$/m, 1] or flunk "graphics/png.rb shows no Ruby in its comment"
+    block.gsub(/^ *# ?/, "")
+  end
+
+  # Run as that reader runs it: a script of its own, with only what it requires itself.
+  def test_the_script_in_the_doc_comment_writes_a_picture_that_reads_back
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "draw.rb"), documented_script)
+      out, status = Open3.capture2e(RbConfig.ruby, "-I", VBlank.root.join("lib").to_s, "draw.rb", chdir: dir)
+      assert status.success?, out
+
+      seen = Image.load(File.join(dir, "ball.png"), width: 16, height: 16, transparent: true).data
+      assert_equal [Image::TRANSPARENT, RED], [seen.first, seen[(8 * 16) + 8]], "a corner and the middle"
+    end
   end
 
   # --- reading back what was written ---

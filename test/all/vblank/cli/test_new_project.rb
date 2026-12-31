@@ -594,6 +594,17 @@ class TestNewProject < Minitest::Test
     end
   end
 
+  # An AI that is not told of these writes them again in the game: a PNG writer, and a width for
+  # each letter.
+  def test_the_notes_name_what_writes_a_png_and_what_measures_words
+    project("checkers") do |folder, _out, _dir|
+      notes = File.read(File.join(folder, "AGENTS.md"))
+
+      assert_includes notes, "`VBlank::Graphics::PNG.write`"
+      assert_includes notes, "`text_width"
+    end
+  end
+
   # The notes of a person and of an AI send them on to the guides, which the installed gem holds.
   def test_the_notes_point_to_the_guides_in_the_gem
     project("checkers") do |folder, _out, _dir|

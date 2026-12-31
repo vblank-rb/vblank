@@ -4,13 +4,37 @@ require "zlib"
 
 module VBlank
   module Graphics
-    # A picture written as a PNG file: a screen, or any block of the console's colours, in the
-    # one image format every viewer and browser opens.
+    # A picture of your own written as a PNG file. This is for the author of a game: use it in a
+    # script of your own that draws art for the game to load, or a picture to look at, and do not
+    # write a PNG writer.
     #
-    # The rest of this module reads art in, from whatever shape another tool left it in. This
-    # is the way out — a picture of what a game showed, for a person to look at.
+    # ```ruby
+    # require "vblank"
     #
-    #   VBlank::Graphics::PNG.write("title.png", width: 240, height: 160, pixels: colours)
+    # # A red ball, 16 across, see-through round it
+    # red = VBlank::Graphics::Color.resolve(:red)
+    # solid = Array.new(16 * 16) do |at|
+    #   y, x = at.divmod(16)
+    #   Math.hypot(x - 7.5, y - 7.5) < 8 ? 255 : 0
+    # end
+    # VBlank::Graphics::PNG.write("ball.png",
+    #   width: 16, height: 16,
+    #   pixels: [red] * solid.size, alpha: solid)
+    # ```
+    #
+    # `pixels:` is an Array with one colour for each pixel, a row at a time from the top. A colour
+    # is the console's own 15-bit number, as `Color.resolve`, `Color.rgb` (0 to 31 a channel) and
+    # `Color.rgb8` (0 to 255) give it. A name such as `:red` is not a number: pass it through
+    # `Color.resolve` first.
+    #
+    # `alpha:` makes parts of the picture see-through: one value for each pixel, from 0 for
+    # see-through to 255 for solid. A see-through pixel still needs a colour in `pixels:`, and any
+    # colour will do. Without `alpha:` every pixel is solid. `Image::TRANSPARENT` is not
+    # see-through here: it writes a solid black pixel.
+    #
+    # A game loads the file with `image :ball, from: "ball.png", width: 16, height: 16,
+    # transparent: true`. Loading it needs ImageMagick. Writing it needs no image tool: the
+    # compression is Ruby's own.
     #
     # What a PNG is, since this writes one byte by byte. After an eight-byte signature it is a
     # run of chunks, each its length, a four-letter type, its data and a check over the two.
@@ -19,15 +43,13 @@ module VBlank
     #
     # How a colour gets there. The console keeps a colour in 15 bits, five each for red, green
     # and blue, so a channel has 32 levels; a PNG pixel here is a whole byte for each of the
-    # three, 256 levels a channel. Each level is stretched to fill the byte by repeating its
-    # top bits into the bottom, so black stays black and full stays full — the same stretch a
-    # screen showing the console's picture does.
+    # three, 256 levels a channel, and a fourth byte where `alpha:` is given. Each level is
+    # stretched to fill the byte by repeating its top bits into the bottom, so black stays black
+    # and full stays full — the same stretch a screen showing the console's picture does.
     #
-    # It uses no image tool: the compression is Ruby's own, so a picture can be written on a
-    # machine that has nothing installed.
-    #
-    # It reads back the pictures it wrote (#decode), which is what a test needs to hold a screen
-    # to a picture a person approved. A picture another tool wrote is Graphics::Image's to read.
+    # It reads back a solid picture it wrote (#decode), which is what a test needs to hold a screen
+    # to a picture a person approved. A picture with see-through parts, or one another tool wrote,
+    # is Graphics::Image's to read.
     module PNG
       SIGNATURE = Ractor.make_shareable([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A].pack("C*"))
 

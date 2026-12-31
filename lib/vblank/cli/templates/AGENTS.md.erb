@@ -216,6 +216,10 @@ draw_text here.title, :center, 8, :white
 - If a build is slow, that is for VBlank to fix, not for you. Tell the person in one
   line how long it took, wait for it, and continue. Do not time parts of the game, read
   VBlank's compiler, or change Ruby that works to make a build faster.
+- Do not write a PNG writer. When a script of yours draws a picture, write it with
+  `VBlank::Graphics::PNG.write`.
+- Do not count pixels for each letter. To center words, write
+  `draw_text "PONG", :center, 40, :white`. To get their width, use `text_width "PONG"`.
 - Write the usual Ruby first. Work around it only when a build refuses it. See the
   examples below.
 - Read all the output of a build. It tells you what it does not accept, and what

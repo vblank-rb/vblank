@@ -171,10 +171,10 @@ module VBlank
       # centres a label in the left half, which is how a caption goes under a panel or a heading
       # over a menu window.
       #
-      # The built-in font is 6 pixels a character and 7 pixels tall, and text is drawn in capitals.
-      # A character that the font does not have is an error, since the words are known while the
-      # game is built. Another font can be proportional, so ask `text_width` rather than
-      # multiplying.
+      # The built-in font is 7 pixels tall, and text is drawn in capitals. #text_width gives how
+      # wide a word is. A character that the font does not have is an error, since the words are
+      # known while the game is built. Another font can be proportional, so ask `text_width` rather
+      # than multiplying.
       #
       # To pick between two colours, give the colour as a pair and `showing:` the test that picks.
       # The second shows while the test holds, and the first when it does not. Written the long
