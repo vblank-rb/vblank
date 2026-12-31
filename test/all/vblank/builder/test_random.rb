@@ -227,6 +227,23 @@ class TestRandom < Minitest::Test
     refute draws_into_copy.call(false), "nothing else reads x, so the draw goes into it"
   end
 
+  def test_rand_of_a_number_picked_while_the_game_runs_draws_as_the_range_does
+    drawn = [->(top) { rand(top) }, ->(top) { rand(0...top) }].map do |draw|
+      ruby = interpret(frames: 6) do
+        seed 3
+        k = 0
+        draws = Array.new(6, 0)
+        game_loop do
+          draws[k % 6] = instance_exec(k % 4 < 2 ? 5 : 900, &draw)
+          k += 1
+        end
+      end
+      ruby.list(:draws)
+    end
+    assert_equal drawn.last, drawn.first
+    assert_operator drawn.first.max, :>, 5
+  end
+
   def test_rand_composes_inside_an_expression
     # rand(0..0) always draws 0, so the sum is a fixed, checkable number — this
     # exercises the whole draw pipeline feeding an expression, deterministically.
@@ -349,6 +366,40 @@ class TestRandom < Minitest::Test
   def test_roll_rejects_a_non_range
     err = assert_raises(ArgumentError) { tree { roll :x, 5 } }
     assert_match(/range/, err.message)
+  end
+
+  # Ruby's `rand`, `rand(0)`, `rand(-3)` and `rand(1.5)` give other things than a whole number
+  # from 0 up to the number, so each is refused, in setup and in the loop, saying what to write.
+  def test_rand_of_what_is_no_number_above_zero_says_what_to_write
+    [[], [nil], [0], [-3], [1.5]].each do |given|
+      in_setup = assert_raises(ArgumentError, given.inspect) { tree { rand(*given) } }
+      in_loop = assert_raises(ArgumentError, given.inspect) do
+        tree do
+          x = 0
+          game_loop { x = rand(*given) }
+        end
+      end
+      [in_setup, in_loop].each { |err| assert_match(/rand\(6\)/, err.message) }
+    end
+  end
+
+  def test_rand_of_a_number_the_game_works_out_is_refused_in_plain_words
+    err = assert_raises(ArgumentError) do
+      tree do
+        x = 0
+        size = 1
+        game_loop do
+          size += 1
+          x = rand(size)
+        end
+      end
+    end
+    assert_match(/rand\(1000\) % size/, err.message)
+  end
+
+  def test_rand_of_a_number_rejects_more_values_than_a_draw_can_cover
+    err = assert_raises(ArgumentError) { tree { rand(100_000) } }
+    assert_match(/at most/, err.message)
   end
 
   def test_roll_rejects_non_whole_number_bounds

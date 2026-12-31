@@ -1306,6 +1306,27 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_rand_of_a_number_draws_what_rand_of_the_range_below_it_draws
+    agrees("rand(100)", reads: %i[same drawn], passes: 5) do
+      seed 9
+      first = rand(100)
+      seed 9
+      again = rand(0...100)
+      same = drawn = pass = 0
+      game_loop do
+        pass += 1
+        same += 1 if first == again
+        seed pass
+        one = rand(100)
+        two = rand(7)
+        seed pass
+        same += 1 if one == rand(0...100)
+        same += 1 if two == rand(0...7)
+        drawn += 1 if one.between?(0, 99) && two.between?(0, 6)
+      end
+    end
+  end
+
   # --- one drawn number that several names hold ---
 
   def test_an_array_item_that_holds_a_draw_changes_alone

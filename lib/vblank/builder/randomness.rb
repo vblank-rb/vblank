@@ -129,19 +129,23 @@ module VBlank
         DSL::Value.new(self, Build.var_ref(name), name: name)
       end
 
-      # Draws a random number from a range and gives it back as a value to use right away.
+      # Draws a random number and gives it back as a value to use right away.
       #
-      # Assign it (`dx = rand(1..2)`) or build a calculation from it (`rand(0..9) * 10`). Each call
-      # draws into a variable of its own, so two draws in one calculation are independent.
+      # `rand(100)` draws one of the 100 numbers from 0 to 99, as in Ruby, and `rand(1..6)` draws
+      # from a range. Assign it (`dx = rand(1..2)`) or build a calculation from it
+      # (`rand(10) * 10`). Each call draws into a variable of its own, so two draws in one
+      # calculation are independent.
       #
       # ```ruby
+      # luck = rand(100)             # 0 to 99
       # dx = rand(1..2)              # a speed of 1 or 2
-      # star_x = rand(0..23) * 10    # a column ten pixels apart
+      # star_x = rand(24) * 10       # a column ten pixels apart
       # ```
       #
-      # * `range` - an ordinary Ruby range to draw from.
-      def rand(range)
-        roll(next_rng_var, range)
+      # * `limit_or_range` - how many numbers to draw from, counted from 0: a whole number above 0, written in
+      #   the program. Or an ordinary Ruby range to draw from.
+      def rand(limit_or_range = nil)
+        roll(next_rng_var, range_drawn_from(limit_or_range))
       end
 
       # Asks a question that holds a given percent of the time.
@@ -217,6 +221,25 @@ module VBlank
         quotient = Build.binop(:/, Build.var_ref(name), Build.int(width))
         modulo = Build.binop(:-, Build.var_ref(name), Build.binop(:*, quotient, Build.int(width)))
         lo.zero? ? modulo : Build.binop(:+, modulo, Build.int(lo))
+      end
+
+      # The range `rand(given)` draws from. Ruby gives other things for 0, a number below it, a
+      # fraction and nothing at all, so each is refused rather than read as a range.
+      def range_drawn_from(given)
+        return 0...given if given.is_a?(Integer) && given.positive?
+        return given if given.is_a?(Range)
+
+        if Messages::PlainWords.game_number?(given)
+          named = given.name if given.is_a?(DSL::Value) && !given.name.to_s.start_with?("__")
+          raise ArgumentError,
+                "rand needs a number that is written in the program. You gave #{Messages::PlainWords.words_for_given(given)}. " \
+                "To fix this, draw from a big number and keep the remainder: `rand(1000) % #{named || 'n'}`."
+        end
+
+        raise ArgumentError,
+              "rand needs a whole number above 0, or a range of whole numbers. " \
+              "You gave #{given.nil? ? 'nothing' : Messages::PlainWords.words_for_given(given)}. " \
+              "To fix this, write `rand(6)` for a number from 0 to 5, or `rand(1..6)` for one from 1 to 6."
       end
 
       # A fresh hidden variable to hold one anonymous draw (for #rand / #chance).

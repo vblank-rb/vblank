@@ -480,39 +480,6 @@ end
 </details>
 
 <details>
-<summary>Don't: <code>rand(100)</code>. Do: <code>rand(0...100)</code></summary>
-
-`rand` takes a range.
-
-Refused:
-
-```ruby
-screen :bitmap
-luck = 0
-game_loop do
-  luck = rand(100)
-end
-```
-
-VBlank says:
-
-```
-roll/rand needs a range of whole numbers, like 0..9 or 0...10. You gave 100.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-luck = 0
-game_loop do
-  luck = rand(0...100)
-end
-```
-
-</details>
-
-<details>
 <summary>Don't: <code>sample</code> in the game. Do: <code>fetch</code> a place picked by <code>rand</code></summary>
 
 `sample` works in setup, and not yet while you play.

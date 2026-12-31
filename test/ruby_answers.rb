@@ -142,6 +142,13 @@ module RubyAnswers
       (@body&.binding || @setup_binding).local_variable_set(name, range.begin)
     end
 
+    # Starts Ruby's random numbers at +number+, as the game's `seed` starts the game's. The two give
+    # other numbers, so a case compares two draws from one seed and never reads one.
+    def seed(number)
+      srand(number)
+      nil
+    end
+
     # The names the case rolls, whose numbers the game draws by chance and Ruby here does not.
     def rolled = (@rolled ||= [])
     def screen(*, **) = nil
