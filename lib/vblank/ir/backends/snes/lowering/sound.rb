@@ -361,6 +361,11 @@ module VBlank
                 said[VBlank::Audio::Music::Part::VIBRATO_SLOT - VBlank::Audio::Music::Part::FADE_SLOT] = nil unless kind == :noise
                 said[VBlank::Audio::Music::Part::DUTY_SLOT - VBlank::Audio::Music::Part::FADE_SLOT] = nil if kind == :square
                 said[VBlank::Audio::Music::Part::PAN_SLOT - VBlank::Audio::Music::Part::FADE_SLOT] = nil unless levels
+                # A drum hit's own rattle and a wave note's own waveform are its pitch table row's.
+                # Under a music volume the part has one loudness table, made of its own rattle or
+                # waveform.
+                said[VBlank::Audio::Music::Part::METALLIC_SLOT - VBlank::Audio::Music::Part::FADE_SLOT] = nil if kind == :noise && !levels
+                said[VBlank::Audio::Music::Part::WAVE_SLOT - VBlank::Audio::Music::Part::FADE_SLOT] = nil if kind == :wave && !levels
                 said.compact.empty? && event[2].nil? && event[4].nil? &&
                   (event[3].nil? || own_volume_played?(kind, event, levels))
               end

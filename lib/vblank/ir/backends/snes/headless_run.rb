@@ -1282,11 +1282,11 @@ module VBlank
               kind = IR::Tunes.part_kind(part)
               levels = compact_songs_played.follows_level?
               written = levels ? level >> 4 : level / DSPWrites::VOLUME_STEP
-              volume = kind == :square ? written : logged_volume(what, row, level, part)
+              volume = kind == :square ? written : logged_volume(what, row, level: level, part: part)
               name = @spc_song.name
               heard = levels ? [[:loudness, channel, level & 0x0F]] : []
               [[:note, name, frequency], IR::Tunes.voice_entry(channel, name, frequency, volume, **logged_says(what, row)),
-               *heard, *own_voice_words(kind, part, frequency)]
+               *heard, *own_voice_words(what, row, part: part, frequency: frequency)]
             end
           end
 
@@ -1312,13 +1312,20 @@ module VBlank
           # The volume a wave or noise note of +part+ the sound program logged as +what+, +row+ and +level+
           # names (CompactSongs, "Sides and volumes of the console's voices"): the one its row keeps, or the
           # one of its part's logged so (CompactSongs.volume_logged). A rest names its part's.
-          def logged_volume(what, row, level, part)
+          def logged_volume(what, row, level:, part:)
             return part.volume unless (what & Runtime::SoundProgram::RESTED).zero?
 
             logged = logged_row(what, row)
             CompactSongs.row_field(logged, :named_volume) ||
-              CompactSongs.volume_logged(part, CompactSongs.row_field(logged, :source), level, @rom.built.sound_voicing.waves)
+              CompactSongs.volume_logged(part, source: CompactSongs.row_field(logged, :source), level: level,
+                                               waves: @rom.built.sound_voicing.waves,
+                                               wave: logged_wave(logged, part), metallic: logged_metallic?(logged))
           end
+
+          # The waveform and the rattle of a note of +part+ whose pitch table row is +logged+
+          # (CompactSongs, "A note's own waveform and rattle").
+          def logged_wave(logged, part) = CompactSongs.row_field(logged, :named_wave) || part.wave
+          def logged_metallic?(logged) = CompactSongs.row_field(logged, :source) == Samples::METALLIC
 
           # The pitch table's row a note the sound program logged as +what+ and +row+ names.
           def logged_row(what, row)
@@ -1352,9 +1359,9 @@ module VBlank
               part = IR::Tunes.declared_songs(@rom.built.source_program).fetch(effect.song_number - 1).voices.fetch(index)
               kind = IR::Tunes.part_kind(part)
               frequency = logged_frequency(what, row)
-              volume = kind == :square ? level / DSPWrites::VOLUME_STEP : logged_volume(what, row, level, part)
+              volume = kind == :square ? level / DSPWrites::VOLUME_STEP : logged_volume(what, row, level: level, part: part)
               [[:note, name, frequency], IR::Tunes.voice_entry(channel, name, frequency, volume, **logged_says(what, row)),
-               *own_voice_words(kind, part, frequency)]
+               *own_voice_words(what, row, part: part, frequency: frequency)]
             end
           end
 
@@ -1365,14 +1372,18 @@ module VBlank
                                                                recorded: CompactSongs.recorded_sounds_as_logged(program))
           end
 
-          # The wave or noise voice's own entry for a note of +part+ (Reference::Player#log_wave_or_noise).
-          def own_voice_words(kind, part, frequency)
-            case kind
+          # The wave or noise voice's own entry for a note or rest of +part+ the program logged as
+          # +what+ and +row+ (Reference::Player#log_wave_or_noise); none for a square's.
+          def own_voice_words(what, row, part:, frequency:)
+            case IR::Tunes.part_kind(part)
             when :wave
-              frequency.zero? ? [[:stop_wave]] : [[:wave, { shape: part.wave, frequency: frequency, volume: part.volume }]]
+              return [[:stop_wave]] if frequency.zero?
+
+              [[:wave, { shape: logged_wave(logged_row(what, row), part), frequency: frequency, volume: part.volume }]]
             when :noise
-              hit = { pitch: frequency, decay: part.decay, volume: part.volume, metallic: part.metallic }
-              [[:noise, (hit unless frequency.zero?)]]
+              return [[:noise, nil]] if frequency.zero?
+
+              [[:noise, { pitch: frequency, decay: part.decay, volume: part.volume, metallic: logged_metallic?(logged_row(what, row)) }]]
             else []
             end
           end
