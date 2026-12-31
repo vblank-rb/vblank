@@ -87,10 +87,9 @@ class TestDOSHotLoops < Minitest::Test
     assert_operator plain, :<=, sixteen, "a pass is busy #{plain.round(2)} frames, and #{sixteen.round(2)} in the 16-bit program"
   end
 
-  # A sprite's pixels and a picture's (`blit`, here held inside an area), each a screen pixel a
-  # turn. The prefixes left name a segment: the picture's on the pixel's store, and inside an area
-  # the stack's on the two compares with the area's edges.
-  BLIT_PIXEL = /\Art_(sprite_)?blit_(pixel|next)\z/
+  # A sprite's pixels and a picture's (`blit`, here held inside an area), four a turn or one. The
+  # prefixes left name a segment: the picture's on the store of one pixel.
+  BLIT_PIXEL = /\Art_(sprite_)?blit_(pixel|next|one_left|one|one_clear|mixed|mixed_\d|mixed_done)\z/
 
   # What each row of a picture costs before its pixels, drawn or left out.
   BLIT_ROW = /\Art_(sprite_)?blit_(row|skip_row|draw_row)\z/

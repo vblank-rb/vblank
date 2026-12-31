@@ -1481,6 +1481,10 @@ module VBlank
             asm.mov(:al, X86.mem(:bx, 0, size: 8))
           end
 
+          # Where the numbers a blit keeps on the stack are: how many bytes of it, and the place of
+          # the rows left to draw, and of each row's columns before those drawn, drawn, and after.
+          BlitFrame = Data.define(:bytes, :rows, :skip, :run, :tail)
+
           # A PICTURE, drawn at x in EAX and y in ECX from the picture at offset SI (ESI in a 32-bit
           # program) of the art segment: its width and its height (a word each), then a byte for
           # each pixel, a row at a time, each a palette entry or TRANSPARENT. Each pixel is held to
@@ -1494,24 +1498,28 @@ module VBlank
           # (Sprites marks its rows itself).
           #
           # The numbers it keeps are on the stack, which is in the data segment (SS), since DS is the art
-          # segment while it reads pixels: BP+0 the x of the picture's left edge, +4 the y of the row to
-          # draw, +8 the picture's width, then the rows left (+10, or +12 in a 32-bit program).
+          # segment while it reads pixels: BP+0 the x of the picture's left edge (the first column
+          # drawn, once clipped), +4 the y of the row to draw, +8 the picture's width, then the rows
+          # left, and what of each row is clipped off before the columns drawn, how many columns are
+          # drawn and how many are clipped off after them (BlitFrame).
+          #
+          # The columns are clipped once, before the first row, so the loop over a row's pixels asks
+          # nothing about the edges. It takes four pixels at a time (#emit_blit_pixels).
           #
           # A row, and above all a row's pixels, is where the time goes, so a 32-bit program names
-          # them by whole registers and addresses: its pixels by ESI, and EDI with EBX, counted in
-          # ECX, and the numbers on the stack by EBP, each a 32-bit word. The prefixes left in the
-          # loop over pixels name a segment: the picture's on the store, and inside an area the
-          # stack's on the two compares with its edges.
+          # them by whole registers and addresses: its pixels by ESI and EDI, counted in ECX, and
+          # the numbers on the stack by EBP, each a 32-bit word.
           def emit_blit_routine(asm, memory, edges, name: "rt_blit", marks: true, from_art: true)
             flat = asm.flat?
             edges = wide_edges(edges) if flat
-            stack, base, source, count, rows = flat ? %i[esp ebp esi ecx edx] : %i[sp bp si cx dx]
+            stack, base, source, rows = flat ? %i[esp ebp esi edx] : %i[sp bp si dx]
             frame = ->(offset) { X86.mem(base, offset) }
-            frame_bytes, rows_at = flat ? [16, 12] : [12, 10]
+            kept = flat ? BlitFrame.new(bytes: 28, rows: 12, skip: 16, run: 20, tail: 24)
+                        : BlitFrame.new(bytes: 18, rows: 10, skip: 12, run: 14, tail: 16)
             width = memory.screen.width
             asm.label(name)
             asm.push(:ds)
-            asm.sub(stack, frame_bytes)
+            asm.sub(stack, kept.bytes)
             flat ? asm.movzx(:ebp, :sp) : asm.mov(:bp, :sp)
             asm.mov(frame.call(0), :eax)
             asm.mov(frame.call(4), :ecx)
@@ -1521,7 +1529,7 @@ module VBlank
             end
             asm.movzx(:esi, :si) if flat && !from_art # a patch's place is a word: the loops read by all of ESI
             # The picture's width and height, each a word.
-            { 8 => 0, rows_at => 2 }.each do |kept_at, offset|
+            { 8 => 0, kept.rows => 2 }.each do |kept_at, offset|
               flat ? asm.movzx(rows, X86.mem(source, offset, size: 16)) : asm.mov(rows, X86.mem(source, offset))
               asm.mov(frame.call(kept_at), rows)
             end
@@ -1541,59 +1549,146 @@ module VBlank
             asm.mov(:edx, edges.bottom)
             asm.label("#{name}_bottom_held")
             asm.cmp(:eax, :edx)
-            asm.jge("#{name}_row")
+            asm.jge("#{name}_clip")
             emit_mark_rows(asm, memory, :ax, :dx, name, seg: :ss) if marks
+            asm.label("#{name}_clip")
+            emit_blit_columns_clipped(asm, edges, kept, name: name)
             asm.label("#{name}_row")
-            asm.mov(rows, frame.call(rows_at))
+            asm.mov(rows, frame.call(kept.rows))
             asm.test(rows, rows)
             asm.je("#{name}_done")
             asm.dec(rows)
-            asm.mov(frame.call(rows_at), rows)
+            asm.mov(frame.call(kept.rows), rows)
             asm.mov(:eax, frame.call(4))
             asm.mov(:edi, :eax)
             asm.inc(:eax)
             asm.mov(frame.call(4), :eax)
-            if flat
-              asm.mov(:ecx, frame.call(8))
-            else
-              asm.xor(:ecx, :ecx)
-              asm.mov(:cx, frame.call(8))
-            end
             asm.cmp(:edi, edges.top)
             asm.jl("#{name}_skip_row")
             asm.cmp(:edi, edges.bottom)
             asm.jl("#{name}_draw_row")
             asm.label("#{name}_skip_row")
-            asm.add(source, count)
+            asm.add(source, frame.call(8))
             asm.jmp("#{name}_row")
             asm.label("#{name}_draw_row")
+            asm.add(source, frame.call(kept.skip))
             if Rows.apart?(memory.screen) && !flat
               Rows.emit_row_start(asm, memory, :edi) # DI nought: the pixel is then at its x
             else
               asm.mov(:eax, width)
               asm.imul(:edi, :eax)
             end
-            asm.mov(:ebx, frame.call(0))
-            target = flat ? X86.mem(:edi, 0, index: :ebx, seg: :es) : X86.mem(:bx, 0, index: :di, seg: :es)
-            asm.label("#{name}_pixel")
-            asm.mov(:dl, X86.mem(source, 0))
-            asm.inc(source)
-            asm.cmp(:dl, TRANSPARENT)
-            asm.je("#{name}_next")
-            asm.cmp(:ebx, edges.left)
-            asm.jl("#{name}_next")
-            asm.cmp(:ebx, edges.right)
-            asm.jge("#{name}_next")
-            asm.mov(target, :dl)
-            asm.label("#{name}_next")
-            asm.inc(:ebx)
-            asm.dec(count)
-            asm.jne("#{name}_pixel")
+            emit_blit_pixels(asm, kept, name)
+            asm.add(source, frame.call(kept.tail))
             asm.jmp("#{name}_row")
+            emit_blit_mixed_four(asm, name)
             asm.label("#{name}_done")
-            asm.add(stack, frame_bytes)
+            asm.add(stack, kept.bytes)
             asm.pop(:ds)
             asm.ret
+          end
+
+          # Each row's columns as the edges cut them, kept for the rows to come: the first column
+          # drawn in place of the picture's x, how many of the row's pixels are before it, how many
+          # are drawn and how many are after. An x as far as a number reaches is off the screen, and
+          # its right edge either passes what a number holds, which is left of the screen, or is
+          # still right of it. Changes EAX, EBX and ECX, and keeps EDX.
+          def emit_blit_columns_clipped(asm, edges, kept, name:)
+            flat = asm.flat?
+            base = flat ? :ebp : :bp
+            frame = ->(offset) { X86.mem(base, offset) }
+            ax, cx = flat ? %i[eax ecx] : %i[ax cx]
+            load_width = ->(to) { flat ? asm.mov(to, frame.call(8)) : asm.movzx(to, X86.mem(base, 8, size: 16)) }
+            asm.mov(:ebx, frame.call(0))
+            asm.mov(:eax, :ebx)
+            asm.cmp(:eax, edges.left)
+            asm.jge("#{name}_clip_left")
+            asm.mov(:eax, edges.left)
+            asm.label("#{name}_clip_left")
+            load_width.call(:ecx)
+            asm.add(:ecx, :ebx)
+            asm.cmp(:ecx, edges.right)
+            asm.jle("#{name}_clip_right")
+            asm.mov(:ecx, edges.right)
+            asm.label("#{name}_clip_right")
+            asm.cmp(:ecx, :eax)
+            asm.jle("#{name}_clip_away")
+            asm.sub(:ecx, :eax) # the columns drawn
+            asm.jmp("#{name}_clip_known")
+            asm.label("#{name}_clip_away")
+            asm.mov(:eax, :ebx)
+            asm.xor(:ecx, :ecx)
+            asm.label("#{name}_clip_known")
+            asm.mov(frame.call(0), :eax)
+            asm.sub(:eax, :ebx) # the columns before them
+            asm.mov(frame.call(kept.skip), ax)
+            asm.mov(frame.call(kept.run), cx)
+            asm.add(:ecx, :eax)
+            load_width.call(:eax)
+            asm.sub(:eax, :ecx) # and the ones after them
+            asm.mov(frame.call(kept.tail), ax)
+          end
+
+          # A row's columns from DS:SI to the picture, with ES:DI at the row's start (ESI and EDI in
+          # a 32-bit program). Four pixels are read as one word, and stored as one where none of its
+          # bytes is the see-through one: a byte of 255 is a byte of nought in the word turned over,
+          # and a word holds one where taking one from each byte borrows into a top bit that was not
+          # set (Anderson, "Bit Twiddling Hacks"). The pixels left over, up to three, go one at a
+          # time. Changes EAX, EBX, ECX and EDX.
+          def emit_blit_pixels(asm, kept, name)
+            flat = asm.flat?
+            base, count, over, target = flat ? %i[ebp ecx ebx edi] : %i[bp cx bx di]
+            frame = ->(offset) { X86.mem(base, offset) }
+            asm.add(target, frame.call(0))
+            asm.mov(count, frame.call(kept.run))
+            asm.mov(over, count)
+            asm.and(over, 3)
+            asm.shr(count, 2)
+            asm.je("#{name}_one_left")
+            asm.label("#{name}_pixel")
+            asm.lods(32, wide: flat)
+            asm.mov(:edx, :eax)
+            asm.not(:edx)
+            asm.sub(:edx, 0x0101_0101)
+            asm.and(:edx, :eax)
+            asm.and(:edx, 0x8080_8080)
+            asm.jne("#{name}_mixed")
+            asm.stos(32, wide: flat)
+            asm.label("#{name}_next")
+            asm.dec(count)
+            asm.jne("#{name}_pixel")
+            asm.label("#{name}_one_left")
+            asm.test(over, over)
+            asm.je("#{name}_row_done")
+            asm.label("#{name}_one")
+            asm.lods(8, wide: flat)
+            asm.cmp(:al, TRANSPARENT)
+            asm.je("#{name}_one_clear")
+            asm.mov(X86.mem(target, 0, seg: :es, size: 8), :al)
+            asm.label("#{name}_one_clear")
+            asm.inc(target)
+            asm.dec(over)
+            asm.jne("#{name}_one")
+            asm.label("#{name}_row_done")
+          end
+
+          # Four pixels in EAX with a see-through one among them: nothing where all four are, and
+          # otherwise each of the others stored. Back to the loop of fours.
+          def emit_blit_mixed_four(asm, name)
+            target = asm.flat? ? :edi : :di
+            asm.label("#{name}_mixed")
+            asm.cmp(:eax, -1)
+            asm.je("#{name}_mixed_done")
+            4.times do |i|
+              asm.cmp(:al, TRANSPARENT)
+              asm.je("#{name}_mixed_#{i}")
+              asm.mov(X86.mem(target, i, seg: :es, size: 8), :al)
+              asm.label("#{name}_mixed_#{i}")
+              asm.shr(:eax, 8) if i < 3
+            end
+            asm.label("#{name}_mixed_done")
+            asm.add(target, 4)
+            asm.jmp("#{name}_next")
           end
 
           # +edges+ as 32-bit code names them: an area's are numbers in memory, reached by a whole
