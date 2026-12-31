@@ -162,4 +162,69 @@ class TestSpritePoseSizes < Minitest::Test
 
     assert_backends_agree(prog, frames: 4)
   end
+
+  MARK = VBlank::Graphics::Color.rgb(0, 31, 20)
+
+  # A block as #pose draws, with +number+ written in its first row, so no two pictures are the
+  # same and none is another mirrored.
+  private def numbered_pose(shape, number:)
+    _, _, ox, oy = shape
+    pose(*shape).each_with_index.map do |color, i|
+      x = (i % CANVAS) - ox
+      y = (i / CANVAS) - oy
+      y.zero? && x >= 0 && x < 8 && number[x] == 1 ? MARK : color
+    end
+  end
+
+  # A cycle of full canvases with a smaller pose second and fourth: more than half of the
+  # console's sprite memory.
+  MOSTLY_BIG = ([[64, 64, 0, 0], [32, 32, 8, 8], [64, 64, 0, 0], [16, 32, 24, 16]] + Array.new(7) { [64, 64, 0, 0] }).freeze
+  SMALL = [[8, 8, 8, 8], [16, 16, 8, 8], [32, 16, 8, 8]].freeze
+
+  # Two scenes that take turns, each with a big sprite and a small one of its own.
+  private def two_busy_scenes
+    casts = %i[left right].each_with_index.map do |scene, s|
+      cycles = [MOSTLY_BIG, SMALL].each_with_index.map do |shapes, c|
+        shapes.each_with_index.map do |shape, k|
+          [:"#{scene}#{c}_#{k}", numbered_pose(shape, number: 1 + (s * 40) + (c * 20) + k)]
+        end
+      end
+      [scene, cycles]
+    end
+    canvas = CANVAS
+    clear = CLEAR
+    proc do
+      screen :tiled
+      casts.each do |scene, (big, small)|
+        (big + small).each { |name, data| image name, width: canvas, height: canvas, data: data, transparent: clear }
+        scene(scene) do
+          sprite :"#{scene}_big", at: [10, 10], frames: big.map(&:first), rate: 1
+          sprite :"#{scene}_small", at: [130, 60], frames: small.map(&:first), rate: 1
+        end
+      end
+      state = 0
+      tick = 0
+      game_loop do
+        tick += 1
+        state = (tick / 12) % 2
+        call({ 0 => :left, 1 => :right }, number: :state)
+      end
+    end
+  end
+
+  # Each scene's pictures fit sprite memory alone, and the two do not fit side by side, so the
+  # build tries to keep them apart, gives that up, and keeps them taking turns. What the trial
+  # worked out must not reach the table each pose's place is read from.
+  def test_scenes_too_big_to_keep_apart_draw_every_pose
+    scenes = two_busy_scenes
+    rom = VBlank.build("TURNS", console: :gba, code: "BTRN", maker: "01", validate: false,
+                                out: StringIO.new, err: StringIO.new, &scenes)
+    assert_equal :shared, rom.sprite_memory.scene_pictures, "the premise: no places of their own"
+
+    builder = Builder.new
+    builder.instance_eval(&scenes)
+    builder.finalize_program
+
+    assert_backends_agree(builder.program, frames: [3, 5, 8, 15, 17, 20])
+  end
 end

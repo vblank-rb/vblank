@@ -2315,7 +2315,7 @@ module VBlank
                                grouped: @grouped_pictures, starts: starts,
                                tile_sets: @sprite_tile_sets.transform_values(&:count)) do |pictures, placed|
                 object_record(pictures, slot: slot_of.fetch(pictures.name),
-                                        affine_slot: affine_of[pictures.name], **placed)
+                                        affine_slot: affine_of[pictures.name], blobs: into, **placed)
               end
             end
             loop do
@@ -3565,8 +3565,9 @@ module VBlank
 
           # The record the drawing reads, from what either layout worked out. +starts+ is where
           # each pose's pieces begin, counted from +tile_index+, for the pose table of a sprite
-          # whose poses are not alike.
-          def object_record(pictures, slot:, affine_slot:, starts:, alike:, per_pose:, tiles:, tile_units:,
+          # whose poses are not alike. That table holds tile numbers, so it goes into +blobs+, the
+          # layout's own, and a layout made only to measure leaves the cartridge's alone.
+          def object_record(pictures, slot:, affine_slot:, blobs:, starts:, alike:, per_pose:, tiles:, tile_units:,
                             tile_index:, frames: nil, frame_bytes: nil, rooms: nil, room_member: nil)
             node = pictures.node
             name = node.name
@@ -3598,8 +3599,8 @@ module VBlank
               alike: alike,
               mirrors: mirrors, # which poses are drawn backwards or upside down, so the draw knows to mark it
               pose_table: alike ? nil : :"__poses_#{name}",
-              pose_words: alike ? nil : object_pose_table(name, boxes, starts, mirrors, tile_index,
-                                                          pictures.pieces, piece_banks),
+              pose_words: alike ? nil : object_pose_table(pictures, starts: starts, tile_unit: tile_index,
+                                                                    piece_banks: piece_banks, blobs: blobs),
               piece_banks: piece_banks, # each piece's own bank, for a sprite of poses of several banks
               # Where the first pose sits inside the canvas it was drawn on. The sprite is
               # drawn that much further along so the picture does not move; for poses that
@@ -3635,21 +3636,20 @@ module VBlank
 
           # +piece_banks+ (Sprite#piece_banks) follow the words in the table, one word each, so the
           # draw finds a piece's bank as far past its word as the words are long.
-          def object_pose_table(name, boxes, starts, mirrors, tile_unit, pieces, piece_banks = nil)
-            blob = :"__poses_#{name}"
-            words = (0...pieces).flat_map do |piece|
-              boxes.each_with_index.map do |list, k|
+          def object_pose_table(pictures, starts:, tile_unit:, piece_banks:, blobs:)
+            mirrors = pictures.mirrors
+            words = (0...pictures.pieces).flat_map do |piece|
+              pictures.boxes.each_with_index.map do |list, k|
                 x0, y0, w, h = list[piece]
                 shape, size = OBJ_SIZES.fetch([w, h])
                 (tile_unit + starts[k][piece]) | (shape << 10) | (size << 12) | (x0 << 14) | (y0 << 22) |
                   (mirrors[k]&.across ? POSE_MIRRORED : 0) | (mirrors[k]&.down ? POSE_UPSIDE_DOWN : 0)
               end
             end
-            @blobs[blob] = (words + (piece_banks || [])).pack("V*")
             # Kept unpacked: the draw reads one word straight out of the middle of this,
             # picked by the pose the game is showing, and there is no seeking into a
             # compressed stream.
-            keep_unpacked!(blob)
+            blobs.store_unpacked(:"__poses_#{pictures.name}", (words + (piece_banks || [])).pack("V*"))
             words
           end
 
