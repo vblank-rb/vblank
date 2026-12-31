@@ -877,7 +877,7 @@ module VBlank
           # the variable that picks it changes, and not as its routine first runs.
           #
           # Scenes never up together take turns at the same groups of sprite colours (see
-          # ScreenLayout#build_shared_object_palette), and which scene's sprites are in the table
+          # ScreenLayout#lay_out_object_colors), and which scene's sprites are in the table
           # changes here, in the gap, when the variable that picks scenes does (see
           # #emit_hide_scene_rows_on_change). Sent as the arriving scene's routine first runs, its
           # colours would land in the middle of the frame under the leaving scene's sprites, which

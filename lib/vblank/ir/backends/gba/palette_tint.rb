@@ -174,7 +174,7 @@ module VBlank
           end
 
           # Where the sprite colours on screen now came from, in a game whose scenes each send
-          # a table of their own (see ScreenLayout#build_shared_object_palette). A walk has to
+          # a table of their own (see ScreenLayout#lay_out_object_colors). A walk has to
           # start from the originals of the table the console is really holding, and which one
           # that is changes as the game runs, so it is kept in a variable rather than named.
           OBJ_TABLE_AT = :_obj_table_at

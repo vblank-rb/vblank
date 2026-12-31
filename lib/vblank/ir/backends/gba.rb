@@ -157,7 +157,7 @@ module VBlank
         # The sprites' colours do not fit the console's table however they are arranged. A
         # LoweringError like any other to the author; told apart so that when a layout giving
         # every list a group of its own fails this way, one that lends groups is tried (see
-        # ScreenLayout#build_shared_object_palette).
+        # ScreenLayout#lay_out_object_colors).
         class SpriteColorsOverflow < LoweringError; end
 
         # A routine the author insisted on did not fit in the quick memory beside the rest — the
@@ -2347,7 +2347,7 @@ module VBlank
         # console's whole 256-color sprite table. Left clear (4bpp) a pixel is half a byte
         # and the sprite draws from one bank of sixteen — half the memory for the same
         # picture. Which one a sprite gets is worked out from the colors in its art (see
-        # ScreenLayout#build_shared_object_palette); nothing in the DSL sets it. See {PaletteBanks}, whose
+        # ScreenLayout#lay_out_object_colors); nothing in the DSL sets it. See {PaletteBanks}, whose
         # comment maps the framework's words onto this console's.
         OBJ_256_COLOR = 0x2000
 

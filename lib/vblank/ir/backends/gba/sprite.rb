@@ -84,10 +84,10 @@ module VBlank
         # (ScreenLayout#sprite_see_through_table). Its +attr0_base+ then leaves the bit out. nil for
         # every other sprite.
         #
-        # +piece_banks+ is set on a sprite whose pieces each name a bank of colours of their own (a
-        # pose of several banks, SpritePictures#piece_banks): the bank bits of attribute 2 for each
-        # word of +pose_words+, in its order, which the pose table holds after those words. Its
-        # +attr2_base+ then leaves the bank out. nil for every other sprite.
+        # +piece_banks+ is set on a sprite whose pieces each name a bank of colours of their own
+        # (SpritePictures#piece_banks): the bank bits of attribute 2 for each word of +pose_words+,
+        # in its order, which the pose table holds after those words. Its +attr2_base+ then leaves
+        # the bank out. nil for every other sprite.
         Sprite = Data.define(
           :slot, :pieces, :scene,
           :tiles, :tile_units, :tile_index, :frames, :frame_bytes, :rooms, :room_member, :pose_sends,

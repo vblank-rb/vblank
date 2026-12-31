@@ -1160,7 +1160,7 @@ module VBlank
             @scene_entry.emit_once_art_copied(name) do
               emit_with_layers_held_for_art(name) do
                 # Its colours first: the groups its sprites name are this scene's now (see
-                # ScreenLayout#build_shared_object_palette). A scene the scene dispatch picks has them
+                # ScreenLayout#lay_out_object_colors). A scene the scene dispatch picks has them
                 # sent with its sprites instead (see SpriteDrawing#emit_scene_colors_on_change).
                 @palette_tint.emit_send_scene_obj_palette(colors, @layout.screen.obj_palette_units, name) if sends_scene_colors?(name)
                 art.each { |blob, at, units| @uploads.emit_dma_blob(blob, SpriteDrawing::OBJ_TILE_BASE + (at * 32), units * 16) }

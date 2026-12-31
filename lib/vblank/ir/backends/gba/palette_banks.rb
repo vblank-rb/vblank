@@ -69,7 +69,7 @@ module VBlank
         #
         # The bit depth is per sprite and per BG LAYER, never per tile — which is why a
         # layer with one greedy tile goes wide as a whole, and why all of a sprite's poses
-        # share one setting. See #build_shared_object_palette and #assign_tile_banks in ScreenLayout
+        # share one setting. See #lay_out_object_colors and #assign_tile_banks in ScreenLayout
         # for the two callers.
         # ---------------------------------------------------------------------------
         class PaletteBanks

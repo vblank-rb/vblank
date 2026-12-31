@@ -28,9 +28,10 @@ module VBlank
         # is the number of its tile in the set, and the set's room is where they are counted from
         # (SpriteLayout#tile_set_placement).
         #
-        # +piece_banks+ is, for a sprite of poses of several banks of colours
-        # (ScreenLayout#sprite_bank_parts), the bank each of each pose's pieces names, a list for
-        # each pose, padded as +boxes+ is; nil for any other sprite.
+        # +piece_banks+ is, for a sprite whose pieces name banks of their own, the bank each of each
+        # pose's pieces names, a list for each pose, padded as +boxes+ is: a sprite of poses of
+        # several banks of colours (ScreenLayout#sprite_bank_parts), or of several lists of colours
+        # (ScreenLayout#pose_colors), where all a pose's pieces name one bank. nil for any other.
         SpritePictures = Data.define(:node, :place, :boxes, :mirrors, :encoded, :stored, :starts,
                                      :repeats, :width, :height, :animates, :grouped, :tile_set, :piece_banks) do
           def name = node.name

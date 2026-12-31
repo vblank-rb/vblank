@@ -2274,15 +2274,21 @@ module VBlank
                       Guardrails::Checks::PaintedPictureWithOtherPoses.new.refusal_message(program) ||
                       Guardrails::Checks::PosesWithDifferentColors.new.refusal_message(program)
             raise LoweringError, refusal if refusal
-            build_shared_object_palette(nodes)
+            homes = changing_color_list_homes(nodes)
+            @pose_bank_colors = {}
+            scene_palettes = lay_out_object_colors(nodes, homes)
             # Every sprite's pictures, cut into the rectangles the console draws and encoded,
             # before any of them is given a place: a picture the console can draw in one go is
             # one object, and a bigger one is several (see PoseCutter), so the places are handed
             # out in runs rather than one apiece. None of this changes while the pictures are
             # fitted into memory below, so it is done once.
             cutter = PoseCutter.new(@bitmaps)
-            @obj_pictures = nodes.to_h { |node| [node.name, sprite_pictures(node, cutter)] }
-            @grouped_pictures.place_pictures(@obj_pictures)
+            encode_sprite_pictures(nodes, cutter)
+            if (banked_palettes = bank_pose_colors(nodes, homes))
+              scene_palettes = banked_palettes
+              encode_sprite_pictures(nodes, cutter)
+            end
+            write_object_colors(homes, scene_palettes)
             # Which row each sprite is given, the ones of scenes never up together taking turns
             # at the same rows (see IR::SpriteRows). Weighed in pieces, since a picture drawn as
             # several objects takes a row for each.
@@ -2300,32 +2306,17 @@ module VBlank
             affine_of = affine_slots(nodes) # ...and which rotation group each turning sprite uses
             prepare_affine(nodes)
 
-            sets = @obj_pictures.values.group_by(&:stored).values.map { |sprites| PictureSet.new(sprites: sprites) }
             one_frame = Set.new # the names of the sprites kept to one frame at a time
             blobs = SpriteLayout::Blobs.new(data_blobs: @blobs, codecs: @codecs)
-            painted = nodes.select { |node| painted_sprite?(node) }.to_h { |node| [node.name, node.poses.first] }
-            sets.reject! { |set| set.names.any? { |name| painted.key?(name) } } # nothing to give back
-            sets.reject! { |set| set.sprites.any?(&:tile_set?) } # ...and none for one drawn from a set's tiles
-            # ...and a sprite whose poses are copied in by their groups keeps its places: its
-            # pictures are already in sprite memory only while their groups are up.
-            sets.reject! { |set| set.sprites.any?(&:grouped?) }
+            painted = painted_sprite_pictures(nodes)
+            sets = one_frame_candidates(painted)
             lay_out = lambda do |into, starts|
-              SpriteLayout.new(nodes: nodes, pictures: @obj_pictures, painted: painted,
-                               one_frame: one_frame, blobs: into, first_tile: first_sprite_tile,
-                               grouped: @grouped_pictures, starts: starts,
-                               tile_sets: @sprite_tile_sets.transform_values(&:count)) do |pictures, placed|
+              lay_out_sprites(nodes, painted, one_frame, blobs: into, starts: starts) do |pictures, placed|
                 object_record(pictures, slot: slot_of.fetch(pictures.name),
                                         affine_slot: affine_of[pictures.name], blobs: into, **placed)
               end
             end
-            loop do
-              @sprite_art = lay_out.call(blobs, nil)
-              break if @sprite_art.fits?(sprite_memory_capacity)
-
-              set = pick_set_for_one_frame(sets, one_frame) or sprite_memory_full!(nodes)
-              set.names.each { |name| @blobs.delete(:"__obj_tiles_#{name}") }
-              one_frame.merge(set.names)
-            end
+            keep_to_one_frame_until_fit(sets, one_frame) { lay_out.call(blobs, nil) } or sprite_memory_full!(nodes)
             give_scenes_own_pictures(nodes, blobs, lay_out)
             @objects = @sprite_art.sprites
             @painted_sprite_scenes = painted.keys.to_h { |name| [nodes.find { |node| node.name == name }.scene, true] }
@@ -2362,6 +2353,138 @@ module VBlank
             @picture_group_plans.each_value do |plan|
               record_scene_send(plan.scene, art: []) if plan.scene && scene_send(plan.scene).art.nil?
             end
+          end
+
+          # Each sprite's pictures, cut and encoded (#sprite_pictures), by name, and the places
+          # of the pictures of the sets of picture groups.
+          def encode_sprite_pictures(nodes, cutter)
+            @obj_pictures = nodes.to_h { |node| [node.name, sprite_pictures(node, cutter)] }
+            @grouped_pictures.place_pictures(@obj_pictures)
+          end
+
+          # The painted picture each sprite showing one is given, by the sprite's name.
+          def painted_sprite_pictures(nodes)
+            nodes.select { |node| painted_sprite?(node) }.to_h { |node| [node.name, node.poses.first] }
+          end
+
+          # The sets of pictures that can be kept to one frame at a time: every one but a painted
+          # one (+painted+), which has nothing to give back, one drawn from a set's tiles, and one
+          # whose poses are copied in by their groups, whose pictures are in sprite memory only
+          # while their groups are up.
+          def one_frame_candidates(painted)
+            sets = @obj_pictures.values.group_by(&:stored).values.map { |sprites| PictureSet.new(sprites: sprites) }
+            sets.reject do |set|
+              set.names.any? { |name| painted.key?(name) } || set.sprites.any?(&:tile_set?) || set.sprites.any?(&:grouped?)
+            end
+          end
+
+          # One attempt at fitting the sprites (see SpriteLayout), the sprites named in +one_frame+
+          # kept to one frame at a time. +record+ makes what the drawing reads of each sprite.
+          def lay_out_sprites(nodes, painted, one_frame, blobs:, starts:, &record)
+            SpriteLayout.new(nodes: nodes, pictures: @obj_pictures, painted: painted,
+                             one_frame: one_frame, blobs: blobs, first_tile: first_sprite_tile,
+                             grouped: @grouped_pictures, starts: starts,
+                             tile_sets: @sprite_tile_sets.transform_values(&:count), &record)
+          end
+
+          # Lays the sprites out (the block, which reads +one_frame+), keeping one more set of
+          # +sets+ to one frame at a time until they fit. False where nothing left would help.
+          def keep_to_one_frame_until_fit(sets, one_frame)
+            loop do
+              @sprite_art = yield
+              return true if @sprite_art.fits?(sprite_memory_capacity)
+
+              set = pick_set_for_one_frame(sets, one_frame) or return false
+              set.names.each { |name| @blobs.delete(:"__obj_tiles_#{name}") }
+              one_frame.merge(set.names)
+            end
+          end
+
+          # Would the sprites as they are encoded now fit in sprite memory? Nothing is stored in
+          # the cartridge.
+          def sprites_fit_memory?(nodes)
+            laid_out = @sprite_art
+            painted = painted_sprite_pictures(nodes)
+            one_frame = Set.new
+            unstored = SpriteLayout::Blobs.new(data_blobs: {}, codecs: {})
+            keep_to_one_frame_until_fit(one_frame_candidates(painted), one_frame) do
+              lay_out_sprites(nodes, painted, one_frame, blobs: unstored, starts: nil) { nil }
+            end
+          ensure
+            @sprite_art = laid_out
+          end
+
+          # The colors of each of a sprite's poses, for a sprite that can be stored the small way
+          # with a bank of colors for each pose: each pose within a bank's colors, and more than
+          # that between them. +sets+ is the different lists, and +of_pose+ which list each pose
+          # draws.
+          PoseColors = Data.define(:sets, :of_pose)
+
+          # +node+'s PoseColors, or nil. A sprite with a list of colors of its own, drawn with other
+          # lists, that turns, resizes, is painted or drawn from sprite tiles is left as it is, and
+          # so is one whose poses are copied in by their groups, which are told apart by their
+          # bytes alone.
+          def pose_colors(node)
+            return nil if tile_pose_sprite?(node) || object_transformed?(node) || painted_sprite?(node)
+            return nil unless node.recolors.empty? && authored_palette(node).nil?
+            return nil if @grouped_pictures.any? && node.poses.any? { |pose| @grouped_pictures.set_holding(node, pose) }
+
+            by_pose = node.poses.map { |pose| @bitmaps.fetch(pose).colors_drawn.uniq.sort }
+            sets = by_pose.uniq
+            return nil if sets.any? { |set| set.size > PaletteBanks::BANK_COLORS }
+            return nil if sets.reduce([], :|).size <= PaletteBanks::BANK_COLORS
+
+            PoseColors.new(sets: sets, of_pose: by_pose.map { |colors| sets.index(colors) })
+          end
+
+          # Where the sprites do not fit in sprite memory as they are, the sprites that can be half
+          # the size with a bank of colors for each pose (#pose_colors) are, as far as the banks
+          # hold them, the ones that give back the most memory first. Returns the name each scene's
+          # table of colors is now sent under, or nil where nothing changes: the pose table the draw
+          # then reads costs instructions on every frame, so a game that fits is built as it was. A
+          # game that lends groups of colors to its lists is left as it is, since it has none to
+          # spare.
+          def bank_pose_colors(nodes, homes)
+            return nil if @lent_lists.any?
+
+            found = nodes.filter_map { |node| pose_colors(node)&.then { |colors| [node.name, colors] } }.to_h
+            return nil if found.empty? || sprites_fit_memory?(nodes)
+
+            lay_out_object_tables(nodes, homes) # before any scenes share a table
+            unbanked = @obj_banks
+            taken = found
+            unless pose_banks_hold?(nodes, homes, unbanked: unbanked, taken: taken)
+              taken = largest_frames_first(found).reduce({}) do |kept, (name, colors)|
+                more = kept.merge(name => colors)
+                pose_banks_hold?(nodes, homes, unbanked: unbanked, taken: more) ? more : kept
+              end
+            end
+            @pose_bank_colors = taken
+            lay_out_object_colors(nodes, homes)
+          end
+
+          # +found+ (name -> PoseColors) as pairs, the sprite with the largest frame first: half a
+          # frame is what each gives back. Sprites with frames of one size stay as declared.
+          def largest_frames_first(found)
+            found.sort_by.with_index { |(name, _colors), at| [-@obj_pictures.fetch(name).frame_bytes, at] }
+          end
+
+          # Do the banks hold the pose colors of the sprites of +taken+ (name -> PoseColors), with
+          # everything stored the small way in +unbanked+, the tables without them, still so?
+          def pose_banks_hold?(nodes, homes, unbanked:, taken:)
+            @pose_bank_colors = taken
+            lay_out_object_tables(nodes, homes)
+            banked = @obj_banks
+            @obj_banks = unbanked # what #tables_as_small? compares against
+            tables_as_small?(nodes, homes, banked) && nodes.all? do |node|
+              colors = taken[node.name]
+              !colors || colors.sets.each_index.all? { |k| banked[node.scene].placement(bank_part_key(node.name, k)).narrow? }
+            end
+          rescue SpriteColorsOverflow
+            false
+          ensure
+            @obj_banks = unbanked
+            @pose_bank_colors = {}
           end
 
           # A sprite whose pictures do not all fit keeps one frame in sprite memory at a time.
@@ -2820,8 +2943,10 @@ module VBlank
           # PaletteBanks#allocate_after), and that scene's table is sent as it takes over (see
           # Drawing#emit_scene_art_upload). So the budget is one screen's, not the game's. A game
           # whose sprites belong to no scene has the one table, exactly as before.
-          def build_shared_object_palette(nodes)
-            homes = changing_color_list_homes(nodes)
+          #
+          # #lay_out_object_colors settles where every color goes and returns the name each
+          # scene's table is sent under; #write_object_colors puts the tables in the cartridge.
+          def lay_out_object_colors(nodes, homes)
             @lent_lists = {}
             @lending = nil
             # Every list with a group of its own, the way a game that fits is laid out. Too many
@@ -2838,7 +2963,11 @@ module VBlank
               lend_spare_groups(nodes)
             end
             nodes.each { |node| recolor_banks_fit!(node) }
-            scene_palettes = give_scenes_own_colors(nodes, homes, scene_palettes)
+            give_scenes_own_colors(nodes, homes, scene_palettes)
+          end
+
+          # The tables of sprite colors #lay_out_object_colors settled, into the cartridge.
+          def write_object_colors(homes, scene_palettes)
             place_changing_color_lists(homes, scene_palettes)
 
             # Every table the same length, so walking the one on screen (a tint, a fade that moves
@@ -2959,7 +3088,8 @@ module VBlank
                             banks.values.any? { |table| table.entries.size > border_first_color }
 
             pictures = nodes.all? do |node|
-              keys = [node.name, *node.recolors.each_index.map { |index| recolor_key(node, index) }]
+              keys = [node.name, *node.recolors.each_index.map { |index| recolor_key(node, index) },
+                      *pose_bank_keys(node)]
               keys.all? { |key| stored_as_small?(node, key, banks[node.scene]) }
             end
             pictures && homes.all? { |name, scene| banks[scene].placement(color_list_key(name)).narrow? }
@@ -3112,6 +3242,10 @@ module VBlank
                 scan_object_colors(bmp, colors)
               end
               authored = authored_palette(node)
+              if (banked = @pose_bank_colors[node.name])
+                (@banked_sprite_colors ||= {})[node.name] = colors.size
+                next pose_color_pictures(node, banked)
+              end
               if sprite_bank_parts(node)
                 (@banked_sprite_colors ||= {})[node.name] = colors.size
                 next bank_part_pictures(node, authored)
@@ -3142,6 +3276,24 @@ module VBlank
               PaletteBanks::Picture.new(key: bank_part_key(node.name, k), colors: [], authored: part)
             end
             [PaletteBanks::Picture.new(key: node.name, colors: [], authored: authored.first(places)), *parts]
+          end
+
+          # A sprite whose poses each name a bank of their own colors (#pose_colors): each list is
+          # a bank's picture, so two that fit in one bank share it, and the sprite's own key is its
+          # first list, so it is stored the small way.
+          def pose_color_pictures(node, banked)
+            lists = banked.sets.each_with_index.map do |colors, k|
+              PaletteBanks::Picture.new(key: bank_part_key(node.name, k), colors: colors)
+            end
+            [PaletteBanks::Picture.new(key: node.name, colors: banked.sets.first), *lists]
+          end
+
+          # The keys of the banks a sprite's poses name (#pose_color_pictures), none for any other
+          # sprite. A table that cannot keep one of them narrow has no bank for its poses to name.
+          def pose_bank_keys(node)
+            banked = @pose_bank_colors[node.name] or return []
+
+            banked.sets.each_index.map { |k| bank_part_key(node.name, k) }
           end
 
           # What the bank of part +part+ of sprite +name+'s colours is asked for by.
@@ -3440,6 +3592,9 @@ module VBlank
             boxes = cut.boxes
             pieces = boxes.map(&:size).max
             place = obj_banks_for(node).placement(node.name)
+            pose_places = @pose_bank_colors[node.name]&.then do |banked|
+              banked.of_pose.map { |k| obj_banks_for(node).placement(bank_part_key(node.name, k)) }
+            end
             encoded = node.poses.each_with_index.map do |image, k|
               next if mirrors[k]
 
@@ -3447,7 +3602,7 @@ module VBlank
               # A sprite cut into banks stores each entry from its own piece (SpriteCut#piece_places_of).
               next SpriteCut.new(@bitmaps).piece_places_of(bmp).map { |own| cutter.encode_piece(own, bmp.bank_places) } if sprite_bank_parts(node)
 
-              boxes[k].map { |box| cutter.encode(bmp, place, box) }
+              boxes[k].map { |box| cutter.encode(bmp, pose_places ? pose_places[k] : place, box) }
             end
             in_set = grouped_pose_sets(node, mirrors)
             grouped = {}
@@ -3470,12 +3625,15 @@ module VBlank
                 grouped[k] = GroupedPose.new(set: in_set[k], bytes: own, pieces: encoded[k].length)
                 next
               end
+              # Poses in different banks keep their own tiles though the numbers in them are the
+              # same: the running cartridge tells its poses apart by the tiles a row draws.
               starts << encoded[k].map do |bytes|
-                at = written[bytes]
+                same = pose_places ? [pose_places[k].bank, bytes] : bytes
+                at = written[same]
                 if at
                   repeats += bytes.bytesize # already written: point at it, and count it
                 else
-                  at = written[bytes] = stored.bytesize / 32
+                  at = written[same] = stored.bytesize / 32
                   stored << bytes
                 end
                 at
@@ -3490,11 +3648,16 @@ module VBlank
           end
 
           # The bank each entry of each pose of +node+ names, for a sprite of poses of several banks
-          # (#sprite_bank_parts), a filler entry naming 0; nil for any other sprite.
+          # (#sprite_bank_parts), a filler entry naming 0, or of poses of several lists of colors
+          # (#pose_colors), every entry naming its pose's bank; nil for any other sprite.
           def sprite_piece_banks(node, pieces)
+            banks = obj_banks_for(node)
+            if (banked = @pose_bank_colors[node.name])
+              return banked.of_pose.map { |k| Array.new(pieces, banks.placement(bank_part_key(node.name, k)).bank) }
+            end
+
             parts = sprite_bank_parts(node) or return nil
 
-            banks = obj_banks_for(node)
             parts.map do |list|
               list.map { |part| banks.placement(bank_part_key(node.name, part)).bank } + Array.new(pieces - list.length, 0)
             end
@@ -3601,7 +3764,7 @@ module VBlank
               pose_table: alike ? nil : :"__poses_#{name}",
               pose_words: alike ? nil : object_pose_table(pictures, starts: starts, tile_unit: tile_index,
                                                                     piece_banks: piece_banks, blobs: blobs),
-              piece_banks: piece_banks, # each piece's own bank, for a sprite of poses of several banks
+              piece_banks: piece_banks, # each piece's own bank, for a sprite whose pieces name their own
               # Where the first pose sits inside the canvas it was drawn on. The sprite is
               # drawn that much further along so the picture does not move; for poses that
               # differ it comes out of the table instead.
