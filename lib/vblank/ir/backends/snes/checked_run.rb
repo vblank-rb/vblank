@@ -52,9 +52,15 @@ module VBlank
             interpreter.on_voice_start { |place, voice| @interpreter_key_on_volumes[place] << key_on_volumes_of(voice) }
             interpreter.before_each_mix { @places_before_last_mix = interpreter.recording_places }
             interpreter.move_request_stamps(@request_stamp_moves, rows: @row_stamp_moves)
+            interpreter.move_wakes(moved_wakes)
             calls = call_moments
             interpreter.move_sound_calls(calls) unless calls.empty?
+            interpreter.recording_calls_heard_at_wake if recordings_on_sound_program?
           end
+
+          # Whether the cartridge's sound program plays the game's own recordings, at the wake that
+          # hears them.
+          private def recordings_on_sound_program? = sound_program? && compact_songs_played.plays?
 
           # The moment the cartridge reached each `now: true` request on the timer, in the order
           # made and in the interpreter's frames (SoundStamps::SentCall), nil for one the cartridge
@@ -95,7 +101,7 @@ module VBlank
                                           starts_on_tick: IR::Tunes.effects_start_on_tick?(program))
             wanted = starts_of(@interpreter_in_play.timed_audio) { |placed| placed.entry }
             taken = starts_of(spc_entry_wakes) { |_, entry| entry }
-            found = moves.moves(wanted, taken, stops: stops_of_both_logs)
+            found = moves.moves(wanted, taken, stops: stops_of_both_logs, recordings: recording_calls_of_both_logs)
             [found.plain, found.by_row]
           end
 
@@ -105,6 +111,13 @@ module VBlank
           def stops_of_both_logs
             [@interpreter_in_play.timed_audio.select { |placed| placed.entry.first == :stop_music },
              spc_entry_wakes.select { |_, entry| entry.first == :stop_music }]
+          end
+
+          # The interpreter's plays and stops of recordings and the cartridge's, paired among
+          # themselves as the stops of the music are.
+          def recording_calls_of_both_logs
+            [@interpreter_in_play.timed_audio.select { |placed| RequestStampMoves::RECORDING_ENTRIES.include?(placed.entry.first) },
+             recording_entry_wakes]
           end
 
           # The first difference the moments show (RunComparison), in words, with the cause put
@@ -200,9 +213,10 @@ module VBlank
             difference ||= late_marks_difference
             difference ||= off_clock_ticks_difference(program)
             difference ||= dropped_writes_difference
-            @own_sound_writes = own_sound_writes
+            @own_sound_writes = own_sound_writes(program)
             difference ||= @own_sound_writes&.difference
             difference ||= recorded_voices_difference(program)
+            difference ||= self.class.drops_difference(@interpreter_in_play.sound_drops, sound_drops)
             @shape_step = program.described_console.sound_shape_step(IR::SoundTimeline.of(program).wakes_a_second)
             difference ||= dsp_difference(strikes: !IR::Tunes.effect_clock_step(program, program.described_console).nil?)
             difference || (self.class.save_difference(before, @save) if SaveLayout.named_by?(program))
@@ -231,7 +245,7 @@ module VBlank
 
             work = EffectWakeCost.from_program(program).blank_work_samples
             (1..stamps.ticks_seen).each do |number|
-              off = timeline.sample(stamps.tick_moment(number) - timeline.timer_wake(number))
+              off = timeline.sample(stamps.tick_moment(number) - timeline.grid_wake(number))
               # The blank's work only ever finds a tick late, so only a late tick gets its slack.
               lateness = off.negative? ? 0 : blank_work_lateness(number, work)
               next if off.abs <= TICK_FOUND_LATE_SAMPLES + lateness
@@ -247,7 +261,7 @@ module VBlank
           def blank_work_lateness(number, work)
             return 0 unless work.positive?
 
-            wake = timeline.timer_wake(number)
+            wake = timeline.grid_wake(number)
             blank = timeline.blank((wake / timeline.blank(1)).floor)
             [work - timeline.sample(wake - blank), 0].max
           end
@@ -324,14 +338,25 @@ module VBlank
 
           # The writes the sound unit made for the game's own sounds, held to what each pass asked
           # (OwnSoundWrites), or nil for a game that has none on the sound program.
-          def own_sound_writes
+          def own_sound_writes(program)
             return unless stamps&.dsp_writes
 
             last = @pass_reads[@last_pass_read]
             OwnSoundWrites.new(asked: own_sounds_asked, writes: sound_unit_writes, turns: ->(blank) { own_sound_turns(blank) },
                                write_sets: rom.built.own_sound_write_sets, voicing: rom.built.sound_voicing,
                                last_blank: last&.marks || 0, logged_writes: writes_logged_but_own_sounds,
-                               console_bits: voices_without_recordings)
+                               console_bits: voices_without_recordings, blank_work: blank_work_clocks(program))
+          end
+
+          # The S-DSP's clocks a pass's blank can spend on the places the recordings hold, given the
+          # pass's number, nil for the pass the run ended in (OwnSoundWrites, "While recordings hold
+          # places").
+          def blank_work_clocks(program)
+            work = EffectWakeCost.from_program(program).blank_work_samples * SoundStamps::CLOCKS_A_SAMPLE
+            lambda do |pass|
+              held = pass ? @interpreter_places_before_mix[pass] : @places_before_last_mix
+              held&.any?(&:voice) ? work : 0
+            end
           end
 
           # The writes the whole of the cartridge's sound log means, but for the entries the console
@@ -446,7 +471,7 @@ module VBlank
           # No wake may go unread (#unread_wake_difference, and a pass whose wake has no registers):
           # a wake with none is a check that was not made, and fails the run.
           def recorded_voices_difference(program)
-            return unless sound_program? && compact_songs_played.lanes?
+            return unless sound_program? && compact_songs_played.places.positive?
 
             @recordings_laid = Hash.new { |laid, (name, back)| laid[[name, back]] = recording_as_laid(program, name, back) }
             @key_on_read = nil

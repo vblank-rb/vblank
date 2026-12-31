@@ -326,7 +326,8 @@ module VBlank
                                                             swells: (0 if songs.swells?), drum_swells: songs.drum_swells?,
                                                             lanes: SoundProgram.lanes_at(songs, 0), ends: songs.song_ends, sides: (0 if songs.voice_sides?),
                                                             timer: songs.timer, keeps_last: songs.keeps_last, at_rows: songs.at_rows, closes_groups: songs.closes_groups?,
-                                                            own_sounds: songs.own_sounds, unsounding_notes: songs.unsounding_notes?, kept_voices: songs.kept_voices?, note_volumes: songs.note_volumes?))
+                                                            own_sounds: songs.own_sounds, unsounding_notes: songs.unsounding_notes?, kept_voices: songs.kept_voices?, note_volumes: songs.note_volumes?,
+                                                            plays: SoundProgram.plays_at(songs)))
               table_at = [TABLE_AT, (DRIVER_AT + program.size + 0xFF) & ~0xFF].max
               padding = Array.new(table_at - DRIVER_AT - program.size, 0)
               unless scenes
@@ -335,9 +336,8 @@ module VBlank
                 return Image.new(bytes: program + padding + table, table_at: table_at, scene_area: nil, scene_bytes: []) unless songs
 
                 songs_at = table_at + table.size
-                if songs_at + songs.size > SoundProgram.songs_end(songs.lanes?, shaped: songs.shaped?)
-                  refuse_songs_too_big!(table_at - DRIVER_AT, table.size, songs.size, songs_end: SoundProgram.songs_end(songs.lanes?, shaped: songs.shaped?))
-                end
+                songs_end = SoundProgram.songs_end(songs.lanes?, shaped: songs.shaped?, plays: songs.plays?)
+                refuse_songs_too_big!(table_at - DRIVER_AT, table.size, songs.size, songs_end: songs_end) if songs_at + songs.size > songs_end
                 placed = made.call(SongsAt.new(rows: songs.rows_at(songs_at), levels: songs.follows_level?,
                                               effects: songs.effects, scripts: songs.scripts_at(songs_at), first_voices: songs.first_voices, started: songs.started_at(songs_at),
                                               wobbles: (songs.wobbles_at(songs_at) if songs.wobbles?),
@@ -347,7 +347,8 @@ module VBlank
                                               drum_swells: songs.drum_swells?, lanes: SoundProgram.lanes_at(songs, songs_at), ends: songs.song_ends,
                                               sides: (songs.sides_at(songs_at) if songs.voice_sides?), timer: songs.timer,
                                               keeps_last: songs.keeps_last, at_rows: songs.at_rows, closes_groups: songs.closes_groups?,
-                                              own_sounds: songs.own_sounds, unsounding_notes: songs.unsounding_notes?, kept_voices: songs.kept_voices?, note_volumes: songs.note_volumes?))
+                                              own_sounds: songs.own_sounds, unsounding_notes: songs.unsounding_notes?, kept_voices: songs.kept_voices?, note_volumes: songs.note_volumes?,
+                                                            plays: SoundProgram.plays_at(songs)))
                 raise ArgumentError, "the sound program changed its length" unless placed.size == program.size
 
                 return Image.new(bytes: placed + padding + table + songs.bytes_at(songs_at), table_at: table_at, scene_area: nil,
@@ -437,14 +438,19 @@ module VBlank
             # and +ends+ CompactSongs#song_ends, nil in a game whose songs all come round. +sides+
             # is where the side table is (CompactSongs#sides_at), nil in a game whose square, wave
             # and noise notes all play from both speakers. +own_sounds+ is the game's own sounds
-            # (CompactSongs#own_sounds), which the program makes when asked.
+            # (CompactSongs#own_sounds), which the program makes when asked. +plays+ is the game's
+            # own recordings (SoundProgram::PlaysAt), nil in a game with no `play` or `stop`.
             SongsAt = Data.define(:rows, :levels, :effects, :scripts, :first_voices, :started, :wobbles, :shapes, :openings, :fades, :slides,
                                   :alone, :swells, :drum_swells, :lanes, :ends, :sides, :timer, :keeps_last, :at_rows, :closes_groups, :own_sounds,
-                                  :unsounding_notes, :kept_voices, :note_volumes) do
+                                  :unsounding_notes, :kept_voices, :note_volumes, :plays) do
               def initialize(rows:, levels:, effects:, scripts:, first_voices:, started:, wobbles:, shapes:, openings:, fades: false,
                              slides: nil, alone: false, swells: nil, drum_swells: false, lanes: nil, ends: nil, sides: nil, timer: nil, keeps_last: false,
                              at_rows: false, closes_groups: false, own_sounds: [], unsounding_notes: false, kept_voices: false,
-                             note_volumes: false) = super
+                             note_volumes: false, plays: nil) = super
+
+              # Whether places are counted off at each blank: the songs' recorded parts', or the
+              # game's own recordings'.
+              def places_counted? = !lanes.nil? || !plays.nil?
             end
 
             # A note told whole. The two chips talk a byte at a time, and a note is nine registers, so
@@ -489,7 +495,8 @@ module VBlank
                 end
               end
               SoundProgram.emit_log_start(spc, ends: !player.ends.nil?) if player
-              SoundProgram.emit_places_start(spc) if player&.lanes
+              SoundProgram.emit_places_start(spc) if player&.places_counted?
+              SoundProgram.emit_turns_heard_start(spc) if player&.plays
               Strikes.emit_timer_start(spc) if strikes
               spc.instance_eval do
                 label "wait"
@@ -502,7 +509,7 @@ module VBlank
                   mov direct(SoundProgram::TICK_HELD), :a
                   jmp "turn_wake"
                   label "wait_timer_idle"
-                  unless player.lanes.nil? # no tick is due: the blank's work, after the words it brought
+                  if player.places_counted? # no tick is due: the blank's work, after the words it brought
                     SoundProgram.emit_phase_mark(self, :blank_owing)
                     call "blank_mixed_owed"
                     SoundProgram.emit_phase_mark(self, :blank_owed)
@@ -511,7 +518,7 @@ module VBlank
                   mov :a, direct(ports[0])
                   cmp :a, direct(LAST_ANSWERED)
                   beq "wait"
-                  SoundProgram.emit_blank_told(self, mixes: !player.lanes.nil?)
+                  SoundProgram.emit_blank_told(self, mixes: player.places_counted?)
                 end
                 if strikes
                   mov :a, direct(Strikes::TIMER_0_COUNTER) # read, and so cleared
@@ -610,7 +617,7 @@ module VBlank
                                              unsounding_notes: player.unsounding_notes, kept_voices: player.kept_voices,
                                              note_volumes: player.note_volumes,
                                              timer: player.timer, keeps_last: player.keeps_last, at_rows: player.at_rows,
-                                             closes_groups: player.closes_groups, own_sounds: player.own_sounds) if player
+                                             closes_groups: player.closes_groups, own_sounds: player.own_sounds, plays: player.plays) if player
               emit_scene_load_commands(spc, scene_sources_from, returns: strikes, told: told) if scene_sources_from
               Strikes.emit_routines(spc) if strikes
               spc

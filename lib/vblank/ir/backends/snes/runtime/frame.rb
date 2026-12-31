@@ -261,14 +261,18 @@ module VBlank
             end
 
             # The pass's requests, for the blank's mark (SoundProgram#emit_publish), and after them
-            # the game's own sounds the pass listed (SoundProgram, "The game's own sounds"). Where
-            # the game's program wakes on its timer and sets no music volume, a pass that asked
-            # nothing finds PENDING nought and goes on without the call.
+            # the pass's list: the game's own sounds, and its plays and stops of recordings
+            # (SoundProgram, "The game's own sounds" and "The game's own recordings"). Where the
+            # game's program wakes on its timer and sets no music volume, a pass that asked nothing
+            # finds PENDING nought and goes on without the call.
             def emit_pass_published(asm, memory, at)
-              own_sounds = memory.reserved?(SoundProgram::OWN_SOUND_COUNT)
-              if own_sounds # the turns wait for theirs, so all go at one blank
-                asm.lda(at.call(SoundProgram::OWN_SOUND_COUNT))
-                asm.sta(at.call(SoundProgram::OWN_SOUNDS_HOLD))
+              # The word that counts what the pass listed, where it lists anything.
+              listed = if memory.reserved?(SoundProgram::PLAY_TURNS) then SoundProgram::PASS_LOGGED
+                       elsif memory.reserved?(SoundProgram::OWN_SOUND_COUNT) then SoundProgram::OWN_SOUND_COUNT
+                       end
+              if listed # the turns wait for theirs, so all go at one blank
+                asm.lda(at.call(listed))
+                asm.sta(at.call(SoundProgram::PASS_LOG_HOLD))
               end
               gated = memory.reserved?(SoundProgram::PENDING) && !memory.reserved?(SoundProgram::PUBLISHED_LEVEL)
               if gated
@@ -279,8 +283,8 @@ module VBlank
                   # Only turns made ahead (no song, stop, hold or listed ask word): they are the blank's with one store.
                   asm.lda(at.call(SoundProgram::CHANGED))
                   asm.bne("rt_spc_publish_gate_called")
-                  if own_sounds
-                    asm.lda(at.call(SoundProgram::OWN_SOUNDS_HOLD))
+                  if listed
+                    asm.lda(at.call(SoundProgram::PASS_LOG_HOLD))
                     asm.bne("rt_wait_vblank_published")
                   end
                   asm.ldx(at.call(SoundProgram::ASK_RING_STAGED))
@@ -292,12 +296,12 @@ module VBlank
               end
               asm.jsl(asm.long("rt_spc_publish"))
               asm.label("rt_wait_vblank_published") if gated
-              return unless own_sounds
+              return unless listed
 
-              asm.lda(at.call(SoundProgram::OWN_SOUND_COUNT))
-              asm.beq("rt_wait_vblank_own_sounds_queued")
-              asm.jsl(asm.long("rt_spc_own_sounds"))
-              asm.label("rt_wait_vblank_own_sounds_queued")
+              asm.lda(at.call(listed))
+              asm.beq("rt_wait_vblank_pass_logged")
+              asm.jsl(asm.long("rt_spc_pass_log"))
+              asm.label("rt_wait_vblank_pass_logged")
             end
 
             # +pad+ is two words of the direct page, the same on the game's page and the

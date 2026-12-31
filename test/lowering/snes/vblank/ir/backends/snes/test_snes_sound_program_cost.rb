@@ -40,6 +40,7 @@ class TestSNESSoundProgramCost < Minitest::Test
   PHASE_MARK = SNES::Runtime::SoundProgram::PHASE_MARK
   MARK_SAMPLES = 10 / 32.0 # A phase mark's own two instructions, which each phase timed by them counts
   MARK_CYCLES = 10         # ...in the sound unit's cycles
+  RET_CYCLES = 5           # A routine returning (fullsnes, "SPC700 Opcodes")
   LANE_TURNS_END = 3       # What ends the song's lanes' turns past the last, a branch not taken and a RET (fullsnes, "SPC700 Opcodes")
   EFFECT_TURNS_END = 5     # ...and a RET more where effects take turns
   # Shapes of recorded notes: climbing, falling and fading; full on its first frame; fading slowly; and the
@@ -489,6 +490,24 @@ class TestSNESSoundProgramCost < Minitest::Test
   end
 
   # Each wake's voices written, walk and steps, in samples.
+  # Every pass, a stop of a recording that never plays, a stop of the one that does and eight plays
+  # of it, beside a one-note song.
+  private def plays_game(rate: Rational(8000, 133))
+    tune = Score.new(tempo: 100, length: 16, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :C4, length: 8)])])
+    VBlank.game("PLAYS", consoles: %i[gba snes]) do
+      sound_driver interrupts_per_second: rate
+      long = sample(:long, pcm: [60, -60] * 4000, rate: 8000, note: :C4)
+      other = sample(:other, pcm: [20, -20] * 2000, rate: 8000, note: :C4)
+      music = songs(:music, [tune])
+      game_loop do
+        music.play 0
+        other.stop
+        long.stop
+        8.times { long.play }
+      end
+    end
+  end
+
   private def timer_wake_spans(game, frames:)
     timer_wake_phases(game, frames: frames).map do |wake|
       { keyed: wake[:voices_written],
@@ -1018,6 +1037,132 @@ class TestSNESSoundProgramCost < Minitest::Test
       assert_term one[piece] - more, whole, "#{piece}, begun and ended"
     end
     assert_operator four[:logged], :<=, cost::LANE_ENTRY, "a lane's entry in the walk"
+  end
+
+  # The game's own plays and stops (SoundProgram, "The game's own recordings"), timed in bsnes by
+  # the program's phase marks: each turn of one, a play finding its place among eight and its voice
+  # written, a stop looking at eight places and freeing them or none, and the places kept for a
+  # reader.
+  def test_plays_and_stops_of_recordings_come_within_their_terms
+    cost = SNES::EffectWakeCost
+    wakes = timer_wake_phases(plays_game, frames: 120)
+    turns = wakes.flat_map { |wake| wake[:marks].select { |phase, _| phase == :recording_turn_begun }.each_cons(2).map { |(_, at), (_, later)| (later - at) * cost::CYCLES_A_SAMPLE } }
+    assert_term turns.max - MARK_CYCLES, cost::KEY_RECORDING_TURN, "a turn of a play"
+
+    # A stop of another recording, a stop of the one playing, then eight plays: each entry from its
+    # mark to the next one's.
+    entries = wakes.map { |wake| spans(wake, :recording_hearing, %i[recording_hearing]) }.select { |spent| spent.size == 9 }
+    refute_empty entries
+    assert_term entries.map(&:first).max, cost::KEY_RECORDING_STOP, "a stop that leaves eight places held"
+    assert_term entries.map { |spent| spent[1] }.max, cost::KEY_RECORDING_STOP + (8 * cost::KEY_RECORDING_FREED), "a stop that frees eight places"
+    assert_term entries.flat_map { |spent| spent.drop(2) }.max, cost::KEY_RECORDING_PLAY, "a play"
+    kept = wakes.flat_map { |wake| spans(wake, :recordings_heard, %i[recordings_kept]) }.max - RET_CYCLES
+    assert_term kept, cost::KEEP_RECORDINGS + (8 * cost::KEEP_RECORDING), "the places kept"
+
+    sum = cost.from_program(plays_game.program(console: :snes))
+    heard = cost::KEY_RECORDINGS_HEARD + (2 * cost::KEY_RECORDING_STOP) + (8 * (cost::KEY_RECORDING_FREED + cost::KEY_RECORDING_PLAY))
+    spent = wakes.map { |wake| (wake[:recordings_heard] - wake[:recordings_hearing] - (marks_inside(wake, :recordings_hearing, :recordings_heard) * MARK_SAMPLES)) * cost::CYCLES_A_SAMPLE }
+    assert_operator spent.max, :<=, heard, "a wake's plays and stops, together"
+    ended = wakes.map { |wake| (wake[:wake_ended] - wake[:recordings_hearing]) * cost::CYCLES_A_SAMPLE }
+    assert_operator ended.max, :<=, sum.wake, "the wake after them, against the sum"
+    assert_operator wakes.flat_map { |wake| spans(wake, :blank_mixing, %i[blank_mixed]) }.max, :<=, sum.blank_work_cycles, "a blank's work on eight places"
+  end
+
+  # The wake's sum has a game's plays at the most one pass can send, a loop of plays as eight, times
+  # the passes one wake can hear; a driver with too few cycles a tick for them is warned, naming the
+  # recording.
+  def test_the_sum_counts_the_most_plays_a_wake_can_hear
+    counts = [Rational(8000, 133), 40].map do |rate|
+      program = plays_game(rate: rate).program(console: :snes)
+      SNES::Lowering::Sound.recording_calls_per_wake(program, SNES::Runtime::SoundProgram.timer_clock(program))
+    end
+
+    assert_equal [[8, 2], [16, 4]], counts.map { |count| [count.plays, count.stops] }
+    refute SNES::EffectWakeCost.from_program(plays_game(rate: 100).program(console: :snes)).fits?
+    errors = StringIO.new
+    plays_game(rate: 100).build_rom(console: :snes, out: StringIO.new, err: errors, profile: false, from_cache: false)
+    assert_includes errors.string, "the recording :long"
+    assert_includes errors.string, "can fall behind"
+  end
+
+  # Each stop lets eight more plays be sent, so a loop that stops and plays is counted up to what
+  # a pass can send, and one that can ask for more than that is warned, naming the recording.
+  def test_a_loop_that_stops_and_plays_counts_what_a_pass_can_send
+    assert_equal [16, 16, 32], per_wake(stopping_and_playing(times: 16))
+    refute SNES::EffectWakeCost.from_program(stopping_and_playing(times: 16).program(console: :snes)).fits?
+    refute_includes build_warnings(stopping_and_playing(times: 16)), "are lost"
+
+    # A number of times the game does not write is counted as what a pass can send.
+    assert_includes build_warnings(stopping_and_playing(times: :varies)), "the recording :long more than 32 times"
+  end
+
+  def test_a_short_loop_that_stops_and_plays_counts_its_own_number_of_times
+    assert_equal [4, 4, 8], per_wake(stopping_and_playing(times: 4))
+    assert_equal [8, 0, 8], per_wake(stopping_and_playing(times: 16, stopping: false))
+    refute_includes build_warnings(stopping_and_playing(times: 4)), "are lost"
+  end
+
+  # A list the game adds to and clears holds no more than it was declared with, 16 for `[]`,
+  # so its walk is counted that many times.
+  def test_a_walk_of_a_list_that_changes_length_counts_no_more_than_the_list_holds
+    game = stopping_and_playing_each_of_a_list
+
+    assert_equal [16, 16, 32], per_wake(game)
+    refute_includes build_warnings(game), "are lost"
+  end
+
+  private def stopping_and_playing_each_of_a_list
+    tune = Score.new(tempo: 100, length: 16, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :C4, length: 8)])])
+    VBlank.game("LIST LOOP", consoles: %i[gba snes]) do
+      sound_driver interrupts_per_second: Rational(8000, 133)
+      long = sample(:long, pcm: [60, -60] * 4000, rate: 8000, note: :C4)
+      music = songs(:music, [tune])
+      few = []
+      pass = 0
+      game_loop do
+        pass += 1
+        music.play 0
+        few << pass if few.size < 4
+        few.each do |number|
+          if number > 2
+            long.stop
+            long.play
+          end
+        end
+        few.clear if pass % 5 == 0
+      end
+    end
+  end
+
+  private def per_wake(game)
+    program = game.program(console: :snes)
+    SNES::Lowering::Sound.recording_calls_per_wake(program, SNES::Runtime::SoundProgram.timer_clock(program)).to_h.values
+  end
+
+  private def build_warnings(game)
+    errors = StringIO.new
+    game.build_rom(console: :snes, out: StringIO.new, err: errors, profile: false, from_cache: false)
+    errors.string
+  end
+
+  # A game whose pass stops and plays a recording +times+ times round, a number it keeps for
+  # :varies; with +stopping+ false it only plays.
+  private def stopping_and_playing(times:, stopping: true)
+    tune = Score.new(tempo: 100, length: 16, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :C4, length: 8)])])
+    VBlank.game("LOOPS", consoles: %i[gba snes]) do
+      sound_driver interrupts_per_second: Rational(8000, 133)
+      long = sample(:long, pcm: [60, -60] * 4000, rate: 8000, note: :C4)
+      music = songs(:music, [tune])
+      kept = times == :varies ? 3 : times
+      game_loop do
+        music.play 0
+        kept += 1 if times == :varies
+        repeat(kept) do
+          long.stop if stopping
+          long.play
+        end
+      end
+    end
   end
 
   # The key-on's sum and the wake's are never sooner than bsnes keys the latest note and ends the

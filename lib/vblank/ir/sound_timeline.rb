@@ -91,7 +91,14 @@ module VBlank
         @switching = switching
         @wakes_a_second = wakes_a_second && Rational(wakes_a_second)
         @first_wake_at = first_wake_at && Rational(first_wake_at)
+        @moved_wakes = {}
       end
+
+      # A copy of this timeline with each wake of the timer +moves+ numbers at the moment it gives
+      # instead of the grid's, which must leave it between the wakes beside it. For a played program
+      # where a wake is known to have run on the other side of a blank from where the grid puts it.
+      # +moves+ is read as it stands, so one filled later moves the wakes of this copy too.
+      def with_moved_wakes(moves) = dup.tap { |copy| copy.moved_wakes = moves }
 
       # Whether the sound program wakes on a timer of the driver's, rather than at every blank.
       def timer? = !@wakes_a_second.nil? && !@switching && !@driver_on_blank
@@ -167,22 +174,30 @@ module VBlank
       def first_wake = @first_wake_at ? @first_wake_at * @console.cycles_a_second : blank(1) + wake_period
 
       # The moment of the timer's wake +number+, counted from 1.
-      def timer_wake(number) = first_wake + ((number - 1) * wake_period)
+      def timer_wake(number) = @moved_wakes.fetch(number) { grid_wake(number) }
+
+      # Where the timer's even beat puts wake +number+, whatever was moved (#with_moved_wakes).
+      def grid_wake(number) = first_wake + ((number - 1) * wake_period)
+
+      # The number of the wake whose moment on the grid is nearest +moment+, the later of two as
+      # near.
+      def nearest_grid_wake(moment)
+        before = moment > first_wake ? ((moment - first_wake) / wake_period).ceil : 0
+        before.positive? && moment - grid_wake(before) < grid_wake(before + 1) - moment ? before : before + 1
+      end
 
       # How many of the timer's wakes come before +moment+, not counting one exactly at it.
       def wakes_before(moment)
-        return 0 unless moment > first_wake
-
-        ((moment - first_wake) / wake_period).ceil
+        count = moment > first_wake ? ((moment - first_wake) / wake_period).ceil : 0
+        counted_with_moves(count) { |wake| wake < moment }
       end
 
       # How many of the timer's wakes come at or before +moment+, a blank. A wake exactly on a blank
       # is heard by the blank's slice and picks up what the pass ending there sent, as a driver in
       # the blank's interrupt does (GBATEK "LCD I/O Interrupts and Status").
       def wakes_through(moment)
-        return 0 if moment < first_wake
-
-        ((moment - first_wake) / wake_period).floor + 1
+        count = moment < first_wake ? 0 : ((moment - first_wake) / wake_period).floor + 1
+        counted_with_moves(count) { |wake| wake <= moment }
       end
 
       # Where on the sound unit's own clock +moment+ falls, in its samples, or nil on a console whose
@@ -207,6 +222,22 @@ module VBlank
         WakeClock.new(unit: unit, wake: (period * unit).to_i, frame: @console.cycles_a_frame * unit,
                       line: @console.cycles_a_line && (@console.cycles_a_line * unit), first: (first * unit).to_i,
                       mix_early: mix_early_cycles * unit)
+      end
+
+      protected
+
+      attr_writer :moved_wakes
+
+      private
+
+      # +count+, the grid's count of the wakes that the block holds to be counted, set right for the
+      # moved ones: a move takes a wake across the moment counted to, so it is a step at most.
+      def counted_with_moves(count)
+        return count if @moved_wakes.empty?
+
+        count += 1 while yield(timer_wake(count + 1))
+        count -= 1 while count.positive? && !yield(timer_wake(count))
+        count
       end
     end
   end

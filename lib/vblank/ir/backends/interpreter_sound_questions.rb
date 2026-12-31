@@ -14,6 +14,7 @@ module VBlank
           mix_lines_before_blank: "to move where the mix of sound is made",
           move_request_stamps: "to move the moments its sound requests are stamped at",
           move_sound_calls: "to move the moments its `now:` calls are made at",
+          move_wakes: "to move the moments its sound timer wakes at",
           move_recording_calls: "to move the moments its recordings are played and stopped at",
           recording_calls_heard_at_wake: "for a recording to start at the wake that hears its call",
           sound_timeline: "where each blank and sound wake of the game falls",

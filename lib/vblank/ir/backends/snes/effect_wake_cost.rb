@@ -152,6 +152,18 @@ module VBlank
           KEY_DECIDE_GROUP = 120     # ...each group asked, weighed against its pending one and asked
           KEY_GROUP_VOICES = 22      # ...and in a game whose effects of a group differ in the voices they play first on, those voices gathered
           KEY_OWN_SOUND = 400        # ...each turn that makes one of the game's own sounds, from one taken to the next (SoundProgram, "The game's own sounds")
+          # ### The game's own recordings
+          #
+          # A pass's plays and stops (SoundProgram, "The game's own recordings") are turns taken
+          # before the wake after its blank, and that wake does each of them before the voices'
+          # work. No more than eight plays go between one stop and the next, which is VBlank's rule,
+          # taken from the interpreter's mix, and not the console's habit.
+          KEY_RECORDING_TURN = 325   # ...each turn of a play or a stop, from one taken to the next
+          KEY_RECORDINGS_HEARD = 40  # The wake's plays and stops begun and ended
+          KEY_RECORDING_PLAY = 375   # ...each play, a place found for it and its voice written, or none found
+          KEY_RECORDING_STOP = 345   # ...each stop, every place looked at, held by another recording's play
+          KEY_RECORDING_FREED = 30   # ...and each place a stop frees, more than one it leaves held
+
           CAP_MERGE = 65             # A driver that caps the effects of no group running at once: the held asks listed with the new ones in word order, begun and ended (SoundProgram.emit_effects_capped)
           CAP_MERGE_WORD = 52        # ...each word, a held ask of it asked again and its word listed
           CAP_COUNT = 22             # ...the room counted from the effects sounding, begun and ended
@@ -369,6 +381,14 @@ module VBlank
           # Whether builds here pass the bound over (::passing_over).
           def self.passed_over? = Thread.current[PASSED_OVER] == true
 
+          # What a wake spends hearing +plays+ plays of recordings and +stops+ stops: a stop frees
+          # no more places than were held as the wake began and filled since.
+          def self.recordings_heard_cycles(plays, stops)
+            places = Runtime::SoundProgram::MOST_PLACES
+            freed = [stops * places, stops.zero? ? 0 : places + plays].min
+            KEY_RECORDINGS_HEARD + (plays * KEY_RECORDING_PLAY) + (stops * KEY_RECORDING_STOP) + (freed * KEY_RECORDING_FREED)
+          end
+
           # The cost of +program+'s dearest wake: its songs, its effects' lists, and whether it sets
           # the music volume.
           def self.from_program(program, timer: Runtime::SoundProgram.timer_clock(program), at_once: IR::Tunes.effects_at_once(program), running: nil)
@@ -380,6 +400,7 @@ module VBlank
                               recording_voices: Music.recording_voices(program).size, keeps_last: IR::Tunes.keeps_last_request?(program),
                               timer: timer, rows: IR::Tunes.row_request_count(program), at_once: at_once, running: running,
                               own_sound_turns: timer ? Lowering::Sound.own_sound_way_count(program) : 0,
+                              recordings: (Lowering::Sound.recording_calls_per_wake(program, timer) if timer),
                               ticks_apart: !timer.nil? && IR::Tunes.song_ticks_wakes_apart?(program))
           end
 
@@ -435,13 +456,13 @@ module VBlank
           # leaves the others in the few instructions an effect not running costs. The asks, the words and the places stay the game's whole.
           def initialize(songs, lists, levels: false, enveloped: false, shaped: false, walked: nil, chip: false,
                          recording_voices: DSPWrites::RECORDING_VOICES.size, keeps_last: false, timer: nil, rows: 0, at_once: nil, running: nil, lane_wake: nil,
-                         ticks_apart: false, own_sound_turns: 0)
+                         ticks_apart: false, own_sound_turns: 0, recordings: nil)
             given_running = running
             @lane_wake = lane_wake.is_a?(LaneWake) ? lane_wake : nil
             @lane_wake_sums = []
             options = { levels: levels, enveloped: enveloped, shaped: shaped, walked: walked, chip: chip, recording_voices: recording_voices,
                         keeps_last: keeps_last, timer: timer, rows: rows, lane_wake: @lane_wake || EVERY_LANE, ticks_apart: ticks_apart,
-                        own_sound_turns: own_sound_turns }
+                        own_sound_turns: own_sound_turns, recordings: recordings }
             @tick_cycles = timer && (timer.target * CYCLES_A_COUNT)
             @enveloped = enveloped
             @shaped = shaped
@@ -469,6 +490,7 @@ module VBlank
             # The game's own sounds are turns too, as many as one pass can send
             # (Lowering::Sound.own_sound_way_count), taken before the wake after the blank.
             turn_cycles += own_sound_turns * KEY_OWN_SOUND
+            turn_cycles += (recordings.plays + recordings.stops) * KEY_RECORDING_TURN if recordings
             all_numbered = plan.effects.each_with_index
             single_wakes = {}
             running = at_once && (running&.to_set || dearest_free_numbers(all_numbered, at_once, single_wakes) do |numbers|
@@ -523,12 +545,13 @@ module VBlank
             @effects_recorded = !every_lane_effects.empty?
             @idle_lane_effects = every_lane_effects.size - lane_effects.size
             every_lane = @lanes + every_lane_effects.sum { |_, song| IR::Tunes.recorded_parts(song) }
-            @places = CompactSongs.places_for(every_lane, shaped: shaped)
+            @places = recordings ? Runtime::SoundProgram::MOST_PLACES : CompactSongs.places_for(every_lane, shaped: shaped)
             @every_lane = every_lane
             @contended = every_lane > @places
             @voiceless = @places > recording_voices
             @key_on_parts[2] += lane_switch_cycles if @lanes.positive? && lane_switching?
-            @key_on_parts << lanes_frame_cycles(lane_effects) if @places.positive?
+            @key_on_parts << lanes_frame_cycles(lane_effects) if @places.positive? && recordings.nil?
+            @key_on_parts << self.class.recordings_heard_cycles(recordings.plays, recordings.stops) if recordings
             voices_keyed = @key_on_parts.sum
             heard = voices + resting(kept_pairs.map(&:last)).size # every note heard, a song's or an effect's
             sides_at_levels = levels && sides
@@ -540,7 +563,7 @@ module VBlank
             song_part += SONG_PART_LEVEL_SIDES if sides_at_levels
             song_frame = @lanes.positive? ? song_walk_cycles(tunes, song_part) : SONG + (song_parts.to_i * song_part)
             song_frame += SONG_ENDS if ends
-            song_frame += lanes_finish_cycles(lane_effects) + effect_lanes_walk_cycles(lane_effects, plan.effects.zip(effect_songs)) if @places.positive?
+            song_frame += lanes_finish_cycles(lane_effects) + effect_lanes_walk_cycles(lane_effects, plan.effects.zip(effect_songs)) if @places.positive? && recordings.nil?
             # The words of asks of no group decided at the mark, which the walk's sum takes up where
             # it counts their starts ("The asks and the walk together").
             free_decides = free_word_decide_cycles(numbered, effect_songs)

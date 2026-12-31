@@ -29,6 +29,7 @@ require_relative "runtime/letterbox"
 require_relative "runtime/saving"
 require_relative "runtime/sound"
 require_relative "runtime/sound_program"
+require_relative "runtime/sound_program_recordings"
 require_relative "runtime/sound_program_voices"
 require_relative "runtime/sound_rows"
 require_relative "runtime/strikes"
@@ -86,7 +87,7 @@ module VBlank
                                   interrupts: !c.effect_tempo_step.nil?) if c.sound
             reserve_music(memory, c, notes_apart: notes_apart) if c.songs
             SoundProgram.reserve(memory, follows_level: c.follows_level, effects: c.effects, timer: c.sound_timer,
-                                                                keeps_last: c.keeps_last, own_sounds: c.own_sounds) if c.sound_program
+                                                                keeps_last: c.keeps_last, own_sounds: c.own_sounds, plays: c.plays) if c.sound_program
             SoundRows.reserve(memory, places: c.sound_rows) if c.sound_rows
             Recordings.reserve(memory, glides: c.glides, chip_envelopes: c.chip_envelopes, sides: c.recorded_pans) if c.samples
             Mosaic.reserve(memory) if c.mosaic

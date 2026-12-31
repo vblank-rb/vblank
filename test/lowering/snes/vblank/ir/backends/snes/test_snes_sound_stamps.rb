@@ -4,7 +4,7 @@ require "test_helper"
 
 # SNES::SoundStamps#mark_seen: where the sound unit read the counter a blank wrote. The reader of
 # a pass's places goes by it to say which wake did that blank's work
-# (HeadlessRun#wake_keeping_blank_work).
+# (HeadlessRun#move_wake_at_blank).
 class TestSNESSoundStamps < Minitest::Test
   SNES = VBlank::IR::Backends::SNES
 

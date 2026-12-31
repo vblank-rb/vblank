@@ -583,6 +583,13 @@ module VBlank
           self
         end
 
+        # Before a run: where each timer wake +moves+ numbers falls, in place of the grid's moment
+        # (IR::SoundTimeline#with_moved_wakes).
+        def move_wakes(moves)
+          @wake_moves = moves
+          self
+        end
+
         # Before a run: the moment each `now: true` call is made at, in the order the game
         # makes them, in frames (SoundProgram#move_calls).
         def move_sound_calls(moments)
@@ -1234,7 +1241,9 @@ module VBlank
         # written, since it is its timer's from power-on (see Nodes::OnTimer.of).
         def collect_definitions(node)
           @timer_handlers = Nodes::OnTimer.of(node)
-          timeline = @sound_timeline = IR::SoundTimeline.of(node, @console, mix_lines_before_blank: @mix_lines_before_blank)
+          timeline = IR::SoundTimeline.of(node, @console, mix_lines_before_blank: @mix_lines_before_blank)
+          timeline = timeline.with_moved_wakes(@wake_moves) if @wake_moves
+          @sound_timeline = timeline
           @player.first_fm_channel = IR::Tunes.first_fm_channel(node)
           @chip_plays = IR::ChipSounds.of(node, @console)
           @chip_calls = 0 # the plays so far, which says whose voice the next one takes

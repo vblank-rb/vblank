@@ -78,6 +78,8 @@ module VBlank
             @held = [] # the writes of a word begun and not finished
             @unseen = [] # the words written and not yet read, oldest first
             @key_ons = [] # every value written to the S-DSP's KON that keys a voice, oldest first
+            @watched_ram = {} # by address, the byte of sound RAM the program last wrote there (#keep_drop_counts)
+            @dropped_after_wakes = [] # what the program had dropped as each wake ended, wake 1 first
             @key_on_clocks = [] # ...and the S-DSP's clock at each
             @voice_volumes = Array.new(DSPWrites::VOICES) { [0, 0] } # each voice's volumes as last written
             @key_on_volumes = Array.new(DSPWrites::VOICES) { [] } # ...and as each of its key-ons found them
@@ -139,6 +141,19 @@ module VBlank
             probe.take_arrivals
           end
 
+          # Keeps the program's count of what it dropped as each wake ended, from its writes, in
+          # order (Core#log_ram_writes_at), to the two bytes of the count at +dropped_at+ and to the
+          # low byte of its count of wakes ended at +wakes_done_at+.
+          def keep_drop_counts(probe, dropped_at:, wakes_done_at:)
+            @dropped_at = dropped_at
+            @wakes_done_at = wakes_done_at
+            probe.log_ram_writes_at(dropped_at, dropped_at + 1, wakes_done_at)
+          end
+
+          # What the program had dropped as wake +wake+ ended, counted from 1, and 0 before the
+          # first. Raises where the wake's end has not been stamped.
+          def dropped_after_wake(wake) = wake.zero? ? 0 : @dropped_after_wakes.fetch(wake - 1)
+
           # Reads what the probe stamped since it was last asked into this record.
           def take(probe)
             dropped_writes, writes = probe.take_sound_writes
@@ -153,6 +168,7 @@ module VBlank
             arrivals.each { |arrival| @arrivals[@places.fetch(arrival.which)] << arrival.master_clocks }
             writes.each { |write| write_stamped(write) if write.to == :port }
             writes.each { |write| dsp_write_stamped(write) if write.to == :dsp }
+            writes.each { |write| ram_write_stamped(write) if write.to == :ram }
             reads.each { |read| read_stamped(read) if read.port.zero? }
             ticks.each { |tick| @ticks << tick.dsp_clocks }
             looks.each { |look| @looks[look.tick_dsp_clocks] = look.value }
@@ -322,6 +338,15 @@ module VBlank
             tick = tick_moment(wake)
             seen = mark_seen(blank)
             !tick.nil? && !seen.nil? && tick < seen
+          end
+
+          # Whether the program ran wake +wake+ before it did blank +blank+'s work: the wake's tick
+          # came before it read the blank's counter, and the look after the tick did not find the
+          # counter there. Nil where the tick or the read is not stamped.
+          def ran_before_blank?(wake, blank)
+            return if tick_moment(wake).nil? || mark_seen(blank).nil?
+
+            tick_before_counter_read?(wake, blank) && !looked_and_took_blank?(wake, blank)
           end
 
           # Where the sound unit read the word of a request sent at a row, on the timeline's axis: the first word of such
@@ -567,6 +592,16 @@ module VBlank
             voice, register = write.address.divmod(DSPWrites::VOICE_REGISTERS)
             side = [DSPWrites::VOLUME_LEFT, DSPWrites::VOLUME_RIGHT].index(register)
             @voice_volumes[voice][side] = write.value if side && voice < DSPWrites::VOICES
+          end
+
+          # A write of the next wake's number to the low byte of the count of wakes ended is that
+          # wake's end: what the two bytes of the drop count last held is its count. Any other value
+          # there is the sound unit's boot clearing its memory.
+          def ram_write_stamped(write)
+            return @watched_ram[write.address] = write.value unless write.address == @wakes_done_at
+            return unless write.value == ((@dropped_after_wakes.size + 1) & 0xFF)
+
+            @dropped_after_wakes << (@watched_ram.fetch(@dropped_at, 0) | (@watched_ram.fetch(@dropped_at + 1, 0) << 8))
           end
 
           # Gathers the four writes of a word. The number in port 0 ends it, and a word of other writes than the

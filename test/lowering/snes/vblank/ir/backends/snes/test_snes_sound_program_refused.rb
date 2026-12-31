@@ -164,6 +164,43 @@ class TestSNESSoundProgramRefused < Minitest::Test
     end.program(console: :snes)
   end
 
+  # What the sound program does not play yet of the game's own `play` beside a song or an effect is
+  # named: the recording, and what it is beside.
+  def test_a_play_the_sound_program_does_not_make_yet_is_refused_by_name
+    { "has `loop: true`" => [{ loop: true }, {}],
+      "which has an envelope" => [{}, { envelope: { attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.3 } }] }.each do |said, (play, declared)|
+      message = refusal(game_that_plays(play: play, declared: declared))
+
+      assert_match(/the recording :long/, message, said)
+      assert_includes message, said
+    end
+    message = refusal(game_that_plays(recorded_song: true))
+
+    assert_match(/`play` or `stop` on the recording :long, and the song :tune has a recorded part/, message)
+  end
+
+  private def game_that_plays(play: {}, declared: {}, recorded_song: false)
+    fx = chime
+    VBlank.game("REFUSED", consoles: %i[gba snes]) do
+      sound_driver interrupts_per_second: Rational(8000, 133)
+      sfx = sound_effects :sfx, { chime: fx }
+      long = sample(:long, pcm: [60, -60] * 400, rate: 8000, note: :C4, **declared)
+      if recorded_song
+        instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
+        song(:tune) do
+          tempo 450
+          voice(:bells, plays: :pluck) { note :C4, :half }
+        end
+      end
+      game_loop do
+        play_song :tune if recorded_song
+        sfx.play :chime
+        long.play(**play)
+        wait_vblank
+      end
+    end.program(console: :snes)
+  end
+
   private def refusal(program) = assert_raises(VBlank::IR::Backends::SNES::LoweringError) { SNES.new.build(program) }.message
 
   # Late is all a dear wake is (test_snes_slow_sound_wakes.rb): a warning, not a refusal.

@@ -41,10 +41,35 @@ module VBlank
             found.concat(effect_reasons(program))
             found.concat(timer_reasons(program))
             found.concat(note_voice_reasons(program))
+            found.concat(recording_reasons(program))
             found << "A recorded part is one the sound program cannot play." unless Lowering::Sound.recorded_parts_played?(program)
             found << "A song that plays once has a length the sound program cannot count." unless Lowering::Sound.ends_counted?(program)
             found << "The game asks for sound in a way the sound program does not play yet." if found.empty?
             found
+          end
+
+          # What the sound program does not play yet of the game's own `play` and `stop`, each
+          # named with the recording and, where it is in the way, what it is beside.
+          def self.recording_reasons(program)
+            effects = IR::Tunes.effects(program)
+            Lowering::Sound.recording_blocks(program).map do |block|
+              named = block.recording ? "the recording :#{block.recording}" : "a recording"
+              case block.why
+              when :recorded_part
+                "The game uses `play` or `stop` on #{named}, and the #{effects.include?(block.beside) ? 'sound effect' : 'song'} " \
+                  "#{block.beside.inspect} has a recorded part. The sound program cannot do both yet."
+              when :loop
+                "A `play` of #{named} has `loop: true`. The sound program does not loop one yet beside a song or a sound effect."
+              when :shape
+                "The game uses `play` on #{named}, which has an envelope. The sound program does not play that yet " \
+                  "beside a song or a sound effect."
+              when :recordings
+                "The game has #{block.count} recordings. The sound program can name #{Lowering::Sound::MOST_PROGRAM_RECORDINGS}."
+              when :plays
+                "The game has #{block.count} different plays of recordings, each a recording, a pitch and a volume. " \
+                  "The sound program can name #{Lowering::Sound::MOST_PROGRAM_PLAYS}."
+              end
+            end
           end
 
           def self.effect_reasons(program)

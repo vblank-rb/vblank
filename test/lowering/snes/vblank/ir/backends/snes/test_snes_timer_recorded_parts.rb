@@ -161,7 +161,7 @@ class TestSNESTimerRecordedParts < Minitest::Test
 
   # A cartridge that steps its shapes a blank late is told from one that does not, on every pass:
   # the reader of a pass's places takes the row the blank's work lands in
-  # (HeadlessRun#wake_keeping_blank_work), and a pass whose row holds the level a blank before is a
+  # (HeadlessRun#move_wake_at_blank), and a pass whose row holds the level a blank before is a
   # difference. The stand-in hands each pass the places of the pass before.
   def test_notes_whose_shape_steps_a_blank_late_disagree_with_the_interpreter
     late = Class.new(SNES::CheckedRun) do

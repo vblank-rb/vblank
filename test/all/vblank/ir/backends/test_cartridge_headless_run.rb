@@ -51,7 +51,7 @@ class TestCartridgeHeadlessRun < Minitest::Test
       console = run.new
       asked = [-> { console.before_each_mix {} }, -> { console.mix_lines_before_blank(160) },
                -> { console.move_request_stamps({}, rows: {}) }, -> { console.move_sound_calls([]) },
-               -> { console.move_recording_calls([]) }, -> { console.recording_calls_heard_at_wake },
+               -> { console.move_recording_calls([]) }, -> { console.recording_calls_heard_at_wake }, -> { console.move_wakes({}) },
                -> { console.sound_timeline }, -> { console.sound_wake_moments }, -> { console.row_request_stamps },
                -> { console.heard_effects }, -> { console.effect_tick_wakes }]
 

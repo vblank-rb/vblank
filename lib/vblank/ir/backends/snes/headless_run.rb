@@ -158,7 +158,7 @@ module VBlank
             end
             if @stopped_pass || @halted
               numbers = from...(@stopped_pass&.logged || @cpu_entries.size)
-              first = numbers.find { DSPWrites.own_sound_write_set(@cpu_entries[it].first) }
+              first = numbers.find { DSPWrites.own_sound_write_set(@cpu_entries[it]) }
               asked << OwnSoundsAsked.new(pass: nil, blank: (@cpu_marks[first] + 1 if first), entries: own_sound_entries(numbers))
             end
             asked.reject { it.entries.empty? }
@@ -174,7 +174,7 @@ module VBlank
           def own_sound_turns(number) = @stamps.own_sound_turns(number)
 
           private def own_sound_entries(numbers)
-            @cpu_entries[numbers].map(&:first).select { DSPWrites.own_sound_write_set(it) }
+            @cpu_entries[numbers].select { DSPWrites.own_sound_write_set(it) }
           end
 
           # The wake that made each entry of the sound log, in order, nil for one the console made,
@@ -296,15 +296,21 @@ module VBlank
 
           def start_run(program)
             @near = HeadlessRun.near_pictures?(program)
-            @timeline = IR::SoundTimeline.of(program, program.described_console)
+            @moved_wakes = {} # by number, the moment a wake is put at (#move_wake_at_blank)
+            @blanks_asked = {} # the blanks whose nearest wake the stamps have placed
+            @timeline = IR::SoundTimeline.of(program, program.described_console).with_moved_wakes(@moved_wakes)
             @stamps = nil
             @measured_first_wake = nil
             @pixel_size = program.described_console.pixel_size
             @logged_entries = []
-            @cpu_entries = [] # in a game on the sound program, the console's entries, each with its marks
+            @cpu_entries = [] # in a game on the sound program, the console's entries
             @cpu_marks = [] # ...and the count of marks the console had sent as it logged each
             @spc_entries = [] # ...and the sound program's, each with its wake
             @spc_read = 0
+            @play_turns = {} # by a console entry's number, [its turn, dropped] for a play or a stop of a recording
+            @turns_tagged = 0 # the last turn a console entry's tag named
+            @turn_wakes = {} # by a turn's number, the wake that heard it
+            @turns_heard = 0
             @wakes_done = 0
             @unfinished_wakes = 0
             @writes_dropped = nil
@@ -366,8 +372,14 @@ module VBlank
             holds = hold_places
             @stamps.start(@core, blank_interrupt: blank, row_send: row_send_places, holds: holds.values,
                                  rest_hold: holds["rt_spc_rest_free"], call: call_places)
+            keep_drop_counts if compact_songs_played.places.positive?
             take_timer_states if timer_wake_reads? # the first ask starts the log
           end
+          private def keep_drop_counts
+            @stamps.keep_drop_counts(@core, dropped_at: Runtime::SoundProgram::NOTES_DROPPED,
+                                            wakes_done_at: Runtime::SoundProgram::WAKES_DONE)
+          end
+
           # A game whose songs the console plays is watched for where each frame of its player
           # begins and where they are over, and for each entry of the sound log, so that a checked
           # run counts a slide in the frames the player ran (#note_console_frames).
@@ -562,7 +574,9 @@ module VBlank
             @sounding = recordings_at(frame)
             read_last_wake if frame == :end && timer_wake_reads?
             @stamps.take(@core) if frame == :end && @stamps&.dsp_writes # to the last sound of the game's own
-            @drops = drops_now
+            # A run's end counts what was lost as far as the last pass compared, as the
+            # interpreter has: the passes after it are not played there.
+            @drops = drops_now unless frame == :end && sound_program? && @last_pass_read
             @owners = owners_now if frame == :end
             @moments << Moment.new(frame: frame, variables: variables, picture: HeadlessRun.moment_picture(picture.shown, @near),
                                    sounds: @sounds, sprites: @sprites, collections: game_state.except(:vars),
@@ -635,11 +649,12 @@ module VBlank
               @dsp_reads << [timer_count(logged, done, count), @core.dsp_registers]
               @dsp_read_wakes << done
               @own_sounds_unmade_each_read << own_sounds_unmade
-              @console_logged_before_each_read << console_logged_before_newest_pass(logged)
+              before_pass = console_logged_before_newest_pass(logged)
+              @console_logged_before_each_read << (before_pass - unheard_plays(before_pass, done))
             elsif !settled.nil?
               @unfinished_wakes += 1
             end
-            @wakes_watched ||= compact_songs_played.lanes?
+            @wakes_watched ||= compact_songs_played.places.positive?
             read_wake_after_frame if @wakes_watched
             count
           end
@@ -672,7 +687,7 @@ module VBlank
           WakeRead = Data.define(:registers, :key_ons, :blank_count)
 
           # Whether the registers are read at the sound program's timer ticks.
-          def timer_wake_reads? = sound_program? && @timeline.timer? && compact_songs_played.lanes?
+          def timer_wake_reads? = sound_program? && @timeline.timer? && compact_songs_played.places.positive?
 
           def take_timer_states = @core.take_timer_states
 
@@ -809,6 +824,16 @@ module VBlank
           # words, for a checked run to find which wake took in a request.
           def spc_entry_wakes = @spc_entries.map { |wake, entry| [wake, Music.interpreter_entry(entry)] }
 
+          # The game's own plays and stops of recordings that a wake has heard, each as
+          # [wake number, entry]. The console logs them, and the sound program says which wake heard
+          # each (Runtime::SoundProgram, "The game's own recordings").
+          def recording_entry_wakes
+            @cpu_entries.each_with_index.filter_map do |entry, number|
+              turn, = @play_turns[number]
+              [@turn_wakes[turn], Music.interpreter_entry(entry)] if turn && @turn_wakes.key?(turn)
+            end
+          end
+
           # A copy of +program+ whose first wake falls at +seconds+, for the interpreter to play (Node#copy leaves
           # +program+ as it was), or +program+ itself where +seconds+ is nil (a game on no timer).
           def self.program_with_first_wake(program, seconds)
@@ -849,6 +874,7 @@ module VBlank
 
             @measured_first_wake = first
             @timeline = IR::SoundTimeline.new(console: console, wakes_a_second: @timeline.wakes_a_second, first_wake_at: first)
+                                         .with_moved_wakes(@moved_wakes)
           end
 
           # How many wakes the sound program had finished as the last pass was read, for a test of how often it woke
@@ -883,7 +909,7 @@ module VBlank
           # "blank_mixed", in a game with recorded parts on a timer): its last blank counted (BLANK_LAST) is the console's. A
           # registers read before then holds the places as they stood before the blank's mix, which the interpreter's moment is read after.
           def blank_work_done?
-            return true unless compact_songs_played.lanes?
+            return true unless compact_songs_played.places.positive?
 
             @core.apu_ram.getbyte(Runtime::SoundProgram::BLANK_OWED).zero? &&
               (@core.apu_ram.getbyte(Runtime::SoundProgram::BLANK_LAST) & 0xF0) == (half(runtime_place(Runtime::Sound::SENT)) & 0xF0)
@@ -900,7 +926,7 @@ module VBlank
             return [] unless @places.runtime.key?(program::OWN_SOUND_COUNT)
 
             ring_bytes = program.ask_ring_bytes(compact_songs_played.effects.effects.size,
-                                                staged: @places.runtime.key?(program::ASK_RING_STAGED), own_sounds: true)
+                                                staged: @places.runtime.key?(program::ASK_RING_STAGED), own_sounds: true, plays: plays?)
             head = half(runtime_place(program::ASK_RING_HEAD))
             turns = (0...((half(runtime_place(program::ASK_RING_TAIL)) - head) % ring_bytes)).step(2).map { |at| head + at }
             answered = @core.apu_ram.getbyte(Runtime::Sound::LAST_ANSWERED) & 0x0F
@@ -919,9 +945,56 @@ module VBlank
             @timeline.timer? ? merged_count(logged, done) : count
           end
 
-          # How many of the timer's wakes the timeline puts before blank +marks+ (IR::SoundTimeline#wakes_before),
-          # or on the blank clock one for each mark.
-          def wakes_expected(marks) = @timeline.timer? ? @timeline.wakes_before(@timeline.blank(marks)) : marks
+          # How many of the timer's wakes come before blank +marks+ (IR::SoundTimeline#wakes_before,
+          # with the wake at it put where the sound unit ran it, #move_wake_at_blank), or on the
+          # blank clock one for each mark.
+          def wakes_expected(marks)
+            return marks unless @timeline.timer?
+
+            move_wake_at_blank(marks)
+            @timeline.wakes_before(@timeline.blank(marks))
+          end
+
+          # ### A wake that falls about a blank
+          #
+          # The sound program does a blank's work, the count of its recordings' frames, where it has
+          # read the blank's counter: before a wake whose look after its tick finds the counter, or
+          # that ticks after the read, and after a wake that ticked first and found nothing there
+          # (Runtime::SoundProgram, "turn_wake"; fullsnes, "SNES APU Main CPU Communication Port").
+          # The timer divides a clock of its own, so a tick within samples of a blank can fall on
+          # the other side of it from the timeline's even beat. That is the one state allowed here:
+          # the wake nearest blank +blank+ is put just before it or just after it, as the stamps
+          # show (SoundStamps#ran_before_blank?), and the interpreter and this reader both count it
+          # there. Where the stamps cannot say, the beat stands. Each blank is asked once.
+          #
+          # A wake is moved only where its beat is within CheckedRun::TICK_FOUND_LATE_SAMPLES of the
+          # blank, either side, which is as late as a tick is found. A longer limit would hide a
+          # program that looks for the blank well after its tick, and so takes a pass's requests a
+          # wake early.
+          private def move_wake_at_blank(blank)
+            return if @blanks_asked[blank] || !@stamps
+
+            moment = @timeline.blank(blank)
+            wake = @timeline.nearest_grid_wake(moment)
+            beat = @timeline.grid_wake(wake)
+            return if @timeline.sample(beat - moment).abs > CheckedRun::TICK_FOUND_LATE_SAMPLES
+
+            before = @stamps.ran_before_blank?(wake, blank)
+            return if before.nil?
+
+            @blanks_asked[blank] = true
+            @moved_wakes[wake] = moment - 1 if before && beat >= moment
+            @moved_wakes[wake] = moment + 1 if !before && beat <= moment
+          end
+
+          # The wakes put to one side of a blank or the other (#move_wake_at_blank), every blank the
+          # run stamped asked, for the interpreter to play them there too (Reference#move_wakes).
+          def moved_wakes
+            return {} unless stamps
+
+            (1..stamps.blanks_seen).each { |blank| move_wake_at_blank(blank) }
+            @moved_wakes
+          end
 
           # Where the console's entry, logged with +marks+ marks sent, falls among the program's wakes: after
           # the wakes before the blank that ends its pass (the pass's end is stamped there,
@@ -959,6 +1032,7 @@ module VBlank
             pass = passes
             return if @pass_reads.key?(pass)
 
+            refuse_lost_plays!
             logged_word = half(runtime_place(Runtime::Sound::LOGGED))
             if sound_program?
               logged = console_logged(logged_word)
@@ -974,8 +1048,33 @@ module VBlank
           end
 
           # The entries of the merged log (#merged_sound_entries) as far as the console's +logged+ and
-          # the program's wakes up to +wake+.
-          def merged_count(logged, wake) = logged + @spc_entries.count { |at, _| at <= wake }
+          # the program's wakes up to +wake+: of the console's, but for the plays and stops no wake
+          # up to it had heard.
+          def merged_count(logged, wake)
+            logged - unheard_plays(logged, wake) + @spc_entries.count { |at, _| at <= wake }
+          end
+
+          # How many of the console's first +logged+ entries are plays or stops of recordings that
+          # no wake up to +wake+ had heard. The merged log leaves them out.
+          def unheard_plays(logged, wake)
+            @play_turns.count { |number, (turn, _)| number < logged && !(@turn_wakes[turn]&.<= wake) }
+          end
+
+          # Whether the game plays and stops recordings of its own on the sound program.
+          def plays? = @places.runtime.key?(Runtime::SoundProgram::PLAY_TURNS)
+
+          # A play or a stop past what one pass can send (Runtime::SoundProgram::PLAY_TURNS_MOST)
+          # was counted and not sent. This stops a run that finds one, so no sound is lost without a
+          # word.
+          def refuse_lost_plays!
+            return unless plays?
+
+            lost = half(runtime_place(Runtime::SoundProgram::PLAYS_LOST))
+            return if lost.zero?
+
+            raise LoweringError, "#{lost} `play` and `stop` call#{'s' if lost > 1} of one pass did not fit in what the console " \
+                                 "sends the sound unit, and #{lost > 1 ? 'were' : 'was'} lost. To fix this, ask for fewer in one pass."
+          end
 
           def sound? = @places.runtime.key?(Runtime::Sound::LOGGED)
 
@@ -1067,6 +1166,8 @@ module VBlank
             ram = @core.apu_ram
             owners = (0...songs.places).map { |place| ram.getbyte(program::OWNERS_KEPT + place) }
             owners.reject(&:zero?).map do |owner|
+              next :game if owner == Runtime::SoundProgram::GAME_OWNER
+
               lane = owner - 1
               next [:song, lane] if lane < songs.most_lanes
 
@@ -1088,7 +1189,8 @@ module VBlank
 
             # Where no pass was read, the places as they are now.
             pass = (frame == :end ? @last_pass_read : frame)
-            wake = (wake_keeping_blank_work(@pass_reads.fetch(pass).marks) if pass)
+            # The row of the last wake before the pass's blank, which the blank's work writes again.
+            wake = (wakes_expected(@pass_reads.fetch(pass).marks) if pass)
             return [] if wake&.zero? # no wake yet, so no row of the ring written
 
             at = wake ? program::PLACES_KEPT_AT + ((wake % program::PLACES_KEPT) * program::MOST_PLACES) : program::PLACES_HELD
@@ -1099,21 +1201,6 @@ module VBlank
               level = levels && compact_songs_played.shaped? ? ram.getbyte(levels + place) : VBlank::Audio::Envelope::FULL
               [@places.recording_names.fetch(number - 1), level]
             end
-          end
-
-          # The wake whose ring row (Runtime::SoundProgram, PLACES_KEPT_AT) holds the places after
-          # blank +blank+'s mix. That is the last wake before the blank, on the interpreter's grid.
-          # A wake that started before the sound program read the blank's counter does the blank's
-          # work after its own ("timer_wake" starts with the work owed, and the counter is read
-          # after that), so the work lands in that wake's row, the next. But where the look after
-          # its tick found the blank's counter, the program counted the blank and did its work
-          # first. The stamps say which (SoundStamps#mark_seen, #looked_and_took_blank?).
-          def wake_keeping_blank_work(blank)
-            before = wakes_expected(blank)
-            return before unless @timeline.timer? && @stamps
-
-            work_after = @stamps.tick_before_counter_read?(before + 1, blank) && !@stamps.looked_and_took_blank?(before + 1, blank)
-            work_after ? before + 1 : before
           end
 
           # Whose each held place is now, in the interpreter's words (#sound_owners), from each place's
@@ -1167,14 +1254,37 @@ module VBlank
             [half(runtime_place(recordings::DROPS)), half(runtime_place(recordings::DROPS_MUSIC))]
           end
 
-          # #drops_now in a game on the sound program: the recorded notes that found every place held
-          # and none to take (Runtime::SoundProgram::NOTES_DROPPED). Only songs and effects hold places
-          # there, and every one was held.
+          # #drops_now in a game on the sound program: the notes and plays that found every place
+          # held and none to take (Runtime::SoundProgram::NOTES_DROPPED), and the plays the console
+          # did not send, as far as a wake has heard their pass. Where songs and effects hold
+          # places, every one was held by them.
+          #
+          # A pass is read about a frame after its wait ends, by when later wakes may have dropped
+          # more, which the interpreter has not played. So both counts stop at the wake the last
+          # pass read ends on.
           def lane_drops_now
             return [0, 0] if compact_songs_played.places.zero?
 
-            dropped = spc_word(Runtime::SoundProgram::NOTES_DROPPED)
+            last_wake = (@wakes_by_pass.fetch(@last_pass_read) if @last_pass_read)
+            dropped = last_wake ? dropped_after(last_wake) : spc_word(Runtime::SoundProgram::NOTES_DROPPED)
+            return [dropped + unsent_plays(last_wake), 0] if plays?
+
             [dropped, dropped.zero? ? 0 : Runtime::SoundProgram::MOST_PLACES]
+          end
+
+          private def dropped_after(wake)
+            @stamps.take(@core)
+            @stamps.dropped_after_wake(wake)
+          end
+
+          # The plays the console did not send whose pass a wake up to +last_wake+ heard, or any
+          # wake where no pass was read.
+          private def unsent_plays(last_wake)
+            logged = @last_pass_read ? @pass_reads.fetch(@last_pass_read).logged : 0
+            @play_turns.count do |number, (turn, lost)|
+              heard = @turn_wakes[turn]
+              lost && number < logged && heard && (!last_wake || heard <= last_wake)
+            end
           end
 
           # Whether the pass's sound log has been read yet (#read_pass_boundary) and, in a game on the
@@ -1209,10 +1319,39 @@ module VBlank
             (@cpu_entries.size...logged).each do |count|
               at = (count % Runtime::Sound::LOG_LENGTH) * 2
               @cpu_marks << marks_total(half(marks + at))
-              @cpu_entries << [@places.sound_entries.fetch(half(ring + at)), console_entry_wakes(@cpu_marks.last)]
+              @cpu_entries << @places.sound_entries.fetch(half(ring + at))
+              read_play_tag(count, at) if plays? && %i[sample stop_sample].include?(@cpu_entries.last.first)
             end
             read_spc_entries
+            read_play_turns_heard if plays?
             @logged_entries = merged_sound_entries
+          end
+
+          # The tag of the console's entry number +number+, at +at+ in its log, a play's or a stop's
+          # (Runtime::SoundProgram::PLAY_TAGS).
+          def read_play_tag(number, at)
+            program = Runtime::SoundProgram
+            tag = half(runtime_place(program::PLAY_TAGS) + at)
+            @turns_tagged += ((tag & program::PLAY_TURN_BITS) - @turns_tagged) & program::PLAY_TURN_BITS
+            @play_turns[number] = [@turns_tagged, tag.anybits?(program::PLAY_DROPPED)]
+          end
+
+          # The wake that heard each turn of a play or a stop, read on from where it was last read
+          # (Runtime::SoundProgram, "The game's own recordings").
+          def read_play_turns_heard
+            program = Runtime::SoundProgram
+            ram = @core.apu_ram
+            heard = SixteenBitCount.nearest(@turns_heard, spc_word(program::PLAY_TURNS_HEARD, ram))
+            if heard - @turns_heard > program::HEARD_TURNS_KEPT
+              raise CannotAnswer, "the Super Nintendo cartridge heard more plays and stops between two reads than the sound " \
+                                  "program keeps the wakes of"
+            end
+
+            (@turns_heard...heard).each do |turn|
+              at = program::HEARD_WAKES + ((turn % program::HEARD_TURNS_KEPT) * 2)
+              @turn_wakes[turn + 1] = SixteenBitCount.nearest(wakes_done, spc_word(at, ram))
+            end
+            @turns_heard = heard
           end
 
           # The sound program's log read on from where it was last read, in the cartridge's words, each
@@ -1401,8 +1540,7 @@ module VBlank
               wakes << wake
               merged << entry
             end
-            @cpu_entries.each_with_index do |(entry, marks), number|
-              marks = [marks, @stopped_pass.wakes].min if @stopped_pass && number >= @stopped_pass.logged_before
+            console_entries_by_wake.each do |entry, marks|
               take.() while waiting.first && waiting.first.first <= marks
               wakes << nil
               merged << entry
@@ -1410,6 +1548,34 @@ module VBlank
             take.() until waiting.empty?
             @logged_wakes = wakes
             merged
+          end
+
+          # The console's entries in the order they fall among the program's wakes, each with the
+          # wake it comes after. A play or a stop of a recording is logged by the wake that hears
+          # it, before that wake's notes, so it falls after the console's entries of every pass up
+          # to then; one no wake has heard is left out.
+          def console_entries_by_wake
+            plain = []
+            heard = []
+            @cpu_entries.each_with_index do |entry, number|
+              if (turn, = @play_turns[number])
+                heard << [entry, @turn_wakes[turn] - 1] if @turn_wakes.key?(turn)
+                next
+              end
+              # Worked out as the logs are merged: where the wake at a blank falls is known only
+              # once the sound unit has read its counter (#move_wake_at_blank).
+              marks = console_entry_wakes(@cpu_marks[number])
+              marks = [marks, @stopped_pass.wakes].min if @stopped_pass && number >= @stopped_pass.logged_before
+              plain << [entry, marks]
+            end
+            return plain if heard.empty?
+
+            merged = plain.flat_map do |entry, marks|
+              before = heard.take_while { |_, wake| wake < marks }
+              heard = heard.drop(before.size)
+              before << [entry, marks]
+            end
+            merged + heard
           end
 
           def in_interpreter_words(entries) = entries.map { |entry| Music.interpreter_entry(entry) }

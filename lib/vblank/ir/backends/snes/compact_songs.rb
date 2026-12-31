@@ -424,10 +424,14 @@ module VBlank
           # out by (Audio::Score's +note_fade_out+, nil for none), and gives the event's EventSound
           # (### Recorded parts), as the build keeps its recordings; +recording_voices+ are the voices
           # recordings play on, the first lane's place's first (SNES::Music.recording_voices).
+          # +plays+ is the rows of the game's own plays (Runtime::SoundProgram::PlaysAt), nil for a
+          #   game
+          # with no `play` or `stop`; the build adds each as it writes it.
           def initialize(songs, waves: [], follows_level: false, effect_lists: [], recorded: nil, recording_voices: DSPWrites::RECORDING_VOICES,
-                         timer: nil, keeps_last: false, at_rows: false, calls: false, own_sounds: [], &sound_of)
+                         timer: nil, keeps_last: false, at_rows: false, calls: false, own_sounds: [], plays: nil, &sound_of)
             @songs = songs
             @own_sounds = own_sounds.map { |entry| own_sound(entry, waves) }
+            @plays = plays
             @at_rows = at_rows
             @timer = timer
             @keeps_last = keeps_last
@@ -483,9 +487,10 @@ module VBlank
           end
 
           # The songs of +program+, in the order IR::Tunes.declared_songs numbers them.
-          def self.of(program, waves: [], recorded: nil, own_sounds: [], &)
+          def self.of(program, waves: [], recorded: nil, own_sounds: [], plays: nil, &)
+            plays ||= [] if program.walk.any? { |node| Lowering::Sound::RECORDING_KINDS.include?(node.kind) }
             lists = program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)
-            new(IR::Tunes.declared_songs(program), own_sounds: own_sounds, waves: waves, follows_level: SNES::Music.follows_level?(program),
+            new(IR::Tunes.declared_songs(program), own_sounds: own_sounds, plays: plays, waves: waves, follows_level: SNES::Music.follows_level?(program),
                                                    effect_lists: lists, recorded: recorded,
                                                    recording_voices: SNES::Music.recording_voices(program),
                                                    timer: Runtime::SoundProgram.timer_clock(program),
@@ -722,9 +727,14 @@ module VBlank
           # Whether the sound effects' parts cut their own notes (IR::Tunes.effects_cut_notes?).
           def effects_cut_notes? = @songs.any?(&:cuts_own_notes)
 
-          # The places the program keeps for the lanes: one for each lane, as far as the interpreter's
-          # mixer goes (Console::Description#recordings_at_once).
-          def places = CompactSongs.places_for(all_lanes, shaped: shaped?)
+          # Whether the game plays and stops recordings of its own, and the rows of its plays
+          # (Runtime::SoundProgram, "The game's own recordings").
+          def plays? = !@plays.nil?
+          def play_rows = @plays
+
+          # The places the program keeps: one for each lane, as far as the interpreter's mixer goes
+          # (Console::Description#recordings_at_once), and every one for the game's own plays.
+          def places = plays? ? Runtime::SoundProgram::MOST_PLACES : CompactSongs.places_for(all_lanes, shaped: shaped?)
 
           # The places a game of +lanes+ lanes keeps (#places), every one where a note is +shaped+.
           def self.places_for(lanes, shaped: false)

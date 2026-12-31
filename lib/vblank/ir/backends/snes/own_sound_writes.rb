@@ -35,6 +35,13 @@ module VBlank
           # room for a tick of the timer found between them.
           WRITTEN_WITHIN_CLOCKS = 1_024
 
+          # ### While recordings hold places
+          #
+          # The sound unit does a blank's work on the places the recordings hold where it is idle
+          # (Runtime::SoundProgram, "blank_mixed"), and that can fall between its taking a turn and
+          # the turn's writes. So at a blank where a place is held, the writes may come later by
+          # that work's own bound (EffectWakeCost#blank_work_samples), and no more.
+
           # How long after the key-on the sound unit writes nothing: two samples of 32 of the
           # S-DSP's clocks, which its program waits out so that no key-on follows too soon
           # (Runtime::SoundProgram::KEY_ON_WAIT_TURNS).
@@ -47,8 +54,10 @@ module VBlank
           # game's DSPWrites::Voicing and +last_blank+ the blank that ended the last pass the
           # interpreter's log is compared to. +logged_writes+ are the writes the whole of the
           # cartridge's sound log means but for the game's own sounds, and +console_bits+ the voices
-          # no recording plays on, a bit each.
-          def initialize(asked:, writes:, turns:, write_sets:, voicing:, last_blank:, logged_writes:, console_bits:)
+          # no recording plays on, a bit each. +blank_work+ gives, for a pass's number (nil for the
+          # pass the run ended in), the S-DSP's clocks its blank's work on the places can take,
+          # nought where no place is held.
+          def initialize(asked:, writes:, turns:, write_sets:, voicing:, last_blank:, logged_writes:, console_bits:, blank_work:)
             @asked = asked
             @writes = writes
             @turns = turns
@@ -57,6 +66,7 @@ module VBlank
             @last_blank = last_blank
             @logged_writes = logged_writes
             @console_bits = console_bits
+            @blank_work = blank_work
           end
 
           # The first way the writes differ from what the passes asked, in words, or nil.
@@ -116,14 +126,14 @@ module VBlank
             end
             return "the sound unit never took the sounds #{name} asked for" unless turns.all?(&:seen)
 
-            writes_difference(name, sent.map { last_of.fetch(it) }, turns: turns, key_ons: key_ons)
+            upto = turns.last.seen + WRITTEN_WITHIN_CLOCKS + @blank_work.call(sounds.pass)
+            writes_difference(name, sent.map { last_of.fetch(it) }, upto: upto, turns: turns, key_ons: key_ons)
           end
 
-          # The writes from the clock the first of +turns+ was taken at held to those the entries
-          # +made+ stand for: each in turn with none between, the key-on of their voices after them,
-          # and nothing for KEY_ON_HELD_CLOCKS after that.
-          def writes_difference(name, made, turns:, key_ons:)
-            upto = turns.last.seen + WRITTEN_WITHIN_CLOCKS
+          # The writes from the clock the first of +turns+ was taken at, to +upto+, held to those
+          # the entries +made+ stand for: each in turn with none between, the key-on of their voices
+          # after them, and nothing for KEY_ON_HELD_CLOCKS after that.
+          def writes_difference(name, made, upto:, turns:, key_ons:)
             at = @writes.bsearch_index { it.clocks > turns.first.seen } || @writes.size
             made.flat_map { register_writes(it) }.each do |write|
               found = @writes[at]

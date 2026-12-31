@@ -254,6 +254,7 @@ module VBlank
           findings << small_pieces_finding unless fit.settings.sprite_squares
           findings.concat(fit.findings)
           findings.concat(slow_wake_findings(program, fit.lowering))
+          findings.concat(lost_play_findings(program, fit.lowering))
           program.record_sprite_pieces_built(Lowering::CONSOLE.name, fit.sprite_pieces, whole_blank_sides: fit.whole_blank_sides)
           fit.cartridge
         end
@@ -303,9 +304,32 @@ module VBlank
           return [] if EffectWakeCost.from_program(program).fits?
 
           [Guardrails::Finding.new(check: :snes_slow_sound_wake, severity: :warning, node: :program,
-                                   message: slow_wake_message(program))]
+                                   message: [slow_wake_message(program), slow_plays_message(program)].compact.join(" "))]
         end
         private :slow_wake_findings
+
+        # A warning where one pass can ask for more plays and stops of recordings than the sound
+        # unit takes (Runtime::SoundProgram::PLAY_TURNS_MOST). The rest are lost, with no sound.
+        def lost_play_findings(program, lowering)
+          return [] unless lowering.sound_program? && lowering.timer_driver?
+
+          asked = Lowering::Sound.recording_calls_per_wake(program, Runtime::SoundProgram.timer_clock(program))&.asked
+          most = Runtime::SoundProgram::PLAY_TURNS_MOST
+          return [] unless asked && asked > most
+
+          names = recordings_named(program, %i[play_sample stop_sample])
+          message = "One pass can play and stop #{names} more than #{most} times in all. The sound can take only " \
+                    "#{most} in one pass, and the others are lost. Ask for fewer plays and stops in one pass. For " \
+                    "example, move the `stop` out of the loop."
+          [Guardrails::Finding.new(check: :snes_lost_recording_plays, severity: :warning, node: :program, message: message)]
+        end
+        private :lost_play_findings
+
+        # "the recording :a", or "the recordings :a, :b", of the statements of +kinds+.
+        private def recordings_named(program, kinds)
+          names = program.walk.select { |node| kinds.include?(node.kind) && node.name }.map { |node| ":#{node.name}" }.uniq
+          "the #{names.one? ? 'recording' : 'recordings'} #{names.join(', ')}" unless names.empty?
+        end
 
         private def slow_wake_message(program)
           if program.walk.none? { |node| node.kind == :sound_effect_list }
@@ -319,6 +343,14 @@ module VBlank
 
           "The sound can fall behind when many sound effects are asked at once. About #{most} at once " \
             "#{most == 1 ? 'stays' : 'stay'} in time. `effects_at_once: #{most}` can hold that."
+        end
+
+        # The game's own plays of a recording are work of each step too (SoundProgram, "The game's
+        # own recordings"), so a warning of a game that plays one names it.
+        private def slow_plays_message(program)
+          names = recordings_named(program, %i[play_sample]) or return
+
+          "Each `play` of #{names} adds to a step. Fewer plays in one pass can keep the sound in time."
         end
 
         # Songs alone can be too dear for a fast rate all the time they play: the words name

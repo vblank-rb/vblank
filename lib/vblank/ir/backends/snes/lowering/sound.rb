@@ -20,10 +20,22 @@ module VBlank
             # effect.
             OWN_SOUND_KINDS = %i[beep noise wave stop_wave].freeze
 
+            # The statements that start and free a recording of the game's own.
+            RECORDING_KINDS = %i[play_sample stop_sample].freeze
+
+            # The most different plays a game on the sound program can have, a byte naming each's
+            # row, and the most recordings, a place keeping one's number and one in a byte.
+            MOST_PROGRAM_PLAYS = 256
+            MOST_PROGRAM_RECORDINGS = 254
+
             # The most different sounds of its own a game on the sound program can have: the console
             # names one by a byte, and the sound unit jumps through a table of two bytes each
             # (Runtime::SoundProgram, "The game's own sounds").
             MOST_OWN_SOUNDS = 128
+
+            # The most frames a play's place is counted for on the sound program, a count of two
+            # bytes below the one that stands for a recording that holds.
+            MOST_PLAY_FRAMES = Runtime::Recordings::NEVER_ENDS - 1
 
             def emit_sound_statement(node)
               case node.kind
@@ -90,6 +102,7 @@ module VBlank
               return false unless effects_fit?(program)
               return false unless timer_on_program?(program)
               return false unless recorded_parts_played?(program)
+              return false unless recordings_played?(program)
               return false unless ends_counted?(program)
 
               timer = IR::SoundTimeline.of(program, program.described_console).timer?
@@ -101,9 +114,162 @@ module VBlank
                 when :play_from_list then (!node.sent_after_rows || rows_sent?(program)) && call_sent?(program, node) && !list_span(program, node.name).nil?
                 when :song then plain_song?(node, levels: SNES::Music.follows_level?(program), timer: timer, effect: effects.include?(node.name))
                 when :define_sound, *OWN_SOUND_KINDS then own_sounds_played?(program)
+                when *RECORDING_KINDS then true # asked of the program together (#recordings_played?)
                 else !STATEMENT_KINDS.include?(node.kind)
                 end
               end
+            end
+
+            # Whether the sound program plays +program+'s own `play` and `stop` of a recording
+            # beside its songs and sound effects (Runtime::SoundProgram, "The game's own
+            # recordings"): on a driver's timer, with nothing in the way (#recording_blocks).
+            def self.recordings_played?(program)
+              return true if program.walk.none? { |node| RECORDING_KINDS.include?(node.kind) }
+
+              IR::SoundTimeline.of(program, program.described_console).timer? && recording_blocks(program).empty?
+            end
+
+            # One thing the sound program does not play of a game's `play` and `stop`: +why+ names
+            # it, +recording+ the recording it is about, +beside+ the song or effect it is beside,
+            # and +count+ how many there are of what is too many.
+            RecordingBlock = Data.define(:why, :recording, :beside, :count) do
+              def initialize(why:, recording: nil, beside: nil, count: nil) = super
+            end
+
+            # Why the sound program cannot play +program+'s own `play` and `stop` of a recording: a
+            # RecordingBlock each, none where it can.
+            def self.recording_blocks(program)
+              nodes = program.walk.to_a
+              asked = nodes.select { |node| RECORDING_KINDS.include?(node.kind) }
+              return [] if asked.empty?
+
+              plays = nodes.select { |node| node.kind == :play_sample }
+              recordings = nodes.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
+              ways = plays.map { |node| [node.name, node.pitch, node.volume] }.uniq.size
+              parted = IR::Tunes.declared_songs(program).select { |song| IR::Tunes.recorded_parts(song).positive? }
+              found = parted.map { |song| RecordingBlock.new(why: :recorded_part, recording: asked.filter_map(&:name).first, beside: song.name) }
+              found += plays.select(&:loop).map(&:name).uniq.map { |name| RecordingBlock.new(why: :loop, recording: name) }
+              shaped = plays.map(&:name).uniq.select { |name| shaped_recording?(recordings[name]) }
+              found += shaped.map { |name| RecordingBlock.new(why: :shape, recording: name) }
+              found << RecordingBlock.new(why: :recordings, count: recordings.size) if recordings.size > MOST_PROGRAM_RECORDINGS
+              found << RecordingBlock.new(why: :plays, count: ways) if ways > MOST_PROGRAM_PLAYS
+              found
+            end
+
+            # The most plays and stops one wake can hear, and +asked+, the most one pass can ask
+            # the sound unit to take, before it is held to what the sound unit takes a pass.
+            RecordingsPerWake = Data.define(:plays, :stops, :asked)
+
+            # What a count of a pass's plays and stops looks things up in: the program's routines,
+            # by name, and the most items each of its lists is declared to hold.
+            Declared = Data.define(:funcs, :capacities)
+
+            # The most plays and stops of a recording one wake on +timer+
+            # (Runtime::SoundProgram::TimerClock) can hear of +program+'s, or nil where it has none:
+            # the dearest of what one pass can send, a statement in a loop counted as often as
+            # #loop_times says, times the passes that can end between two wakes. A ninth play since
+            # a stop is not sent, and neither is a stop with no play since the same stop.
+            def self.recording_calls_per_wake(program, timer)
+              declared = declared_in(program)
+              counts = Hash.new(0)
+              count_recording_calls(program, counts, declared: declared, times: 1, calling: [])
+              return if counts.empty?
+
+              places = Runtime::SoundProgram::MOST_PLACES
+              most = Runtime::SoundProgram::PLAY_TURNS_MOST
+              plays = [counts[:play_sample], places * (counts[:stop_sample] + 1)].min
+              stopped = program.walk.select { |node| node.kind == :stop_sample }.map(&:name).uniq.size
+              stops = [counts[:stop_sample], stopped * (plays + 1)].min
+              # The stops free places, so which mix of the two is dearest is what the sum says.
+              split = (0..[stops, most].min).map { |some| [[counts[:play_sample], places * (some + 1), most - some].min, some] }
+              dearest_plays, dearest_stops = split.max_by { |some_plays, some_stops| EffectWakeCost.recordings_heard_cycles(some_plays, some_stops) }
+              console = program.described_console
+              passes = Rational(console.cycles_a_second * timer.target,
+                                console.cycles_a_frame * Console::SNESHardware::SOUND_TIMER_COUNTS_A_SECOND).ceil
+              RecordingsPerWake.new(plays: dearest_plays * passes, stops: dearest_stops * passes, asked: plays + stops)
+            end
+
+            def self.declared_in(program)
+              funcs = program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
+              lists = program.walk.select { |node| node.kind == :list_new }.group_by(&:name)
+              Declared.new(funcs: funcs, capacities: lists.transform_values { |made| made.map(&:capacity).max })
+            end
+
+            # Adds to +counts+, by kind, the plays and stops +node+ and what it calls run in one
+            # pass, +times+ each. +calling+ names the routines being counted, which are not entered
+            # again.
+            def self.count_recording_calls(node, counts, declared:, times:, calling:)
+              counts[node.kind] += times if RECORDING_KINDS.include?(node.kind)
+              return count_dearest_scene(node, counts, declared: declared, times: times, calling: calling) if node.kind == :case
+
+              times = loop_times(node, times, declared: declared, calling: calling) if loop_within_pass?(node)
+              count_recording_calls_inside(node, counts, declared: declared, times: times, calling: calling)
+            end
+
+            # The same for what +node+ holds and calls, without the node itself.
+            def self.count_recording_calls_inside(node, counts, declared:, times:, calling:)
+              (node.children + node.operand_nodes).each do |inner|
+                count_recording_calls(inner, counts, declared: declared, times: times, calling: calling) unless inner.kind == :func
+              end
+              IR::Reach.routines_named([node]).each do |name|
+                count_recording_routine(name, counts, declared: declared, times: times, calling: calling)
+              end
+            end
+
+            # How many times the statements of the loop +node+, itself reached +times+ times, are
+            # counted: once for each place, or once for each turn a pass can send where the loop
+            # stops a recording, since each stop lets eight more plays be sent. A `repeat` of a
+            # written number is counted no higher than that number, and a walk of a list no higher
+            # than the list holds.
+            def self.loop_times(node, times, declared:, calling:)
+              body = Hash.new(0)
+              count_recording_calls_inside(node, body, declared: declared, times: 1, calling: calling)
+              round = body[:stop_sample].positive? ? Runtime::SoundProgram::PLAY_TURNS_MOST : Runtime::SoundProgram::MOST_PLACES
+              round = [round, node.count.value].min if node.kind == :repeat && node.count.kind == :int
+              list = list_ending_loop(node)
+              round = [round, declared.capacities.fetch(list, round)].min if list
+              [times * round, Runtime::SoundProgram::PLAY_TURNS_MOST].min
+            end
+
+            # The list whose length ends the loop +node+, or nil: a `repeat` of its length, or a
+            # walk of it, which stops at its length.
+            def self.list_ending_loop(node)
+              return unless node.kind == :repeat
+              return node.count.name if node.count.kind == :list_len
+
+              stop = node.stop_when
+              stop.rhs.name if stop&.kind == :binop && stop.op == :>= && stop.rhs.kind == :list_len &&
+                               stop.lhs.kind == :var_ref && stop.lhs.name == node.index
+            end
+
+            def self.count_recording_routine(name, counts, declared:, times:, calling:)
+              return if calling.include?(name) || !declared.funcs.key?(name)
+
+              declared.funcs[name].children.each { |inner| count_recording_calls(inner, counts, declared: declared, times: times, calling: calling + [name]) }
+            end
+
+            # A +case+ runs the clauses of one value in a pass, so it counts as its dearest value.
+            def self.count_dearest_scene(node, counts, declared:, times:, calling:)
+              values = node.clauses.group_by(&:first).values.map do |clauses|
+                Hash.new(0).tap do |one|
+                  clauses.each { |_, name| count_recording_routine(name, one, declared: declared, times: times, calling: calling) }
+                end
+              end
+              RECORDING_KINDS.each { |kind| counts[kind] += values.map { |one| one[kind] }.max.to_i }
+            end
+
+            # Whether +node+ runs its statements again within one pass.
+            def self.loop_within_pass?(node)
+              node.kind == :repeat || (node.kind == :loop && node.walk.none? { |inner| inner.kind == :wait_vblank })
+            end
+
+            # Whether +declared+ (a sample node, or nil) has a shape: an envelope that is not plain,
+            # or the chip's own envelope bytes.
+            def self.shaped_recording?(declared)
+              return false unless declared
+
+              envelope = Assets::Sample.of(declared).envelope
+              !declared.chip_envelope.nil? || !(envelope.nil? || envelope.plain?)
             end
 
             # Whether the sound program plays +program+'s own sounds, each asked of it at the end of
@@ -521,9 +687,12 @@ module VBlank
             def compact_songs
               return unless sound_program?
 
-              @compact_songs ||= CompactSongs.of(@program, waves: @sound_waves, own_sounds: own_sounds,
+              @compact_songs ||= CompactSongs.of(@program, waves: @sound_waves, own_sounds: own_sounds, plays: (@program_plays if recordings?),
                                                            recorded: ->(part, event, fade_out) { program_recorded_sound(part, event, fade_out) })
             end
+
+            # Whether the game plays or stops a recording of its own.
+            def recordings? = @program.walk.any? { |node| RECORDING_KINDS.include?(node.kind) }
 
             # The sound log's entry for each different sound of its own the game asks for, numbered
             # as the console names them to the sound program (Runtime::SoundProgram, "The game's own
@@ -654,6 +823,7 @@ module VBlank
               @samples = @program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
               @recordings = [] # [samples, read-back] for each recording the sound unit keeps (#source_of_recording)
               @plays = []      # each play's row of "recording_plays", and its word of "recording_sides"
+              @program_plays = [] # on the sound program, each play's row (Runtime::SoundProgram::PlaysAt)
               @chip_envelopes = [Runtime::Recordings::NO_CHIP_ENVELOPE] # each row of "recording_chip_envelopes"
             end
 
@@ -920,6 +1090,13 @@ module VBlank
               refuse_unreadable_play!(node.name, step, back)
               source = source_of_recording(declared, back)
               loudness = VBlank::Audio::Sound::MIX_LEVELS.fetch(node.volume, VBlank::Audio::Sound::MIX_LEVELS[:full])
+              volume = (loudness * DSPWrites::VOICE_VOLUME_LOUDEST / VBlank::Audio::Sound::MIX_LEVELS[:full].to_f).round
+              if sound_program?
+                frames = Runtime::Recordings.frames_left(info.length, back, step * clock.samples_a_frame)
+                return emit_play_on_program([[step / RECORDING_STEP_TO_PITCH, 1].max, source, volume, [frames, MOST_PLAY_FRAMES].min,
+                                             @samples.keys.index(node.name) + 1], sound_entry_number([:sample, node.name]))
+              end
+
               row = Runtime::Recordings.row(
                 source: source,
                 pitch: [step / RECORDING_STEP_TO_PITCH, 1].max,
@@ -929,6 +1106,13 @@ module VBlank
                 shape: shape_of(info.envelope), chip_envelope: chip_envelope_number(declared.chip_envelope)
               )
               runtime_call("rt_recordings_play", [Build.int(play_number(row, nil))])
+            end
+
+            # A play on the sound program: its row (Runtime::SoundProgram::PlaysAt) and its sound
+            # log entry's number handed to the console's side.
+            def emit_play_on_program(row, entry)
+              @program_plays << row unless @program_plays.include?(row)
+              runtime_call("rt_spc_play_recording", [Build.int(@program_plays.index(row)), Build.int(entry)])
             end
 
             # The number in "recording_plays" of a play of +row+ heard where +pan+ (an Audio::Pan, nil
@@ -942,7 +1126,10 @@ module VBlank
             # Reference#exec_stop_sample (Reference::Mixer#stop): the recording's places freed, or every place.
             def emit_stop_sample(node)
               name = node.name ? @samples.keys.index(node.name) : Runtime::Recordings::ALL
-              runtime_call("rt_recordings_stop", [Build.int(name), Build.int(sound_entry_number([:stop_sample]))])
+              entry = Build.int(sound_entry_number([:stop_sample]))
+              return runtime_call("rt_recordings_stop", [Build.int(name), entry]) unless sound_program?
+
+              runtime_call("rt_spc_stop_recording", [Build.int(node.name ? name + 1 : 0), entry])
             end
 
             # The loudness shape a play climbs and falls by (Reference::Mixer#recording_fields): the

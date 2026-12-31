@@ -28,6 +28,17 @@ module VBlank
         # which the pass and the timed interrupt both send through, and to the moment the sound unit
         # read it. A request the stamps do not bear out is left, to be reported as a difference.
         #
+        # ### The game's own plays and stops of recordings
+        #
+        # A `play` and a `stop` of a recording are turns the blank sends with the pass's asks
+        # (Runtime::SoundProgram, "The game's own recordings"), and the program hears them at its
+        # next wake, so a tick that falls about the blank's write leaves them a wake either side as
+        # it does an effect's ask. The one state allowed is that one, shown the same way: a wake
+        # earlier where the tick came after the first word was read or the look after it found the
+        # blank's write, a wake later only where the look after the tick found mailbox 0 as it was
+        # before that write (fullsnes, "SNES APU Main CPU Communication Port"). No play or stop is a
+        # row's.
+        #
         # ### The move is on the hearing
         #
         # What may fall a wake either side is the wake that HEARS the request, because a word read within a line of
@@ -42,6 +53,9 @@ module VBlank
         # (SoundStamps#row_word_seen) is the whole of the evidence: how late the interrupt came, and a send put off
         # for the mailboxes (Runtime::SoundRows) too, are in it.
         class RequestStampMoves
+          # What the sound log calls a play and a stop of a recording.
+          RECORDING_ENTRIES = %i[sample stop_sample].freeze
+
           # The moves, as the two tables.
           Moves = Data.define(:plain, :by_row)
 
@@ -58,19 +72,21 @@ module VBlank
             @starts_on_tick = starts_on_tick
           end
 
-          # The moves for the starts the interpreter made (+wanted+, each with the entry it logged and the wake that
-          # made it) and the cartridge's (+taken+, each [wake number, entry]), the same requests in the same order.
-          # +stops+ is the two logs' stops of the music in the same shapes, paired among themselves,
-          # and moved only where the cartridge's is the later.
+          # The moves for the starts the interpreter made (+wanted+, each with the entry it logged
+          # and the wake that made it) and the cartridge's (+taken+, each [wake number, entry]), the
+          # same requests in the same order. +stops+ is the two logs' stops of the music in the same
+          # shapes, paired among themselves, and moved only where the cartridge's is the later.
+          # +recordings+ is the two logs' plays and stops of recordings, paired among themselves too
+          # ("The game's own plays and stops of recordings").
           #
           # A plain request is moved by stamping its pass's blank, which moves every plain request of the pass. So a
           # plain move is left where a song's start was heard by the same wake, whose own start the stamp would move
           # with it, unevidenced. A song sent at a row is moved on its own row's word, which is the whole of its evidence.
-          def moves(wanted, taken, stops: [[], []])
+          def moves(wanted, taken, stops: [[], []], recordings: [[], []])
             plain = {}
             by_row = {}
             songs_heard = wanted.filter_map { |placed| placed.wake.number - 1 if placed.entry.first == :note && placed.wake&.timer? }
-            (wanted.zip(taken) + stops.first.zip(stops.last)).each do |placed, (took, entry)|
+            (wanted.zip(taken) + stops.first.zip(stops.last) + recordings.first.zip(recordings.last)).each do |placed, (took, entry)|
               next if took.nil? || !same_request?(entry, placed.entry) || !placed.wake&.timer?
 
               # A song's first note sounds a wake after the wake that took the request in.
@@ -78,7 +94,7 @@ module VBlank
               wake, took, from_start = hearing_pair(placed.entry, placed.wake.number - lag, took - lag)
               next if wake.nil? || (took - wake).abs != 1
 
-              if (row = @rows.find { |stamp| stamp > @timeline.timer_wake(wake - 1) && stamp <= @timeline.timer_wake(wake) })
+              if !RECORDING_ENTRIES.include?(placed.entry.first) && (row = @rows.find { |stamp| stamp > @timeline.timer_wake(wake - 1) && stamp <= @timeline.timer_wake(wake) })
                 by_row[row] = moved_stamp(took, wake) if row_word_bears_out?(row, took, wake, from_start)
                 next
               end
