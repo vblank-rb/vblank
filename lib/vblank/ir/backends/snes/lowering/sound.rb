@@ -66,9 +66,10 @@ module VBlank
             # Covered now: songs of at most two square parts (DSPWrites::SQUARE_VOICES), a wave part
             # and a noise part, each note a pitch and nothing more but these: a square note's
             # volume, shapes and fade or swell, a square or wave note's vibrato, the first square
-            # part's slide, and a drum hit's fade or swell; a wave or noise note's own volume, at a
-            # music volume on a driver's timer only; and, in a game that does not set the music
-            # volume, a note's pan (#plain_part?). The
+            # part's slide, and a drum hit's fade or swell; and, in a game that does not set the
+            # music volume, a note's pan and a wave or noise note's own volume, and on a driver's
+            # timer its own rattle or waveform, a note's own volume there at a music volume too
+            # (#plain_part?). The
             # songs come round at their end, are started with
             # `play_song` at the end of the pass, stopped with `stop_music` and held with
             # `hold_music`. Then switching the sound on; the music volume, `music_volume` and the
@@ -346,9 +347,9 @@ module VBlank
             # the voice can be heard at (CompactSongs, "Sides and volumes of the console's voices").
             # A part and its notes do not pan in a game that sets the music volume (+levels+), whose
             # program writes a held note's volume again at a new level from both speakers
-            # (Runtime::SoundProgram, "The music volume"). There a wave or noise note names a volume
-            # on a driver's timer only (+timer+): a game that names no timer keeps the console's
-            # player for it.
+            # (Runtime::SoundProgram, "The music volume"). A game that names no timer (+timer+)
+            # keeps the console's player for a note's own rattle or waveform, and for a wave or
+            # noise note's own volume at a music volume.
             def self.plain_part?(part, kind, levels: false, timer: false)
               return false unless [part.chip_envelope, part.from_file].all?(&:nil?)
               return false if levels && part.pan
@@ -365,11 +366,11 @@ module VBlank
                 said[VBlank::Audio::Music::Part::VIBRATO_SLOT - VBlank::Audio::Music::Part::FADE_SLOT] = nil unless kind == :noise
                 said[VBlank::Audio::Music::Part::DUTY_SLOT - VBlank::Audio::Music::Part::FADE_SLOT] = nil if kind == :square
                 said[VBlank::Audio::Music::Part::PAN_SLOT - VBlank::Audio::Music::Part::FADE_SLOT] = nil unless levels
-                # A drum hit's own rattle and a wave note's own waveform are its pitch table row's.
-                # Under a music volume the part has one loudness table, made of its own rattle or
-                # waveform.
-                said[VBlank::Audio::Music::Part::METALLIC_SLOT - VBlank::Audio::Music::Part::FADE_SLOT] = nil if kind == :noise && !levels
-                said[VBlank::Audio::Music::Part::WAVE_SLOT - VBlank::Audio::Music::Part::FADE_SLOT] = nil if kind == :wave && !levels
+                # A drum hit's own rattle and a wave note's own waveform are its pitch table row's,
+                # on a driver's timer. Under a music volume the part has one loudness table, made of
+                # its own rattle or waveform.
+                said[VBlank::Audio::Music::Part::METALLIC_SLOT - VBlank::Audio::Music::Part::FADE_SLOT] = nil if kind == :noise && timer && !levels
+                said[VBlank::Audio::Music::Part::WAVE_SLOT - VBlank::Audio::Music::Part::FADE_SLOT] = nil if kind == :wave && timer && !levels
                 said.compact.empty? && event[2].nil? && event[4].nil? &&
                   (event[3].nil? || own_volume_played?(kind, event, levels: levels, timer: timer))
               end

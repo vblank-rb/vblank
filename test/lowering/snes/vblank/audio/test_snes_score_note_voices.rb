@@ -72,6 +72,14 @@ class TestSNESScoreNoteVoices < Minitest::Test
     assert_equal [sine, stepped, part_wave, sine] * 2, sources
   end
 
+  # Without a sound driver's timer the console's own player plays these notes, as it did before the
+  # sound unit's program could.
+  def test_a_game_that_names_no_timer_keeps_the_consoles_player
+    program = rattle_and_wave_builder(options: VBlank::Cartridge::Options.new(console: :snes)).program
+
+    refute SNES::Lowering::Sound.sound_program?(program)
+  end
+
   def test_a_sound_effects_notes_rattle_and_change_wave_as_they_say
     program = timer_effect_program(rattle_and_wave_song)
     log = run_of(program, frames: 45)
