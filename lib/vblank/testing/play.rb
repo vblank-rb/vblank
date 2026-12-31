@@ -132,13 +132,27 @@ module VBlank
         finished
       end
 
-      # +game+ read and checked as +console+'s build of it, or as its first console's, once in each
-      # Ractor however many plays and tests of it there are.
+      # +game+ read and checked as +console+'s cartridge is built from it, or, where no console is
+      # given, as the computer's build of it on its first console. It is read once in each Ractor
+      # however many plays and tests of it there are.
       def self.read_once(game, console = nil)
         read = (Ractor.current[:vblank_games_read_to_play] ||= {}.compare_by_identity)
         (read[game] ||= {})[console] ||=
-          console ? Playthroughs::UnbuiltGame.of(game, console: console) : Playthroughs::UnbuiltGame.of(game)
+          console ? read_for_cartridge(game, console) : Playthroughs::UnbuiltGame.of(game)
       end
+
+      # +game+ read as its cartridge for +console+ is built from it. Where the checks stop that
+      # build, the test fails with what they found.
+      def self.read_for_cartridge(game, console)
+        found = StringIO.new
+        read = Playthroughs::UnbuiltGame.of(game, console: console, for_computer: false, err: found)
+        $stderr.write(found.string)
+        read
+      rescue StoppedByChecks
+        raise Minitest::Assertion, "The game names the #{Console.described(console).title}, and its cartridge " \
+                                   "cannot be built.\n#{found.string}"
+      end
+      private_class_method :read_for_cartridge
 
       def press(*buttons) = running_play(:press).press(*buttons)
       def hold(*buttons, frames:) = running_play(:hold).hold(*buttons, frames: frames)

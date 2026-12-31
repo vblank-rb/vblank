@@ -70,6 +70,16 @@ module PlayConsoleGames
   # Every console that has a checked run.
   EVERY_CHECKED_CONSOLE = %i[gba gbc snes genesis ps1 dos].freeze
 
+  # A game that counts its passes, from 100 in the build that plays on a computer.
+  BUILT_FOR = VBlank.game "BUILT FOR", consoles: %i[gbc] do
+    passes = built_for_computer? ? 100 : 0
+    game_loop do
+      passes += 1
+      clear_screen :black
+      fill_rect 20, 40, 8, 8, :green
+    end
+  end
+
   # WALKER for every console, and the same moving one pixel a pass, to stand for a wrong build.
   ANY_WALKER = VBlank.game("ANYWALK", consoles: EVERY_CHECKED_CONSOLE) do
     x = 20

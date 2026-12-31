@@ -40,10 +40,12 @@ module VBlank
       # +game+ (a Cartridge::Game, what `VBlank.game` gives back) checked and not built: the checks
       # every build makes, and none of what only a cartridge needs (lowering it, measuring it, putting
       # it together). Made once, it plays on every way that runs the game itself, with a seed per
-      # playing (Playthrough#play) as often as wanted. +settings+, +console+, +err+ and +progress+ are
-      # as for Cartridge::Game#played_parts.
-      def self.of(game, settings: {}, console: game.consoles.first, err: $stderr, progress: Messages::Progress.silent)
-        parts = game.played_parts(settings: settings, console: console, err: err, progress: progress)
+      # playing (Playthrough#play) as often as wanted. +settings+, +console+, +err+, +progress+ and
+      # +for_computer+ are as for Cartridge::Game#played_parts.
+      def self.of(game, settings: {}, console: game.consoles.first, err: $stderr, progress: Messages::Progress.silent,
+                  for_computer: true)
+        parts = game.played_parts(settings: settings, console: console, err: err, progress: progress,
+                                  for_computer: for_computer)
         new(parts.program, title: game.title, source: [game.title, settings, console], named_state: parts.named_state,
                            picture_fonts: parts.picture_fonts, sprite_objects: parts.sprite_objects,
                            font_names: parts.font_names)

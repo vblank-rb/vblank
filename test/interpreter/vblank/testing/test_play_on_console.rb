@@ -60,6 +60,21 @@ class TestPlayOnConsole < Minitest::Test
     end
   end
 
+  # What a cartridge leaves out with `built_for_computer?`, a save the console cannot keep say, is
+  # left out of the cartridge the check builds too.
+  def test_a_game_checked_on_a_console_is_the_one_its_cartridge_is_built_from
+    play PlayConsoleGames::BUILT_FOR do
+      wait frames: 2
+      assert_operator game[:passes], :<, 100
+    end
+
+    @console = nil
+    play PlayConsoleGames::BUILT_FOR do
+      wait frames: 2
+      assert_operator game[:passes], :>, 100, "a play on no console is the computer's"
+    end
+  end
+
   def test_a_game_wrong_on_the_console_fails_and_names_the_step
     @player_class = self.class.player_building(PlayConsoleGames::WRONG_WALKER)
     failure = assert_raises(Minitest::Assertion) do
@@ -275,7 +290,7 @@ class TestPlayOnConsole < Minitest::Test
   end
 
   def test_a_game_the_console_cannot_build_fails_the_test
-    refused = assert_raises(StandardError) do
+    refused = assert_raises(Minitest::Assertion) do
       play(PlayConsoleGames::TWO_PLAYERS) { wait frames: 1 }
     end
 

@@ -293,13 +293,16 @@ module VBlank
       # The table is made only when first asked for, from the build, which is kept for it. Where
       # the Ractors of a test run share the build, its builder cannot cross, so there the table is
       # made with the build, and an error in making it is kept for whoever asks.
-      def played_parts(err: $stderr, progress: Messages::Progress.silent, settings: {}, console: @consoles.first)
+      #
+      # +for_computer+ is as for #checked_program: false for a play held to the game's cartridge.
+      def played_parts(err: $stderr, progress: Messages::Progress.silent, settings: {}, console: @consoles.first,
+                       for_computer: true)
         built = nil
         checked = lambda do |words_to|
           checked_program(err: words_to, progress: progress, settings: settings, console: console,
-                          on_read: ->(evaluated) { built = evaluated })
+                          for_computer: for_computer, on_read: ->(evaluated) { built = evaluated })
         end
-        key = first_shared_ask_key(:played, settings, console, true)
+        key = first_shared_ask_key(:played, settings, console, for_computer)
         unless key
           return PlayedParts.new(program: checked.call(err), named_state: -> { built.named_state_table },
                                  picture_fonts: -> { built.declared_picture_fonts },
