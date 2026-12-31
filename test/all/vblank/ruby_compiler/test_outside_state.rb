@@ -109,6 +109,13 @@ module OutsideTables
   end
 end
 
+# A module with a private `name` of its own, where Ruby's says what the module is called.
+module OutsideNamed
+  def self.stepped(number) = name(number)
+  def self.name(number) = number + 5
+  private_class_method :name
+end
+
 # Ruby runs setup once, and the compiler runs it again on each build that learns more. What setup changes outside the
 # game (a module's or a class's variable, a global, an object a constant holds) is put back before each build after the
 # first, so the game reads it changed once, as Ruby does; what cannot be put back is refused, naming it.
@@ -150,6 +157,20 @@ class TestOutsideState < Minitest::Test
         game_loop do
           call :f
           m += 1
+        end
+      end
+    end
+  end
+
+  def test_a_module_with_a_private_name_of_its_own
+    alone do
+      agrees_from_the_start("OutsideNamed.stepped") do
+        m = n = 0
+        k = OutsideNamed.stepped(1)
+        func(:f) { n = once { k } }
+        game_loop do
+          call :f
+          m += OutsideNamed.stepped(m)
         end
       end
     end

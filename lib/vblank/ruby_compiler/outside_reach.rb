@@ -146,7 +146,7 @@ module VBlank
       # The file that names +kind+, a class or module, or nil for one of Ruby's own, with no name, or with a name no
       # constant can hold.
       def self.file_naming(kind)
-        name = kind.name.to_s
+        name = HeldBy.ruby_name(kind).to_s
         file, = CONSTANT_PATH.match?(name) && Object.const_source_location(name)
         file if file && File.file?(file)
       end
@@ -154,7 +154,7 @@ module VBlank
       # The file +kind+, a class or module, is written in: the one that names it, or, for one no constant names
       # (`Class.new { ... }`), the first of its own methods' files. Nil for one of Ruby's own.
       def self.file_of(kind)
-        return file_naming(kind) unless kind.name.nil?
+        return file_naming(kind) unless HeldBy.ruby_name(kind).nil?
 
         (kind.instance_methods(false) + kind.private_instance_methods(false)).lazy.filter_map { |name| InitializeWatch.unwrapped(kind.instance_method(name)).source_location&.first }.first
       end
