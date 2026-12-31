@@ -640,6 +640,8 @@ module VBlank
               "To fix this, sort the Array with `sort!` and read the first items."],
         fill: ["`fill`", "The console fills only an Array the game keeps with a plain `fill` of one value.",
                "To fix this, write a loop: `items.size.times { |at| items[at] = 0 }`."],
+        prepend: ["`prepend`", "It moves every item along, and the console keeps an Array as a row of places.",
+                  "To fix this, add to the end with `<<` and read the items from the other end."],
         copy_from: ["`copy_from`", "It is a verb of VBlank for an Array the game keeps beside a table.",
                     "To fix this, write a loop that sets each item: `items[at] = table[start + at]`."]
       })
@@ -1434,6 +1436,12 @@ module VBlank
         return change_object_array(node, room, name, arguments) if room.is_a?(ObjectArrayRoom)
         if (value = arguments.last) && %i[<< push append []=].include?(name) && arguments.size == (name == :[]= ? 2 : 1) && Kinds::Variable.object?(value) && !(room.is_a?(ArrayRoom) && room.handles?)
           return object_given(node, room, value)
+        end
+        if %i[unshift prepend].include?(name) && (object = arguments.find { |item| Kinds::Variable.object?(item) }) && !room.handles?
+          # An empty Array would take the object by `<<`, which the refusal of the verb says to
+          # write. Any other is refused as `<<` of the object is.
+          refuse_array_call!(node, name, room) if object_learnt?(room)
+          return object_given(node, room, object)
         end
 
         case [name, *arguments]

@@ -3,10 +3,46 @@
 require "test_helper"
 require "ruby_answers"
 
+UnshiftedPoint = Struct.new(:x, :y)
+
 # Array calls that make a new Array or move items, held to Ruby's answers, and the one the console
 # does not run, refused saying what to write.
 class TestArrayVerbs < Minitest::Test
   include RubyAnswers
+
+  # The Array is empty until this line, so no line above says that it holds objects.
+  def test_unshift_of_an_object_into_an_empty_array_says_what_to_write
+    refused("points.unshift(UnshiftedPoint.new(...))", /add to the end with `<<`/) do
+      points = []
+      game_loop do
+        points.unshift(UnshiftedPoint.new(1, 2))
+      end
+    end
+  end
+
+  def test_prepend_of_an_object_into_an_empty_array_says_what_to_write
+    refused("points.prepend(UnshiftedPoint.new(...))", /add to the end with `<<`/) do
+      points = []
+      game_loop do
+        points.prepend(UnshiftedPoint.new(1, 2))
+      end
+    end
+  end
+
+  # `<<` of an object is refused too in an Array of numbers, so the refusal does not say to use it.
+  def test_unshift_of_an_object_into_an_array_of_numbers_does_not_say_to_add_it
+    error = assert_raises(VBlank::BuildError) do
+      built_program do
+        numbers = [1, 2]
+        game_loop do
+          numbers.unshift(UnshiftedPoint.new(1, 2))
+        end
+      end
+    end
+
+    assert_match(/holds whole numbers, then is given an UnshiftedPoint/, error.message)
+    refute_match(/<</, error.message)
+  end
 
   def test_unshift_puts_the_item_first
     agrees("marks.unshift", reads: %i[marks first last], passes: 5) do
