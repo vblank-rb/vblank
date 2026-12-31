@@ -280,8 +280,21 @@ module VBlank
           set_place_var(:found, Build.list_get(record_rows, sd_int(n)))
           sp_call(:place_record)
           record(Build.set(layout.place, place_var(:place)))
+          # The row a record that a later one can move is found by again.
+          record(Build.list_set(record_rows, sd_int(n), place_var(:found))) if n < @records.length - 1
         end
+        save_places_read_places_again
         sd_when(sd_eq(place_var(:changed), sd_int(1))) { sp_call(:commit) }
+      end
+
+      # Placing a record can slide the records down to make room (#save_places_compact), and
+      # one placed before it has then left the place noted for it. So its place is read again
+      # from its row once all are placed. Nothing is placed after the last record, so a game
+      # with one record emits none of this.
+      def save_places_read_places_again
+        @records.values[0...-1].each_with_index do |layout, n|
+          record(Build.set(layout.place, cell(:at, Build.list_get(record_rows, sd_int(n)))))
+        end
       end
 
       # The list that holds each record's row, in the order declared, once

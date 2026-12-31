@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "first_pass_presses"
 
 # Where each `save_data` RECORD GOES AT POWER-ON, asked one rule at a time.
 #
@@ -9,6 +10,8 @@ require "test_helper"
 # record ended up. The rules are the ones the console runs (see Builder::SavePlaces), run
 # here on the interpreter; nothing else says them, so nothing here can drift from them.
 class TestSavePlaces < Minitest::Test
+  include FirstPassPresses
+
   Layout = VBlank::IR::SaveLayout
   Table = Layout::Table
   START = Layout::PACKED.data_start
@@ -157,6 +160,81 @@ class TestSavePlaces < Minitest::Test
   end
 
   # --- the last resort, when the free room is in pieces ---
+  #
+  # Records are then slid down, or lifted to let one grow, and that moves records that were
+  # placed already. Each test below moves :second while it is neither the first record declared
+  # nor the last, saves it, and looks for the save at the next power-on.
+
+  # A half of a record that keeps a list of a thousand bytes.
+  PAGE_HALF = Layout.half_bytes(4 + 1000)
+
+  # The fewest copies of such a record that are more than half of save data.
+  OVER_HALF_COPIES = (ROOM / 2 / (2 * PAGE_HALF)) + 1
+
+  # :first and :second keep a number each, and :album, declared after them, keeps a list of a
+  # thousand bytes in +album_copies+ copies. A saves 7 into :second.
+  private def album_game(album_copies)
+    VBlank.game("ALBUM", consoles: [game_console]) do
+      screen :tiled, backdrop: :black
+      mine = 0
+      theirs = 0
+      pages = list :pages, capacity: 1000, width: :byte
+      save_data(:first) { keep mine }
+      second = save_data(:second) { keep theirs }
+      save_data(:album, copies: album_copies) { keep pages }
+      shown = -1
+      game_loop do
+        if pressed(:a)
+          theirs = 7
+          second[0].save
+        end
+        shown = second[0].peek(theirs)
+      end
+    end.program(console: game_console)
+  end
+
+  # Power the album game on with the table +rows+ an earlier build left, press A, and power it on
+  # again: what :second then shows, and where every record is.
+  private def save_second_then_power_on(rows, album_copies:)
+    program = album_game(album_copies)
+    store = SaveImage.new(kilobytes: Layout::MEMORIES.first).write_table(rows)
+    game_player(save: store).input_each_frame(&presses_from_first_pass({ 2 => :a })).run(program, frames: 30)
+    shown = game_player(save: store).run(program, frames: 30)[:shown]
+    by_key = %i[first second album].to_h { |name| [Layout.record_key(name), name] }
+    [shown, store.table.to_h { |one| [by_key.fetch(one.key), one.at] }]
+  end
+
+  # The room on each side of :second is too little for :album, so both records are slid down.
+  def test_a_record_slid_to_make_room_for_a_later_one_keeps_its_save
+    rows = [row(:first, START), row(:second, START + (ROOM / 2))]
+    shown, where = save_second_then_power_on(rows, album_copies: OVER_HALF_COPIES)
+
+    assert_equal({ first: START, second: START + (2 * SMALL), album: START + (4 * SMALL) }, where)
+    assert_equal 7, shown
+  end
+
+  # :album has one copy just below :second and now wants as many as save data holds. The records
+  # are packed already, so sliding moves nothing and :second is lifted to the far end.
+  def test_a_record_lifted_to_let_a_later_one_grow_keeps_its_save
+    copies = (ROOM - (4 * SMALL)) / (2 * PAGE_HALF)
+    rows = [row(:first, START), row(:album, START + (2 * SMALL), half: PAGE_HALF),
+            row(:second, START + (2 * SMALL) + (2 * PAGE_HALF))]
+    shown, where = save_second_then_power_on(rows, album_copies: copies)
+
+    assert_equal({ first: START, album: START + (2 * SMALL), second: START + (2 * SMALL) + (copies * 2 * PAGE_HALF) },
+                 where)
+    assert_equal 7, shown
+  end
+
+  # :second has no row, and goes after :first, which is after a record this build dropped. :album
+  # then takes the dropped room back and slides :second down.
+  def test_a_new_record_slid_to_make_room_for_a_later_one_keeps_its_save
+    rows = [row(:dropped, START, half: ROOM / 4), row(:first, START + (ROOM / 2))]
+    shown, where = save_second_then_power_on(rows, album_copies: OVER_HALF_COPIES)
+
+    assert_equal({ first: START, second: START + (2 * SMALL), album: START + (4 * SMALL) }, where)
+    assert_equal 7, shown
+  end
 
   # --- flash, which is wiped 4K at a time ---
   #

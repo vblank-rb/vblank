@@ -914,6 +914,40 @@ class TestSaveData < Minitest::Test
     assert_equal [42, 43, 0], back.list(:shown).first(3)
   end
 
+  # A saves the hearts into :file. The first version of the game also has a big :diary, declared
+  # before it. The update drops the diary and adds a bigger :album, and no gap is big enough for
+  # that until :file is slid down to the start of save data.
+  private def hearts_game(updated:)
+    VBlank.game("HEARTS", consoles: [game_console]) do
+      screen :tiled, backdrop: :black
+      hearts = 3
+      new_hearts = updated ? 8 : 7
+      pages = list :pages, capacity: 1000, width: :byte
+      save_data(:diary, copies: 5) { keep pages } unless updated
+      file = save_data(:file) { keep hearts }
+      save_data(:album, copies: 10) { keep pages } if updated
+      shown = -1
+      game_loop do
+        if pressed(:a)
+          hearts = new_hearts
+          file[0].save
+        end
+        shown = file[0].peek(hearts)
+      end
+    end.program(console: game_console)
+  end
+
+  def test_a_save_made_after_an_update_moved_its_record_is_there_at_the_next_power_on
+    store = SaveImage.new
+    play(hearts_game(updated: false), store, pressing: { 2 => :a }, frames: 30)
+    update = play(hearts_game(updated: true), store, pressing: { 2 => :a }, frames: 30)
+    moved_to = store.table.find { |row| row.key == Layout.record_key(:file) }.at
+    next_time = play(hearts_game(updated: true), store, frames: 30)
+
+    assert_equal Layout::PACKED.data_start, moved_to, "the update did not move the record"
+    assert_equal [8, 8], [update[:shown], next_time[:shown]]
+  end
+
   def test_records_named_like_the_framework_keep_their_own_saves
     store = SaveImage.new
     play(records_named_like_the_framework, store, pressing: { 2 => :a }, frames: 12)
