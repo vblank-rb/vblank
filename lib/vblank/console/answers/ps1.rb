@@ -249,6 +249,8 @@ module VBlank
                             "have maps of different sizes. The map stays in the program, and the tiles are copied into " \
                             "video memory as they come into view. A map that `set_tile` changes is also kept in memory, " \
                             "2 bytes a tile: a map of 300 by 200 tiles takes about 117K. " \
+                            "If the tiles of all the backgrounds do not fit in video memory together, each scene's " \
+                            "own tiles are copied in as that scene starts. " \
                             "The build does not make these yet: `held: true`, `hide`, `show`, " \
                             "`show_only_inside`, `scroll_each_row`, `above_row:`, tiles of 16 by 16, and a background " \
                             "that turns or resizes. It refuses each of them and says so. On a painted screen, a background is painted into the " \

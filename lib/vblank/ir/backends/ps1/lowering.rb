@@ -217,11 +217,14 @@ module VBlank
           include Sound
           include ShownSort
 
-          # +rooms+ is where the game's tables in groups go (TableRooms), placed in +memory+ already.
+          # +rooms+ is where the game's tables in groups go (TableRooms), placed in +memory+
+          # already. +scene_tiles+ keeps each scene's own tiles in video memory only while it is up
+          # (Picture).
           def initialize(program, memory:, cache: BuildCache.for(PS1, program), rooms: TableRooms.new(program, cache.plan),
-                         picture_borders: true)
+                         picture_borders: true, scene_tiles: false)
             @program = program
             @picture_borders = picture_borders
+            @scene_tiles = scene_tiles
             @memory = memory
             @rooms = rooms
             @cache = cache
@@ -278,6 +281,7 @@ module VBlank
             @scene = keep_local(:scene, start: -1) unless @scenes.empty?
             keep_timer_numbers
             keep_bar_shown_early_note
+            keep_scene_tiles_note
             keep_loop_running
             keep_backdrop
             keep_shown_sorts

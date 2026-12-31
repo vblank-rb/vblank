@@ -132,19 +132,49 @@ module VBlank
         def findings = (@findings ||= [])
 
         # +program+ as a PS-X EXE (Cartridge::PS1EXE), carrying its Places.
+        #
+        # A game whose tiles and pictures do not all fit in video memory is built again with each
+        # scene's own tiles there only while it is up (+scene_tiles+, Lowering::Picture), as a
+        # console game loads a level's art when the level starts. A game that fits is not built so.
         def build(program, title: "VBLANK", cache: BuildCache.for(PS1, program))
-          build_exe(program, title: title, cache: cache, picture_borders: true)
+          build_with_borders_if_they_fit(program, title: title, cache: cache, scene_tiles: false)
+        rescue TextureMemory::Full => e
+          raise unless scenes_show_backgrounds?(cache.plan)
+
+          build_by_scene(program, title: title, cache: cache, first_refusal: e)
+        end
+
+        private
+
+        # Whether some scene has a background of its own, whose tiles can be copied in as it starts.
+        def scenes_show_backgrounds?(plan)
+          plan.scenes.each_key.any? { |scene| plan.handover.arrival(scene).scenery.any? }
+        end
+
+        # The build again with each scene's tiles copied in as it starts. Where that fails too, and
+        # it was not the sheet of tiles that did not fit at first, the first refusal stands: the
+        # second one could blame tiles for what is the matter with something else.
+        def build_by_scene(program, title:, cache:, first_refusal:)
+          build_with_borders_if_they_fit(program, title: title, cache: cache, scene_tiles: true)
+        rescue LoweringError
+          raise if first_refusal.is_a?(TextureMemory::SheetFull)
+
+          raise first_refusal
+        end
+
+        def build_with_borders_if_they_fit(program, title:, cache:, scene_tiles:)
+          build_exe(program, title: title, cache: cache, scene_tiles: scene_tiles, picture_borders: true)
         rescue TextureMemory::Full, Linker::TooBig => e
           # A face picture's copied column and row take video memory, and main memory in the
           # program that carries the picture (PlaceFaces#bordered_pictures). A game that fits
           # without them is built without them; one that does not is refused in the same words by
-          # this second build.
-          built = build_exe(program, title: title, cache: cache, picture_borders: false)
+          # this second build. A game with no picture to copy would only be built the same again.
+          raise if PlaceFaces.new(program).bordered_pictures.empty?
+
+          built = build_exe(program, title: title, cache: cache, scene_tiles: scene_tiles, picture_borders: false)
           log_borders_dropped(title, e)
           built
         end
-
-        private
 
         # Says, where somebody asks (VBLANK_LOG=info), that the game was built without its face
         # pictures' copied columns and rows, and which memory +refusal+ found too small for them.
@@ -156,7 +186,7 @@ module VBlank
           end
         end
 
-        def build_exe(program, title:, cache:, picture_borders:)
+        def build_exe(program, title:, cache:, scene_tiles:, picture_borders:)
           memory = Memory.new
           sound = Lowering::Sound.sounds?(program)
           songs = sound && Lowering::Sound.songs?(program)
@@ -194,7 +224,8 @@ module VBlank
           Runtime::Tiles.reserve_front_memory(memory, **Lowering::Picture.front_parts(program))
           rooms = TableRooms.new(program, cache.plan)
           rooms.place(memory)
-          lowering = Lowering.new(program, memory: memory, cache: cache, rooms: rooms, picture_borders: picture_borders)
+          lowering = Lowering.new(program, memory: memory, cache: cache, rooms: rooms, picture_borders: picture_borders,
+                                           scene_tiles: scene_tiles)
           game = lowering.sections
           runtime = Runtime.sections(memory, main: Lowering::MAIN, frame_begins: lowering.frame_begins,
                                              faces: lowering.fills_faces?, fogged: fogged, gte: lowering.draws_places?,
@@ -211,6 +242,7 @@ module VBlank
                                              channel_fades: PaletteWalk.channel_fades?(program),
                                              collides: lowering.collides?, by_number: by_number, over_picture: over_picture,
                                              camera: camera, pixelates: pixelates,
+                                             scene_tiles: lowering.copies_scene_tiles?,
                                              columns: program.walk.any? { |node| node.kind == :draw_column_at },
                                              count_at: (lowering.variables.fetch(IR::Frames::COUNT) if counted), disc: rooms.any?)
           # Everything has its place by now, so the program goes where the places end (Memory#program_at).

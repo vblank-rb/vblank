@@ -114,14 +114,15 @@ module VBlank
           # (Boot#emit), and nil for any other. +disc+ is whether it keeps tables in groups on a
           # disc, so carries Disc. +channel_fades+ is whether it fades by steps of a channel (`fade
           # ..., by:`), which Colors then works out too. +plays_on+ is whether its songs and sound
-          # effects play on once it is over (IR::Tunes.plays_past_end?).
+          # effects play on once it is over (IR::Tunes.plays_past_end?). +scene_tiles+ is whether it
+          # copies a scene's tiles into video RAM as the scene takes over.
           def sections(memory, main:, frame_begins: nil, faces: false, sound: false, songs: false, effects: 0, music_level_at: nil,
                        samples: false, tiled: nil, colors: false, collides: false, by_number: false, over_picture: false,
                        count_at: nil, timer: nil, effects_cut_notes: false, disc: false, fogged: false,
                        channel_fades: false, camera: false, columns: false, pixelates: false,
                        gte: false,
                        place_loop: [], place_retextures: false, place_kept: nil, plays_on: false,
-                       place_counted_lights: false, see_through_faces: false)
+                       place_counted_lights: false, see_through_faces: false, scene_tiles: false)
             asm = R3000.new("runtime", gte: gte)
             Faces.reserve_pieces(memory) if faces
             PlacePieces.reserve(memory) if place_loop.any?(&:pieces?)
@@ -145,7 +146,7 @@ module VBlank
             # The wait places the sprites over a tear-free picture before the timers
             # (Frame#emit_ticks_on_next_page).
             Paint.emit(asm, memory, faces: faces, shown_by: shown_by, placed_before_ticks: ticks_paint_ahead, camera: camera,
-                                    pixelates: pixelates)
+                                    pixelates: pixelates, scene_tiles: scene_tiles)
             Columns.emit(asm, memory, faces: faces) if columns
             Tiles.emit(asm, memory, screen: tiled, faces: faces, colors: colors) if tiled
             Tiles.emit_sprite_places(asm, memory) if over_picture

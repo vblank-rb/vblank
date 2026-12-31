@@ -222,17 +222,31 @@ module VBlank
                 tables.data_words(labels.length, *labels)
               end
               column_pictures.each_value { |picture| write_column_table(tables, picture) }
-              tables.label("paint uploads")
-              copies = texture_memory.uploads.each_with_index.map do |upload, number|
-                tables.data_words((upload.y << 16) | upload.x, (upload.height << 16) | upload.width, "paint texels #{number}",
-                                  upload.words.length)
-                build_texel_section("paint texels #{number}", upload.words)
+              copies = []
+              write_upload_table(tables, "paint uploads", texture_memory.uploads, copies: copies, block_words: 1)
+              texture_memory.later_uploads.each do |label, uploads|
+                write_upload_table(tables, label, uploads, copies: copies, block_words: Runtime::Paint::SCENE_BLOCK_WORDS)
               end
-              tables.data_words(0)
               [tables.section, *copies]
             end
 
             private
+
+            # The table +label+ of +uploads+ as Runtime::Paint reads it, each one's halfwords a
+            # section of its own added to +copies+ and sent in DMA blocks of +block_words+.
+            def write_upload_table(tables, label, uploads, copies:, block_words:)
+              tables.label(label)
+              uploads.each do |upload|
+                texels = "paint texels #{copies.length}"
+                blocks, rest = upload.words.length.divmod(block_words)
+                # A scene's tiles are whole ones, 32 words each, so they always divide.
+                raise ArgumentError, "a copy of #{upload.words.length} words is not whole blocks of #{block_words}" unless rest.zero?
+
+                tables.data_words((upload.y << 16) | upload.x, (upload.height << 16) | upload.width, texels, blocks)
+                copies << build_texel_section(texels, upload.words)
+              end
+              tables.data_words(0)
+            end
 
             # A stretched column's table, as Runtime::Columns reads it.
             def write_column_table(tables, picture)

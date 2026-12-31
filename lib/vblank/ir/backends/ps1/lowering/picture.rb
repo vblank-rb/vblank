@@ -189,6 +189,8 @@ module VBlank
               @layers = {}.compare_by_identity
               @grids = {}
               @tile_slots = {}
+              @sheet_halfwords = {} # a tile's halfwords => its slot in the sheet, for those every screen shows
+              @scene_sheets = {}    # a scene => the same for the tiles it alone shows (#make_tile_sheet)
               @pose_tables = {}
               @pose_set_tables = {}
               @pick_tables = {}
@@ -584,18 +586,70 @@ module VBlank
             # tiles from the first column past the planes. A tile is only ever copied, so where it sits needs
             # no texture page. Each slot is TILE_SIDE halfwords across whatever the plane's depth, a tile of
             # places at its left.
+            #
+            # In a build by scene (+@scene_tiles+), the tiles every screen shows come first and are
+            # copied in at power-on. Each scene's own follow them, every scene's from the same slot,
+            # and are copied in as the scene takes over (#emit_scene_tiles). So the sheet is as long
+            # as the shared tiles and the longest scene's. A plane holds copies of its tiles, so the
+            # copy changes nothing on screen.
             def make_tile_sheet
-              @layers.each_key do |bg|
-                bg.tiles.each_index { |tile| tile_slot(bg, tile) }
-              end
-              slots = @tile_slots.values.uniq.length
+              own, shared = @layers.keys.partition { |bg| sheet_scene(bg) }
+              shared.each { |bg| make_tile_slots(bg) }
+              kept = @sheet_halfwords.length + 1 # and the blank tile, one of them already or not
               @blank_slot = slot_for_halfwords(Array.new(TILE_SIDE * TILE_SIDE, 0))
-              columns = ((slots + 1 + TILES_PER_COLUMN - 1) / TILES_PER_COLUMN) * TILE_SIDE
-              @sheet_column = texture_memory.reserve_columns(columns, keeps: TextureMemory::TILE_SHEET)
+              own.each { |bg| make_tile_slots(bg) }
+              refuse_scenes_picked_by_two_variables!
+              slots = kept + @scene_sheets.values.map(&:length).max.to_i
+              columns = ((slots + TILES_PER_COLUMN - 1) / TILES_PER_COLUMN) * TILE_SIDE
+              @sheet_column = reserve_sheet_columns(columns, shared_tiles: kept)
+            end
+
+            def reserve_sheet_columns(columns, shared_tiles:)
+              texture_memory.reserve_columns(columns, keeps: tile_sheet_use(shared_tiles: shared_tiles))
+            rescue TextureMemory::Full => e
+              raise TextureMemory::SheetFull, e.message
+            end
+
+            # The scene whose own part of the sheet holds +bg+'s tiles, or nil for one of the tiles
+            # kept all game.
+            def sheet_scene(bg) = (bg.scene if @scene_tiles && @handover.on_arrival?(bg) && @scenes.key?(bg.scene))
+
+            def make_tile_slots(bg) = bg.tiles.each_index { |tile| tile_slot(bg, tile) }
+
+            # The scenes with tiles of their own take turns in one part of the sheet, so one
+            # variable must pick all of them: two could have two up at once.
+            def refuse_scenes_picked_by_two_variables!
+              picks = @program.walk.select { |node| node.kind == :case && node.callees.intersect?(@scene_sheets.keys) }
+              picked_by = picks.map(&:var).uniq
+              return if picked_by.length <= 1
+
+              raise LoweringError, "The tiles of the backgrounds do not fit in video memory all at once. The build " \
+                                   "can copy the tiles of each scene in as the scene starts, but only when one " \
+                                   "variable picks the scenes. This game picks them by " \
+                                   "#{picked_by.map { |name| "`#{name}`" }.join(" and ")}. To fix this, pick every " \
+                                   "scene by one variable, or use fewer different tiles."
+            end
+
+            # What the sheet's columns are kept for, in the words of a refusal. In a build by scene
+            # the sheet is as long as the +shared_tiles+ and the longest scene's, and the larger of
+            # the two parts is the one to make smaller.
+            def tile_sheet_use(shared_tiles:)
+              return TextureMemory::TILE_SHEET if @scene_sheets.empty?
+
+              scene, own = @scene_sheets.max_by { |_, tiles| tiles.length }
+              longest = "the tiles of the scene :#{Modes.strip_scene_prefix(scene)}"
+              if shared_tiles > own.length
+                TextureMemory::ColumnUse.new(name: "the tiles that every screen shows and #{longest}",
+                                             fix: "use fewer different tiles in the backgrounds that every screen shows")
+              else
+                TextureMemory::ColumnUse.new(name: "#{longest} and of every screen", fix: "use fewer different tiles in that scene")
+              end
             end
 
             # The slot in the sheet of +bg+'s tile number +tile+.
-            def tile_slot(bg, tile) = (@tile_slots[[bg.object_id, tile]] ||= slot_for_halfwords(tile_halfwords(bg, tile)))
+            def tile_slot(bg, tile)
+              @tile_slots[[bg.object_id, tile]] ||= slot_for_halfwords(tile_halfwords(bg, tile), scene: sheet_scene(bg))
+            end
 
             # +bg+'s tile number +tile+ as the plane it goes up on holds it, TILE_SIDE halfwords a row: its colours
             # at 15 bits (0000h see-through), or its places in the background's table, packed, each row filled
@@ -610,9 +664,16 @@ module VBlank
               packed.each_slice(packed.length / TILE_SIDE).flat_map { |row| row + Array.new(TILE_SIDE - row.length, 0) }
             end
 
-            def slot_for_halfwords(halfwords)
-              @sheet_halfwords ||= {}
-              @sheet_halfwords[halfwords] ||= @sheet_halfwords.length
+            # The slot holding +halfwords+: one among the tiles every screen shows, or else, for
+            # +scene+, one of its own after them.
+            def slot_for_halfwords(halfwords, scene: nil)
+              return @sheet_halfwords[halfwords] ||= @sheet_halfwords.length unless scene
+
+              # A scene gets a part of its own only for a tile the others lack.
+              @sheet_halfwords.fetch(halfwords) do
+                own = (@scene_sheets[scene] ||= {})
+                own[halfwords] ||= @sheet_halfwords.length + own.length
+              end
             end
 
             # Where the tile in sheet slot +slot+ is in video RAM, y << 16 | x.
@@ -931,6 +992,7 @@ module VBlank
               return unless @tiled && @scene_planes.positive?
 
               arrival = @handover.arrival(scene)
+              emit_scene_tiles(scene)
               arrival.map_choices.each { |var| emit_store_number(var, 0) }
               emit_first_maps_shown(arrival.scenery)
               arrival.scenery.each { |bg| emit_put_up(bg, 0, reset_view: 1) }
@@ -939,6 +1001,30 @@ module VBlank
               end
               emit_bar_beside_arrival(arrival)
             end
+
+            # The scene's own tiles copied into their part of the sheet (Runtime::Paint's
+            # rt_scene_tiles), before its maps are copied from them. Not where they are the ones
+            # there already: a scene with none of its own, a title say, leaves the last ones in.
+            def emit_scene_tiles(scene)
+              return unless @scene_sheets.key?(scene)
+
+              number = @scenes.fetch(scene)
+              there = fresh_label("scene_tiles_there")
+              jump_unless(Build.binop(:!=, Build.var_ref(@scene_tiles_in), Build.int(number)), there)
+              emit_store_number(@scene_tiles_in, number)
+              runtime_call("rt_scene_tiles", [LabelAddress.new(scene_tiles_label(scene))])
+              @asm.label(there)
+            end
+
+            # Whether some scene copies tiles of its own in, so the runtime carries the copying.
+            def copies_scene_tiles? = !@scene_sheets.empty?
+
+            # The number of the scene whose tiles are in the sheet, none at power-on.
+            def keep_scene_tiles_note
+              @scene_tiles_in = keep_local(:scene_tiles_in, start: -1) if copies_scene_tiles?
+            end
+
+            def scene_tiles_label(scene) = "scene tiles #{scene}"
 
             # A scene taking over in a game that shows both kinds of screen puts its own screen up first, since changing
             # the kind wipes what went up before it (Reference#take_over): the `screen` it writes, or, for one that
@@ -1426,11 +1512,22 @@ module VBlank
               end
             end
 
-            # The sheet's tiles copied into video RAM at power-on, a column of tiles a copy.
+            # The sheet's tiles copied into video RAM: those every screen shows at power-on, and
+            # each scene's own when it takes over.
             def upload_tile_sheet
-              @sheet_halfwords.keys.each_slice(TILES_PER_COLUMN).with_index do |column, number|
-                texture_memory.add_upload(x: @sheet_column + (number * TILE_SIDE), y: 0, width: TILE_SIDE,
-                                          height: column.length * TILE_SIDE, halfwords: column.flatten)
+              upload_tiles(@sheet_halfwords.keys, from: 0, table: nil)
+              @scene_sheets.each do |scene, own|
+                upload_tiles(own.keys, from: @sheet_halfwords.length, table: scene_tiles_label(scene))
+              end
+            end
+
+            # +tiles+ in the slots from +from+ on, the ones in each column of the sheet a copy of
+            # their own, listed in the table +table+ (TextureMemory#add_upload).
+            def upload_tiles(tiles, from:, table:)
+              tiles.each_with_index.group_by { |_, at| (from + at) / TILES_PER_COLUMN }.each do |column, placed|
+                top = (from + placed.first.last) % TILES_PER_COLUMN
+                texture_memory.add_upload(x: @sheet_column + (column * TILE_SIDE), y: top * TILE_SIDE, width: TILE_SIDE,
+                                          height: placed.length * TILE_SIDE, halfwords: placed.flat_map(&:first), table: table)
               end
             end
           end

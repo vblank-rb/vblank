@@ -53,6 +53,11 @@ module VBlank
             SHOWN_PAGE_Y = "rt paint shown page y"
             PASS_SHOWN_PAGE_Y = "rt paint pass shown page y"
 
+            # The words in each DMA block as a scene's tiles are copied in: the most psx-spx gives
+            # for the graphics chip (DMA Channels, "BS should be max 10h"). A scene's copies are
+            # whole tiles, so whole blocks.
+            SCENE_BLOCK_WORDS = 16
+
             # A screen drawn by number (PS1::PaintedNumbers) is drawn into the pages as any painted screen, and
             # shown from two pages of its own, right of them, from column PAGE_X: each pass's page is copied
             # there in its colours as the pass ends (rt_paint_numbers_shown), into the one not shown, which is
@@ -130,7 +135,8 @@ module VBlank
             # (Frame#emit_ticks_on_next_page), so rt_paint_sprites_shown places none.
             #
             # +camera+ for a game that moves the camera, +pixelates+ for one that shows its picture in blocks.
-            def emit(asm, memory, faces: false, shown_by: nil, placed_before_ticks: false, camera: false, pixelates: false)
+            def emit(asm, memory, faces: false, shown_by: nil, placed_before_ticks: false, camera: false, pixelates: false,
+                     scene_tiles: false)
               at = ->(name) { Runtime.at(memory, name) }
               emit_start(asm, at)
               emit_area(asm, at)
@@ -145,6 +151,7 @@ module VBlank
                 emit_sprites_shown(asm, at, placed_before_ticks, camera: camera, pixelates: pixelates)
               end
               emit_upload(asm)
+              emit_scene_tiles(asm) if scene_tiles
               emit_patches(asm, at)
             end
 
@@ -1095,9 +1102,17 @@ module VBlank
               asm.sw(:s0, 4, :sp)
               asm.jal("rt_draw_list_finish")
               asm.la(:s0, "paint uploads")
-              asm.label("rt_paint_upload_piece")
+              emit_upload_pieces(asm, "rt_paint_upload", block_words: 1)
+            end
+
+            # The copies the table at s0 lists, sent by DMA in blocks of +block_words+, and then the
+            # return from +routine+. The last word of each copy's entry is how many blocks its
+            # pixels take.
+            def emit_upload_pieces(asm, routine, block_words:)
+              h = Console::PS1Hardware
+              asm.label("#{routine}_piece")
               asm.lw(:t4, 0, :s0)
-              asm.beq(:t4, :zero, "rt_paint_upload_end")
+              asm.beq(:t4, :zero, "#{routine}_end")
               # The copy's three words go in one after another once the chip has room: it signals it has no
               # room for the third until it has the whole command (Beetle PSX measured), so asking
               # between them waits for ever. Its queue holds sixteen.
@@ -1110,23 +1125,40 @@ module VBlank
               asm.sw(:t0, h::DMA2_MADR & 0xFFFF, :t5)
               asm.lw(:t0, 12, :s0)
               asm.sll(:t0, :t0, 16)
-              asm.ori(:t0, :t0, 1) # blocks of one word, as many as the pixels take
+              asm.ori(:t0, :t0, block_words)
               asm.sw(:t0, h::DMA2_BCR & 0xFFFF, :t5)
               asm.li(:t0, h::DMA2_FROM_RAM_BY_BLOCKS)
               asm.sw(:t0, h::DMA2_CHCR & 0xFFFF, :t5)
               asm.lui(:t1, h::DMA_BUSY >> 16)
-              asm.label("rt_paint_upload_wait")
+              asm.label("#{routine}_wait")
               asm.lw(:t0, h::DMA2_CHCR & 0xFFFF, :t5)
               asm.and(:t0, :t0, :t1)
-              asm.bne(:t0, :zero, "rt_paint_upload_wait")
-              asm.b("rt_paint_upload_piece") { asm.addiu(:s0, :s0, 16) }
-              asm.label("rt_paint_upload_end")
+              asm.bne(:t0, :zero, "#{routine}_wait")
+              asm.b("#{routine}_piece") { asm.addiu(:s0, :s0, 16) }
+              asm.label("#{routine}_end")
               # The chip keeps a small cache of the texels and colour table it read last; what it holds from
               # before the copies is thrown away, so the first picture drawn reads what was copied in.
               DrawList.emit_command(asm, 1) { asm.lui(:a0, h::GP0_CLEAR_CACHE >> 16) }
               asm.lw(:ra, 0, :sp)
               asm.lw(:s0, 4, :sp)
               asm.jr(:ra) { asm.addiu(:sp, :sp, 8) }
+            end
+
+            # Copies a scene's tiles in as the game runs. The routine is rt_scene_tiles, and it
+            # takes in a0 the scene's table of copies, each in blocks of SCENE_BLOCK_WORDS.
+            #
+            # As at power-on, what was sent to the chip before is drawn first, and the copies go by
+            # DMA. The maps copied from those tiles come after, in the list. The screen needs no
+            # switching off: it shows a picture drawn already, and a plane holds its own copies of
+            # the tiles it was built from.
+            def emit_scene_tiles(asm)
+              asm.label("rt_scene_tiles")
+              asm.addiu(:sp, :sp, -8)
+              asm.sw(:ra, 0, :sp)
+              asm.sw(:s0, 4, :sp)
+              asm.jal("rt_draw_list_finish")
+              asm.move(:s0, :a0)
+              emit_upload_pieces(asm, "rt_scene_tiles", block_words: SCENE_BLOCK_WORDS)
             end
           end
         end

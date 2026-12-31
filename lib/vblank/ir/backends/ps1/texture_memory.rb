@@ -72,6 +72,9 @@ module VBlank
           # Raised when what the game keeps beside the screen needs more video RAM than there is.
           class Full < LoweringError; end
 
+          # The Full of a game whose sheet of tiles did not fit.
+          class SheetFull < Full; end
+
           # What a run of columns beside the screen is kept for (#reserve_columns): its name in the
           # words of a refusal, and what to do when there is no room for it.
           ColumnUse = Data.define(:name, :fix)
@@ -208,7 +211,8 @@ module VBlank
             end
           end
 
-          attr_reader :textures, :tables
+          # The copies made as the game runs, by the label of the table listing them (#add_upload).
+          attr_reader :textures, :tables, :later_uploads
 
           def initialize
             @plane_gaps = []
@@ -218,6 +222,7 @@ module VBlank
             @kept_rows = 0
             @first_column = FIRST_TEXTURE_COLUMN
             @extra_uploads = []
+            @later_uploads = {}
             @column_uses = []
           end
 
@@ -283,9 +288,11 @@ module VBlank
             @first_column.tap { @first_column += halfwords }
           end
 
-          # One more copy into video RAM at power-on, of something not a texture: +halfwords+ row by row.
-          def add_upload(x:, y:, width:, height:, halfwords:)
-            @extra_uploads << upload(x, y, width, height, halfwords)
+          # One more copy into video RAM, of something not a texture: +halfwords+ row by row. At
+          # power-on, or, given a +table+, when the game copies what that table lists (a scene's
+          # tiles).
+          def add_upload(x:, y:, width:, height:, halfwords:, table: nil)
+            (table ? (@later_uploads[table] ||= []) : @extra_uploads) << upload(x, y, width, height, halfwords)
           end
 
           # A texture of +width+ × +height+ texels, from +colors+ row by row (a 15-bit colour, or nil where it
