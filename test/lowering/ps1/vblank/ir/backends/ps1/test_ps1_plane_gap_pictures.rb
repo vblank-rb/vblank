@@ -191,6 +191,54 @@ class TestPS1PlaneGapPictures < Minitest::Test
     assert_checked_passes(game, 45)
   end
 
+  # A square two wholes to each side, facing the viewer.
+  SQUARE = Ractor.make_shareable([[-1.0, 1.0, 0.0], [1.0, 1.0, 0.0], [1.0, -1.0, 0.0], [-1.0, -1.0, 0.0]])
+
+  # Sixteen faces' pictures of 64 x 64, each of more colours than a table holds.
+  FACE_PICTURES = Ractor.make_shareable(Array.new(16) { |n| Array.new(64 * 64) { |k| (k + (n * 401)) & 0x7FFF } })
+
+  # A face's picture keeps a copy of its first column and row past its far edges, so no dot shows
+  # along a face. The copies take room, and a build that cannot place them leaves them out. A scene
+  # of faces and a scene of tiles: beside the planes there is room for these pictures without the
+  # copies, and with them only using the unused page too.
+  def test_face_pictures_keep_their_edge_copies_with_the_unused_page
+    test = self.class
+    corners = [[0, 0], [64, 0], [64, 64], [0, 64]]
+    faces = Array.new(FACE_PICTURES.length) { |n| { points: [0, 1, 2, 3], picture: :"face#{n}", on_picture: corners } }
+    game = VBlank.game("FACES AND TILES", consoles: %i[ps1]) do
+      screen :bitmap, tear_free: true
+      test.art(self)
+      test::FACE_PICTURES.each_with_index { |data, n| image :"face#{n}", width: 64, height: 64, data: data }
+      place :crowd, points: test::SQUARE, faces: faces
+      eye = viewer :eye, at: [0.0, 0.0, -4.0]
+      scene :room do
+        screen :bitmap, tear_free: true
+        clear_screen :black
+        draw_place :crowd, seen_by: eye
+      end
+      scene :outside do
+        screen :tiled
+        sky = background :sky, tiles: :flat, map: test.map(64, 32, "rg w")
+        board = background :board, tiles: :flat, map: test.map(64, 64, "g  r")
+        sky.scroll_by 5, 3
+        board.scroll_by(-7, 2)
+      end
+      passes = 0
+      place_shown = :room
+      game_loop do
+        passes += 1
+        place_shown = passes % 8 < 4 ? :room : :outside
+        case place_shown
+        when :room then call :room
+        when :outside then call :outside
+        end
+      end
+    end
+
+    assert PS1.new.build(game.program(console: :ps1)).built.picture_borders
+    assert_checked_passes(game, 16)
+  end
+
   private def assert_checked_passes(game, passes)
     run = PS1::CheckedRun.new.run(game.program(console: :ps1), frames: passes + 4)
 

@@ -133,28 +133,18 @@ module VBlank
 
         # +program+ as a PS-X EXE (Cartridge::PS1EXE), carrying its Places.
         def build(program, title: "VBLANK", cache: BuildCache.for(PS1, program))
-          build_with_borders_where_they_fit(program, title: title, cache: cache, use_plane_gaps: false)
-        rescue TextureMemory::Full
-          # Pictures with no room beside the screen can go into the pages the planes leave unused
-          # (TextureMemory#areas_between_planes). Only here, so a game that fits without them is
-          # built as it was; one that does not fit even so is refused in the same words by this
-          # second build.
-          build_with_borders_where_they_fit(program, title: title, cache: cache, use_plane_gaps: true)
-        end
-
-        private
-
-        def build_with_borders_where_they_fit(program, title:, cache:, use_plane_gaps:)
-          build_exe(program, title: title, cache: cache, picture_borders: true, use_plane_gaps: use_plane_gaps)
+          build_exe(program, title: title, cache: cache, picture_borders: true)
         rescue TextureMemory::Full, Linker::TooBig => e
           # A face picture's copied column and row take video memory, and main memory in the
           # program that carries the picture (PlaceFaces#bordered_pictures). A game that fits
           # without them is built without them; one that does not is refused in the same words by
           # this second build.
-          built = build_exe(program, title: title, cache: cache, picture_borders: false, use_plane_gaps: use_plane_gaps)
+          built = build_exe(program, title: title, cache: cache, picture_borders: false)
           log_borders_dropped(title, e)
           built
         end
+
+        private
 
         # Says, where somebody asks (VBLANK_LOG=info), that the game was built without its face
         # pictures' copied columns and rows, and which memory +refusal+ found too small for them.
@@ -166,7 +156,7 @@ module VBlank
           end
         end
 
-        def build_exe(program, title:, cache:, picture_borders:, use_plane_gaps:)
+        def build_exe(program, title:, cache:, picture_borders:)
           memory = Memory.new
           sound = Lowering::Sound.sounds?(program)
           songs = sound && Lowering::Sound.songs?(program)
@@ -204,8 +194,7 @@ module VBlank
           Runtime::Tiles.reserve_front_memory(memory, **Lowering::Picture.front_parts(program))
           rooms = TableRooms.new(program, cache.plan)
           rooms.place(memory)
-          lowering = Lowering.new(program, memory: memory, cache: cache, rooms: rooms, picture_borders: picture_borders,
-                                           use_plane_gaps: use_plane_gaps)
+          lowering = Lowering.new(program, memory: memory, cache: cache, rooms: rooms, picture_borders: picture_borders)
           game = lowering.sections
           runtime = Runtime.sections(memory, main: Lowering::MAIN, frame_begins: lowering.frame_begins,
                                              faces: lowering.fills_faces?, fogged: fogged, gte: lowering.draws_places?,

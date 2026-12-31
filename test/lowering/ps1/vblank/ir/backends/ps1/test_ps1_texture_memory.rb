@@ -422,7 +422,7 @@ class TestPS1TextureMemory < Minitest::Test
   # A plane one page across and two down beside a plane of one page takes two columns of pages and
   # three of their four pages. With the sheet, forty columns are left, too few for these pictures.
   def test_pictures_with_no_room_beside_the_planes_go_into_the_page_they_leave_unused
-    memory = TextureMemory.new(use_plane_gaps: true)
+    memory = TextureMemory.new
     memory.reserve_planes([[256, 512], [256, 256]])
     memory.reserve_columns(152, keeps: TextureMemory::TILE_SHEET)
     pictures = (0...4).map { |n| picture(memory, n, width: 128, height: 128) }
@@ -431,30 +431,19 @@ class TestPS1TextureMemory < Minitest::Test
     assert_equal [[576, 256], [576, 384], [704, 256], [704, 384]], pictures.map { |one| [one.x, one.y] }.sort
   end
 
-  def test_pictures_are_not_put_in_the_unused_page_unless_asked_for
+  # The unused page is filled last: pictures with room beside the planes, which take two columns of
+  # pages from column 320, all go past them.
+  def test_pictures_with_room_beside_the_planes_stay_out_of_the_unused_page
     memory = TextureMemory.new
     memory.reserve_planes([[256, 512], [256, 256]])
-    memory.reserve_columns(152, keeps: TextureMemory::TILE_SHEET)
-    picture(memory, 0, width: 128, height: 128)
+    textures = (0...12).map { |n| picture(memory, n, width: 60 + n, height: 40 + (n * 3)) }
+    memory.allocate!
 
-    assert_raises(TextureMemory::Full) { memory.allocate! }
-  end
-
-  # Pictures that fit beside the planes go where they went before the unused page was offered.
-  def test_the_unused_page_changes_nothing_for_pictures_that_fit_beside_the_planes
-    places = [false, true].map do |use|
-      memory = TextureMemory.new(use_plane_gaps: use)
-      memory.reserve_planes([[256, 512], [256, 256]])
-      textures = (0...12).map { |n| picture(memory, n, width: 60 + n, height: 40 + (n * 3)) }
-      memory.allocate!
-      textures.map { |texture| [texture.x, texture.y] }
-    end
-
-    assert_equal places.first, places.last
+    assert_operator textures.map(&:x).min, :>=, 320 + 512
   end
 
   def test_pictures_past_the_unused_page_are_refused_in_plain_words
-    memory = TextureMemory.new(use_plane_gaps: true)
+    memory = TextureMemory.new
     memory.reserve_planes([[256, 512], [256, 256]])
     memory.reserve_columns(152, keeps: TextureMemory::TILE_SHEET)
     5.times { |n| picture(memory, n, width: 128, height: 128) }
@@ -504,7 +493,7 @@ class TestPS1TextureMemory < Minitest::Test
   end
 
   private def filled(layout, sizes, count)
-    memory = TextureMemory.new(use_plane_gaps: true)
+    memory = TextureMemory.new
     memory.reserve_planes(layout)
     sheet = memory.reserve_columns(8, keeps: TextureMemory::TILE_SHEET)
     textures = (0...count).map do |n|

@@ -52,8 +52,8 @@ module VBlank
         # a texture that would need another table is kept at 15 bits instead.
         #
         # A screen drawn from tiles takes pages beside the screen for its planes (#reserve_planes),
-        # and can leave a page of the columns they take with no plane in it. Where it is told to
-        # (+use_plane_gaps:+), a texture with no room beside the planes goes there.
+        # and can leave a page of the columns they take with no plane in it. A texture with no room
+        # beside the planes goes there.
         class TextureMemory
           h = Console::PS1Hardware
           PAGE_TEXELS = 256
@@ -210,9 +210,7 @@ module VBlank
 
           attr_reader :textures, :tables
 
-          # +use_plane_gaps+ for textures to go into the pages the planes take and leave unused.
-          def initialize(use_plane_gaps: false)
-            @use_plane_gaps = use_plane_gaps
+          def initialize
             @plane_gaps = []
             @textures = []
             @tables = []
@@ -549,12 +547,12 @@ module VBlank
           end
 
           # Where shelves go: each half of video RAM from the first column past what is kept, and
-          # after those, in a memory told to use them, the pages the planes leave unused.
+          # after those the pages the planes leave unused.
           def shelf_areas
             beside = [0, PAGE_TEXELS].map do |top|
               Area.new(left_column: @first_column, end_column: Console::PS1Hardware::VRAM_WIDTH, top_line: top)
             end
-            @use_plane_gaps ? beside + @plane_gaps : beside
+            beside + @plane_gaps
           end
 
           # A new shelf as tall as +texture+, added to +shelves+ under the last in the first area
