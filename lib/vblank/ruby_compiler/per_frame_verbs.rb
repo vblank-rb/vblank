@@ -3810,7 +3810,7 @@ module VBlank
         line = PickedNames::Line.new(verb: call.verb, receiver: self, handle: handle, site: nil, place: call.place)
         colours.each { |name| line.taken[name] = call.body }
         others.each { |name| line.refused[name] = unknown_colour_error(name) }
-        judge_refused_names(line, line.refused, NameWrites.new(@program), test: call.body)
+        judge_refused_names(line, line.refused, name_writes, test: call.body)
       end
       private :judge_names_no_colour
 
@@ -3873,6 +3873,40 @@ module VBlank
         false
       end
       private :under_game_test?
+
+      # What the program as it is now writes and calls (NameWrites).
+      def name_writes = NameWrites.new(@program, calls_by_name_not_built)
+      private :name_writes
+
+      # A `call` of a Symbol whose dispatch is not made yet can run each routine the Symbol may
+      # name, so it is one of the lines that call each.
+      def calls_by_name_not_built
+        @ruby_compiler_scenes_by_name.each_with_object({}) do |by_name, calls|
+          dispatch = by_name.dispatch
+          next unless dispatch.parent&.children&.any? { |child| child.equal?(dispatch) }
+
+          names_held_by_name_call(by_name).each do |name|
+            (calls[declared_scene?(name) ? :"_scene_#{name}" : name] ||= []) << dispatch
+          end
+        end
+      end
+      private :calls_by_name_not_built
+
+      # Does +statement+ run only where a test of the game's own lets it, whichever line calls the
+      # routine it is in? A method is a routine, and `car.choose if ready` tests what is in it. A
+      # routine asked about already, one that calls itself, is told by the other lines that call it.
+      def under_game_test_on_every_call?(statement, writes, followed = Set.new)
+        return true if under_game_test?(statement)
+
+        routine = statement
+        routine = routine.parent while routine && routine.kind != :func
+        return false unless routine
+        return true unless followed.add?(routine.name)
+
+        calls = writes.callers_of(routine.name)
+        calls.any? && calls.all? { |call| under_game_test_on_every_call?(call, writes, followed) }
+      end
+      private :under_game_test_on_every_call?
 
       def game_test?(node) = @ruby_compiler_game_tests&.include?(node) || false
       private :game_test?

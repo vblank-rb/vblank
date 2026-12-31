@@ -8402,6 +8402,115 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # The `if` round the call is a test on the way to the draw, as one round the draw itself is.
+  def test_rand_in_a_func_called_under_a_test_stops_where_nothing_is_left_to_draw
+    stops("func { rand(n) }, called under an if", /`rand` was given 0, which it does not take.*To fix this/, passes: 3) do
+      numbers = [9, 0]
+      turn = out = 0
+      func(:draw_one) { out = rand(numbers[turn]) }
+      game_loop do
+        call :draw_one if out < 100
+        turn = 1
+      end
+    end
+  end
+
+  def test_rand_in_a_func_called_under_no_test_is_refused_a_number_that_leaves_nothing
+    refused("func { rand(n) }, called under an if and under none", /`rand` can be given 0, which it does not take/) do
+      numbers = [9, 0]
+      turn = out = 0
+      func(:draw_one) { out = rand(numbers[turn]) }
+      game_loop do
+        call :draw_one if out < 100
+        call :draw_one
+        turn = 1
+      end
+    end
+  end
+
+  # The test is two routines up from the draw, and every call of the routine between is under it.
+  def test_rand_in_a_func_under_a_test_two_calls_up_stops_where_nothing_is_left_to_draw
+    stops("func { rand(n) }, under an if two calls up", /`rand` was given 0, which it does not take.*To fix this/, passes: 3) do
+      numbers = [9, 0]
+      turn = out = 0
+      func(:draw_one) { out = rand(numbers[turn]) }
+      func(:draw_for_the_pass) { call :draw_one }
+      game_loop do
+        call :draw_for_the_pass if out < 100
+        turn = 1
+      end
+    end
+  end
+
+  def test_rand_in_a_func_two_calls_up_under_no_test_is_refused
+    refused("func { rand(n) }, one call two up under no if", /`rand` can be given 0, which it does not take/) do
+      numbers = [9, 0]
+      turn = out = 0
+      func(:draw_one) { out = rand(numbers[turn]) }
+      func(:draw_for_the_pass) { call :draw_one }
+      game_loop do
+        call :draw_for_the_pass if out < 100
+        call :draw_for_the_pass
+        turn = 1
+      end
+    end
+  end
+
+  # Two routines that call each other: the one call from outside them is what tells.
+  def test_rand_in_a_func_that_calls_itself_through_another_under_a_test_of_the_caller
+    stops("two funcs that call each other, called under an if", /`rand` was given 0, which it does not take.*To fix this/, passes: 3) do
+      numbers = [9, 0]
+      turn = out = left = 0
+      func(:draw_one) do
+        out = rand(numbers[turn])
+        left -= 1
+        call :draw_again if left > 0
+      end
+      func(:draw_again) { call :draw_one }
+      game_loop do
+        left = 2
+        call :draw_one if out < 100
+        turn = 1
+      end
+    end
+  end
+
+  def test_rand_in_a_func_that_calls_itself_through_another_under_no_test_is_refused
+    refused("two funcs that call each other, called under no if", /`rand` can be given 0, which it does not take/) do
+      numbers = [9, 0]
+      turn = out = left = 0
+      func(:draw_one) do
+        out = rand(numbers[turn])
+        left -= 1
+        call :draw_again if left > 0
+      end
+      func(:draw_again) { call :draw_one }
+      game_loop do
+        left = 2
+        call :draw_one
+        turn = 1
+      end
+    end
+  end
+
+  # A `call` of a Symbol the game works out runs the routine too, and under no test here.
+  def test_rand_in_a_func_also_called_by_name_under_no_test_is_refused
+    refused("func { rand(n) }, called under an if and by name", /`rand` can be given 0, which it does not take/) do
+      numbers = [9, 0]
+      turn = out = 0
+      job = :draw_one
+      func(:draw_one) { out = rand(numbers[turn]) }
+      func(:draw_none) { out = 1 }
+      func(:run_job) { call job }
+      game_loop do
+        call :draw_one if out < 100
+        call :run_job
+        job = turn > 0 ? :draw_none : :draw_one
+        turn = 1
+      end
+    end
+  end
+
   # A game may name a module of its own `Kernel`, and its `rand` is then its own.
   module OwnKernel
     module Kernel

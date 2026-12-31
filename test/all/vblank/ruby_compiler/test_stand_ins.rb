@@ -297,6 +297,61 @@ class TestStandIns < Minitest::Test
   end
 
   # What the refusal offers in its place is built.
+  # The warning says the game can stop at the draw, so a test round every call keeps it quiet.
+  def test_no_warning_of_nothing_to_draw_where_a_test_round_every_call_keeps_the_number_out
+    assert_empty(warnings_of_nothing_to_draw(proc do
+      screen :bitmap
+      nums = [4, 0]
+      t = k = out = 0
+      func(:draw_one) { out = rand(nums[t]) }
+      game_loop do
+        k += 1
+        call :draw_one if nums[t] > 0
+        t = 1 if k == 4
+      end
+    end))
+  end
+
+  def test_a_call_under_another_test_is_warned_of_nothing_to_draw
+    refute_empty(warnings_of_nothing_to_draw(proc do
+      screen :bitmap
+      nums = [4, 0]
+      t = k = out = 0
+      func(:draw_one) { out = rand(nums[t]) }
+      game_loop do
+        k += 1
+        call :draw_one if nums[t] > 0
+        call :draw_one if k > 2
+        t = 1 if k == 4
+      end
+    end))
+  end
+
+  # The number changes between the test and the draw, so the test keeps nothing out.
+  def test_a_number_changed_after_the_test_of_a_call_is_warned_of_nothing_to_draw
+    refute_empty(warnings_of_nothing_to_draw(proc do
+      screen :bitmap
+      nums = [4, 0]
+      t = k = out = 0
+      func(:draw_one) { out = rand(nums[t]) }
+      func(:set_and_draw) do
+        t = 1
+        call :draw_one
+      end
+      game_loop do
+        k += 1
+        call :set_and_draw if nums[t] > 0
+      end
+    end))
+  end
+
+  private def warnings_of_nothing_to_draw(game)
+    evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(:compiled, game))
+    findings = VBlank::IR::ProgramChecks.findings_for!(evaluated.program, checks: evaluated.checks)
+    assert_empty findings.errors.map(&:message)
+    findings.warnings.map(&:message).grep(/`rand` can be given/)
+  end
+
   def test_a_draw_kept_below_a_changing_number_with_a_remainder_is_built
     built_program(:compiled) do
       dice = Dice.new

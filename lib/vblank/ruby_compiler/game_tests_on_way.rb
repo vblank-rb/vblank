@@ -4,17 +4,26 @@ require "set"
 
 module VBlank
   module RubyCompiler
-    # Which routines of the finished program can write a name: a variable or an Array.
+    # Which routines of the finished program can write a name, a variable or an Array, and which
+    # lines call each.
     #
     # Method: a summary of what each routine writes, as RPython's WriteAnalyzer keeps
     # (docs/research/ruby-compiler-prior-art.md, 7).
     class NameWrites
-      def initialize(program)
+      # +unbuilt_calls+ are the lines that will call a routine and do not yet (a `call` of a
+      # Symbol whose dispatch the build makes later), by the routine's name. The program is read
+      # once, so an object of this is made where the program it is asked about is built.
+      def initialize(program, unbuilt_calls = {})
         @routines = program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
-        called = program.walk.flat_map { |node| node.respond_to?(:callees) ? node.callees : [] }.to_set
+        @callers = {}
+        program.walk.each { |node| node.callees.each { |name| (@callers[name] ||= []) << node } }
         # A routine no line calls runs when the console says so: a timer's.
-        @handlers = @routines.keys.reject { |name| called.include?(name) }
+        @handlers = @routines.keys.reject { |name| @callers.key?(name) }
+        @unbuilt_calls = unbuilt_calls
       end
+
+      # The lines that call the routine +name+.
+      def callers_of(name) = [*@callers[name], *@unbuilt_calls[name]]
 
       # Can running +statement+ write one of +names+, in itself or in a routine it calls?
       def can_write?(statement, names, followed = Set.new)
@@ -39,10 +48,11 @@ module VBlank
       end
     end
 
-    # Whether the tests of the game's own let one name through to a line: `unless t == :none`
-    # around it, or `return if t == :none` above it, keeps :none out. The lines are walked
-    # backwards from the line, and each test is worked out with the name's number in place of the
-    # value the line reads and every other value not known.
+    # Whether the tests of the game's own let one name through to a line: `unless t == :none` around
+    # it, or `return if t == :none` above it, keeps :none out. The lines are walked backwards from
+    # the line, and on from each line that calls the routine the line is in, so a test round every
+    # call counts too. Each test is worked out with the name's number in place of the value the line
+    # reads and every other value not known.
     #
     # A test is proof only while the value it asked about is the one the line reads: once a line
     # between them can set it, the name is let through, unless that line sets one name for sure.
@@ -68,15 +78,33 @@ module VBlank
         @set_nearer = [] # the variables each node of the lines nearer the line writes
       end
 
-      def let_through?(line)
+      # Without +through_calls+ only the tests of the routine the line is in count.
+      def let_through?(line, through_calls: true)
         return true if @writes.handler_can_write?(names_read)
 
+        walk_back(line, through_calls ? [] : nil)
+      end
+
+      def initialize_copy(source)
+        super
+        @tests_above = @tests_above.dup
+        @set_nearer = @set_nearer.dup
+      end
+
+      protected
+
+      # +followed+ are the routines the walk has come out of, or nil where it stays in one.
+      def walk_back(line, followed)
         statement = line
-        while (parent = statement.parent) && parent.kind != :func
+        while (parent = statement.parent)
+          return true if parent.kind == :func && !followed
+
           statements_before(parent, statement).reverse_each do |earlier|
             answer = settled_by(earlier)
             return answer unless answer.nil?
           end
+          return through_calls?(parent, followed) if parent.kind == :func
+
           return false if test_keeps_out?(parent, statement)
           # A loop's next round runs what is below the line before it comes to the line again.
           return true if LOOPS.include?(parent.kind) && parent.children.any? { |child| @writes.can_write?(child, names_read) }
@@ -87,6 +115,15 @@ module VBlank
       end
 
       private
+
+      # Does any line that calls +routine+ let the name through? A call that comes back round to a
+      # routine already walked out of adds nothing: the other lines that call it tell.
+      def through_calls?(routine, followed)
+        return false if followed.include?(routine.name)
+
+        calls = @writes.callers_of(routine.name)
+        calls.empty? || calls.any? { |call| dup.walk_back(call, [*followed, routine.name]) }
+      end
 
       # The statements of +parent+ above +statement+, and none for an `else`, which is beside them.
       def statements_before(parent, statement)

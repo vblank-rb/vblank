@@ -290,6 +290,72 @@ class TestSoundPickedByAName < Minitest::Test
     assert_sounds_alike(picked, written)
   end
 
+  # The test round the call keeps :none from the sound, in the func it calls.
+  def test_a_name_that_is_no_sound_is_left_out_by_a_test_round_the_call
+    picked = proc do
+      screen :bitmap
+      define_sound :a, frequency: 440
+      define_sound :b, frequency: 880
+      n = 0
+      tone = :none
+      func(:play_it) { beep tone }
+      game_loop do
+        n += 1
+        tone = :a
+        tone = :b if n % 4 < 2
+        tone = :none if n % 5 == 0
+        call :play_it if n < 20 && tone != :none
+      end
+    end
+    written = proc do
+      screen :bitmap
+      define_sound :a, frequency: 440
+      define_sound :b, frequency: 880
+      n = 0
+      game_loop do
+        n += 1
+        if n < 20 && n % 5 != 0
+          if n % 4 < 2 then beep(:b)
+          else beep(:a)
+          end
+        end
+      end
+    end
+
+    assert_sounds_alike(picked, written)
+  end
+
+  def test_a_name_a_test_round_every_call_keeps_from_the_line_is_not_warned_of
+    assert_equal [], names_warned_of {
+      screen :bitmap
+      n = 0
+      t = :high
+      func(:play_it) { beep t }
+      func(:play_later) { call :play_it }
+      game_loop do
+        n += 1
+        t = :none if n > 3
+        call :play_it if t != :none
+        call :play_later if t != :none
+      end
+    }
+  end
+
+  def test_a_name_one_call_lets_through_is_warned_of
+    assert_equal [":none"], names_warned_of {
+      screen :bitmap
+      n = 0
+      t = :high
+      func(:play_it) { beep t }
+      game_loop do
+        n += 1
+        t = :none if n > 3
+        call :play_it if t != :none
+        call :play_it if n > 0
+      end
+    }
+  end
+
   # A name kept in a field of a thing in an Array, which the build cannot follow from line to
   # line: it can be any the game names.
   def test_a_name_kept_in_a_field_of_a_thing_in_an_array

@@ -583,10 +583,10 @@ module VBlank
 
         # Is the line in the program still, not taken back with the lines it is in? A line under
         # another pick is taken back with that pick's test, so each statement round it is asked too.
-        def kept? = taken.empty? || taken.values.any? { |test| test.parent && standing?(test) }
+        def kept? = taken.empty? || taken.values.any? { |test| test.parent && attached_to_program?(test) }
 
         # Is +statement+ where it was put, and each statement it is in?
-        private def standing?(statement)
+        private def attached_to_program?(statement)
           while (parent = statement.parent)
             return false unless [*parent.children, *parent.operand_nodes].any? { |each| each.equal?(statement) }
 
@@ -679,11 +679,11 @@ module VBlank
           # One that was taken back with the lines it is in (#undo_to) is in none.
           next unless call.body.parent&.children&.any? { |child| child.equal?(call.body) }
 
-          tested = under_game_test?(call.body)
           flow ||= state_flow
-          writes ||= NameWrites.new(@program)
+          writes ||= name_writes
+          tested = under_game_test_on_every_call?(call.body, writes)
           others = call.picks.to_h { |pick| [pick, other_names_reaching_line(call, pick, flow, writes)] }
-          others.each { |pick, names| names.each { |name| warn_of_name_not_taken(call, pick, name) } }
+          others.each { |pick, names| warn_of_names_reaching_line(call, pick, names, writes: writes) }
           refuse_too_many_name_arms!(call)
           record_in_place_of(call.body) { at_source(call.place) { record_name_arms(call, call.arguments, call.keywords, call.picks, tested, others) } }
         end
@@ -758,7 +758,7 @@ module VBlank
 
           refused = held ? line.refused.slice(*held.compact) : {}
           refused[nil] = line.refused[nil] if line.refused.key?(nil)
-          judge_refused_names(line, refused, writes ||= NameWrites.new(@program)) unless refused.empty?
+          judge_refused_names(line, refused, writes ||= name_writes) unless refused.empty?
           drop_tests_of_unheld_names(line, held) if held && !line.value_refusal
         end
       end
@@ -822,11 +822,13 @@ module VBlank
         held || flow.trace(handle.name).numbers&.map { |number| @ruby_compiler_states.invert[number] }
       end
 
-      # A verb that takes some of the names is refused under no test of the game's, and warned of
-      # otherwise. nil is only ever warned of. +test+ is a statement where the line is.
+      # A verb that takes some of the names is refused where the line runs under no test of the
+      # game's, and warned of otherwise. A test round the line counts, and so does a test round
+      # every call of the routine it is in. nil is only ever warned of. +test+ is a statement
+      # where the line is.
       def judge_refused_names(line, refused, writes, test: line.taken.values.first)
         name, error = refused.except(nil).first
-        unless name.nil? || (line.taken.any? && under_game_test?(test))
+        unless name.nil? || (line.taken.any? && under_game_test_on_every_call?(test, writes))
           given = line.written(name).inspect
           raise Refused, "#{line.place}: `#{line.verb}` can be given #{given}, which it does not take. To fix this, test " \
                          "for #{given} before this line. With #{given} written out: #{why_refused(line, error)}"
@@ -877,16 +879,27 @@ module VBlank
         end
       end
 
-      # The names +pick+ can hold that its verb does not take, and that no test of the game's on
-      # the way to the line keeps from it. nil is one where the pick can be nil and nil is not the
-      # verb's own default.
+      # The names +pick+ can hold that its verb does not take, and that no test of the game's in the
+      # routine the line is in keeps from it. nil is one where the pick can be nil and nil is not
+      # the verb's own default.
       def other_names_reaching_line(call, pick, flow, writes)
         held = names_held(pick.handle, flow)
         possible = held.to_a.compact
         possible << nil if pick.nilable && !NIL_IS_DEFAULT.include?(pick.kind)
         (possible - names_taken(call.receiver, pick.kind)).select do |name|
-          GameTestsOnWay.new(writes, pick.handle.name, state_number(name, call.place)).let_through?(call.body)
+          name_let_through?(call, pick, name, writes: writes, through_calls: false)
         end
+      end
+
+      private def name_let_through?(call, pick, name, writes:, through_calls:)
+        tests = GameTestsOnWay.new(writes, pick.handle.name, state_number(name, call.place))
+        tests.let_through?(call.body, through_calls: through_calls)
+      end
+
+      # A test round the call keeps the warning away, though the line still has its stop.
+      def warn_of_names_reaching_line(call, pick, names, writes:)
+        names.select { |name| name_let_through?(call, pick, name, writes: writes, through_calls: true) }
+             .each { |name| warn_of_name_not_taken(call, pick, name) }
       end
 
       def warn_of_name_not_taken(call, pick, name)
