@@ -253,6 +253,25 @@ class TestPS1TextureMemory < Minitest::Test
     textures.each { |texture| assert_inside_its_page(texture) }
   end
 
+  # Thirty-one rows kept leave one, which holds twenty tables of 16. Eight pictures of 16 colours,
+  # each in three colourings and none sharing a set, need twenty-four: six are kept once, the two
+  # tables left go to one of the others, and what has no table keeps its colours at 15 bits, the two
+  # of one colouring in a picture still in one copy.
+  def test_recoloured_pictures_past_the_last_colour_table_are_kept_in_each_colouring
+    memory = TextureMemory.new
+    31.times { memory.reserve_table(capacity: 16, entries: []) }
+    textures = (0...8).flat_map do |n|
+      pattern = Array.new(64 * 32) { |at| (at + ((at / 64) * n)) % 16 }
+      [0, 500, 1000, 0].map { |turned| memory.add_texture(width: 64, height: 32, colors: pattern.map { |k| (n * 16) + turned + k + 1 }) }
+    end
+    memory.allocate!
+
+    assert_equal [27, 5], [textures.count { |texture| texture.depth == 4 }, textures.count { |texture| texture.depth == 15 }]
+    assert_equal 6 + 3 + 3, textures.map { |texture| [texture.x, texture.y] }.uniq.length
+    assert_reads_its_colors(memory, textures)
+    assert_none_overlap(textures.reject(&:texel_owner))
+  end
+
   # Video RAM as the copies at power-on leave it: the halfword at each [column, line] written.
   private def video_ram(memory)
     memory.uploads.each_with_object({}) do |upload, ram|
