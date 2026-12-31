@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "json"
 require "web_page"
 
 # The save buttons on the web page: Export save downloads the save memory as a .sav file, and Import
@@ -95,6 +96,60 @@ class TestJSPageSaves < Minitest::Test
       assert_includes out, "reloads 0"
       assert lit?(picture, 8, 21)
       refute lit?(picture, 31, 21)
+    end
+  end
+
+  # What the page keeps of +bytes+ under the game's name, in a file the harness reads as its
+  # storage.
+  private def storage_holding(folder, name, bytes)
+    File.join(folder, "storage.json").tap { |path| File.write(path, JSON.generate("vblank-save:#{name}" => [bytes].pack("m0"))) }
+  end
+
+  private def kept_in(storage, name) = JSON.parse(File.read(storage)).fetch("vblank-save:#{name}").unpack1("m")
+
+  def test_a_kept_save_the_game_cannot_read_is_said_and_never_written_over
+    Dir.mktmpdir do |folder|
+      storage = storage_holding(folder, "SAVER", "abc")
+      out = played_page(["text said", "down ArrowRight", "play 10", "up ArrowRight", "play 10"], saving_game,
+                        browser: ["local-storage:#{storage}"])
+
+      assert_match(/cannot read/, out.grep(/\Atext said /).first)
+      assert_equal "abc", kept_in(storage, "SAVER")
+    end
+  end
+
+  def test_a_save_the_player_imports_replaces_one_the_game_cannot_read
+    Dir.mktmpdir do |folder|
+      exported = exported_save(folder)
+      storage = storage_holding(folder, "SAVER", "abc")
+      played_page(["play 3", "click save-import", "choose #{exported}", "settle"], saving_game, browser: ["local-storage:#{storage}"])
+
+      assert_equal File.binread(exported), kept_in(storage, "SAVER")
+    end
+  end
+
+  # A DOS game's save is a file, never made shorter: the page keeps a longer one whole.
+  def test_a_dos_games_longer_kept_save_is_read_and_stays_as_long
+    game = VBlank.game("FILED", consoles: %i[dos]) do
+      screen :bitmap
+      best = save_var :best, 7
+      game_loop do
+        best += 1
+        clear_screen :black
+      end
+    end
+    Dir.mktmpdir do |folder|
+      storage = File.join(folder, "storage.json")
+      played_page(["play 130"], game, browser: ["local-storage:#{storage}"])
+      first = kept_in(storage, "FILED")
+      longer = first.ljust(44 * 1024, "\xFF".b)
+      longer.setbyte(40_000, 0x5A)
+      storage_holding(folder, "FILED", longer)
+      played_page(["play 130"], game, browser: ["local-storage:#{storage}"])
+      kept = kept_in(storage, "FILED")
+
+      assert_equal [32 * 1024, 44 * 1024, 0x5A], [first.bytesize, kept.bytesize, kept.getbyte(40_000)]
+      refute_equal first.byteslice(0, 4096), kept.byteslice(0, 4096), "the game went on counting in it"
     end
   end
 

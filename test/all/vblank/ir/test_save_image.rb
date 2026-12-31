@@ -28,6 +28,28 @@ class TestSaveImage < Minitest::Test
     assert_match(/32K/, error.message)
   end
 
+  private def keeping_program(console)
+    VBlank.game("KEEPS", consoles: [console]) do
+      best = save_var :best, 5
+      game_loop { best += 1 }
+    end.program(console: console)
+  end
+
+  # A DOS save is a file, which is never made shorter, and whose length says nothing of a
+  # chip.
+  def test_a_file_longer_than_a_program_needs_stays_as_long
+    image = SaveImage.from_sav("\xFF".b * (64 * 1024))
+    image.use_memory!(keeping_program(:dos))
+
+    assert_equal [64 * 1024, :file], [image.memory.size, image.memory.chip]
+  end
+
+  def test_a_chip_of_another_size_than_a_program_needs_is_refused
+    error = assert_raises(SaveImage::WrongSize) { SaveImage.new(kilobytes: 64).use_memory!(keeping_program(:gba)) }
+
+    assert_equal [64, 32], [error.save_kilobytes, error.program_kilobytes]
+  end
+
   # A cut is for one run, and whoever plays that run somewhere else reads how far it is from
   # here.
   def test_a_waiting_cut_says_how_many_steps_it_allows

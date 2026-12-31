@@ -204,7 +204,8 @@ module VBlank
           walks = Lowering.walks_colors?(program)
           view = Lowering.shown_through_view?(program)
           second = sprites.positive? || view
-          Runtime.reserve(memory, saves: SaveLayout.named_by?(program), clock: Lowering::Clock.used_by?(program),
+          save_bytes = (SaveLayout.memory_of(program).size if SaveLayout.named_by?(program))
+          Runtime.reserve(memory, saves: save_bytes, clock: Lowering::Clock.used_by?(program),
                                   area: Lowering.area_used_by?(program), sprites: sprites,
                                   walks: walks, view: view, turned: Lowering::Sprites.turned_in?(program),
                                   channel_fades: PaletteWalk.channel_fades?(program),
@@ -266,7 +267,8 @@ module VBlank
           if flat
             refuse_too_much_extended_art!(art.bytesize)
             conventional_image = layout.image_bytes
-            refuse_too_much_memory!(conventional_image, after_pictures, art_bytes: art.bytesize, extended: !extended_art.nil?)
+            refuse_too_much_memory!(conventional_image, after_pictures, art_bytes: art.bytesize, save_bytes: save_bytes,
+                                                                        extended: !extended_art.nil?)
           end
           assembled = asm.assemble(code: 0, art: art_segment, sounds: sounds_segment, data: data_segment, back: data_segment + PICTURE_AFTER_DATA,
                                    shown: data_segment + shown, save: data_segment + after_pictures)
@@ -281,7 +283,7 @@ module VBlank
           image = assembled.bytes.ljust(art_segment * 16, "\0") + (extended_art ? lowering.sound_region : art + lowering.sound_region)
           Cartridge::DOSEXE.new(image, title: title, entry: [0, 0], overlay: extended_art ? art : "".b,
                                 stack: [data_segment, 0xFFFE], relocations: assembled.segment_words.map { |at| [0, at] },
-                                extra_paragraphs: after_pictures + (lowering.saves? ? SAVE_PARAGRAPHS : 0),
+                                extra_paragraphs: after_pictures + ((save_bytes.to_i + 15) / 16),
                                 built: places)
         end
 
@@ -316,8 +318,8 @@ module VBlank
           PICTURE_AFTER_DATA + (second ? Runtime::Rows.picture_paragraphs(screen) : 0)
         end
 
-        # The save memory of a game that saves, in a segment of its own after those (Runtime::Saving).
-        SAVE_PARAGRAPHS = Runtime::Saving::SIZE / 16
+        # The save memory of a game that saves is in a segment of its own after those
+        # (Runtime::Saving).
 
         # The most art a 16-bit program can have: its pictures, tables, maps and music are one
         # segment, since a place in them is a word. A 32-bit program holds only its maps, their
@@ -348,6 +350,16 @@ module VBlank
                                          "shorter songs.", part: NEAR_ART_PAST_SEGMENT_PART)
         end
 
+        # A 16-bit program's save memory, +bytes+ of it, is one segment, counted in words.
+        def self.refuse_save_past_segment!(bytes)
+          return if bytes < Console::DOSHardware::SEGMENT_SIZE
+
+          raise Lowering::NotMadeYet.new("This game's save memory is #{bytes} bytes (#{bytes / 1024}K). A 16-bit DOS program keeps it " \
+                                         "in one segment of #{Console::DOSHardware::SEGMENT_SIZE}. " \
+                                         "#{sixteen_bit_fix('which keeps a save as long as the memory holds')}",
+                                         part: "save memory past one segment of 64K")
+        end
+
         # How a game that does not fit a 16-bit program is mended: the plain build is a 32-bit
         # program, +which+ says what that one gains.
         def self.sixteen_bit_fix(which)
@@ -363,14 +375,27 @@ module VBlank
         # is refused in words.
         MOST_CONVENTIONAL_BYTES = 600 * 1024
 
-        def refuse_too_much_memory!(image_bytes, paragraphs_after_image, art_bytes:, extended:)
-          total = image_bytes + (paragraphs_after_image * 16)
+        # The first 32K of a save is not counted, so a game whose save is 32K is held to the same
+        # figure as before. A longer save is counted with the rest (+save_bytes+ is nil for a game
+        # that saves nothing).
+        def refuse_too_much_memory!(image_bytes, paragraphs_after_image, art_bytes:, save_bytes:, extended:)
+          long_save = [save_bytes.to_i - SaveLayout::SIZE, 0].max
+          total = image_bytes + (paragraphs_after_image * 16) + long_save
           return if total <= MOST_CONVENTIONAL_BYTES
           raise ExtendedMemoryNeeded, art_bytes unless extended
 
+          refuse_too_long_save!(total + SaveLayout::SIZE, save_bytes) if long_save.positive?
           raise Lowering::NotMadeYet.new("This game's code and pictures need #{total / 1024}K of memory below the first megabyte, where " \
                                          "#{MOST_CONVENTIONAL_BYTES / 1024}K is free. To fix this, make the game's code smaller or use " \
                                          "fewer pictures on the screen.", part: "a program of more than #{MOST_CONVENTIONAL_BYTES / 1024}K")
+        end
+
+        def refuse_too_long_save!(total, save_bytes)
+          raise Lowering::NotMadeYet.new("This game's code, pictures and save memory need #{total / 1024}K of memory below the first " \
+                                         "megabyte, where #{MOST_CONVENTIONAL_BYTES / 1024}K is free. The save memory is " \
+                                         "#{save_bytes / 1024}K of that. To fix this, use fewer copies in `save_data`, or keep less " \
+                                         "in each record, or make the game's code smaller.",
+                                         part: "a program of more than #{MOST_CONVENTIONAL_BYTES / 1024}K")
         end
 
         # The pictures and tables of a flat build are kept above the first megabyte when they do not fit below it, up to the

@@ -106,6 +106,9 @@ def rg_live_seats = @rg_game_seats[0]
 # The save memory, for whoever keeps it in a file (Live::Session): its size, its bytes as a String, and
 # the file's bytes put into it as the game starts.
 def rg_live_save_size = rg_save_size
+# The longest file that is this game's save, where one of another length can be; nil where
+# none can.
+def rg_live_save_longest = (RG_SAVE_MOST_BYTES if rg_save_file_grows?)
 def rg_live_save_bytes = rg_save_bytes.pack("C*")
 def rg_live_load_save(bytes) = rg_save_load_from_file(bytes)
 

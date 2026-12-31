@@ -5,18 +5,22 @@
 # interpreter refuses — a place past the end of the chip, a write flash cannot take — stops the
 # game in the same words, through rg_fault.
 #
-# A game saves a piece at a time over several frames (the routines for that are the game's own),
-# so nothing here knows what a save is: it reads, writes, totals and wipes bytes. The game's four
-# numbers in @rg_game_save_memory give how many bytes it has (nought for a game that never reaches
-# save memory), how many are wiped together (nought for memory that takes any byte at any time),
-# what a byte nothing has written reads, and what a byte of a block still being wiped reads.
+# A game saves a piece at a time over several frames (the routines for that are the game's
+# own), so nothing here knows what a save is: it reads, writes, totals and wipes bytes. The
+# game's five numbers in @rg_game_save_memory give how many bytes it has (nought for a game
+# that never reaches save memory), how many are wiped together (nought for memory that takes
+# any byte at any time), what a byte nothing has written reads, what a byte of a block still
+# being wiped reads, and 1 where save memory is a file that is never made shorter: a run then
+# holds the longer of the game's bytes and the file's (IR::SaveImage#use_memory!).
 
-# The biggest chip any console's cartridge has (the Advance's largest flash), which is the most a
-# game can ask for. A ceiling and not a console's size: the game's size is its table's.
-RG_SAVE_MOST_BYTES = 128 * 1024
+# The most a game can ask for: a DOS game's save file, kept below the first megabyte of the PC's
+# memory (a cartridge's chip is 128K at most). A ceiling and not a console's size: the game's size
+# is its table's.
+RG_SAVE_MOST_BYTES = 640 * 1024
 
 def rg_save_setup
   @rg_save_bytes = nil   # made a fresh chip's the first time anything asks
+  @rg_save_held = 0       # the save memory a longer file gave the run; nought with none
   @rg_save_power_left = -1 # steps before the power goes off; -1 while no cut is waiting
   @rg_save_wiping = -1   # where the block still being wiped starts; -1 while none is
   @rg_save_unwritten = false # something was saved that no file holds yet
@@ -58,12 +62,39 @@ def rg_save_file_written
   @rg_save_frames_unwritten = 0
 end
 
-# The memory as the file holds it, read as the game starts: not a change the file lacks.
-def rg_save_load_from_file(bytes)
-  rg_save_bytes.replace(bytes.bytes)
+# Whether a file of +length+ bytes is a save of this game's: the save memory's own length, or
+# where save memory is a file that is never made shorter, any length a game can hold.
+def rg_save_takes?(length) = rg_save_file_grows? ? length <= RG_SAVE_MOST_BYTES : length == rg_save_size
+
+# The words for why a file was not taken, for a message naming it.
+def rg_save_file_problem
+  return "is longer than #{RG_SAVE_MOST_BYTES / 1024}K, the most save memory a game can hold" if rg_save_file_grows?
+
+  "is not this game's save memory, which is #{rg_save_size} bytes"
 end
 
-def rg_save_size = @rg_game_save_memory[0]
+# The memory as the file holds it, read as the game starts: not a change the file lacks. The
+# file must be one the game takes (rg_save_takes?).
+def rg_save_load_from_file(file)
+  rg_save_hold_at_least(file.bytesize) if rg_save_file_grows?
+  bytes = rg_save_bytes
+  bytes.fill(@rg_game_save_memory[2] & 0xFF)
+  bytes[0, file.bytesize] = file.bytes
+end
+
+# Save memory made long enough, in whole K, for +length+ bytes of a file. What it gains reads
+# as never written.
+def rg_save_hold_at_least(length)
+  was = rg_save_size
+  whole = (length + 1023) / 1024 * 1024
+  return if whole <= was
+
+  @rg_save_held = whole
+  @rg_save_bytes&.concat(Array.new(whole - was, @rg_game_save_memory[2] & 0xFF))
+end
+
+def rg_save_file_grows? = @rg_game_save_memory[4] == 1
+def rg_save_size = @rg_save_held > @rg_game_save_memory[0] ? @rg_save_held : @rg_game_save_memory[0]
 def rg_save_wiped_together = @rg_game_save_memory[1]
 
 # A chip nothing has written reads the fresh byte everywhere.
@@ -197,14 +228,21 @@ def rg_save_erase(at, wait)
 end
 
 # The save memory in the state image (rg_state.rb): every byte, and where a block is still being
-# wiped. A game with no save memory keeps none.
+# wiped. A game with no save memory keeps none. Where save memory is a file, a state can hold
+# another number of bytes than the run does (rg_save.c's rg_save_visit_state).
 def rg_save_visit_state
   return if rg_save_size == 0
 
+  count = rg_save_size
+  if rg_save_file_grows? && rg_state_reading
+    there = rg_state_count("save.memory")
+    rg_save_hold_at_least(there) if there > count && there <= RG_SAVE_MOST_BYTES
+    count = there if there >= 0 && there <= rg_save_size
+  end
   bytes = rg_save_bytes
-  numbers = bytes.dup
+  numbers = bytes[0, count]
   rg_state_numbers("save.memory", numbers)
-  bytes.replace(numbers.map { |byte| byte & 0xFF })
+  bytes[0, count] = numbers.map { |byte| byte & 0xFF }
   @rg_save_wiping = rg_state_number("save.wiping", @rg_save_wiping)
   # Read back, the memory differs from the file it came from, so the file is due to be written again.
   rg_save_changed if rg_state_reading

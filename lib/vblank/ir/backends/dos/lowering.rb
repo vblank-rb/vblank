@@ -191,19 +191,20 @@ module VBlank
             refuse_unmade_fades!
           end
 
-          # A DOS game saves in a file of 32K, written a byte at any time (Runtime::Saving). A game that names
-          # flash or an EEPROM lays its save memory out for that chip, its blocks wiped before they are
-          # written, which a file has no need of.
+          # A DOS game saves in a file, written a byte at any time (Runtime::Saving). A program that
+          # names flash or an EEPROM lays its save memory out for that chip, its blocks wiped before
+          # they are written, which a file has no need of. A 16-bit program's save is one segment.
           def refuse_unmade_save_memory!
             return unless saves?
 
             memory = SaveLayout.memory_of(@program)
+            DOS.refuse_save_past_segment!(memory.size) unless flat?
             return if memory.battery?
 
             asked = @program.walk.find { |node| node.kind == :save_memory }&.asked_for
             fix = asked ? "leave `save_memory:` out of the game" : "keep less in the game's `save_data` records"
             raise LoweringError, "This game saves in #{memory.kilobytes}K of #{memory.kind_words}, and a #{CONSOLE.title} " \
-                                 "game saves in a file of 32K. To fix this, #{fix}."
+                                 "game saves in a file. To fix this, #{fix}."
           end
 
           # The part of the build a game with a screen variant waits for, for a test run to count skips by.

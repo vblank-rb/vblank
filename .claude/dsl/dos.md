@@ -121,7 +121,7 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `text_height` — works: the same as on the Advance.
 - `menu` — works: the same as on the Advance.
 - `save_var` — works: kept in a file beside the program.
-- `save_data` — works: kept in a file beside the program.
+- `save_data` — works: kept in a file beside the program: 32K, or as long as the records need.
 - `save_list` — works: see `save_data`.
 - `part` — works: the same as on the Advance.
 - `start_over` — works: the same as on the Advance.

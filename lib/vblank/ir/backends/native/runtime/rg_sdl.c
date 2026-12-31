@@ -599,25 +599,28 @@ static void choose_save_file(const char *asked) {
   }
 }
 
-/* Reads the save the last run left, before the game starts. No file there is a new cartridge. A
- * file that is there and cannot be read, or is not as big as the game's save memory, is another
- * game's or a damaged one, and the game does not start: carrying on would write over it. That is
- * told in a box in the window, and the program ends once it is answered. */
+/* Reads the save the last run left, before the game starts. No file there is a new cartridge.
+ * A file that is there and cannot be read, or that save memory does not take
+ * (rg_save_take_file), is another game's or a damaged one, and the game does not start:
+ * carrying on would write over it. That is told in a box in the window, and the program ends
+ * once it is answered. */
 static void read_save_file(void) {
   if (!save_path || !SDL_GetPathInfo(save_path, NULL)) return;
   size_t size = 0;
   void *held = SDL_LoadFile(save_path, &size);
-  if (held && size == (size_t)rg_save_size()) {
-    SDL_memcpy(rg_save_bytes(), held, size);
+  if (held && rg_save_take_file(held, size)) {
     SDL_free(held);
     return;
   }
 
+  char why[160];
+  if (rg_save_file_grows())
+    snprintf(why, sizeof why, "%s", rg_save_file_problem());
+  else
+    snprintf(why, sizeof why, "is not a save of this game, whose save is %d bytes", (int)rg_save_size());
   char message[512];
-  snprintf(message, sizeof message,
-           "The file at %s is not a save of this game, whose save is %d bytes. Move the file away, and the game "
-           "starts a new one.",
-           save_path, (int)rg_save_size());
+  snprintf(message, sizeof message, "The file at %s %s. Move the file away, and the game starts a new one.",
+           save_path, why);
   fprintf(stderr, "%s cannot start: %s\n", rg_game_title, message);
   tell_and_end("The save file", message);
 }

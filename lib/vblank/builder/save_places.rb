@@ -326,6 +326,11 @@ module VBlank
         end
       end
 
+      # Whether save memory is a file that is never made shorter. A build of the game can then
+      # find rows past what its own records need, left by a build that kept more: each is read
+      # and written where it is, and nothing new is put there (#save_places_fits).
+      def file_never_shrinks? = @port.console.save_memory_by_need
+
       # Place one record, named by the key, half and copies scratch and its row in the found
       # scratch (-1 for none, #save_places_reconcile_row); leaves where it starts in the place
       # scratch.
@@ -502,13 +507,16 @@ module VBlank
         end
       end
 
+      # A place past the end of any save file, for looking through every row.
+      PAST_ANY_FILE = 0x7FFF_FFFF
+
       # Slide the records down together, lowest first, so all the free room is one piece from
-      # the cursor scratch to the end.
+      # the cursor scratch to the end. That includes a record past what the build needs.
       def save_places_compact
         set_place_var(:cursor, @memory.data_start)
         repeat(table_rows) do
           set_place_var(:pick, -1)
-          set_place_var(:low, @memory.size)
+          set_place_var(:low, file_never_shrinks? ? PAST_ANY_FILE : @memory.size)
           repeat(table_rows) do |i|
             lower = sd_and(sd_and(row_in_use(i.node), sd_op(:>=, cell(:at, i.node), place_var(:cursor))),
                            sd_op(:<, cell(:at, i.node), place_var(:low)))

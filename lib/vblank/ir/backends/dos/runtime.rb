@@ -157,8 +157,9 @@ module VBlank
             (Console::DOSHardware::PIT_CLOCK * screen.cycles_a_frame / (screen.cycles_a_second * TICKS_A_FRAME.to_f)).round
           end
 
-          # +saves+ is whether the game keeps anything in save memory, +clock+ whether it reads or sets the
-          # clock, and +area+ whether it holds drawing to an area: a game that does none has none of them.
+          # +saves+ is how many bytes of save memory the game has, or nil where it keeps nothing
+          # there, +clock+ whether it reads or sets the clock, and +area+ whether it holds drawing
+          # to an area: a game that does none has none of them.
           def reserve(memory, saves:, clock:, area:, sprites:, walks:, view: false, turned: false, stacked: false, overlaps: false,
                       sound: false, music: false, effects: 0, music_level: false, music_changes: Music::NO_CHANGES, samples: false, chip_logs: false,
                       real_call: false, extended_art: false, driver_timer: nil,
@@ -174,7 +175,7 @@ module VBlank
             Frame::WORDS.each { |name| memory.reserve(name, 4) }
             memory.reserve(Frame::FAULT, Frame::FAULT_BYTES)
             memory.reserve(Frame::STEPS, Frame::STEPS_KEPT)
-            Saving.reserve(memory) if saves
+            Saving.reserve(memory, saves) if saves
             Clock.reserve(memory) if clock
             Sound.reserve(memory) if sound
             Samples.reserve(memory, chip_logs: chip_logs) if samples

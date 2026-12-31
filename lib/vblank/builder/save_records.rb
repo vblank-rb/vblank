@@ -556,10 +556,18 @@ module VBlank
         records = "save_data records"
         records += ", with the record that keeps its save_var numbers," if save_vars_in_record?
         refuse_records_over_small_eeprom!(named, records) if named.small_eeprom?
+        refuse_records_over_named_file!(named, records) if @port.console.save_memory_by_need
         smallest = named.eeprom? ? " #{named.kilobytes}K, the EEPROM, is the smallest save memory there is." : ""
         raise ArgumentError, "This game asks for `save_memory: #{named.kilobytes}`, and its #{records} need " \
                              "#{needed_save_memory.kilobytes}K.#{smallest} To fix this, ask for `save_memory: " \
                              "#{needed_save_memory.kilobytes}`, or keep less in each record, or use fewer copies."
+      end
+
+      # Where the save is a file, leaving the size out gives the records the size they need.
+      def refuse_records_over_named_file!(named, records)
+        raise ArgumentError, "This game asks for `save_memory: #{named.kilobytes}`, and its #{records} need " \
+                             "#{needed_save_memory.kilobytes}K. To fix this, leave `save_memory:` out of the game, and " \
+                             "the save file is as big as the records need. Or keep less in each record, or use fewer copies."
       end
 
       # The 512-byte EEPROM is the smallest chip, so the way out is a bigger one, or less to keep.

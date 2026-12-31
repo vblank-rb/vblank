@@ -167,15 +167,17 @@ class TestDOSSaves < Minitest::Test
     assert_equal 0, run[:from_far]
   end
 
-  def test_save_memory_other_than_32k_of_battery_is_refused_in_plain_words
-    game = VBlank.game("FLASHY", consoles: %i[dos], save_memory: 128) do
+  # An EEPROM is another console's chip, so a DOS game's records choose the size: here, the 32K.
+  def test_a_named_eeprom_is_left_to_the_records
+    game = VBlank.game("EEPROMY", consoles: %i[dos], save_memory: 8) do
       screen :bitmap
       best = save_var :best, 5
       game_loop { best += 1 }
     end
-    error = assert_raises(DOS::LoweringError) { DOS.new.build(game.program(console: :dos)) }
+    program = game.program(console: :dos)
 
-    assert_match(/saves in a file of 32K/, error.message)
+    assert_equal 32, VBlank::IR::SaveLayout.memory_of(program).kilobytes
+    assert_operator DOS::CheckedRun.new.run(program, frames: 10)[:best], :>, 5
   end
 
   # A game that keeps nothing carries none of the saving, and writes no file.

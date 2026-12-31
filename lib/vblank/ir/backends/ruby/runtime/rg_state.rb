@@ -175,6 +175,10 @@ end
 # saved before then does not have.
 def rg_state_holds(name) = !rg_state_reading || @rg_state_image.key?(name)
 
+# How many numbers the image being read holds in its field +name+, or -1 where it has none
+# (rg_state.h's rg_state_count).
+def rg_state_count(name) = @rg_state_image.key?(name) ? @rg_state_image[name].length : -1
+
 # A field of one number the build wrote as a global: written, or given back from the image.
 def rg_state_number(name, value) = rg_i32(rg_state_numbers(name, [value]).first)
 

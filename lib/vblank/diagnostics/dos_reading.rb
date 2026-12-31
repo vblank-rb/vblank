@@ -16,8 +16,8 @@ module VBlank
       # The card's palette of 256 colours, kept in the card.
       PALETTE = Verifier::PaletteLayout.new(half: 0, group: 256)
 
-      # A DOS game keeps its saves in a file beside the program: the 32K of its save memory and nothing
-      # else (IR::Backends::DOS::Runtime::Saving).
+      # A DOS game keeps its saves in a file beside the program: its save memory and nothing else,
+      # however long (IR::Backends::DOS::Runtime::Saving).
       SAVE_FILE = Verifier::SaveFileLayout.new(whole: IR::SaveLayout::SIZE, clock_bytes: 0)
 
       # The labels in the mix that are reached only for a sample it holds

@@ -327,7 +327,7 @@ module VBlank
           def prepare_run(program, max_steps: nil, frames: nil)
             raise RunComparison::AsksTheInterpreter, "a step budget (`max_steps:`)" if max_steps
 
-            @save.use_memory!(SaveLayout.memory_of(program))
+            @save.use_memory!(program)
             @read_program = program
             @console = program.described_console
             IR::Buttons.refuse_keys_without_keyboard!(@held, @console)

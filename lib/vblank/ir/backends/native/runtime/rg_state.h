@@ -49,6 +49,10 @@ int rg_state_reading(void);
  * saved before then does not have. */
 int rg_state_holds(const char *name);
 
+/* How many numbers the image being read holds in its field +name+, or -1 where it has none.
+ * For a field whose length is not the build's alone. */
+int32_t rg_state_count(const char *name);
+
 /* Stops the game saying the image is damaged: "This state is damaged: <what>. Load a state that this
  * game wrote." */
 _Noreturn void rg_state_refuse_damaged(const char *what);

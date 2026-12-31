@@ -503,7 +503,7 @@ module VBlank
                                "save memory. A save file is as big as its cartridge's save memory. " \
                                "Give a save that came from this game."
         end
-        save.tap { |fitted| fitted.use_memory!(memory) }
+        save.tap { |fitted| fitted.use_memory!(program) }
       rescue IR::SaveImage::WrongSize => e
         raise ArgumentError, "The save is #{e.save_kilobytes}K, and this cartridge has #{e.program_kilobytes}K of save " \
                              "memory. A save fits only a cartridge with the same size of save memory. " \

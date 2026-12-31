@@ -221,16 +221,17 @@ module VBlank
 
       private
 
-      # The game's save memory, kept in a file between runs when the device has one (SDL, a window with a
-      # folder for the game: #save_file) and the game has save memory. The file's bytes go in as the game
-      # starts, so a file that is not the size of the save stops the play before it begins, saying so. A
-      # change is written soon after (Ruby's rg_save_file_is_due?) and the rest as the play ends.
+      # The game's save memory, kept in a file between runs when the device has one (SDL, a
+      # window with a folder for the game: #save_file) and the game has save memory. The
+      # file's bytes go in as the game starts, so a file that is not a save of this game stops
+      # the play before it begins, saying so. A change is written soon after (Ruby's
+      # rg_save_file_is_due?) and the rest as the play ends.
       def read_save_file
         @save_file = (@device.save_file if @device.respond_to?(:save_file))
         @save_file = nil if @game.save_size.zero?
         return unless @save_file
 
-        bytes = @save_file.read(@game.save_size)
+        bytes = @save_file.read(@game.save_size, longest: @game.save_longest)
         @game.load_save(bytes) if bytes
       end
 

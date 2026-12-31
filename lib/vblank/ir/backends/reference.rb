@@ -770,7 +770,7 @@ module VBlank
           size_screen_for(node)
           collect_definitions(node)
           start_mixer_clock(node)
-          @save.use_memory!(SaveLayout.memory_of(node))
+          @save.use_memory!(node)
           refuse_too_many_layers!(node)
           refuse_too_many_sprites!(node)
           refuse_painted_picture_with_other_poses!(node) # Must come before the next: the lowerings' order

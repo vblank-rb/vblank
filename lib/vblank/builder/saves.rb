@@ -59,7 +59,7 @@ module VBlank
 
       # The smallest save memory that holds the records, once they are laid out.
       def needed_save_memory
-        @save_data_settled ? IR::SaveLayout.smallest_fitting(record_halves, @port.save_memories) : nil
+        @save_data_settled ? IR::SaveLayout.needed_by(record_halves, @port.console) : nil
       end
 
       # The memory of the size the game named with `save_memory:`, where the console's cartridge

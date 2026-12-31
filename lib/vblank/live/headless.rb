@@ -51,9 +51,9 @@ module VBlank
         attr_reader :bytes
 
         # The bytes kept, or nil for none; SaveFile::OtherGamesSave, as the window's file raises,
-        # when they are not +size+ bytes.
-        def read(size)
-          return @bytes if @bytes.nil? || @bytes.bytesize == size
+        # when they are not +size+ bytes or, where +longest+ is given, are more than that.
+        def read(size, longest: nil)
+          return @bytes if @bytes.nil? || @bytes.bytesize == size || (longest && @bytes.bytesize <= longest)
 
           raise SaveFile::OtherGamesSave, "The save given to the headless device is #{@bytes.bytesize} bytes. It is " \
                                             "not a save of this game, whose save is #{size} bytes."

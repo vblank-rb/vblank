@@ -39,8 +39,8 @@ class TestSessionSaveFile < Minitest::Test
   end
 
   # A game that adds one to a number in its save memory every pass, and shows it as a red pixel's column.
-  private def counting_program
-    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
+  private def counting_program(console = :gba)
+    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: console))
     builder.instance_eval do
       best = save_var :best, 0
       game_loop do
@@ -55,9 +55,9 @@ class TestSessionSaveFile < Minitest::Test
 
   private def counted(device) = device.pictures.map { |picture| picture.pixels.first(picture.width).index(Color.resolve(:red)) }
 
-  private def play(folder, frames:, asks: {})
+  private def play(folder, frames:, asks: {}, console: :gba)
     device = SavingDevice.new(folder: folder, frames: frames, asks: asks)
-    Session.new(counting_program).play(device)
+    Session.new(counting_program(console)).play(device)
     device
   end
 
@@ -69,6 +69,25 @@ class TestSessionSaveFile < Minitest::Test
 
       assert_equal [nil, 1, 2, 3, 4, 5], counted(first)
       assert_equal [nil, 6, 7, 8], counted(second)
+    end
+  end
+
+  # A DOS game's save is a file, never made shorter: one a longer build of the game left is
+  # kept whole, and one that is short is lengthened.
+  def test_a_dos_game_keeps_a_longer_save_file_whole_and_lengthens_a_shorter_one
+    Dir.mktmpdir do |folder|
+      file = File.join(folder, "save.sav")
+      play(folder, frames: 6, console: :dos)
+      longer = File.binread(file).ljust(44 * 1024, "\xFF".b)
+      longer.setbyte(40_000, 0x5A)
+      File.binwrite(file, longer)
+
+      assert_equal [nil, 6, 7, 8], counted(play(folder, frames: 4, console: :dos))
+      assert_equal [44 * 1024, 0x5A], [File.size(file), File.binread(file).getbyte(40_000)]
+
+      File.truncate(file, 8 * 1024)
+      assert_equal [nil, 9, 10, 11], counted(play(folder, frames: 4, console: :dos))
+      assert_equal 32 * 1024, File.size(file)
     end
   end
 

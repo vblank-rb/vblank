@@ -40,6 +40,7 @@ module VBlank
         @bytes = bytes.dup
         @power_left = nil
         @wiping = nil
+        @file_grows = false # whether a longer file makes this memory longer (#use_memory!)
       end
 
       # A copy holds its own bytes, so a test can start several runs from one moment. A cut
@@ -69,16 +70,30 @@ module VBlank
       # The kind and size of the chip (an IR::SaveLayout::Memory).
       def memory = @memory || SaveLayout::PACKED
 
-      # Take the save memory +program_memory+ a program declares it has. A chip cannot change, so
-      # one that was already another size is refused. One of the same size takes the program's
-      # kind: a .sav file says only how big the chip is (#from_sav), and 64K of it is the Advance's
+      # Take the save memory +program+ declares it has. A chip cannot change size, so one that
+      # was already another size is refused. One of the same size takes the program's kind: a
+      # .sav file says only how big the chip is (#from_sav), and 64K of it is the Advance's
       # flash or a Super FX cartridge's battery-backed RAM.
-      def use_memory!(program_memory)
-        @memory ||= program_memory
-        @memory = program_memory if @memory.size == program_memory.size
-        return if @memory == program_memory
+      #
+      # A console that keeps its save in a file (Console::Description#save_memory_by_need) has
+      # no chip, and its file is never made shorter: the save memory of a run is the longer of
+      # what the program needs and what the file holds. So the file's length is never refused,
+      # and says nothing of a chip.
+      def use_memory!(program)
+        needed = SaveLayout.memory_of(program)
+        return use_file_memory!(needed) if program.described_console.save_memory_by_need
 
-        raise WrongSize.new(@memory.kilobytes, program_memory.kilobytes)
+        @memory ||= needed
+        @memory = needed if @memory.size == needed.size
+        return if @memory == needed
+
+        raise WrongSize.new(@memory.kilobytes, needed.kilobytes)
+      end
+
+      private def use_file_memory!(needed)
+        @file_grows = true
+        longer = @memory && @memory.size > needed.size
+        @memory = longer ? SaveLayout.memory(@memory.kilobytes, :file) : needed
       end
 
       # Raised when save memory of one size is handed to a program that has another. It
@@ -237,15 +252,18 @@ module VBlank
 
       # Hold the bytes of a .sav file in place of everything this chip held: what a game that
       # keeps its save memory in a file (the desktop build) left there. A chip cannot change
-      # size, so the file has to be as big as the chip. +from+ names where the bytes came from,
-      # for the error to name. Returns self.
+      # size, so the file has to be as big as the chip; save memory that is itself a file (a
+      # DOS program's) takes a longer one. +from+ names where the bytes came from, for the
+      # error to name. Returns self.
       def replace_with_sav(bytes, from: "These bytes")
-        unless bytes.bytesize == memory.size
+        longer = @file_grows && bytes.bytesize > memory.size
+        unless bytes.bytesize == memory.size || longer
           raise ArgumentError, "#{from} are #{bytes.bytesize} bytes long, and this save memory is " \
                                "#{memory.kilobytes}K, which is #{memory.size} bytes. A save file is as big as its " \
                                "cartridge's save memory."
         end
         @bytes = self.class.from_sav(bytes, from: from).written
+        @memory = SaveLayout.memory(bytes.bytesize / 1024, :file) if longer
         self
       end
 
@@ -253,10 +271,11 @@ module VBlank
       # in a few sizes and a .sav file is exactly one of them, so bytes of any other length
       # are something else. +from+ names where they came from, for the error to name.
       def self.from_sav(bytes, from: "These bytes")
-        kilobytes = SaveLayout::NAMEABLE.find { |size| bytes.bytesize == size * 1024 }
+        kilobytes = SaveLayout.kilobytes_of_file(bytes.bytesize)
         unless kilobytes
           raise ArgumentError, "#{from} are #{bytes.bytesize} bytes long. A save file is as big as its cartridge's save " \
-                               "memory, which here is #{SaveLayout::NAMEABLE.map { |size| "#{size}K" }.join(', ')}."
+                               "memory, which here is #{SaveLayout::NAMEABLE.map { |size| "#{size}K" }.join(', ')}, or " \
+                               "for a game that saves in a file, any whole K past #{SaveLayout::MEMORIES.first}K."
         end
         held = bytes.each_byte.with_index.reject { |byte, _| byte == FRESH_BYTE }
         new(kilobytes: kilobytes, bytes: held.to_h { |byte, at| [at, byte] })

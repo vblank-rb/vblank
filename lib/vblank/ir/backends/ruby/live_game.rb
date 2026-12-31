@@ -135,10 +135,13 @@ module VBlank
             @game.rg_clock_reads(time.year, time.month, time.day, time.hour, time.min, time.sec)
           end
 
-          # The game's save memory, for whoever keeps it in a file (Live::Session): how many bytes it has
-          # (none for a game with no save), the bytes as a String, and a file's bytes put in as the game starts.
-          # +save_file_due?+ is asked once a frame, and +save_file_written+ says the file holds it now.
+          # The game's save memory, for whoever keeps it in a file (Live::Session): how many
+          # bytes it has (none for a game with no save), the longest file that is its save
+          # where one of another length can be, the bytes as a String, and a file's bytes put
+          # in as the game starts. +save_file_due?+ is asked once a frame, and
+          # +save_file_written+ says the file holds it now.
           def save_size = @game.rg_live_save_size
+          def save_longest = @game.rg_live_save_longest
           def save_bytes = @game.rg_live_save_bytes
           def load_save(bytes) = @game.rg_live_load_save(bytes)
           def save_file_due? = @game.rg_save_file_is_due?

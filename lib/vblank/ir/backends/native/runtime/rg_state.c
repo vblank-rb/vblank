@@ -205,6 +205,12 @@ void rg_state_read(const char *text) {
 
 int rg_state_holds(const char *name) { return writing_to != NULL || field_read_already(name); }
 
+int32_t rg_state_count(const char *name) {
+  for (int32_t i = 0; i < field_count; i++)
+    if (strcmp(fields[i].name, name) == 0) return fields[i].count;
+  return -1;
+}
+
 /* The image's field +name+, holding +count+ numbers. */
 static read_field *field_named(const char *name, int32_t count) {
   for (int32_t i = 0; i < field_count; i++) {

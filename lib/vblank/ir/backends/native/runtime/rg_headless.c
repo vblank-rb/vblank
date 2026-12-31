@@ -174,12 +174,15 @@ static void state_at_boundary(void) {
 }
 
 /* Save memory as the file holds it, and whether that went well. No file is a new cartridge; a
- * file of any other size than the game's save memory is somebody else's save. */
+ * file save memory does not take (rg_save_take_file) is somebody else's save. */
 static int read_save_file(void) {
   FILE *file = fopen(save_path, "rb");
   if (!file) return 1;
-  size_t size = (size_t)rg_save_size();
-  int whole = fread(rg_save_bytes(), 1, size, file) == size && fgetc(file) == EOF;
+  long length = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : -1;
+  unsigned char *held = length >= 0 ? malloc((size_t)length + 1) : NULL;
+  int whole = held && fseek(file, 0, SEEK_SET) == 0 && fread(held, 1, (size_t)length, file) == (size_t)length &&
+              rg_save_take_file(held, (size_t)length);
+  free(held);
   fclose(file);
   return whole;
 }
@@ -546,7 +549,7 @@ int rg_headless_main(int argc, char **argv) {
       if (rg_save_size() == 0) continue; /* a game with no save memory keeps nothing there */
       save_path = argv[i];
       if (!read_save_file()) {
-        fprintf(stderr, "the file at %s is not this game's save memory, which is %d bytes\n", save_path, (int)rg_save_size());
+        fprintf(stderr, "the file at %s %s\n", save_path, rg_save_file_problem());
         return 2;
       }
     } else if (strcmp(argv[i], "--save-cut-after") == 0 && i + 1 < argc) {

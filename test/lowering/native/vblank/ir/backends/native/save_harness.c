@@ -16,8 +16,8 @@
 #include "rg_state.h"
 
 /* The 32K memory that takes any byte: 32768 bytes, none wiped together, 0xFF where nothing has
- * written and 0x00 for a byte being wiped. */
-const int32_t rg_game_save_memory[] = {32768, 0, 0xFF, 0x00};
+ * written and 0x00 for a byte being wiped. A cartridge's chip, not a file. */
+const int32_t rg_game_save_memory[] = {32768, 0, 0xFF, 0x00, 0};
 
 _Noreturn void rg_halt(void) { exit(3); }
 
@@ -34,6 +34,10 @@ _Noreturn void rg_fault(const char *format, ...) {
  * linked without it. No state image is written or read here, so these stand in for them, as the
  * two above stand in for the driver's. */
 int rg_state_reading(void) { return 0; }
+int32_t rg_state_count(const char *name) {
+  (void)name;
+  return -1;
+}
 int32_t rg_state_number(const char *name, int32_t value) {
   (void)name;
   return value;

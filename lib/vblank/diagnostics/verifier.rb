@@ -1368,7 +1368,7 @@ module VBlank
       # a run before left beside the save goes after it, where the emulator reads it back.
       def write_save_memory
         program = @rom.source_program
-        @save.use_memory!(IR::SaveLayout.memory_of(program)) if program
+        @save.use_memory!(program) if program
         File.binwrite(save_path, kit.save_file_of(@rom).file_of(@save.to_sav, @save.clock_state))
       end
 

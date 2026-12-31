@@ -19,6 +19,10 @@ module VBlank
     # past the first 2 MB (Genesis::Runtime::Saving).
     GENESIS_SAVE_MEMORIES = Ractor.make_shareable([[32, :battery]])
 
+    # A DOS game's: a file beside the program. 32K, or 64K or 128K where the game names that size.
+    # Records that do not fit 32K get a file as big as they need (Description#save_memory_by_need).
+    DOS_SAVE_MEMORIES = Ractor.make_shareable([[32, :battery], [64, :file], [128, :file]])
+
     # What a console is, as far as a game can tell: how big its screen is, which buttons it has, how
     # many sprites it shows, and which of the picture's tricks it can do at all. The builder, the
     # build checks and the interpreter read these, so a game is laid out, checked and played for the
@@ -207,6 +211,11 @@ module VBlank
     # [kilobytes, chip] (chip :battery, :flash or :eeprom): the build gives a game that saves the
     # smallest its records fit in (IR::SaveLayout.chosen), never the EEPROM unasked. The Advance's
     # are every size a game can name (ADVANCE_SAVE_MEMORIES), which is the default.
+    #
+    # +save_memory_by_need+ marks a console whose save is a file on a disk: records that do
+    # not fit the smallest save memory get a file of as many whole K as they fill
+    # (IR::SaveLayout.needed_by), and a file already there is never made shorter: a run holds
+    # the longer of the two (IR::SaveImage#use_memory!).
     Description = Data.define(:name, :title, :screen_width, :screen_height, :buttons, :controllers,
                               :holds_background_above_row, :background_box, :cells_in_front, :sprites_over_cells_in_front, :area_clips_called_routines,
                               :glides_recordings, :sets_main_volume, :sprites, :sprite_places,
@@ -224,7 +233,7 @@ module VBlank
                               :whole_screen_size, :extension, :code_cache_bytes, :quick_code_bytes, :variable_read_nodes, :slot_at_variable_nodes, :face_fill_skips_outside_window,
                               :face_fill_by_row_middles, :pixel_size, :shows_bigger_pixels, :bigger_pixels_fade_areas, :bigger_pixels_pixelate, :bigger_pixels_camera,
                               :pose_lists, :sprites_in_blocks, :voices_read_sound_memory, :big_background_tiles, :narrow_list_slots,
-                              :shown_rows, :gives_up_rows, :save_memories, :sprite_rows_settled, :pool_layouts,
+                              :shown_rows, :gives_up_rows, :save_memories, :save_memory_by_need, :sprite_rows_settled, :pool_layouts,
                               :sprites_read_pool_order,
                               :screen_of_its_own, :largest_list_bytes, :sound_unit_hz, :cycles_a_line,
                               :draws_solid_first_colour, :save_snapshots_in_save_memory, :mix_rates, :fm_voices,
@@ -490,7 +499,7 @@ module VBlank
                      gives_up_rows: false, sprite_pieces_drawn_a_screen: nil, sprite_slivers_drawn_a_line: nil,
                      sprite_pixels_drawn_a_line: nil, sprite_piece_shape: :small, sprite_table_filled_from: :front, text_sprite_width: nil,
                      lowering_warns_of_full_sprite_table: false,
-                     save_memories: ADVANCE_SAVE_MEMORIES, layer_for_held_rows: false, cells_in_front: false, sprites_over_cells_in_front: false,
+                     save_memories: ADVANCE_SAVE_MEMORIES, save_memory_by_need: false, layer_for_held_rows: false, cells_in_front: false, sprites_over_cells_in_front: false,
                      sprite_rows_settled: false, pool_layouts: %i[lists].freeze, sprites_read_pool_order: false, screen_of_its_own: false, largest_list_bytes: nil, sound_unit_hz: nil,
                      cycles_a_line: nil, draws_solid_first_colour: false, save_snapshots_in_save_memory: false, mix_rates: nil,
                      fm_voices: 0, narrow_list_slots: false, sound_requests_wait_for_pass_end: false,
@@ -1210,6 +1219,7 @@ module VBlank
                           own_sentence_name: "DOS",
                           screen_width: 320, screen_height: 200,
                           buttons: %i[a b select start right left up down r l].freeze, controllers: 1,
+                          save_memories: DOS_SAVE_MEMORIES, save_memory_by_need: true,
                           # A background is pixels in the processor's own picture, so it is held to a box
                           # as a rectangle the drawing stays inside, kept in memory the way a painted
                           # screen's area is (the same as the PlayStation's).

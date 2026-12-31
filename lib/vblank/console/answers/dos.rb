@@ -187,7 +187,7 @@ module VBlank
           # --- numbers and logic ---
           var: works("a variable is the same 32-bit whole number as on the Advance."),
           save_var: works("kept in a file beside the program."),
-          save_data: works("kept in a file beside the program."),
+          save_data: works("kept in a file beside the program: 32K, or as long as the records need."),
           save_list: works("see `save_data`."),
           part: works, start_over: works,
           clock: works("the PC's clock chip keeps the date and the time."),

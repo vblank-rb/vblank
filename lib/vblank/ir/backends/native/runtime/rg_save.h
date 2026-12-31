@@ -20,15 +20,17 @@
 #ifndef RG_SAVE_H
 #define RG_SAVE_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 /* --- what the game provides --- */
 
-/* The save memory the game has, as four numbers the backend writes from IR::SaveLayout and
- * IR::SaveImage, so the rules are written once: how many bytes it is (nought for a game that never
- * reaches save memory), how many bytes are wiped together (nought for memory that takes any byte
- * at any time), what a byte nothing has written reads, and what a byte of a block still being
- * wiped reads. */
+/* The save memory the game has, as five numbers the backend writes from IR::SaveLayout and
+ * IR::SaveImage, so the rules are written once: how many bytes it is (nought for a game that
+ * never reaches save memory), how many bytes are wiped together (nought for memory that takes
+ * any byte at any time), what a byte nothing has written reads, what a byte of a block still
+ * being wiped reads, and 1 where save memory is a file that is never made shorter: a run then
+ * holds the longer of the game's bytes and the file's (IR::SaveImage#use_memory!). */
 extern const int32_t rg_game_save_memory[];
 
 /* --- what the game calls --- */
@@ -50,9 +52,20 @@ void rg_save_erase(int32_t at, int32_t wait);
 
 /* --- what a driver calls --- */
 
-/* How many bytes of save memory the game has; nought for a game that keeps none, which has no
+/* How many bytes of save memory the run has; nought for a game that keeps none, which has no
  * file to read or write. */
 int32_t rg_save_size(void);
+
+/* A file an earlier run left, +length+ bytes of it, put into save memory as the game starts.
+ * Gives 0, changing nothing, for a file that is not this game's: one of another length, or
+ * where save memory is a file, one longer than any game's can be. */
+int rg_save_take_file(const void *data, size_t length);
+
+/* Whether save memory is a file that is never made shorter. */
+int rg_save_file_grows(void);
+
+/* The words for why the last file was not taken, for a message naming the file. */
+const char *rg_save_file_problem(void);
 
 /* Every byte of it, rg_save_size() of them, as a .sav file holds them. A driver reads a file
  * into here before the game starts, and writes a file from here. */

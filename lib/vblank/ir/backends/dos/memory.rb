@@ -25,6 +25,9 @@ module VBlank
           # (Screen).
           attr_reader :screen
 
+          # How long the game's save memory is, for a game that saves (Runtime::Saving).
+          attr_accessor :save_bytes
+
           def initialize(screen)
             @screen = screen
             @top = 0

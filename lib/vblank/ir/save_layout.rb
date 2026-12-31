@@ -128,16 +128,20 @@ module VBlank
       # Like flash it keeps its save_vars in a record, since it too wears out a little with every
       # write and a number changing every frame would wear it out.
       #
-      # +chip+ is :battery, :flash or :eeprom. Left out, it is the Advance's chip of that size: 8K
-      # is the EEPROM, 32K battery-backed memory, 64K and 128K flash. Battery-backed memory bigger
-      # than 32K is packed the way the 32K is, the first 32K of it laid out byte for byte the same:
-      # it is a longer run of the same memory, which some consoles' cartridges carry (a Super
-      # Nintendo cartridge with a Super FX chip keeps 64K, Console::Description#save_memories).
+      # +chip+ is :battery, :flash, :eeprom or :file. Left out, it is the Advance's chip of
+      # that size: 8K is the EEPROM, 32K battery-backed memory, 64K and 128K flash, and any
+      # other size past 32K a file. A file is a save kept on a disk beside the program (a DOS
+      # game's): written and packed as battery-backed memory is, of any size in whole K, and
+      # able to grow. Battery-backed memory bigger than 32K is packed the way the 32K is, the
+      # first 32K of it laid out byte for byte the same: it is a longer run of the same
+      # memory, which some consoles' cartridges carry (a Super Nintendo cartridge with a Super
+      # FX chip keeps 64K, Console::Description#save_memories).
       Memory = Data.define(:kilobytes, :chip) do
         def initialize(kilobytes:, chip: nil)
           chip ||= if [SMALL_EEPROM, EEPROM].include?(kilobytes) then :eeprom
-                   elsif kilobytes > MEMORIES.first then :flash
-                   else :battery
+                   elsif kilobytes <= MEMORIES.first then :battery
+                   elsif MEMORIES.include?(kilobytes) then :flash
+                   else :file
                    end
           super
         end
@@ -146,8 +150,11 @@ module VBlank
         # Advance's chip of this size, so a program built for the Advance names none.
         def named_chip = (chip unless self == Memory.new(kilobytes: kilobytes))
 
-        # Battery-backed memory: any byte, written in place, as often as the game likes.
-        def battery? = chip == :battery
+        # Any byte, written in place, as often as the game likes: battery-backed memory, or a file.
+        def battery? = chip == :battery || file?
+
+        # A save kept in a file beside the program, which can be longer than the one before.
+        def file? = chip == :file
 
         # Flash: a byte only once between two wipes of the 4K block it is in.
         def flash? = chip == :flash
@@ -206,7 +213,7 @@ module VBlank
         def bytes_filled(halves) = data_start + halves.sum { |half, copies| record_room(half, copies) }
 
         # What the chip is called, where a build says so.
-        def kind_words = { battery: "battery-backed memory", flash: "flash", eeprom: "EEPROM" }.fetch(chip)
+        def kind_words = { battery: "battery-backed memory", flash: "flash", eeprom: "EEPROM", file: "a file" }.fetch(chip)
 
         # How many bytes a half of +half+ bytes takes, which is how far apart the halves sit.
         def room(half) = ((half + block - 1) / block) * block
@@ -260,6 +267,24 @@ module VBlank
 
       # The smallest save memory of +offered+ those records fit in, or nil when none holds them.
       def smallest_fitting(halves, offered = ADVANCE_MEMORIES) = pickable(offered).find { |one| one.fits?(halves) }
+
+      # The memory that records taking +halves+ need on +console+, or nil when none its cartridge
+      # can carry holds them. Where the save is a file (Console::Description#save_memory_by_need)
+      # the sizes are not stepped through: the 32K where the records fit it, else a file of as
+      # many whole K as they fill.
+      def needed_by(halves, console)
+        return smallest_fitting(halves, offered_by(console)) unless console.save_memory_by_need
+        return PACKED if PACKED.fits?(halves)
+
+        memory((PACKED.bytes_filled(halves) + 1023) / 1024, :file)
+      end
+
+      # The size in kilobytes of the save memory a file of +bytesize+ bytes is, or nil when it is
+      # none: a chip's size, or past the 32K any whole K.
+      def kilobytes_of_file(bytesize)
+        NAMEABLE.find { |kilobytes| bytesize == kilobytes * 1024 } ||
+          (bytesize / 1024 if bytesize > PACKED.size && (bytesize % 1024).zero?)
+      end
 
       # The memory of +offered+ that is +kilobytes+ big, or nil.
       def offered_of_size(offered, kilobytes) = offered.find { |one| one.kilobytes == kilobytes }

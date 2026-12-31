@@ -278,7 +278,7 @@ module VBlank
             # taken out afterwards without moving every other. An extended build pays 8K of its 64K for it.
             REAL_REGISTERS = "rt real registers"
             REAL_FIELDS = Ractor.make_shareable(%i[eax ebx ecx edx esi edi flags target far_call saved_esp pic_master pic_slave
-                                                   game_master game_slave environment file_handle ds_save missed_ticks saved_vector key_count
+                                                   game_master game_slave environment file_handle missed_ticks saved_vector key_count
                                                    key_queue0 key_queue1 key_queue2 key_queue3]
                                                   .each_with_index.to_h { |field, number| [field, number * 4] })
             # The bytes the keyboard's routine in real mode can keep (key_queue0 to key_queue3).
@@ -298,6 +298,7 @@ module VBlank
             CALL_INTERRUPT = 0
             CALL_FAR = 1
             CALL_SAVE_FLUSH = 2
+            CALL_SAVE_LOAD = 3
 
             # The memory manager (XMS, INT 2Fh function 4300h) and its calls: the functions that report the biggest free
             # block, allocate, lock (give the address) and free; and the cells the real-mode start keeps about it in the
@@ -445,7 +446,7 @@ module VBlank
               asm.mov_to_cr0(:eax)
               asm.jmp_far_to_code32(SELECTORS.fetch(:code), "rt_protected")
               emit_refusals_in_words(asm, extended_art)
-              emit_real_call(asm, memory) if real_call
+              emit_real_call(asm, memory, extended: !extended_art.nil?) if real_call
               asm.bits(32)
             end
 
@@ -533,17 +534,17 @@ module VBlank
             end
 
             # In real mode: the memory manager's block, if the start took one, unlocked and freed (a refusal after taking it).
-            def emit_xms_free_in_real_mode(asm)
+            def emit_xms_free_in_real_mode(asm, nothing_to_free = "rt_no_extended_nothing_to_free")
               asm.mov_offset(:si, XMS_CELLS)
               asm.cmp(X86.mem(:si, XMS_HANDLE_AT, seg: :cs, size: 16), 0)
-              asm.je("rt_no_extended_nothing_to_free")
+              asm.je(nothing_to_free)
               [XMS_UNLOCK, XMS_FREE].each do |function|
                 asm.mov_offset(:si, XMS_CELLS)
                 asm.mov(:dx, X86.mem(:si, XMS_HANDLE_AT, seg: :cs, size: 16))
                 asm.mov(:ah, function)
                 asm.call_far(X86.mem(:si, 0, seg: :cs, size: 16))
               end
-              asm.label("rt_no_extended_nothing_to_free")
+              asm.label(nothing_to_free)
             end
             private_class_method :emit_xms_free_in_real_mode
 
@@ -694,9 +695,6 @@ module VBlank
             # Where the program kept the environment's segment (emit_real_call_start), for the save file's name.
             def environment_place(memory) = memory[REAL_REGISTERS] + REAL_FIELDS.fetch(:environment)
 
-            # A field of a call back to DOS, for a routine that fills it (Saving's rt_dos_call).
-            def real_field_place(memory, field) = real_field(memory, field)
-
             def real_field(memory, field, size = 32) = X86.mem(nil, memory[REAL_REGISTERS] + REAL_FIELDS.fetch(field), size: size)
             private_class_method :real_field
 
@@ -704,7 +702,7 @@ module VBlank
             # in the first 64K of the image where a 16-bit offset reaches it. See the comment atop this file, "Calling DOS
             # from protected mode". It is entered from rt_real_interrupt, with the stack pointer saved and interrupts off, in
             # 16-bit protected mode (CODE16, whose limit is 64K); it ends at rt_real_returned in the 32-bit code.
-            def emit_real_call(asm, memory)
+            def emit_real_call(asm, memory, extended: false)
               field = ->(name, size = 32) { real_field(memory, name, size) }
               asm.label("rt_real_idtr")
               asm.word(0x3FF) # the interrupt table real mode has: 256 vectors of four bytes at address nought
@@ -718,7 +716,15 @@ module VBlank
               # And what to do about a Control-C or Control-Break (INT 23h): nothing, as the game has no use for them.
               asm.label("rt_real_control_break")
               asm.iret
-              emit_real_save_flush(asm, memory) if memory.reserved?(Saving::NAME)
+              if memory.reserved?(Saving::NAME)
+                Saving.emit_real_routines(asm, memory) do
+                  # Before a save file too long stops the program: DOS's masks without the
+                  # line kept shut while in real mode, and the memory manager's block given
+                  # back.
+                  emit_interrupt_masks(asm, field.call(:pic_master, 8), field.call(:pic_slave, 8))
+                  emit_xms_free_in_real_mode(asm, "rt_save_nothing_to_free") if extended
+                end
+              end
               asm.label("rt_real_enter")
               asm.mov(:ax, SELECTORS.fetch(:real_data))
               %i[ds es fs gs ss].each { |register| asm.mov(register, :ax) } # each keeps this limit of 64K in real mode
@@ -740,29 +746,25 @@ module VBlank
               emit_interrupt_masks(asm, field.call(:pic_master, 8), field.call(:pic_slave, 8), always_masked: SOUND_BLASTER_LINE)
               emit_real_vectors(asm, memory)
               %i[eax ebx ecx edx esi edi].each { |register| asm.mov(register, field.call(register)) }
-              # DOS reads a file's bytes from and writes them to DS:DX: the data segment, or the save memory's.
-              asm.cmp(field.call(:ds_save), 0)
-              asm.je("rt_real_data_ds")
-              asm.push(:ax)
-              asm.mov_segment(:ax, :save)
-              asm.mov(:ds, :ax)
-              asm.pop(:ax)
-              asm.label("rt_real_data_ds")
               asm.sti # the BIOS's routines for a disk wait on interrupts
-              # DS may be the save memory's now: SS is the data segment.
               if memory.reserved?(Saving::NAME)
-                asm.cmp(field.call(:far_call).with(seg: :ss), CALL_SAVE_FLUSH)
+                asm.cmp(field.call(:far_call), CALL_SAVE_FLUSH)
                 asm.je("rt_real_flush")
+                asm.cmp(field.call(:far_call), CALL_SAVE_LOAD)
+                asm.je("rt_real_load")
               end
-              asm.cmp(field.call(:far_call).with(seg: :ss), CALL_INTERRUPT)
+              asm.cmp(field.call(:far_call), CALL_INTERRUPT)
               asm.jne("rt_real_far")
               asm.pushf # an interrupt's routine ends with IRET, which takes the flags a far call does not push
               asm.label("rt_real_far")
-              asm.call_far(field.call(:target, 16).with(seg: :ss))
+              asm.call_far(field.call(:target, 16))
               asm.jmp("rt_real_called")
               if memory.reserved?(Saving::NAME)
                 asm.label("rt_real_flush")
                 asm.call("rt_real_save_flush")
+                asm.jmp("rt_real_called")
+                asm.label("rt_real_load")
+                asm.call("rt_real_save_load")
               end
               asm.label("rt_real_called")
               asm.push(:ax)
@@ -865,66 +867,6 @@ module VBlank
             end
             private_class_method :emit_real_vectors
 
-            # The routine rt_real_save_flush, in 16-bit code: what Saving#emit_flush does with four calls to DOS (open, move,
-            # write, shut, or make, write, shut) done in one trip to real mode. It reads and sets the places Saving keeps
-            # (CHANGED_FROM, CHANGED_TO, NOT_WHOLE), writes from the save memory, and ends with the carry flag as the last call
-            # left it.
-            def emit_real_save_flush(asm, memory)
-              from = X86.mem(nil, memory[Saving::CHANGED_FROM], size: 16)
-              to = X86.mem(nil, memory[Saving::CHANGED_TO], size: 16)
-              not_whole = X86.mem(nil, memory[Saving::NOT_WHOLE], size: 16)
-              write_save = lambda do |function|
-                asm.push(:ds)
-                asm.push(:ax)
-                asm.mov_segment(:ax, :save)
-                asm.mov(:ds, :ax)
-                asm.pop(:ax)
-                asm.mov(:ah, function)
-                asm.int(Saving::DOS_CALL)
-                asm.pop(:ds)
-              end
-              asm.label("rt_real_save_flush")
-              asm.cmp(not_whole, 0)
-              asm.jne("rt_real_save_whole")
-              asm.mov(:dx, memory[Saving::NAME])
-              asm.mov(:ax, (Saving::OPEN_FILE << 8) | Saving::OPENED_TO_WRITE)
-              asm.int(Saving::DOS_CALL)
-              asm.jb("rt_real_save_whole")
-              asm.mov(:bx, :ax)
-              asm.mov(:ax, Saving::MOVE_IN_FILE << 8) # from the file's start, to the place in CX:DX
-              asm.xor(:cx, :cx)
-              asm.mov(:dx, from)
-              asm.int(Saving::DOS_CALL)
-              asm.mov(:cx, to)
-              asm.sub(:cx, from)
-              asm.mov(:dx, from)
-              write_save.call(Saving::WRITE_FILE)
-              asm.jmp("rt_real_save_shut")
-              asm.label("rt_real_save_whole")
-              asm.mov(not_whole, 1)
-              asm.mov(:ah, Saving::MAKE_FILE)
-              asm.xor(:cx, :cx) # a plain file: not hidden, not read-only
-              asm.mov(:dx, memory[Saving::NAME])
-              asm.int(Saving::DOS_CALL)
-              asm.jb("rt_real_save_clean") # a disk that cannot be written: the save stays in memory
-              asm.mov(:bx, :ax)
-              asm.mov(:cx, Saving::SIZE)
-              asm.xor(:dx, :dx)
-              write_save.call(Saving::WRITE_FILE)
-              asm.jb("rt_real_save_shut")
-              asm.cmp(:ax, Saving::SIZE) # how many bytes DOS wrote: fewer on a full disk
-              asm.jne("rt_real_save_shut")
-              asm.mov(not_whole, 0)
-              asm.label("rt_real_save_shut")
-              asm.mov(:ah, Saving::SHUT_FILE)
-              asm.int(Saving::DOS_CALL)
-              asm.label("rt_real_save_clean")
-              asm.mov(from, Saving::SIZE)
-              asm.mov(to, 0)
-              asm.ret
-            end
-            private_class_method :emit_real_save_flush
-
             # The line of the first controller the Sound Blaster is on: masked while the processor is in real mode, where its
             # vector is the BIOS's and nothing there answers the card.
             SOUND_BLASTER_LINE = 1 << Console::DOSHardware::SOUND_BLASTER_IRQ
@@ -964,6 +906,9 @@ module VBlank
               if memory.reserved?(Saving::NAME)
                 asm.label("rt_real_save_flush_call") # the save file written in one trip (emit_real_save_flush)
                 asm.mov(field.call(:far_call), CALL_SAVE_FLUSH)
+                asm.jmp("rt_real_call_made")
+                asm.label("rt_real_save_load_call") # and read in one (emit_real_save_load)
+                asm.mov(field.call(:far_call), CALL_SAVE_LOAD)
               end
               asm.label("rt_real_call_made")
               asm.pushf

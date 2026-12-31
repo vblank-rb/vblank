@@ -1,6 +1,7 @@
 /*
  * The game's save memory (rg_save.h): IR::SaveImage, a method at a time.
  */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "rg_int32.h"
@@ -8,8 +9,9 @@
 #include "rg_save.h"
 #include "rg_state.h"
 
-/* The biggest chip a cartridge has, which is the most a game can ask for. */
-#define MOST_BYTES (128 * 1024)
+/* The most a game can ask for: a DOS game's save file, which is kept below the first megabyte of
+ * the PC's memory. A cartridge's chip is 128K at most. */
+#define MOST_BYTES (640 * 1024)
 
 /* A frame with nothing saved means the save is over; a game still saving this many frames after
  * its file was last written has the file written anyway. */
@@ -23,11 +25,13 @@ static int32_t wiping = -1;  /* where the block still being wiped starts; -1 whi
 static int unwritten;        /* something was saved that no file holds yet */
 static int frames_quiet;     /* frame ends since the game last saved anything */
 static int frames_unwritten; /* frame ends since the first thing no file holds was saved */
+static int32_t held;         /* the save memory a longer file gave the run; nought with none */
 
-static int32_t size(void) { return rg_game_save_memory[0]; }
+static int32_t size(void) { return held > rg_game_save_memory[0] ? held : rg_game_save_memory[0]; }
 static int32_t wiped_together(void) { return rg_game_save_memory[1]; }
 static uint8_t fresh_byte(void) { return (uint8_t)rg_game_save_memory[2]; }
 static uint8_t busy_byte(void) { return (uint8_t)rg_game_save_memory[3]; }
+int rg_save_file_grows(void) { return rg_game_save_memory[4] != 0; }
 
 /* A chip nothing has written reads the fresh byte everywhere, where an array starts as noughts. */
 static void wake(void) {
@@ -35,6 +39,16 @@ static void wake(void) {
   awake = 1;
   if (size() > MOST_BYTES) rg_fault("this game has %d bytes of save memory, and the most is %d", (int)size(), MOST_BYTES);
   memset(bytes, fresh_byte(), (size_t)size());
+}
+
+/* Save memory made long enough, in whole K, for +length+ bytes of a file. What it gains reads
+ * as never written. */
+static void hold_at_least(size_t length) {
+  int32_t was = size();
+  int32_t whole = (int32_t)((length + 1023) / 1024 * 1024);
+  if (whole <= was) return;
+  held = whole;
+  if (awake) memset(bytes + was, fresh_byte(), (size_t)(whole - was));
 }
 
 static void changed(void) {
@@ -153,6 +167,24 @@ uint8_t *rg_save_bytes(void) {
   return bytes;
 }
 
+int rg_save_take_file(const void *data, size_t length) {
+  if (rg_save_file_grows() ? length > MOST_BYTES : length != (size_t)size()) return 0;
+  if (rg_save_file_grows()) hold_at_least(length);
+  wake();
+  memset(bytes, fresh_byte(), (size_t)size());
+  memcpy(bytes, data, length);
+  return 1;
+}
+
+const char *rg_save_file_problem(void) {
+  static char problem[120];
+  if (rg_save_file_grows())
+    snprintf(problem, sizeof problem, "is longer than %dK, the most save memory a game can hold", MOST_BYTES / 1024);
+  else
+    snprintf(problem, sizeof problem, "is not this game's save memory, which is %d bytes", (int)size());
+  return problem;
+}
+
 int rg_save_unwritten(void) { return unwritten; }
 
 /* Due on the one frame the game has been quiet for long enough, and after that only as often as
@@ -174,17 +206,26 @@ void rg_save_file_written(void) {
 
 void rg_save_cut_power_after(long steps) { power_left = steps; }
 
-/* The save memory in the state image (rg_state.h): every byte, and where a block is still being
- * wiped. A game with no save memory keeps none. Read back, the memory differs from the file it came
- * from, so the file is due to be written again. */
+/* The save memory in the state image (rg_state.h): every byte, and where a block is still
+ * being wiped. A game with no save memory keeps none. Read back, the memory differs from the
+ * file it came from, so the file is due to be written again. Where save memory is a file, a
+ * state can hold another number of bytes than the run does, the file having grown since or
+ * before: a longer state makes the save memory longer, and a shorter one leaves the bytes
+ * past it as they are. */
 void rg_save_visit_state(void) {
   if (size() == 0) return;
   wake();
-  int64_t *values = malloc(sizeof(int64_t) * (size_t)size());
+  int32_t count = size();
+  if (rg_save_file_grows() && rg_state_reading()) {
+    int32_t there = rg_state_count("save.memory");
+    if (there > count && there <= MOST_BYTES) hold_at_least((size_t)there);
+    if (there >= 0 && there <= size()) count = there;
+  }
+  int64_t *values = malloc(sizeof(int64_t) * (size_t)count);
   if (!values) rg_fault("there is no room for the save memory in the state");
-  for (int32_t i = 0; i < size(); i++) values[i] = bytes[i];
-  rg_state_numbers("save.memory", values, size());
-  for (int32_t i = 0; i < size(); i++) bytes[i] = (uint8_t)values[i];
+  for (int32_t i = 0; i < count; i++) values[i] = bytes[i];
+  rg_state_numbers("save.memory", values, count);
+  for (int32_t i = 0; i < count; i++) bytes[i] = (uint8_t)values[i];
   free(values);
   wiping = rg_state_number("save.wiping", wiping);
   if (rg_state_reading()) changed();

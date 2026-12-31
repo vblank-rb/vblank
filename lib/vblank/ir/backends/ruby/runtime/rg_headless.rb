@@ -265,20 +265,20 @@ def rg_headless_finish
   exit 0
 end
 
-# Save memory as its file holds it. No file, or one that cannot be read, is a new cartridge; a file
-# of any other size than the game's save memory is somebody else's save, and the run stops before
-# the game starts.
+# Save memory as its file holds it. No file, or one that cannot be read, is a new cartridge; a
+# file the game does not take (rg_save_takes?) is somebody else's save, and the run stops
+# before the game starts.
 def rg_headless_read_save_file
   kept = begin
     File.binread(@rg_save_path)
   rescue SystemCallError
     return
   end
-  if kept.bytesize != rg_save_size
-    $stderr.puts "the file at #{@rg_save_path} is not this game's save memory, which is #{rg_save_size} bytes"
+  unless rg_save_takes?(kept.bytesize)
+    $stderr.puts "the file at #{@rg_save_path} #{rg_save_file_problem}"
     exit 2
   end
-  rg_save_bytes.replace(kept.bytes)
+  rg_save_load_from_file(kept)
 end
 
 # Save memory written to its file: to a new file beside it, which then takes its place, so a run

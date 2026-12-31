@@ -137,6 +137,38 @@ module StateImageTests
     end
   end
 
+  # A DOS game's save file is never made shorter, so one run of a game can hold more save
+  # memory than another. A state read into a run that holds less takes the longer memory with
+  # it, and one read into a run that holds more leaves the rest of that as it was.
+  def test_a_dos_state_carries_its_save_memory_into_a_run_that_holds_more_or_less
+    program = VBlank.game("STATEDOS", consoles: %i[dos]) do
+      screen :bitmap
+      best = save_var :best, 0
+      game_loop do
+        best += 1
+        clear_screen :black
+        draw_rect_at best % 200, 20, 4, 4, :white
+      end
+    end.program(console: :dos, variant: :none)
+    run = ->(save) { state_run.class.new(save: save) }
+    longer = VBlank::IR::SaveImage.new(kilobytes: 44)
+    longer.write(40_000, 0x5A, 1)
+
+    wrote = run.call(VBlank::IR::SaveImage.from_sav(longer.to_sav)).writing_state_after(10)
+    wrote.run(program, frames: 10)
+    shorter = VBlank::IR::SaveImage.new
+    run.call(shorter).starting_from_state(wrote.state).run(program, frames: 5)
+
+    assert_equal [44 * 1024, 0x5A], [shorter.memory.size, shorter.written[40_000]]
+
+    wrote = run.call(VBlank::IR::SaveImage.new).writing_state_after(10)
+    wrote.run(program, frames: 10)
+    kept = VBlank::IR::SaveImage.from_sav(longer.to_sav)
+    run.call(kept).starting_from_state(wrote.state).run(program, frames: 5)
+
+    assert_equal [44 * 1024, 0x5A], [kept.memory.size, kept.written[40_000]]
+  end
+
   [false, true].each do |tear_free|
     define_method(:"test_a_kept_picture_comes_back_from_the_state#{"_on_two_pages" if tear_free}") do
       program = kept_picture_game(tear_free: tear_free)

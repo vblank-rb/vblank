@@ -39,7 +39,7 @@ module VBlank
       # framework's cartridges have, and otherwise the bytes kept as they are. +clock_state+ is
       # what the emulator kept of the cartridge's clock beside them, carried with the save.
       def self.save_holding(bytes, from:, clock_state: nil)
-        modelled = IR::SaveLayout::NAMEABLE.any? { |kilobytes| bytes.bytesize == kilobytes * 1024 }
+        modelled = IR::SaveLayout.kilobytes_of_file(bytes.bytesize)
         (modelled ? IR::SaveImage.from_sav(bytes) : new(bytes, from: from)).keep_clock_state(clock_state)
       end
 

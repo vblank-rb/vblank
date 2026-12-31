@@ -294,7 +294,7 @@ module VBlank
           program = @rom.built.source_program
           saves = SaveLayout.named_by?(program)
           refuse_power_cut! if saves
-          @save.use_memory!(SaveLayout.memory_of(program)) if saves
+          @save.use_memory!(program) if saves
           Diagnostics::Emulator.with_cartridge(@rom, file_name: "game#{kit.description.extension}",
                                                      save: (@save if saves)) do |core, save_as_it_stands|
             @core = core

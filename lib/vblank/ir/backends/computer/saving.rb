@@ -25,13 +25,16 @@ module VBlank
           # The save memory the game has, as the runtime reads it (see rg_game_save_memory in
           # runtime/rg_save.h). Its rules are written here, from IR::SaveLayout and
           # IR::SaveImage, rather than copied into the C. A game that can never reach save
-          # memory is given none, so it reads and writes no file.
+          # memory is given none, so it reads and writes no file. The last number is 1 where
+          # save memory is a file that is never made shorter
+          # (Console::Description#save_memory_by_need).
           def save_memory_table
             memory = SaveLayout.memory_of(@program)
             reached = @reachable.any? { |node| KINDS.include?(node.kind) }
+            grows = @program.described_console.save_memory_by_need
             Statements::ConstArray.new(name: @names.own("save_memory"), type: "int32_t", exported: true,
                               values: [reached ? memory.size : 0, memory.flash? ? memory.block : 0,
-                                       SaveImage::FRESH_BYTE, SaveImage::BUSY_BYTE])
+                                       SaveImage::FRESH_BYTE, SaveImage::BUSY_BYTE, grows ? 1 : 0])
           end
 
           # Reference#exec_save_init: every `save_var` takes its saved number when save memory
