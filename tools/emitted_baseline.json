@@ -83,7 +83,7 @@
     },
     "cube3d@ps1": {
       "code": 55136,
-      "data": 10640
+      "data": 10592
     },
     "dive": {
       "code": 56396,
@@ -247,7 +247,7 @@
     },
     "lit_corridor@ps1": {
       "code": 51168,
-      "data": 8388
+      "data": 8248
     },
     "maze": {
       "code": 3164,
@@ -287,7 +287,7 @@
     },
     "pacman@ps1": {
       "code": 17816,
-      "data": 15420
+      "data": 13972
     },
     "pacman@snes": {
       "code": 17033,
@@ -535,7 +535,7 @@
     },
     "two_rooms@ps1": {
       "code": 51688,
-      "data": 9268
+      "data": 9036
     },
     "wanderers": {
       "code": 2276,

@@ -24,6 +24,21 @@ module VBlank
         # together fit in one table share it, so a game's words in one colour, say, all read the same
         # sixteen entries.
         #
+        # One picture in several colours. A sprite drawn with other lists of colours is the same
+        # picture in each, and the chip reads a texture's numbers through whichever table a drawing
+        # names. So textures of one size whose colours change one for one (#pattern) are kept in
+        # video RAM once, with a table for each colouring, in which a number stands for the same
+        # part of the picture (#give_recoloring_tables). Among them, textures of the very same
+        # colours are one texture. A picture in one colouring is left as it is, however often it is
+        # added, and so is one so small that the tables would take more than its copies.
+        #
+        # Only pictures of 16 colours or fewer are shared this way (#saves_by_recoloring?), which
+        # covers the lists of colours a game recolours with, since a list holds no more. A table of
+        # 256 takes a whole row of the 32 there are for tables, so a picture of many colours in many
+        # colourings (a waterfall's colours going round) would use up the rows and leave other
+        # pictures at 15 bits. Each colouring keeps its own texels instead, and as they are the same
+        # colours in another order they fit in one table between them.
+        #
         # See-through and black. The chip leaves undrawn a texel whose colour is 0000h, whether it is in
         # the texture or in its table. So a pixel the picture leaves see-through is an entry of 0000h, and
         # every colour has its top bit set (Console::PS1Hardware::TEXEL_DRAWN): black is 8000h, drawn
@@ -68,10 +83,13 @@ module VBlank
                                           fix: "do not put sprites over the picture")
           FADED_PICTURE = ColumnUse.new(name: "the faded or tinted picture", fix: "do not fade or tint the screen")
 
-          # A colour table: its entries (each a colour as the chip reads it, 0000h the see-through one), how
-          # many it may hold, and once placed, where it is. A kept table (#reserve_table) is one thing's own:
-          # its entries are written again as the game runs, so no texture shares it by its colours.
-          Table = Struct.new(:entries, :capacity, :x, :y, :kept) do
+          # A colour table: its entries (each a colour as the chip reads it, 0000h the see-through
+          # one), how many it may hold, and once placed, where it is. A kept table (#reserve_table)
+          # is one thing's own: its entries are written again as the game runs, so no texture shares
+          # it by its colours. A recolouring table is one of a set for pictures in several colours
+          # (#give_recoloring_tables), where an entry's place matters in all of the set, so no other
+          # texture adds to it either.
+          Table = Struct.new(:entries, :capacity, :x, :y, :kept, :recoloring) do
             # The chip's name for where it is, as a textured command takes it: x / 16, and y from bit 6.
             def field = (x / TABLE_STEP_HALFWORDS) | (y << 6)
 
@@ -81,8 +99,20 @@ module VBlank
           # One texture: its size in texels, its texels row by row (each a colour as the chip reads it), and
           # once allocated, its depth, its colour table (none at 15 bits) and its place in video RAM, in
           # halfwords across and lines down.
-          Texture = Struct.new(:width, :height, :texels, :aligned, :depth, :table, :x, :y) do
+          #
+          # +texel_owner+ is the texture whose texels in video RAM it reads, where it has none of
+          # its own. +places+ is each texel's number in its recolouring table, for the texture that
+          # owns the texels of several colourings.
+          Texture = Struct.new(:width, :height, :texels, :aligned, :depth, :table, :x, :y,
+                               :texel_owner, :places) do
             def colors = texels.uniq
+
+            # Each texel as the number of its colour, counted in the order the colours first come:
+            # two textures with one pattern are one picture in different colours.
+            def pattern
+              numbers = {}
+              texels.map { |texel| numbers[texel] ||= numbers.size }
+            end
 
             # How many halfwords across one row of it takes.
             def width_halfwords = (width + TEXELS_A_HALFWORD.fetch(depth) - 1) / TEXELS_A_HALFWORD.fetch(depth)
@@ -121,8 +151,9 @@ module VBlank
 
               # A texture read through a kept table holds the places themselves (TextureMemory#add_texture).
               index_by_texel = table.entries.each_with_index.to_h
-              places = table.kept ? texels : texels.map { |texel| index_by_texel.fetch(texel) }
-              TextureMemory.pack_places(places, width, depth)
+              numbers = places
+              numbers ||= table.kept ? texels : texels.map { |texel| index_by_texel.fetch(texel) }
+              TextureMemory.pack_places(numbers, width, depth)
             end
           end
 
@@ -185,6 +216,7 @@ module VBlank
             @plane_gaps = []
             @textures = []
             @tables = []
+            @recolorings = []
             @kept_rows = 0
             @first_column = FIRST_TEXTURE_COLUMN
             @extra_uploads = []
@@ -301,7 +333,8 @@ module VBlank
           # What is copied into video RAM at power-on: every texture, then every colour table, then the rest
           # (#add_upload).
           def uploads
-            textures.map { |texture| upload(texture.x, texture.y, texture.width_halfwords, texture.height, texture.halfwords) } +
+            owners = textures.reject(&:texel_owner)
+            owners.map { |t| upload(t.x, t.y, t.width_halfwords, t.height, t.halfwords) } +
               tables.map { |table| upload(table.x, table.y, table.capacity, 1, Array.new(table.capacity) { |i| table.entries[i] || 0 }) } +
               @extra_uploads
           end
@@ -327,24 +360,123 @@ module VBlank
                        words: halfwords.each_slice(2).map { |low, high| low | ((high || 0) << 16) })
           end
 
-          # Each texture its depth, the smallest its colours allow, and a table: the first already made
-          # with room for its colours, or a new one. See-through counts as one of the colours, since it is
-          # an entry of the table. The textures of most colours are given tables first, so the ones of few
-          # colours fit in theirs. When the rows for tables are full, a texture that needs a new one keeps
-          # its colours themselves, at 15 bits: more room, but no table.
+          # Each texture its depth, the smallest its colours allow, and a table. The textures of
+          # most colours are given tables first, so the ones of few colours fit in theirs; those
+          # that are one picture in several colours are all given theirs together (#share_texels).
           def share_tables
-            textures.reject(&:table).sort_by { |texture| -texture.colors.length }.each do |texture|
-              colors = texture.colors
-              capacity = TABLE_COLORS.values.find { |most| colors.length <= most }
-              texture.table = capacity && find_or_add_table(colors, capacity)
-              texture.depth = texture.table ? TABLE_COLORS.key(capacity) : 15
+            untabled = textures.reject(&:table)
+            recolored = recolored_groups(untabled)
+            untabled.sort_by { |texture| -texture.colors.length }.each do |texture|
+              group = recolored[texture]
+              if group.nil?
+                give_table(texture)
+              elsif !texture.depth
+                share_texels(group)
+              end
             end
+          end
+
+          # A hash from a texture to all the textures of its picture (#pattern), for each of
+          # +untabled+ whose picture comes in several colours and is worth keeping once.
+          def recolored_groups(untabled)
+            alike = untabled.group_by { |one| [one.width, one.height, one.aligned, one.pattern] }
+            worth = alike.values.select { |group| saves_by_recoloring?(group) }
+            worth.each_with_object({}.compare_by_identity) do |group, of|
+              group.each { |texture| of[texture] = group }
+            end
+          end
+
+          # Whether +group+, one picture (#pattern), is kept once: it has more than one colouring,
+          # its colours fit a table of 16, and the copies saved are more than a table a colouring.
+          def saves_by_recoloring?(group)
+            colorings = group.map(&:texels).uniq.length
+            capacity = TABLE_COLORS.fetch(4)
+            return false unless colorings > 1 && group.first.colors.length <= capacity
+
+            texels_a_halfword = TEXELS_A_HALFWORD.fetch(4)
+            width = (group.first.width + texels_a_halfword - 1) / texels_a_halfword
+            copy = width * group.first.height
+            (colorings - 1) * copy > colorings * capacity
+          end
+
+          # +group+ is one picture in different colours: one copy of its texels in video RAM, with a
+          # table for each colouring. Where those tables cannot be had, only the textures of the
+          # very same colours are kept once.
+          def share_texels(group)
+            if give_recoloring_tables(group, group.map(&:texels).uniq)
+              group.drop(1).each { |texture| texture.texel_owner = group.first }
+              return
+            end
+
+            group.group_by(&:texels).each_value do |same|
+              owner = same.first
+              give_table(owner)
+              same.drop(1).each do |texture|
+                texture.table = owner.table
+                texture.depth = owner.depth
+                texture.texel_owner = owner
+              end
+            end
+          end
+
+          # +texture+ a table holding its colours (see-through counts as one, since it is an entry
+          # of the table) and the depth that goes with it. When the rows for tables are full, a
+          # texture that needs a new one keeps its colours themselves, at 15 bits: more room, but no
+          # table.
+          def give_table(texture)
+            colors = texture.colors
+            capacity = TABLE_COLORS.values.find { |most| colors.length <= most }
+            texture.table = capacity && find_or_add_table(colors, capacity)
+            texture.depth = texture.table ? TABLE_COLORS.key(capacity) : 15
+          end
+
+          # Gives +group+, one picture in the colours +colorings+, a table of 16 a colouring in
+          # which one number stands for the same part of the picture in each: the first set made for
+          # pictures of as many colourings with room for its parts, or a new one. So the frames of a
+          # sprite recoloured alike share a set. False, with nothing done, where there are no rows
+          # left for a new set.
+          def give_recoloring_tables(group, colorings)
+            # Each part of the picture: its colour in each colouring.
+            parts = colorings.map(&:uniq).transpose
+            set = find_or_add_recoloring(parts, colorings.length)
+            return false unless set
+
+            held = set.map(&:entries).transpose
+            (parts - held).each { |part| set.zip(part) { |table, color| table.entries << color } }
+            place_by_number = parts.map(&set.map(&:entries).transpose.each_with_index.to_h)
+            group.first.places = group.first.pattern.map { |number| place_by_number.fetch(number) }
+            group.each do |texture|
+              texture.table = set.fetch(colorings.index(texture.texels))
+              texture.depth = 4
+            end
+            true
+          end
+
+          # A set of +count+ recolouring tables with room for +parts+, or a new, empty one; nil when
+          # a new one is needed and there are no rows for it.
+          def find_or_add_recoloring(parts, count)
+            capacity = TABLE_COLORS.fetch(4)
+            set = @recolorings.find do |one|
+              one.length == count && (one.map(&:entries).transpose | parts).length <= capacity
+            end
+            return set if set
+            return nil unless room_for_small_tables?(count)
+
+            added = Array.new(count) do
+              Table.new(entries: [], capacity: capacity, recoloring: true)
+            end
+            tables.concat(added)
+            @recolorings << added
+            added
           end
 
           # The first table of +capacity+ entries with room for +colors+, or a new one, given them; nil when
           # a new one is needed and the rows for tables have no room left for it.
           def find_or_add_table(colors, capacity)
-            table = tables.find { |one| !one.kept && one.capacity == capacity && (one.entries | colors).length <= capacity }
+            table = tables.find do |one|
+              !one.kept && !one.recoloring && one.capacity == capacity &&
+                (one.entries | colors).length <= capacity
+            end
             unless table
               return nil unless room_for_table?(capacity)
 
@@ -354,8 +486,9 @@ module VBlank
             table
           end
 
-          # Whether one more table of +capacity+ fits in the rows for tables, beside those already made: a
-          # row holds one table of 256 and TABLE_ROW_HALFWORDS left for tables of 16 (#place_tables).
+          # Whether one more table of +capacity+ fits in the rows for tables, beside those
+          # already made: a row holds one table of 256 and TABLE_ROW_HALFWORDS left for tables of 16
+          # (#place_tables).
           def room_for_table?(capacity)
             shared = tables.reject(&:kept)
             large = shared.count { |table| table.capacity == TABLE_COLORS.fetch(8) }
@@ -363,6 +496,13 @@ module VBlank
             large += 1 if capacity == TABLE_COLORS.fetch(8)
             small += 1 if capacity == TABLE_COLORS.fetch(4)
             @kept_rows + large <= TABLE_LINES.length && small <= small_table_slots(large).length
+          end
+
+          # Whether +count+ more tables of 16 fit in the rows for tables, beside those already made.
+          def room_for_small_tables?(count)
+            shared = tables.reject(&:kept)
+            large = shared.count { |table| table.capacity == TABLE_COLORS.fetch(8) }
+            shared.length - large + count <= small_table_slots(large).length
           end
 
           # The rows for tables the kept tables leave.
@@ -386,7 +526,12 @@ module VBlank
 
           def place_textures
             shelves = []
-            textures.sort_by { |texture| -texture.height }.each { |texture| place_texture(texture, shelves) }
+            owners = textures.reject(&:texel_owner)
+            owners.sort_by { |one| -one.height }.each { |one| place_texture(one, shelves) }
+            textures.select(&:texel_owner).each do |texture|
+              texture.x = texture.texel_owner.x
+              texture.y = texture.texel_owner.y
+            end
           end
 
           # A texture goes on the first shelf it fits, or on a new shelf under the last in the first

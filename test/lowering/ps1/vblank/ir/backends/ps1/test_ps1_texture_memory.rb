@@ -54,13 +54,14 @@ class TestPS1TextureMemory < Minitest::Test
   end
 
   # Eight pictures of 192 × 256 at 15 bits are 393,216 halfwords, more than the 704 × 512 beside the
-  # screen. Six of 16 colours at 4 bits and two of 200 at 8 take 6 × 48 × 256 + 2 × 96 × 256, and their
-  # tables 6 × 16 + 2 × 256.
+  # screen. Six of 16 colours at 4 bits and two of 200 at 8 take 6 × 48 × 256 + 2 × 96 × 256, and
+  # their tables 6 × 16 + 2 × 256. Each row is shifted by the picture's number, so no two are one
+  # picture in other colours, which would be kept once.
   def test_textures_and_tables_fit_where_fifteen_bits_would_not
     memory = TextureMemory.new
     textures = (0...8).map do |n|
       count = n < 6 ? 16 : 200
-      memory.add_texture(width: 192, height: 256, colors: Array.new(192 * 256) { |at| (n * 1000) + (at % count) })
+      memory.add_texture(width: 192, height: 256, colors: Array.new(192 * 256) { |at| (n * 1000) + ((at + ((at / 192) * n)) % count) })
     end
     memory.allocate!
 
@@ -106,6 +107,177 @@ class TestPS1TextureMemory < Minitest::Test
     assert_equal [32, 8], [textures.count { |texture| texture.depth == 8 }, textures.count { |texture| texture.depth == 15 }]
     assert_equal 32, memory.tables.uniq(&:y).length
     assert_none_overlap(textures)
+    assert_reads_its_colors(memory, textures)
+  end
+
+  # The chip reads a texture's numbers through the table the drawing names, so one picture in two
+  # sets of colours is one set of numbers and two tables.
+  def test_a_picture_in_other_colours_is_kept_once_with_a_table_for_each
+    memory = TextureMemory.new
+    red = memory.add_texture(width: 64, height: 16, colors: Array.new(1024) { |at| 31 - (at % 3) })
+    blue = memory.add_texture(width: 64, height: 16, colors: Array.new(1024) { |at| (31 - (at % 3)) << 10 })
+    memory.allocate!
+
+    assert_equal [red.x, red.y], [blue.x, blue.y]
+    refute_equal red.table.field, blue.table.field
+    assert_equal (16 * 16) + (2 * 16), memory.halfwords_used
+    assert_reads_its_colors(memory, [red, blue])
+  end
+
+  # A picture in one set of colours is left as it was, added twice or not, so a game that draws
+  # nothing in other colours builds the same bytes.
+  def test_a_picture_added_twice_in_the_same_colors_takes_its_room_twice
+    memory = TextureMemory.new
+    one, other = Array.new(2) { memory.add_texture(width: 8, height: 8, colors: Array.new(64) { |at| 31 - (at % 3) }) }
+    memory.allocate!
+
+    refute_equal [one.x, one.y], [other.x, other.y]
+  end
+
+  # An 8 x 8 picture is 16 halfwords, and a table is 16: a table each would take more than a copy
+  # each saves, so both are left as they are.
+  def test_a_picture_smaller_than_its_tables_is_kept_in_each_colouring
+    memory = TextureMemory.new
+    red = memory.add_texture(width: 8, height: 8, colors: Array.new(64) { |at| 31 - (at % 3) })
+    blue = memory.add_texture(width: 8, height: 8, colors: Array.new(64) { |at| (31 - (at % 3)) << 10 })
+    memory.allocate!
+
+    refute_equal [red.x, red.y], [blue.x, blue.y]
+    assert_equal 1, memory.tables.length
+  end
+
+  # A table of 256 takes a whole row of the 32 for tables, so a picture of more than 16 colours is
+  # not shared: its colours going round 32 times would take every row, where those colourings are
+  # the same colours and fit in one table.
+  def test_a_picture_of_many_colours_is_kept_in_each_colouring
+    memory = TextureMemory.new
+    cycled = (1..40).to_a
+    falls = (0...32).map do |turn|
+      colors = cycled.rotate(turn)
+      memory.add_texture(width: 64, height: 64, colors: Array.new(4096) { |at| colors[(at + ((at / 64) * 3)) % 40] })
+    end
+    plain = memory.add_texture(width: 64, height: 64, colors: Array.new(4096) { |at| 1000 + (at % 30) })
+    memory.allocate!
+
+    assert_equal [8], [*falls, plain].map(&:depth).uniq
+    assert_equal 33, [*falls, plain].map { |texture| [texture.x, texture.y] }.uniq.length
+    assert_equal 1, memory.tables.length
+    assert_reads_its_colors(memory, [*falls, plain])
+  end
+
+  # An aligned texture is repeated by the texture window, which needs it at a multiple of its size.
+  # Its unaligned twin in other colours can be anywhere, so the two keep texels of their own.
+  def test_an_aligned_picture_does_not_read_its_unaligned_twins_texels
+    memory = TextureMemory.new
+    memory.add_texture(width: 12, height: 32, colors: Array.new(12 * 32) { |at| 100 + (at % 3) })
+    plain = memory.add_texture(width: 64, height: 16, colors: Array.new(1024) { |at| 1 + (at % 3) })
+    aligned = memory.add_texture(width: 64, height: 16, colors: Array.new(1024) { |at| 11 + (at % 3) }, align: true)
+    memory.allocate!
+
+    corner = aligned.texture_corner
+    assert_equal [0, 0], [(corner & 0xFF) % aligned.width, ((corner >> 8) & 0xFF) % aligned.height]
+    assert_reads_its_colors(memory, [plain, aligned])
+  end
+
+  # The same run of colours laid out 64 across and 32 across is not one picture: the rows would be
+  # read at the wrong length.
+  def test_pictures_of_two_shapes_do_not_read_one_anothers_texels
+    memory = TextureMemory.new
+    wide = memory.add_texture(width: 64, height: 32, colors: Array.new(2048) { |at| 1 + (at % 5) + (at / 700) })
+    tall = memory.add_texture(width: 32, height: 64, colors: Array.new(2048) { |at| 21 + (at % 5) + (at / 700) })
+    memory.allocate!
+
+    assert_reads_its_colors(memory, [wide, tall])
+  end
+
+  # Two colours of one picture can be one colour in another list. Read through the same numbers, the
+  # other list's two colours would show as one, so that colouring keeps numbers of its own.
+  def test_a_picture_with_two_of_the_colours_merged_keeps_its_own_numbers
+    memory = TextureMemory.new
+    apart = memory.add_texture(width: 64, height: 16, colors: [1, 2, 1, 2, 3, 3, 1, 2] * 128)
+    merged = memory.add_texture(width: 64, height: 16, colors: [7, 7, 7, 7, 9, 9, 7, 7] * 128)
+    memory.allocate!
+
+    refute_equal [apart.x, apart.y], [merged.x, merged.y]
+    assert_reads_its_colors(memory, [apart, merged])
+  end
+
+  # See-through (0000h) and black (8000h) are two colours of a table like any others: two pictures
+  # that swap them are one picture, and each table says which is which.
+  def test_see_through_and_black_change_places_between_two_tables
+    memory = TextureMemory.new
+    one = memory.add_texture(width: 64, height: 16, colors: [nil, 0] * 512)
+    other = memory.add_texture(width: 64, height: 16, colors: [0, nil] * 512)
+    memory.allocate!
+
+    assert_equal [one.x, one.y], [other.x, other.y]
+    assert_equal [[0x0000, 0x8000], [0x8000, 0x0000]], [one, other].map { |texture| colors_read(video_ram(memory), texture).first(2) }
+    assert_reads_its_colors(memory, [one, other])
+  end
+
+  # The frames of a sprite recoloured alike need one table a colouring between them, not one a
+  # frame.
+  def test_pictures_recoloured_alike_share_their_tables
+    memory = TextureMemory.new
+    textures = (0...5).flat_map do |frame|
+      pattern = Array.new(1024) { |at| (at + (at / 64 * frame)) % 5 }
+      [100, 200, 300].map { |base| memory.add_texture(width: 64, height: 16, colors: pattern.map { |n| base + n }) }
+    end
+    memory.allocate!
+
+    assert_equal 3, memory.tables.length
+    assert_equal 5, textures.map { |texture| [texture.x, texture.y] }.uniq.length
+    assert_reads_its_colors(memory, textures)
+  end
+
+  # Pictures of 2 to 40 colours, in one to four colourings, some colourings merging two colours or
+  # repeating another: whatever is kept once, every texel reads its own colour.
+  def test_every_picture_reads_its_own_colors_whatever_is_kept_once
+    random = Random.new(7)
+    memory = TextureMemory.new
+    textures = (0...60).flat_map do
+      colors = [2, 3, 6, 14, 16, 17, 40].sample(random: random)
+      pattern = Array.new(2048) { |at| at < colors ? at : random.rand(colors) }
+      palettes = Array.new(1 + random.rand(4)) do
+        palette = Array.new(colors) { |n| random.rand(8) == 0 ? nil : (n * 3) + random.rand(3) + (random.rand(3) * 1000) }
+        random.rand(4) == 0 ? palette.tap { palette[1] = palette[0] } : palette
+      end
+      palettes << palettes.first if random.rand(4) == 0
+      palettes.map { |palette| memory.add_texture(width: 64, height: 32, colors: pattern.map { |n| palette[n] }) }
+    end
+    memory.allocate!
+
+    assert_operator textures.count(&:texel_owner), :>, 30
+    assert_reads_its_colors(memory, textures)
+    assert_none_overlap(textures.reject(&:texel_owner))
+    textures.each { |texture| assert_inside_its_page(texture) }
+  end
+
+  # Video RAM as the copies at power-on leave it: the halfword at each [column, line] written.
+  private def video_ram(memory)
+    memory.uploads.each_with_object({}) do |upload, ram|
+      halves = upload.words.flat_map { |word| [word & 0xFFFF, word >> 16] }
+      (upload.width * upload.height).times { |i| ram[[upload.x + (i % upload.width), upload.y + (i / upload.width)]] = halves[i] }
+    end
+  end
+
+  # The colour the chip reads for each texel of +texture+: its number, or at 15 bits the colour
+  # itself, and that place in the table it names.
+  private def colors_read(ram, texture)
+    bits = { 4 => 4, 8 => 8, 15 => 16 }.fetch(texture.depth)
+    (0...(texture.width * texture.height)).map do |at|
+      down, across = at.divmod(texture.width)
+      half = ram.fetch([texture.x + (across * bits / 16), texture.y + down])
+      number = (half >> ((across * bits) % 16)) & ((1 << bits) - 1)
+      texture.depth == 15 ? number : ram.fetch([texture.table.x + number, texture.table.y])
+    end
+  end
+
+  private def assert_reads_its_colors(memory, textures)
+    ram = video_ram(memory)
+    wrong = textures.each_index.reject { |number| colors_read(ram, textures[number]) == textures[number].texels }
+
+    assert_empty wrong, "these textures read other colors than their own"
   end
 
   # An aligned texture starts in its page at a multiple of its width across and of its height down, so
@@ -315,8 +487,12 @@ class TestPS1TextureMemory < Minitest::Test
     assert_operator gaps_used, :>, 3
   end
 
+  # A picture of up to 300 colours, of at least 256 texels, that is like no other number's: one
+  # texel, at a place that goes with the number, is the first one's colour. So no two are kept as
+  # one.
   private def picture(memory, number, width:, height:, align: false)
-    memory.add_texture(width: width, height: height, colors: Array.new(width * height) { |at| (number * 37) + (at % 300) + 1 }, align: align)
+    repeat = 1 + (number % 249)
+    memory.add_texture(width: width, height: height, colors: Array.new(width * height) { |at| at == repeat ? 1 : (at % 300) + 1 }, align: align)
   end
 
   # A memory holding +layout+'s planes and eight columns of tiles, given pictures until it refuses
@@ -333,7 +509,7 @@ class TestPS1TextureMemory < Minitest::Test
     sheet = memory.reserve_columns(8, keeps: TextureMemory::TILE_SHEET)
     textures = (0...count).map do |n|
       width, height = sizes[n % sizes.length]
-      picture(memory, n % 3, width: width, height: height, align: n % sizes.length == 2)
+      picture(memory, n, width: width, height: height, align: n % sizes.length == 2)
     end
     memory.allocate!
     [textures, sheet]
