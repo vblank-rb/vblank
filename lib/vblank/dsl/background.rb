@@ -158,9 +158,19 @@ module VBlank
       #
       # `col` and `row` are cells, not pixels, and either may be a number the game works out.
       # The tile is named the way the map was written: one of the tileset's own characters, or a
-      # number from an imported sheet. A number the game works out picks a key by its place
-      # among the tileset's keys, counting from 0. A cell outside the map is left alone, so a
-      # place the game worked out can be off the edge with no test around it.
+      # number from an imported sheet. A cell outside the map is left alone, so a place the game
+      # worked out can be off the edge with no test around it.
+      #
+      # Where every tile has a whole number for a key, a number the game works out is the key, as
+      # a number written in the program is. That includes a sheet imported whole, whose tiles are
+      # numbered from 1. Where a key is a character, a worked-out number picks a tile by its
+      # place, counting from 0. A worked-out number that stands for no tile leaves the cell alone.
+      #
+      # ```ruby
+      # tiles :set, 10 => :grass, 11 => :water
+      # field.set_tile 4, 7, 11            # water
+      # field.set_tile 4, 7, 10 + flooded  # water too, while the game's number flooded is 1
+      # ```
       #
       # The same call works on every kind of background, with the tile named the way that
       # background's map names its cells:
@@ -294,31 +304,64 @@ module VBlank
         test
       end
 
-      # A tile picked by a number the game works out, counting from nought through the tileset's
-      # keys in the order they were written, which a number that names no key leaves the cell alone
-      # for. It is one step of the game, picking from the list of every key (#set_tile_picked), as
-      # PackCells writes a worked-out `set_cell`: a console that keeps the keys' cells as a table
-      # reads the cell from it by the number, the way its own games write a letter, so a letter costs
-      # the same however many tiles there are. A number worked out is kept while the line writes the
-      # cell, in the variable every such line of the routine shares (Value#step_copy); one read the
-      # same each time is not (#read_again_alike?).
+      # A tile picked by a number the game works out: the key it is, or its place among the keys
+      # where one is not a whole number (#runs_of_picked_keys). A number that names no key
+      # leaves the cell alone. It is one step of the game, picking from the list of every key
+      # (#set_tile_picked), as PackCells writes a worked-out `set_cell`: a console that keeps the
+      # keys' cells as a table reads the cell from it by the number, the way its own games write a
+      # letter, so a letter costs the same however many tiles there are. Keys far apart are several
+      # lists, and tests that halve them find the one the number is in. A number worked out is kept
+      # while the line writes the cell, in the variable every such line of the routine shares
+      # (Value#step_copy); one read the same each time is not (#read_again_alike?).
       #
       # A background whose walls follow its tiles keeps the tests a game would write by hand, halving
       # the keys each time, since the wall goes with the tile: six tests for 43 tiles, and one
       # `set_tile` for each of them in the cartridge.
       def set_tile_picked_by(col, row, number, now) # :nodoc:
-        keys = keys_naming_tiles
+        runs = runs_of_picked_keys
+        return self if runs.empty? # no key is a number the game can work out
+
         unless walls_follow_tiles?
           kept = read_again_alike?(number.node) ? number : number.step_copy(:cell_number)
-          return set_tile_picked(col, row, kept, keys, now: now)
+          return set_tile_from_runs(col, row, kept, runs: runs, now: now) unless runs.one?
+
+          # Not left to #set_tile_from_runs: one list is what nearly every game has, and the
+          # compiler walks each method called here at every place a game writes a cell.
+          # TestReadingCounts holds the count of what it walks.
+          run = runs.first
+          return set_tile_picked(col, row, kept, run.keys, from: run.first_number, now: now)
         end
 
-        in_range = GameTest.new(number >= 0)
+        set_tile_from_runs(col, row, number, runs: runs, now: now)
+      end
+
+      # One cell given the tile +number+ picks from +runs+ (#runs_of_picked_keys), found by halving
+      # them.
+      def set_tile_from_runs(col, row, number, runs:, now:) # :nodoc:
+        return set_tile_from_run(col, row, number, run: runs.first, now: now) if runs.one?
+
+        lower, upper = runs.each_slice(runs.length.ceildiv(2)).to_a
+        which = GameTest.new(number < upper.first.first_number)
+        which.open_yes_side
+        set_tile_from_runs(col, row, number, runs: lower, now: now)
+        which.close_side(nil)
+        which.open_no_side
+        set_tile_from_runs(col, row, number, runs: upper, now: now)
+        which.close_side(nil)
+        self
+      end
+
+      def set_tile_from_run(col, row, number, run:, now:) # :nodoc:
+        first = run.first_number
+        return set_tile_picked(col, row, number, run.keys, from: first, now: now) unless walls_follow_tiles?
+
+        in_range = GameTest.new(number >= first)
         in_range.open_yes_side
-        below_end = GameTest.new(number < keys.length)
-        below_end.open_yes_side
-        set_tile_between(col, row, number, keys, now)
-        below_end.close_side(nil)
+        # Against the last number and not one past it, which a game may have no number for.
+        up_to_last = GameTest.new(number <= first + run.keys.length - 1)
+        up_to_last.open_yes_side
+        set_tile_between(col, row, number, run.keys, now, first: first)
+        up_to_last.close_side(nil)
         in_range.close_side(nil)
         self
       end
@@ -337,7 +380,7 @@ module VBlank
         end
       end
 
-      def set_tile_between(col, row, number, keys, now, first: 0) # :nodoc:
+      def set_tile_between(col, row, number, keys, now, first:) # :nodoc:
         return set_tile(col, row, keys.first, now: now) if keys.one?
 
         lower, upper = keys.each_slice(keys.length.ceildiv(2)).to_a
@@ -359,7 +402,8 @@ module VBlank
       # The walls do not follow such a cell, so a background whose walls follow its tiles
       # (#walls_follow_tiles?) is not written this way.
       #
-      # Called by PackCells, for a cell written as the original's own cell number. +now+ is #set_tile's.
+      # Called by #set_tile_picked_by, and by PackCells for a cell written as the original's own
+      # cell number. +now+ is #set_tile's.
       def set_tile_picked(col, row, number, keys, from: 0, now: nil) # :nodoc:
         refuse_on_bitmap_screen!("set_cell", instead: "Draw over the spot with `blit`")
         tiles = tile_numbers_of(keys)

@@ -14,6 +14,35 @@ module VBlank
       # The keys of the tileset that name a tile, in the order written.
       def keys_naming_tiles = @tile_index.reject { |_, index| index.nil? }.keys
 
+      # Numbers in a row that a tile can be picked by: +first_number+ and those after it stand for
+      # +keys+, nil for one that stands for none.
+      KeyRun = Data.define(:first_number, :keys)
+
+      # The numbers a tile can be picked by, as runs in order, so tests that halve the runs find the
+      # one a number is in (Background#set_tile_picked_by).
+      #
+      # Where the game gave every tile a whole number for a key, a number is the key. The numbers
+      # between two keys no more than MOST_GAP_IN_RUN (pack_cells.rb) apart each take an entry of a
+      # run that stands for no tile. Keys further apart are in two runs, so a list never grows with
+      # the distance between two keys. A wall is written under tests and not from a list
+      # (#walls_follow_tiles?), so there a run is of keys with no gap.
+      #
+      # A key outside the range of the game's numbers is in no run, since no worked-out number can
+      # be it, and where every key is outside it there is no run.
+      #
+      # With any other key, a number is a place among the keys, from 0: one run.
+      def runs_of_picked_keys
+        keys = keys_naming_tiles
+        return [KeyRun.new(first_number: 0, keys: keys)] unless keys.all?(Integer)
+
+        most_gap = walls_follow_tiles? ? 1 : MOST_GAP_IN_RUN
+        numbers = keys.select { |key| key.between?(IR::Int32::MIN, IR::Int32::MAX) }
+        runs = numbers.sort.slice_when { |before, after| after - before > most_gap }
+        runs.map do |run|
+          KeyRun.new(first_number: run.first, keys: (run.first..run.last).map { |number| number if @tile_index.key?(number) })
+        end
+      end
+
       # The tile number each of +keys+ names, nil for a nil key.
       def tile_numbers_of(keys) = keys.map { |key| key && @tile_index.fetch(key) }
 

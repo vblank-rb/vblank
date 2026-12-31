@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "stringio"
+require "tmpdir"
 
 # A cell given a tile the game works out as it plays costs what a cell given a tile written in the
 # program does. The cells' words are kept in a table in the cartridge and the number picks one, so the
@@ -61,6 +62,31 @@ class TestGBASetCellCost < Minitest::Test
     many = game_cycles(self.class.game(64, worked_out: true))
 
     assert_operator (many - few) / WRITES, :<, 0.5, "cycles a write: #{many} with 64 tiles against #{few} with 4"
+  end
+
+  # A tileset keyed by whole numbers is read by the key, and keys far apart make no list of all the
+  # numbers between them, which here would hold 60,000 bytes and more.
+  def test_keys_far_apart_make_no_big_table
+    near, far = [[0, 1, 2], [0, 5000, 30_000]].map do |keys|
+      game = VBlank.game("FAR KEYS", consoles: %i[gba]) do
+        screen :tiled
+        %i[red green blue].each { |color| image(color, "#" => color) { SOLID_TILE } }
+        tiles :set, keys.zip(%i[red green blue]).to_h
+        field = background :field, tiles: :set, map: Array.new(20) { [keys.first] * 30 }
+        step = 0
+        game_loop do
+          field.set_tile 0, 0, step
+          step += 1
+        end
+      end
+      rom = game.build_rom(console: :gba, out: StringIO.new, err: StringIO.new, profile: false)
+      Dir.mktmpdir do |folder|
+        rom.write(File.join(folder, "far.gba"))
+        File.size(File.join(folder, "far.gba"))
+      end
+    end
+
+    assert_operator far - near, :<=, 4096, "#{far} bytes with keys far apart, #{near} with keys in a row"
   end
 
   # What is on the screen is the interpreter's: numbers past either end of the table leave the cell as

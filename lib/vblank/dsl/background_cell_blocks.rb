@@ -31,7 +31,7 @@ module VBlank
       # is filled shows over it.
       #
       # The tile is named as Background#set_tile names it: a key the map was written in, or a
-      # number the game works out, counting through the keys from 0.
+      # number the game works out.
       #
       # ```ruby
       # room.fill_tiles 0, 0, 30, 2, "#"    # a wall two cells deep along the top
