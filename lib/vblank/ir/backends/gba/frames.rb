@@ -39,6 +39,11 @@ module VBlank
           # the game last woke, nought before the first wake.
           HELD = :__frames_held
 
+          # The count a game's light reads (GBA#program_reading_held_count). The light's rows are
+          # worked out at the end of a pass, before the wake that moves the count on, for the
+          # picture that wake begins. So there it is the count that wake is expected to hold.
+          LIGHT_COUNT = :__frames_for_light
+
           def initialize(emitter:, primitives:)
             @emitter = emitter
             @primitives = primitives
@@ -75,6 +80,20 @@ module VBlank
           def emit_hold_count
             @primitives.load_var(ACC, COUNT)
             @primitives.store_var(ACC, HELD)
+          end
+
+          # The light's count at the end of a pass: one more than the frames counted so far, since
+          # the wait that follows ends at the next frame.
+          def emit_store_expected_light_count
+            @primitives.load_var(ACC, COUNT)
+            @emitter.emit(ASM.add_imm(ACC, ACC, 1))
+            @primitives.store_var(ACC, LIGHT_COUNT)
+          end
+
+          # ...and anywhere else: the count the rest of the game reads.
+          def emit_store_held_light_count
+            @primitives.load_var(ACC, HELD)
+            @primitives.store_var(ACC, LIGHT_COUNT)
           end
 
           # Start counting from here, which is where the game loop begins. The frames that went by

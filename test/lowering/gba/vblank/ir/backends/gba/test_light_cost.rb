@@ -74,6 +74,19 @@ class TestLightCost < Minitest::Test
     assert_operator light_cost(light: moving), :>, CHEAP * 10
   end
 
+  # A light that reads the count of frames is worked out once a frame, as one that reads a number of
+  # the game's own that goes up each frame is, and not again in the gap.
+  def test_a_shape_that_reads_the_count_of_frames_works_its_rows_out_once
+    counted = -> { spotlight(at: [120, 80], radius: 40, dark: 75).shape { |_row| [80, 100 + (frames_since_power_on & 63)] } }
+    own_number = lambda {
+      step = 0
+      once_a_frame { step += 1 }
+      spotlight(at: [120, 80], radius: 40, dark: 75).shape { |_row| [80, 100 + (step & 63)] }
+    }
+
+    assert_operator light_cost(light: counted), :<, light_cost(light: own_number) + CHEAP
+  end
+
   # A light shown now on every pass that has not changed works nothing out: its darkness and its
   # first row are said again, as in the gap.
   def test_showing_a_light_that_stands_still_costs_next_to_nothing

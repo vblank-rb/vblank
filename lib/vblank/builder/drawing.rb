@@ -1431,7 +1431,8 @@ module VBlank
         left, right = light_edges(light, edges)
         shade.left = DSL::Value.node_for(DSL::Value.whole(left))
         shade.right = DSL::Value.node_for(DSL::Value.whole(right))
-        own = @variables.to_a - before
+        # The count of frames is the framework's, even where the shape is the first to read it.
+        own = @variables.to_a - before - IR::Reach::FRAME_VARIABLES
         refuse_light_shape_with_side_effects!(shade, own)
         start_own_variables_every_row(shade, own)
         @light_shape_own = own

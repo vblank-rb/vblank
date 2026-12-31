@@ -517,7 +517,7 @@ module VBlank
           @framebuffer = Framebuffer.new(emitter: @emit, primitives: @primitives, lowering: @lowering,
                                          divide: @divide)
           @raster = Raster.new(emitter: @emit, primitives: @primitives, memory: @memory,
-                               lowering: @lowering, framebuffer: @framebuffer)
+                               lowering: @lowering, framebuffer: @framebuffer, frames: @frames)
           @boundary_calls = FrameBoundaryCalls.new(emitter: @emit, primitives: @primitives, lowering: @lowering,
                                                    functions: @functions)
           @mixer = Mixer.new(emitter: @emit, memory: @memory, timers: @timers, primitives: @primitives)
@@ -645,13 +645,15 @@ module VBlank
         end
 
         # A copy of +program+ in which each read of the frames since power-on reads the copy the
-        # wait takes (Frames#emit_hold_count), so the number stands still through a pass. The copy
-        # is marked written as +program+ is, or nothing asked of it would be cached (Node#cached).
+        # wait takes (Frames#emit_hold_count), so the number stands still through a pass, and each
+        # read by the light a copy of its own (Frames::LIGHT_COUNT). The copy of the program is
+        # marked written as +program+ is, or nothing asked of it would be cached (Node#cached).
         private def program_reading_held_count(program)
           held = program.copy
+          in_light = held.walk.select { |node| node.kind == :shade_outside }.flat_map { |light| light.walk.to_a }.to_set.compare_by_identity
           reads = held.walk.select { |node| node.kind == :var_ref && node.name == IR::Frames::COUNT }
           reads.each do |read|
-            next if read.parent.replace_operand(read, IR::Build.var_ref(Frames::HELD))
+            next if read.parent.replace_operand(read, IR::Build.var_ref(in_light.include?(read) ? Frames::LIGHT_COUNT : Frames::HELD))
 
             raise LoweringError, "a read of the frames since power-on is where the build cannot change it"
           end

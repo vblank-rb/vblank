@@ -140,6 +140,42 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
     assert_empty Check.new.detect(program)
   end
 
+  # A game whose light reads the count of frames, with a title scene that sees through the light's
+  # stack level and holds a frame. +widens+ has that scene change the light's radius too.
+  private def holding_title(widens: false)
+    VBlank.game("HOLDS", consoles: %i[gba]) do
+      screen :tiled
+      layers :ground, :ui
+      image(:tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
+      tiles :set, "#" => :tile
+      layer(:ground) { background :room, tiles: :set, map: ["#" * 32] * 20 }
+      light = spotlight at: [120, 80], radius: 40, outside: :nothing
+      light.shape { |_row| light.radius + (frames_since_power_on & 31) }
+      scene(:title) do
+        fade :black, 50, under: :ui
+        light.radius = 20 if widens
+        hold_frame
+      end
+      scene(:playing) { }
+      mode = 0
+      game_loop do
+        call({ 0 => :title, 1 => :playing }, number: mode)
+        mode += 1 if pressed(:start)
+      end
+    end.program(console: :gba)
+  end
+
+  # The screen moves the count of frames on, so a scene the light is off in that holds a frame does
+  # not move a light that reads it.
+  def test_a_dark_scene_that_holds_a_frame_does_not_move_a_light_that_reads_the_count
+    assert_empty Check.new.detect(holding_title)
+  end
+
+  # The same scene is still refused where it changes a number of the light's own.
+  def test_a_dark_scene_that_holds_a_frame_and_changes_the_radius_is_refused
+    refute_empty Check.new.detect(holding_title(widens: true))
+  end
+
   # The display's mixing is set a frame at a time, so a scene that sees through a layer and a
   # scene with the light can take turns with it: the light is off while the first is up.
   def test_a_light_in_one_scene_and_a_see_through_layer_in_another_is_fine

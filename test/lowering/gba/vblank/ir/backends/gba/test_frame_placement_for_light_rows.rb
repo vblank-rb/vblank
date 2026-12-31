@@ -25,6 +25,7 @@ class TestFramePlacementForLightRows < Minitest::Test
       step = 0
       cold = 0
       once_a_frame { light.move_to 100 + (step & 31), 80 } if moved == :once_a_frame
+      light.shape { |_row| [80, 100 + (frames_since_power_on & 31)] } if moved == :by_frame_count
       list :filler, capacity: filler, width: :byte, fast: true if filler
       if moved == :by_waiting_handler
         timer(:clock, per_second: 4).on_tick do
@@ -104,6 +105,14 @@ class TestFramePlacementForLightRows < Minitest::Test
   # A timer's handler that waits runs on the game's own stack, and its writes count the same.
   def test_a_light_moved_by_a_handler_that_waits_keeps_its_rows_ahead_of_the_loop
     funcs = lowered(room_for_the_loop_or_rows(moved: :by_waiting_handler)).iwram_report.funcs
+
+    assert_includes funcs, LIGHT_ROWS
+    refute_includes funcs, Placement::FRAME_ROUTINE
+  end
+
+  # The screen moves the count of frames on, with no line of the game that writes it.
+  def test_a_light_that_reads_the_count_of_frames_keeps_its_rows_ahead_of_the_loop
+    funcs = lowered(room_for_the_loop_or_rows(moved: :by_frame_count)).iwram_report.funcs
 
     assert_includes funcs, LIGHT_ROWS
     refute_includes funcs, Placement::FRAME_ROUTINE

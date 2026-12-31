@@ -122,7 +122,7 @@ module VBlank
 
           attr_reader :row_bends # name -> :scroll_rows node (Drawing reads this to skip a bending layer's own scroll)
 
-          def initialize(emitter:, primitives:, memory:, lowering:, framebuffer:)
+          def initialize(emitter:, primitives:, memory:, lowering:, framebuffer:, frames:)
             @emitter = emitter
             @primitives = primitives
             @memory = memory
@@ -131,6 +131,7 @@ module VBlank
             # dma_fill_control lives on Framebuffer, alongside the other shared clip/fill
             # machinery a bend's boot table also needs.
             @framebuffer = framebuffer
+            @frames = frames
             @row_bends = {}         # name -> :scroll_rows node giving each of that layer's rows its own offset
             @row_bend_base = {}     # name -> the layer's own scroll, which a row's offset is measured from
             @row_bend_table = {}    # name -> where its table of row offsets sits, worked out each frame
@@ -611,14 +612,16 @@ module VBlank
           # The light's darkness goes with its row 0, and before any table, for the same
           # reason: it is a register the whole picture reads.
           #
-          # The light's rows are not worked out here, only its darkness and its row 0. The gap is
-          # also where the frame's sprites are written, and the display starts drawing the top
-          # of the next picture from them the moment the gap ends. A light that changes every
-          # frame and has a long shape could fill the whole gap by itself, and then the sprites
-          # were written while the top rows were already on their way to the screen, half old
-          # and half new. So the rows are worked out at the end of the pass, before the console
-          # sleeps (#emit_stage_light_rows), into a table of their own; here they are only
-          # copied into the table the display is fed from, which is a short loop.
+          # The light's rows are as a rule not worked out here, only its darkness and its row 0. The
+          # gap is also where the frame's sprites are written, and the display starts drawing the
+          # top of the next picture from them the moment the gap ends. A light that changes every
+          # frame and has a long shape could fill the whole gap by itself, and then the sprites were
+          # written while the top rows were already on their way to the screen, half old and half
+          # new. So the rows are worked out at the end of the pass, before the console sleeps
+          # (#emit_stage_light_rows), into a table of their own; here they are only copied into the
+          # table the display is fed from, which is a short loop. A light that reads the count of
+          # frames is looked at again here, and its rows are worked out again if the count is not
+          # the one they were worked out for (#light_reads_frame_count?).
           #
           # Except at the first gap, after the setting up. The setting up is not a pass: it ends
           # wherever its work runs out, often right up against the gap, and working a light's rows
@@ -627,14 +630,24 @@ module VBlank
           # catch half written, so the first gap works them out itself, as it always did.
           def emit_fill_row_bend_tables
             if @light
+              @frames.emit_store_held_light_count if light_reads_frame_count?
               emit_light_darkness
               emit_stage_first_light_rows
+              emit_stage_light_rows if light_reads_frame_count?
             end
             emit_bends_worked_out do
               emit_light_first_row if @light
               emit_flat_scroll_of_backgrounds_up
             end
           end
+
+          # Is the light worked out from the count of frames? The wake moves the count on after the
+          # end of the pass worked the rows out, so they are worked out there for the count the wake
+          # is expected to hold (Frames#emit_store_expected_light_count). The gap knows the count,
+          # and works the rows out again only if it is another one, as when a frame ended while the
+          # rows were being worked out. A shape so heavy that its rows do not fit in the gap can
+          # then show old rows at the top of the picture.
+          def light_reads_frame_count? = IR::LightScenes.light_vars(@light).include?(Frames::LIGHT_COUNT)
 
           # The game's bends, for the schedule (BendSchedule): every bend's row 0 by
           # #emit_bend_first_row, then the rest of each by #emit_fill_row_table.
@@ -804,6 +817,7 @@ module VBlank
           def emit_light_rows_at_pass_end
             setting_up = @emitter.gensym
             emit_branch_if_zero(LIGHT_PASSES_BEGUN, setting_up)
+            @frames.emit_store_expected_light_count if light_reads_frame_count?
             emit_stage_light_rows
             @emitter.place_label(setting_up)
           end
@@ -819,10 +833,12 @@ module VBlank
             @emitter.place_label(begun)
           end
 
-          # The light's rows at the end of a pass, before the console sleeps until the gap. The
-          # game's numbers stand as the gap will find them, so the rows are the ones the gap
-          # used to work out, only worked out sooner, into the second table: the display is
-          # still drawing this pass's picture from the first one. They are worked out only where
+          # The light's rows at the end of a pass, before the console sleeps until the gap, and in
+          # the gap where a number can have moved since (#emit_fill_row_bend_tables). The game's
+          # own numbers stand at the end of a pass as the gap will find them, so the rows are
+          # worked out there, into the second table: the display is still drawing this pass's
+          # picture from the first one. The count of frames moves on at the wake, so it is the one
+          # number that is a guess there. They are worked out only where
           # the light can show — on in the scene that ran, darkening something — and has moved
           # or changed size since they last were; then the gap is told there are rows to copy.
           # The darkness asked here is asked again in the gap, for the display's register.
@@ -866,6 +882,7 @@ module VBlank
           def emit_light_now(_node = nil)
             return unless light_rows_routine?
 
+            @frames.emit_store_held_light_count if light_reads_frame_count?
             emit_light_darkness
             emit_stage_light_rows
             emit_if_light_rows_staged do

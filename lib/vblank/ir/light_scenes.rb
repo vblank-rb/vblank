@@ -53,7 +53,8 @@ module VBlank
       def dark_scenes_moving_light(program)
         light = light_of(program) or return {}
         names = scenes(program)
-        moved = light_vars(light)
+        # The screen moves the count of frames on, in a scene that waits as in any other.
+        moved = light_vars(light) - Reach::FRAME_VARIABLES
         routines = routines_of(program)
         dark(program).select do |scene, _|
           ran = statements_run_by(routines, [routines[scene]], names)
