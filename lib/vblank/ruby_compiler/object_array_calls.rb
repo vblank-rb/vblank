@@ -177,11 +177,18 @@ module VBlank
         held = room.kind ? "holds #{ArrayRoom::KINDS.fetch(room.kind)}" : "is empty to start with"
         unless object_learnt?(room)
           refuse_drawn_beside!(node, room, value, room.or_nil? ? "nil" : ArrayRoom::KINDS.fetch(room.kind, "other values")) if room.kind
+          refuse_object_added_to_made_array!(node, value) if room.is_a?(MadeArrayRoom)
           refuse_not_built!(node, "An Array that #{held}, then is given #{Kinds::Variable.class_words(value)},")
         end
 
         @places.note_found(Places::ArrayKindKey.new(path: @places.path_of(room.array), kind: kind.name))
         room
+      end
+
+      def refuse_object_added_to_made_array!(node, value)
+        refuse_not_built_with_fix!(node, "An Array that is made as the game plays, then is given #{Kinds::Variable.class_words(value)},",
+                                   why: "The game can add objects only to an Array made above `game_loop`.",
+                                   fix: "To fix this, make the Array above `game_loop`, and write `clear` where the game starts it again.")
       end
 
       def refuse_object_added_to_picked_array!(node, room)

@@ -44,6 +44,15 @@ class TestArrayVerbs < Minitest::Test
     refute_match(/<</, error.message)
   end
 
+  def test_unshift_of_an_object_into_an_array_the_pass_makes_says_where_to_make_it
+    refused("points = [] in game_loop, then points.unshift(...)", /make the Array above `game_loop`/) do
+      game_loop do
+        points = []
+        points.unshift(UnshiftedPoint.new(1, 2))
+      end
+    end
+  end
+
   def test_unshift_puts_the_item_first
     agrees("marks.unshift", reads: %i[marks first last], passes: 5) do
       marks = Array.new(capacity: 6)

@@ -6268,6 +6268,22 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # An Array that a pass makes cannot hold objects. The refusal says where to make the Array, and
+  # test_a_loop_that_adds_structs_and_breaks_last plays the game it asks for.
+  def test_a_loop_that_adds_structs_to_an_array_the_pass_makes_is_refused
+    refused("shots = [] in game_loop, then loop do shots << ... end", /make the Array above `game_loop`.*`clear`/) do
+      n = 0
+      game_loop do
+        shots = []
+        loop do
+          shots << AnswerPlain.new(1, 1)
+          break if shots.size == 4
+        end
+        n = shots.size
+      end
+    end
+  end
+
   def test_while_true_that_counts_up_and_leaves
     agrees("while true with a counter and break", reads: %i[m t], passes: 6) do
       s = m = t = 0
