@@ -581,8 +581,19 @@ module VBlank
         # The names the verb did not take, nil aside: nil never refuses a build.
         def refused_names = refused.except(nil)
 
-        # Is the line in the program still, not taken back with the lines it is in?
-        def kept? = taken.empty? || taken.values.any? { |test| test.parent&.children&.any? { |child| child.equal?(test) } }
+        # Is the line in the program still, not taken back with the lines it is in? A line under
+        # another pick is taken back with that pick's test, so each statement round it is asked too.
+        def kept? = taken.empty? || taken.values.any? { |test| test.parent && standing?(test) }
+
+        # Is +statement+ where it was put, and each statement it is in?
+        private def standing?(statement)
+          while (parent = statement.parent)
+            return false unless [*parent.children, *parent.operand_nodes].any? { |each| each.equal?(statement) }
+
+            statement = parent
+          end
+          true
+        end
       end
 
       # What one name of each kind is called.

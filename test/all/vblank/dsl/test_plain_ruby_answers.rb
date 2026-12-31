@@ -8360,6 +8360,48 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # `rand` below or between numbers the game works out. Ruby's draws are other numbers, so a case
+  # reads what is true of every draw: how many fell outside the range, and which ends came.
+  AnswerSpeeds = Data.define(:slowest, :fastest)
+  ANSWER_SPEEDS = [AnswerSpeeds.new(slowest: 2, fastest: 5), AnswerSpeeds.new(slowest: 10, fastest: 14),
+                   AnswerSpeeds.new(slowest: 7, fastest: 7)].freeze
+
+  # What is true of the draws from one range: `outside` counts the wrong ones, and `ends` is 11
+  # once both ends came.
+  class AnswerRangeSeen
+    attr_reader :outside, :ends
+
+    def initialize = @outside = @ends = @low_came = @high_came = 0
+
+    def start = @low_came = @high_came = 0
+
+    def note(drawn, low, high)
+      @outside += 1 if drawn < low || drawn > high
+      @low_came = 1 if drawn == low
+      @high_came = 1 if drawn == high
+      @ends = (@low_came * 10) + @high_came
+    end
+  end
+
+  # Two numbers picked on one line, in a loop whose lines the build reads twice.
+  def test_rand_between_two_locals_of_a_loop
+    agrees("times { low = ; high = ; rand(low..high) }", reads: %i[outside ends], passes: 3) do
+      drawn = AnswerRangeSeen.new
+      turn = outside = ends = 0
+      game_loop do
+        drawn.start
+        90.times do
+          low = ANSWER_SPEEDS[turn].slowest
+          high = ANSWER_SPEEDS[turn].fastest
+          drawn.note(rand(low..high), low, high)
+        end
+        outside = drawn.outside
+        ends = drawn.ends
+        turn = (turn + 1) % 3
+      end
+    end
+  end
+
   # A game may name a module of its own `Kernel`, and its `rand` is then its own.
   module OwnKernel
     module Kernel
