@@ -206,6 +206,10 @@ module VBlank
           # The console this lowers for (BuildCache).
           CONSOLE = Console::SUPER_NINTENDO
 
+          # A test that can never hold is left out, with what it guards (#emit_if). The plan's
+          # ranges and HalfVariables then take no write from under one.
+          LEAVES_TESTS_OUT = true
+
           # What the Super Nintendo's lowering alone works out from the program, once a build for all
           # its tries (BuildCache#facts): what its background pictures' pixels come to
           # (Art::TileMemo), whether its scenes have backdrops of their own, and what the runtime
@@ -4248,6 +4252,17 @@ module VBlank
           end
 
           # --- tests: jump unless one holds ---
+
+          # A test that can never hold, from what the plan proves of the numbers it reads
+          # (NumberRanges#never_holds?), is left out with what it guards: a table read at a field
+          # that is always inside the table asks first whether it is. One that reads a slot which
+          # may be outside its list is kept, since the read stops the game.
+          def emit_if(node)
+            return super unless @plan.number_ranges.never_holds?(node.cond) && unchanging?(node.cond)
+
+            _body, otherwise = children_of(node)
+            otherwise.each { |child| statement(child) }
+          end
 
           def jump_if(condition, label)
             known = folded(condition)

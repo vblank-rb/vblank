@@ -151,6 +151,77 @@ class TestNumberRanges < Minitest::Test
     assert_equal [32_768, -32_769], %i[past below].map { |name| player[name] }
   end
 
+  # A lowering that leaves out a test that can never hold (#never_holds?) must be right at the edge:
+  # here `a` is from 0 to 7, `d` from 0 to 3 and `e` from 0 to 4. Each comparison is asked at the
+  # last number that some number passes and at the first that none does.
+  def test_a_comparison_never_holds_only_where_no_number_passes_it
+    { :< => [0, 1], :<= => [-1, 0], :> => [7, 6], :>= => [8, 7] }.each do |op, (none, one)|
+      assert never_holds?(compared(:a, op, none)), "a #{op} #{none} holds for no number"
+      refute never_holds?(compared(:a, op, one)), "a #{op} #{one} holds for one"
+    end
+  end
+
+  def test_two_tests_joined_never_hold_by_the_way_they_are_joined
+    never = compared(:a, :>, 7)
+    sometimes = compared(:a, :>, 6)
+    joined = ->(op, left, right) { never_holds?(VBlank::IR::Build.binop(op, left, right)) }
+
+    assert joined.(:and, never, sometimes)
+    assert joined.(:and, sometimes, never)
+    refute joined.(:or, never, sometimes)
+    refute joined.(:or, sometimes, never)
+    assert joined.(:or, never, never)
+  end
+
+  def test_a_mask_is_never_met_only_by_numbers_below_it
+    build = VBlank::IR::Build
+    outside = ->(name) { build.binop(:!=, build.binop(:&, build.var_ref(name), build.int(-4)), build.int(0)) }
+
+    assert never_holds?(outside.(:d))
+    refute never_holds?(outside.(:e))
+  end
+
+  # In an early round `a` has not reached 7, so the write under `a > 6` is left out of that round. A
+  # later round must put it back.
+  def test_a_write_left_out_in_an_early_round_is_put_back_once_its_test_can_hold
+    program = late_seven_game.program(console: VBlank::Testing.console)
+    range = NumberRanges.new(program, leaves_tests_out: true).variable(:b)
+    assert_includes range, 6
+
+    seen = []
+    player = game_player
+    player.each_vblank { seen << player[:b] }
+    player.run(program, frames: 40)
+
+    assert_equal 6, seen.max
+    assert(seen.all? { |number| range.cover?(number) }, "b was proven within #{range}")
+  end
+
+  private def late_seven_game
+    VBlank.game("LATE SEVEN", consoles: %i[gba gbc snes genesis ps1 dos]) do
+      t = 0
+      a = 0
+      b = 0
+      game_loop do
+        t = (t + 1) & 15
+        a = t & 7
+        b = 6 if a > 6
+      end
+    end
+  end
+
+  private def compared(name, op, number)
+    build = VBlank::IR::Build
+    build.binop(op, build.var_ref(name), build.int(number))
+  end
+
+  private def never_holds?(cond)
+    build = VBlank::IR::Build
+    ends = { a: 7, d: 3, e: 4 }
+    program = build.program(*ends.flat_map { |name, last| [0, last].map { |number| build.set(name, build.int(number)) } })
+    NumberRanges.new(program, leaves_tests_out: true).never_holds?(cond)
+  end
+
   private def pool_edges_game
     VBlank.game("FIELD EDGES", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :bitmap

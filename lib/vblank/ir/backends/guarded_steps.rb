@@ -64,6 +64,13 @@ module VBlank
         # The ResetPair a +step+ (an `add` or `sub` node) is the first half of, or nil.
         def reset_pair_of(step) = @pairs[step]
 
+        # Whether a test brings variable +name+ back after a step, or turns its speed round at
+        # walls: at that test it holds the step's sum, which its range at rest need not.
+        def brought_back?(name)
+          @brought_back ||= (@pairs.keys + @walls.keys).to_set(&:var)
+          @brought_back.include?(name)
+        end
+
         # The WallPair a +step+ (an `add` or `sub` node) is the first half of, or nil.
         def wall_pair_of(step) = @walls[step]
 

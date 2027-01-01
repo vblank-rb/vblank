@@ -30,7 +30,7 @@ module VBlank
           def proven(program, plan, also_whole: [])
             loops = plan.game_loops.flat_map { |node| plan.console_loop(node).variables }
             whole = loops + also_whole + Lowering::NEAR_ONLY + stepped_by_lowering(program) + taken_from_places(program)
-            NumberRanges.new(program, also_whole: whole, readings_whole: true).variables_within(NumberRanges::HALF).to_set
+            NumberRanges.new(program, also_whole: whole, readings_whole: true, leaves_tests_out: Lowering::LEAVES_TESTS_OUT).variables_within(NumberRanges::HALF).to_set
           end
 
           # The variables a sprite's place is less, which are subtracted a half at a time where

@@ -45,7 +45,10 @@ module VBlank
 
         # What the program is before any instruction is made (LoweringPlan): its refusals raise the
         # lowering's own error.
-        def plan = @plan ||= LoweringPlan.of(@program, console: @lowering::CONSOLE, error: @error)
+        def plan
+          @plan ||= LoweringPlan.of(@program, console: @lowering::CONSOLE, error: @error,
+                                              leaves_tests_out: @lowering.const_defined?(:LEAVES_TESTS_OUT))
+        end
 
         # What each scene hands the next (SceneHandover).
         def handover = plan.handover

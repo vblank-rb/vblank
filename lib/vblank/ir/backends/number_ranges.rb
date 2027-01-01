@@ -122,7 +122,10 @@ module VBlank
         # (READING_FIELDS), for a lowering that cannot yet keep one of them narrow. +masked_lists+
         # is lists of whole words that statements written after this read cut to 0..65535
         # (`width: :unsigned_half`), each taken as a slot of those numbers.
-        def initialize(program, also_whole: [], readings_whole: false, starts_from_first_sets: false, masked_lists: [])
+        # +leaves_tests_out+ is a lowering that writes nothing for a test that can never hold
+        # (#never_holds?): a write under such a test widens nothing.
+        def initialize(program, also_whole: [], readings_whole: false, starts_from_first_sets: false, masked_lists: [],
+                       leaves_tests_out: false)
           @readings_whole = readings_whole
           @masked_lists = masked_lists
           @first_sets = starts_from_first_sets ? first_set_numbers(program) : {}
@@ -147,6 +150,7 @@ module VBlank
           @wall_ranges = {}
           @guarded_steps = GuardedSteps.new(program) { |step, name| leaves_alone?(step, name) }
           whole_beside_flips(whole)
+          @enclosing_tests = leaves_tests_out && !raw ? enclosing_tests_by_statement(program) : nil
           variables = raw ? [] : @writes.keys.reject { |name| whole.include?(name) }
           lists = raw ? [] : @lists.keys.reject { |name| @lists_named_elsewhere.include?(name) }
           @list_ranges = {}
@@ -219,6 +223,12 @@ module VBlank
           range = range_of_value(node)
           !range.nil? && range.begin >= 0 && same_number_twice?(node, node)
         end
+
+        # Whether the test +cond+ is proven never to hold, for a lowering that leaves such tests out
+        # (+leaves_tests_out+): a comparison no numbers in the two sides' ranges pass, or a number
+        # with no bit in the mask it is tested with, `(at & -4) != 0` for an `at` from nought to 3,
+        # which is how the compiler asks whether an index is outside a table of four.
+        def never_holds?(cond) = !@enclosing_tests.nil? && never_holds_given?(cond, ->(name) { @ranges[name] })
 
         # Whether +range+ (nil for nothing known) lies inside +bounds+.
         def self.inside?(range, bounds) = !range.nil? && range.begin >= bounds.begin && range.end <= bounds.end
@@ -494,9 +504,58 @@ module VBlank
           [low, widest.begin].max..[high, widest.end].min
         end
 
+        # The tests each statement stands under, those that must hold for it to run, by the
+        # statement.
+        def enclosing_tests_by_statement(program)
+          over = {}.compare_by_identity
+          program.walk do |test|
+            next unless test.kind == :if && test.cond.is_a?(Node) && test.cond.kind == :binop
+
+            test.children.each do |child|
+              [child, *child.walk].each { |inner| (over[inner] ||= Set.new.compare_by_identity) << test.cond }
+            end
+          end
+          over
+        end
+
+        # #never_holds?, with each variable's range from +vars+: with the ranges so far in a round,
+        # where a later round that widens them may let the test hold.
+        def never_holds_given?(cond, vars)
+          return false unless cond.is_a?(Node) && cond.kind == :binop
+          return never_holds_given?(cond.lhs, vars) || never_holds_given?(cond.rhs, vars) if cond.op == :and
+          return never_holds_given?(cond.lhs, vars) && never_holds_given?(cond.rhs, vars) if cond.op == :or
+          # A number a test brings back is out of its range for an instant, when that test reads it.
+          return false if cond.walk.any? { |node| node.kind == :var_ref && @guarded_steps.brought_back?(node.name) }
+          return no_bits_in_mask?(cond, vars) if cond.op == :!=
+
+          left, right = range_of(cond.lhs, vars), range_of(cond.rhs, vars)
+          return false unless left && right
+
+          case cond.op
+          when :< then left.begin >= right.end
+          when :<= then left.begin > right.end
+          when :> then left.end <= right.begin
+          when :>= then left.end < right.begin
+          else false
+          end
+        end
+
+        # Is +cond+ `(x & -2**n) != 0` with x from nought to 2**n - 1?
+        def no_bits_in_mask?(cond, vars)
+          masked = cond.lhs
+          return false unless KeptWidths.written_number(cond.rhs)&.zero? && masked.is_a?(Node) && masked.kind == :binop && masked.op == :&
+
+          room = KeptWidths.written_number(masked.rhs)&.then { |mask| -Int32.wrap(mask) }
+          return false unless room&.positive? && (room & (room - 1)).zero?
+
+          NumberRanges.inside?(range_of(masked.lhs, vars), 0..(room - 1))
+        end
+
         # What every write of variable +name+ can leave in it, or nil for anything.
         def variable_writes_range(name, vars)
-          ranges = @writes[name].map { |write| write_range(write, vars) }
+          ranges = @writes[name].map do |write|
+            @enclosing_tests&.fetch(write, nil)&.any? { |cond| never_holds_given?(cond, vars) } ? NEVER_RUNS : write_range(write, vars)
+          end
           ranges.delete(NEVER_RUNS)
           return vars.call(name) if ranges.empty?
 

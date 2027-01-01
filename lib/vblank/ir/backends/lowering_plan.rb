@@ -108,13 +108,18 @@ module VBlank
 
         # The plan of +program+ for +console+, made once for a written program (Node#cached): each
         # pass of a build lowers the same program and reads the same plan.
-        def self.of(program, console:, error:)
-          program.cached([:lowering_plan, console, error]) { new(program, console: console, error: error) }
+        def self.of(program, console:, error:, leaves_tests_out: false)
+          program.cached([:lowering_plan, console, error, leaves_tests_out]) do
+            new(program, console: console, error: error, leaves_tests_out: leaves_tests_out)
+          end
         end
 
         # +error+ is the lowering's own error class, which every refusal here raises.
-        def initialize(program, console:, error:)
+        # +leaves_tests_out+ is a lowering that writes nothing for a test that can never hold, so
+        # the ranges take no write from under one (NumberRanges#never_holds?).
+        def initialize(program, console:, error:, leaves_tests_out: false)
           @program = program
+          @leaves_tests_out = leaves_tests_out
           @console = console
           @error = error
           @funcs = program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
@@ -411,7 +416,8 @@ module VBlank
         def variable_use = @variable_use ||= VariableUse.new(@program)
 
         def number_ranges
-          @number_ranges ||= NumberRanges.new(@program, also_whole: game_loops.flat_map { |node| console_loop(node).variables })
+          @number_ranges ||= NumberRanges.new(@program, also_whole: game_loops.flat_map { |node| console_loop(node).variables },
+                                                        leaves_tests_out: @leaves_tests_out)
         end
 
         # Every game loop of the program.
