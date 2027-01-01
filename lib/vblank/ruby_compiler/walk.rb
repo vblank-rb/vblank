@@ -204,6 +204,8 @@ module VBlank
       def compile_method(given = [])
         BuildPlace.walking(@found) { call_method(given, @found.node, wanted: false) }
         nil
+      rescue Stopped
+        nil
       end
 
       # +node+, an argument setup hands a verb that goes on reading it (ReadingVerbs), or a test around one, walked as
