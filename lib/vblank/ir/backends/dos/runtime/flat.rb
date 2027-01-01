@@ -166,7 +166,10 @@ module VBlank
           #
           # A build that wants its sound to play on through a call (DOS#reflects_interrupts?) has
           # neither: its timer and its card are served in protected mode while DOS works
-          # (Runtime::ReflectedInterrupts).
+          # (Runtime::ReflectedInterrupts). There the BIOS's sum is kept by the routine each tick
+          # reaches in real mode, so a tick that lands while a half of the card's buffer is mixed,
+          # which is taken in protected mode, is counted for the game and does not reach the BIOS's
+          # clock: that clock runs about 2% slow during calls.
           #
           # A key pressed or let go during a call is read from the keyboard's port by rt_real_keyboard, kept, and given to the
           # game's own keyboard routine after the call, so the game's buttons see it and the BIOS's buffer stays empty. DOS's

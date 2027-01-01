@@ -3,6 +3,7 @@
 require "test_helper"
 require "tmpdir"
 require "dos_moved_build"
+require "dos_slow_calls"
 
 # THE TIMER'S TICKS DURING A CALL BACK TO REAL MODE (Runtime::Flat, "The timer during a call"). DOSBox answers DOS's calls
 # itself, so a timer tick never lands inside one and a build that lost those ticks would pass every other test. These make it
@@ -12,47 +13,9 @@ require "dos_moved_build"
 class TestDOSFlatTicksInCalls < Minitest::Test
   DOS = VBlank::IR::Backends::DOS
 
-  # DOS made slow: INT 21h waits for +halts+ timer interrupts, with interrupts on, and goes on to
-  # DOS's own. The routine is put in the interrupt table's free vectors, and the vector DOS had is
-  # where it jumps on to (a far jump takes the offset and then the segment, as a vector holds them).
-  # CX is a number DOS is given (a write's count), so it is kept.
-  module SlowDOS
-    SHIM_AT = 0x1A0
-    DOS_VECTOR_AT = 0x21 * 4
-    STI = 0xFB
-    PUSH_CX = 0x51
-    MOV_CX = 0xB9
-    HLT = 0xF4
-    LOOP_BACK_TO_HLT = [0xE2, 0xFD].freeze
-    POP_CX = 0x59
-    JMP_FAR = 0xEA
-
-    def self.shim_before(dos_vector, halts: 2)
-      [STI, PUSH_CX, MOV_CX, halts & 0xFF, halts >> 8, HLT, *LOOP_BACK_TO_HLT, POP_CX, JMP_FAR].pack("C*") + dos_vector
-    end
-
-    def self.vector = [SHIM_AT, 0].pack("vv")
-  end
-
-  # What a run needs to have DOS made slow from the first pass.
-  module SlowedDOS
-    def initialize(halts: 2, **options)
-      super(**options)
-      @halts = halts
-    end
-
-    private
-
-    def press_before_first_pass
-      super
-      @core.poke(SlowDOS::SHIM_AT, SlowDOS.shim_before(@core.peek(SlowDOS::DOS_VECTOR_AT, 4), halts: @halts))
-      @core.poke(SlowDOS::DOS_VECTOR_AT, SlowDOS.vector)
-    end
-  end
-
   # A checked run whose DOS is slow, from the first pass.
   class SlowDOSRun < DOS::CheckedRun
-    include SlowedDOS
+    include DOSSlowCalls::Run
   end
 
   SONG = [
@@ -98,8 +61,8 @@ class TestDOSFlatTicksInCalls < Minitest::Test
       path = File.join(dir, "GAME.EXE")
       built.write(path)
       probe = VBlank::Diagnostics::DOSProbe.new(path)
-      probe.poke_linear(SlowDOS::SHIM_AT, SlowDOS.shim_before(probe.peek_linear(SlowDOS::DOS_VECTOR_AT, 4)))
-      probe.poke_linear(SlowDOS::DOS_VECTOR_AT, SlowDOS.vector)
+      probe.poke_linear(DOSSlowCalls::SHIM_AT, DOSSlowCalls.shim_before(probe.peek_linear(DOSSlowCalls::DOS_VECTOR_AT, 4)))
+      probe.poke_linear(DOSSlowCalls::DOS_VECTOR_AT, DOSSlowCalls.vector)
       probe.step(frames)
       ticks = probe.read32(built.built.runtime.fetch("rt timer ticks"))
       probe.close
@@ -156,8 +119,8 @@ class TestDOSFlatTicksInCalls < Minitest::Test
       path = File.join(dir, "GAME.EXE")
       built.write(path)
       probe = VBlank::Diagnostics::DOSProbe.new(path)
-      probe.poke_linear(SlowDOS::SHIM_AT, SlowDOS.shim_before(probe.peek_linear(SlowDOS::DOS_VECTOR_AT, 4)))
-      probe.poke_linear(SlowDOS::DOS_VECTOR_AT, SlowDOS.vector)
+      probe.poke_linear(DOSSlowCalls::SHIM_AT, DOSSlowCalls.shim_before(probe.peek_linear(DOSSlowCalls::DOS_VECTOR_AT, 4)))
+      probe.poke_linear(DOSSlowCalls::DOS_VECTOR_AT, DOSSlowCalls.vector)
       probe.step(10)
       probe.step(20, keys: VBlank::IR::Buttons.mask(:left))
       seen = probe.read32(built.built.variables.fetch(:seen))
@@ -204,6 +167,68 @@ class ReflectingDOS < VBlank::IR::Backends::DOS
   def reflects_interrupts?(_program) = true
 end
 
+# The controller's mask as the card's interrupt reaches it from real mode, noted by a few
+# instructions of the test's own in the build: how many such interrupts went up, how many
+# halves were mixed with every line but the timer's masked, and whether DOS's mask was ever
+# not put back. Kept in low memory, in the 16 bytes at 0040:00F0 past what the runtime keeps.
+class MaskWatchingX86 < VBlank::IR::Backends::DOS::X86
+  NOTES_AT = 0x4FC
+  UP_COUNT_AT = NOTES_AT
+  MASKED_MIX_COUNT_AT = NOTES_AT + 1
+  MASK_BEFORE_AT = NOTES_AT + 2
+  MASK_LEFT_CHANGED_AT = NOTES_AT + 3
+  TIMER_ALONE = 0xFE
+
+  def label(name)
+    super
+    case name
+    when "rt_reflect_sound_up" then note_mask_before
+    when "rt_sample_mix" then count_masked_mix
+    when "rt_reflect_sound_down" then check_mask_after
+    end
+  end
+
+  private
+
+  def note(at) = mem(nil, at, seg: :fs, size: 8, wide: true)
+
+  # AX is free here: the segments are about to be set through it.
+  def note_mask_before
+    mov_segment(:ax, :flat0)
+    mov(:fs, :ax)
+    in_byte(0x21)
+    mov(note(MASK_BEFORE_AT), :al)
+    inc(note(UP_COUNT_AT))
+  end
+
+  def count_masked_mix
+    push(:eax)
+    pushf
+    in_byte(0x21)
+    cmp(:al, TIMER_ALONE)
+    jne("mask_watch_unmasked")
+    inc(note(MASKED_MIX_COUNT_AT))
+    label("mask_watch_unmasked")
+    popf
+    pop(:eax)
+  end
+
+  # AX is free here: the way down loads it next.
+  def check_mask_after
+    in_byte(0x21)
+    cmp(:al, note(MASK_BEFORE_AT))
+    je("mask_watch_put_back")
+    mov(note(MASK_LEFT_CHANGED_AT), 1)
+    label("mask_watch_put_back")
+  end
+end
+
+class MaskWatchingDOS < ReflectingDOS
+  private
+
+  def assembler(flat:) = MaskWatchingX86.new(flat: flat)
+end
+
 # The same again with sound served through DOS's calls: a song goes on at its own moments and a
 # recording plays on, however long DOS takes. The tests above run too, on a build that counts its
 # ticks in the program's own routine.
@@ -216,7 +241,7 @@ class TestDOSFlatSoundThroughCalls < TestDOSFlatTicksInCalls
 
   # A slow-DOS run that only listens: a pass DOS holds for several frames is not the interpreter's.
   class ListeningRun < DOS::HeadlessRun
-    include TestDOSFlatTicksInCalls::SlowedDOS
+    include DOSSlowCalls::Run
 
     private
 
@@ -262,6 +287,75 @@ class TestDOSFlatSoundThroughCalls < TestDOSFlatTicksInCalls
         best += 2 if saving && pass == 20
       end
     end.program(console: :dos)
+  end
+
+  # A song and a looped recording, with a save every sixth pass. +room+ is never written: it is
+  # where the test puts a routine of its own.
+  private def sounding_and_saving
+    pcm = ([90] * 8 + [-90] * 8) * 1000
+    VBlank.game("FLATREGS", consoles: %i[dos], variants: { dos: :none }) do
+      screen :bitmap
+      room = Array.new(800, 0)
+      tune = chip_song :tune, chip: :adlib, writes: STEADY, ticks_per_second: 700
+      beat = sample :beat, pcm: pcm, rate: 11_025
+      best = save_var :best, 5
+      pass = 0
+      game_loop do
+        pass += 1
+        room[pass % 300] = 0 if pass > 2_000_000
+        tune.play if pass == 3
+        beat.play(loop: true) if pass == 3
+        best += 1 if pass % 6 == 0
+      end
+    end.program(console: :dos)
+  end
+
+  private def mask_watching(program) = MaskWatchingDOS.new.build(program)
+
+  private def probing(exe)
+    Dir.mktmpdir("dos-flat-probe") do |dir|
+      path = File.join(dir, "GAME.EXE")
+      exe.write(path)
+      probe = VBlank::Diagnostics::DOSProbe.new(path)
+      yield probe
+    ensure
+      probe&.close
+    end
+  end
+
+  # DOS's interrupts reach code that goes up to protected mode and back: every register, segment
+  # and flag of what it interrupted must come back.
+  def test_an_interrupt_served_while_dos_works_changes_no_register
+    exe = build_of(sounding_and_saving)
+    probing(exe) do |probe|
+      probe.step(2)
+      room = Array(exe.built.lists.fetch(:room)).first + 8
+      data = probe.peek_linear(VBlank::Diagnostics::DOSMemory::DATA_SEGMENT_AT, 2).unpack1("v")
+      at = ((data << 4) + room + 15) & ~15
+      check = DOSSlowCalls.register_check(probe.peek_linear(DOSSlowCalls::DOS_VECTOR_AT, 4), rounds: 3000)
+      probe.poke_linear(at, check)
+      probe.poke_linear(DOSSlowCalls::DOS_VECTOR_AT, [0, at >> 4].pack("vv"))
+      probe.step(150)
+      calls, errors = probe.peek_linear(at + DOSSlowCalls::CHECK_CALLS_AT, 8).unpack("VV")
+
+      assert_operator calls, :>, 10, "DOS was not called"
+      assert_equal 0, errors, "an interrupt gave back a register, a segment or a flag changed"
+    end
+  end
+
+  def test_the_cards_half_is_mixed_with_every_other_line_masked
+    exe = mask_watching(sounding_and_saving)
+    probing(exe) do |probe|
+      probe.poke_linear(MaskWatchingX86::NOTES_AT, "\0" * 4)
+      probe.poke_linear(DOSSlowCalls::SHIM_AT, DOSSlowCalls.shim_before(probe.peek_linear(DOSSlowCalls::DOS_VECTOR_AT, 4), halts: THREE_FRAMES))
+      probe.poke_linear(DOSSlowCalls::DOS_VECTOR_AT, DOSSlowCalls.vector)
+      probe.step(150)
+      up, masked, _, left_changed = probe.peek_linear(MaskWatchingX86::NOTES_AT, 4).unpack("C4")
+
+      assert_operator up, :>, 5, "no interrupt of the card's went up from real mode"
+      assert_equal up, masked, "a half was mixed from real mode with another line let through"
+      assert_equal 0, left_changed, "DOS's mask was not put back"
+    end
   end
 
   def test_a_songs_writes_go_on_at_their_moments_while_dos_works
@@ -314,6 +408,8 @@ class TestDOSFlatSoundThroughCallsMoved < TestDOSFlatSoundThroughCalls
   end
 
   private def plain_builder = ReflectingDOS.new
+
+  private def mask_watching(program) = MaskWatchingDOS.new(conventional_bytes: small_limit(program)).build(program)
 
   private def build_of(program)
     exe = ReflectingDOS.new(conventional_bytes: small_limit(program)).build(program)
