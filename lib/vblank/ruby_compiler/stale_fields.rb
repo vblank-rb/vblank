@@ -29,8 +29,9 @@ module VBlank
       # A field the console counted: +object+ and its field +name+ (nil for the items of an Array or
       # a Hash), +written+ as a message names it,
       # what Ruby +left+ in it, what it holds +now+ in place of that, the +writer+ line as
-      # "path:line", and +writers+, each such line => the statements recorded there.
-      Field = Struct.new(:object, :name, :written, :left, :now, :writer, :writers) do
+      # "path:line", +writers+, each such line => the statements recorded there, and
+      # +set_by_setup+, true once a line of setup set the field between two counts.
+      Field = Struct.new(:object, :name, :written, :left, :now, :writer, :writers, :set_by_setup) do
         def restore = Places.set_field(object, name, left)
         def replace = Places.set_field(object, name, now)
       end
@@ -45,7 +46,7 @@ module VBlank
       # is kept for the console to run as the game plays, and other lines run as setup does.
       def left_in(object, step, held, of_bends_only: false)
         field = @fields[[object.__id__, step]] || (Symbol === step && @fields[[object.__id__, step.name]])
-        return held unless field && Places.same?(field.now, held)
+        return held unless field && !field.set_by_setup && Places.same?(field.now, held)
         return held if of_bends_only && !field.writers.each_value.all? { |statements| statements.all? { |each| each.kind == :scroll_rows } }
 
         field.left
@@ -78,7 +79,9 @@ module VBlank
         # A flag or a Symbol has no stand-in that Ruby asks before it tests it.
         return forget(field) unless number?(field ? field.left : held) || (known && SetupWrites.plain?(held))
 
-        # A second count of it: the number before the first is the one the game starts with.
+        # A second count of it: the number before the first is the one the game starts with. A
+        # line of setup that set it since is kept, as this count covers the number it set.
+        field.set_by_setup ||= !held_still?(field) if field
         field ||= Field.new(object:, name:, left: held, writers: {})
         @fields[[object.__id__, name]] = field
         field.written = written

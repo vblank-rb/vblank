@@ -322,7 +322,10 @@ module VBlank
 
           met[value] = met.size
           parts = Set === value ? value.map { |part| [:member, part] } : @ruby_compiler_places.parts(value)
-          Shape.new(object: value, kind: value.class, parts: parts.map { |step, part| [step, value_snapshot(part, met)] })
+          # A field the console counts at a wait reads as Ruby left it: no line of setup set it.
+          stale = @ruby_compiler_places.stale_fields
+          Shape.new(object: value, kind: value.class,
+                    parts: parts.map { |step, part| [step, value_snapshot(stale.left_in(value, step, part), met)] })
         end
       end
 

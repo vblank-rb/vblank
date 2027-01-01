@@ -1197,6 +1197,7 @@ AnswerFrameShip = Struct.new(:x, :lives)
 # A thing whose frame block ticks one field, and whose setting up starts another.
 class AnswerFrameClock
   attr_reader :ticks, :running, :lives
+  attr_writer :ticks
 
   def initialize
     @ticks = 0
@@ -1207,6 +1208,8 @@ class AnswerFrameClock
   def tick = @ticks += 1
 
   def reset = @ticks = 0
+
+  def put(ticks) = @ticks = ticks
 
   def start = @running = true
 end

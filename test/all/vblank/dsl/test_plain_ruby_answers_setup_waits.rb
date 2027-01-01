@@ -1001,7 +1001,7 @@ class TestPlainRubyAnswersSetupWaits < Minitest::Test
   end
 
   def test_a_field_a_block_sets_through_a_method_set_after_a_wait_is_refused
-    refused("@ticks set after the block reset it", "A change to `w.ticks` after a wait") do
+    refused("@ticks set after the block reset it", "`@ticks` is used here, above the loop, after the console changes it") do
       w = AnswerFrameClock.new
       g = 0
       out = 0
@@ -1668,6 +1668,52 @@ class TestPlainRubyAnswersSetupWaits < Minitest::Test
         x += 1
         out = m
       end
+    end
+  end
+
+  def test_a_field_a_block_counts_set_after_a_wait_is_refused
+    refused("@ticks put after the block counted it", "A change to `w.ticks` after a wait") do
+      w = AnswerFrameClock.new
+      out = 0
+      once_a_frame { w.tick }
+      wait_vblank
+      w.put(5)
+      game_loop { out = w.ticks }
+    end
+  end
+
+  def test_a_field_a_block_counts_set_between_two_waits_by_a_method_is_refused
+    refused("@ticks put between two waits", "A change to `w.ticks` after a wait") do
+      w = AnswerFrameClock.new
+      out = 0
+      once_a_frame { w.tick }
+      wait_vblank
+      w.put(5)
+      wait_vblank
+      game_loop { out = w.ticks }
+    end
+  end
+
+  def test_a_field_a_block_counts_set_between_two_waits_by_its_writer_is_refused
+    refused("@ticks set between two waits", "A change to `w.ticks` after a wait") do
+      w = AnswerFrameClock.new
+      out = 0
+      once_a_frame { w.tick }
+      wait_vblank
+      w.ticks = 5
+      wait_vblank
+      game_loop { out = w.ticks }
+    end
+  end
+
+  def test_a_field_a_block_counts_at_two_waits_with_nothing_setting_it_between
+    agrees("two waits, no set between", reads: %i[out], passes: 3) do
+      w = AnswerFrameClock.new
+      out = 0
+      once_a_frame { w.tick }
+      wait_vblank
+      wait_vblank
+      game_loop { out = w.ticks }
     end
   end
 
