@@ -13,7 +13,10 @@ module VBlank
         # in the same 256 megabytes, which is all of RAM, so what is placed where only matters to a
         # branch.
         class Linker
-          Linked = Data.define(:image, :places, :sections) do
+          # +level_images+ is each level's bytes, linked to run at LEVEL_ROOM and padded to the
+          # disc's whole sectors, for a program with levels, and +spare+ the bytes of memory the
+          # program leaves free.
+          Linked = Data.define(:image, :places, :sections, :level_images, :spare) do
             def address_of(label) = places.fetch(label.to_s)
           end
 
@@ -29,11 +32,21 @@ module VBlank
 
           DOES_NOT_FIT = "This game does not fit in the PlayStation's memory."
 
+          # The label of the room after the program that every level is read into.
+          LEVEL_ROOM = "level room"
+
           # +memory+ is where the game's values are (PS1::Memory): the program is loaded straight
           # after them and may take the rest of RAM up to the stack. With none named, nothing is
           # kept there and the program starts at the first byte a program owns.
-          def initialize(sections, memory: Memory.new)
+          #
+          # +levels+ is each level's sections, for a program that reads them from the disc one at a
+          # time: every level is linked at one address, the room, which is as big as the biggest of
+          # them and comes after +sections+. +redirects+ gives, for a label, the one +sections+ are
+          # to point at in its place, so that a call into a level goes by way of what loads it.
+          def initialize(sections, memory: Memory.new, levels: [], redirects: {})
             @sections = sections
+            @levels = levels
+            @redirects = redirects
             @memory = memory
             @origin = memory.program_at
             @room = memory.program_room
@@ -41,19 +54,39 @@ module VBlank
           end
 
           def link
-            placed = place_sections
-            places = label_places(placed)
-            Linked.new(image: fill(placed, places), places: places, sections: placed.to_h { |one| [one.section.name, one] })
+            resident, levels = place_sections
+            places = label_places(resident + levels.flatten(1))
+            room_at = @origin + resident_bytes
+            places[LEVEL_ROOM] = room_at unless @levels.empty?
+            called = places.merge(@redirects.transform_values { |label| places.fetch(label) })
+            Linked.new(image: fill(resident, called, from: @origin), places: places, spare: @room - resident_bytes - room_bytes,
+                       sections: (resident + levels.flatten(1)).to_h { |one| [one.section.name, one] },
+                       level_images: levels.map { |level| on_whole_sectors(fill(level, places, from: room_at)) })
           end
 
           private
 
+          def resident_bytes = @sections.sum(&:size)
+
+          def biggest_level = @levels.max_by { |level| level.sum(&:size) } || []
+
+          def on_whole_sectors(image)
+            image.ljust(Cartridge::PS1Disc.sectors_for(image.bytesize) * Cartridge::PS1Disc::SECTOR, "\0")
+          end
+
+          # The room the levels are read into, which holds a whole number of sectors, as the drive
+          # reads them.
+          def room_bytes = Cartridge::PS1Disc.sectors_for(biggest_level.sum(&:size)) * Cartridge::PS1Disc::SECTOR
+
           def place_sections
-            total = @sections.sum(&:size)
+            total = resident_bytes + room_bytes
             @memory.record_program_size(total)
             refuse_too_big!(total) if total > @room
-            address = @origin
-            @sections.map do |section|
+            [place_from(@origin, @sections), @levels.map { |level| place_from(@origin + resident_bytes, level) }]
+          end
+
+          def place_from(address, sections)
+            sections.map do |section|
               Placed.new(section: section, address: address).tap { address += section.size }
             end
           end
@@ -61,7 +94,8 @@ module VBlank
           # The program and what the game keeps share the room, so the words give both, and by how
           # much the two together pass it. The fix named is for whichever of the two is bigger.
           def refuse_too_big!(total)
-            if @sections.none?(&:holds)
+            in_memory = @sections + biggest_level
+            if in_memory.none?(&:holds)
               raise Error, "the framework's own code needs #{total} bytes, more than the #{@room} the program has"
             end
 
@@ -69,15 +103,18 @@ module VBlank
             fix = if @kept > total
                     "give the game's lists smaller capacities, or use fewer variables"
                   else
-                    Sections.biggest(@sections).fix
+                    Sections.biggest(in_memory).fix
                   end
             over = total + @kept - shared
             message = "#{DOES_NOT_FIT} What the game keeps in memory (its variables and lists) takes #{@kept} bytes, " \
-                      "and its program takes #{total} bytes. The two share #{shared} bytes, so that is " \
+                      "and its program takes #{total} bytes#{at_once}. The two share #{shared} bytes, so that is " \
                       "#{over} bytes too many. Of what goes in the program, " \
-                      "#{Sections.taken_words(@sections)}. To fix this, #{fix}."
+                      "#{Sections.taken_words(in_memory)}. To fix this, #{fix}."
             raise TooBig.new(message, memory: @memory, short: { Memory::MAIN_AREA => over })
           end
+
+          # Said of a program with levels, whose bytes are what is in memory at once.
+          def at_once = @levels.empty? ? "" : " with its biggest level in memory"
 
           def label_places(placed)
             placed.each_with_object({}) do |one, places|
@@ -89,12 +126,12 @@ module VBlank
             end
           end
 
-          def fill(placed, places)
+          def fill(placed, places, from:)
             image = "\0".b * placed.sum { |one| one.section.size }
             placed.each do |one|
               bytes = one.section.bytes.dup
               one.section.fixups.each { |fixup| patch(bytes, fixup, one, places) }
-              image[one.address - @origin, bytes.bytesize] = bytes
+              image[one.address - from, bytes.bytesize] = bytes
             end
             image
           end

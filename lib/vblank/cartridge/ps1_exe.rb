@@ -42,7 +42,8 @@ module VBlank
       attr_reader :built
 
       # The disc the program is on (PS1Disc), for a game that keeps data to read from one as it runs
-      # (`table_groups`), or nil for a program that plays from its EXE alone.
+      # (`table_groups`, or levels read as they start), or nil for a program that plays from its EXE
+      # alone.
       attr_reader :disc
 
       # +image+ is the linked code and data, loaded at +load_at+; +entry+ is where it starts. +disc_data+

@@ -29,6 +29,7 @@ require_relative "ps1/runtime"
 require_relative "ps1/spu_tables" # the sound chip's numbers and loops a computer's build made as the PlayStation plays
 require_relative "ps1/texture_memory"
 require_relative "ps1/table_rooms" # where tables in groups go, on the disc and in RAM
+require_relative "ps1/level_overlays" # a program whose levels are read from the disc one at a time
 require_relative "ps1/painted_art"
 require_relative "ps1/painted_numbers" # a painted screen drawn in colour numbers, for a game that fades it
 require_relative "ps1/plane_colors" # the colour table each background is drawn through
@@ -90,10 +91,12 @@ module VBlank
         # keeps its slots, as its layout placed it (Backends::PoolLayout::SlotPlace,
         # Lowering#place_pools), by list. +work_memory+ is where the game's values were given their
         # places (Memory), for a listing of them. +sharing_variables+ are the variables whose place
-        # another of the build's own numbers has too (SharedPlaces).
+        # another of the build's own numbers has too (SharedPlaces). +levels+ is the scenes'
+        # routines read from the disc one at a time, none for a program that is whole in memory:
+        # their addresses are each other's, so an address alone does not say which of them it is in.
         Places = Data.define(:variables, :lists, :runtime, :source_program, :code, :bytes, :routines, :sound_entries,
                              :sound_voicing, :recording_names, :slot_places, :work_memory, :sharing_variables,
-                             :picture_borders) do
+                             :picture_borders, :levels) do
           # The memories and what was claimed in them, worked out only when a listing asks.
           def memory_areas = work_memory.areas
 
@@ -127,6 +130,14 @@ module VBlank
         # What the program's sections come to: +code+, the bytes the processor runs, and +data+, the bytes
         # it only reads (the game's tables).
         ByteCounts = Data.define(:code, :data)
+
+        # A program lowered and not yet linked, so that it can be linked a second way: its
+        # +lowering+, the +memory+ it placed the game's values in, its table groups' +rooms+, the
+        # runtime's sections before and after the game's, the game's, and whether its face pictures
+        # have their edges copied (+picture_borders+).
+        Lowered = Data.define(:program, :lowering, :memory, :rooms, :runtime, :game, :late, :picture_borders) do
+          def sections = runtime + game + late
+        end
 
         # What the build found to say about what it decided (Cartridge::LoweredBuild): nothing yet.
         def findings = (@findings ||= [])
@@ -163,7 +174,16 @@ module VBlank
         end
 
         def build_with_borders_if_they_fit(program, title:, cache:, scene_tiles:)
-          build_exe(program, title: title, cache: cache, scene_tiles: scene_tiles, picture_borders: true)
+          lowered = []
+          build_whole(program, title: title, cache: cache, scene_tiles: scene_tiles, lowered: lowered)
+        rescue Linker::TooBig => e
+          build_by_level(lowered, title: title, refusal: e)
+        end
+
+        # The program whole in memory. Each lowering it makes is added to +lowered+.
+        def build_whole(program, title:, cache:, scene_tiles:, lowered:)
+          lowered << lower(program, cache: cache, scene_tiles: scene_tiles, picture_borders: true)
+          link_whole(lowered.last, title: title)
         rescue TextureMemory::Full, Linker::TooBig => e
           # A face picture's copied column and row take video memory, and main memory in the
           # program that carries the picture (PlaceFaces#bordered_pictures). A game that fits
@@ -171,9 +191,37 @@ module VBlank
           # this second build. A game with no picture to copy would only be built the same again.
           raise if PlaceFaces.new(program).bordered_pictures.empty?
 
-          built = build_exe(program, title: title, cache: cache, scene_tiles: scene_tiles, picture_borders: false)
+          lowered << lower(program, cache: cache, scene_tiles: scene_tiles, picture_borders: false)
+          built = link_whole(lowered.last, title: title)
           log_borders_dropped(title, e)
           built
+        end
+
+        # For a game that does not fit in memory whole, its levels on the disc, each read into
+        # memory as it starts (Backends::LevelPieces). Nothing is lowered again: each lowering made
+        # already is linked this other way, the one with the face pictures' edges first. +refusal+
+        # is why the game did not fit whole, and stands for a game with fewer than two levels, which
+        # has nothing to gain.
+        def build_by_level(lowered, title:, refusal:)
+          lowered.each do |one|
+            split = split_into_levels(one)
+            break if split.levels.size < 2
+
+            begin
+              built = link_by_level(one, split, title: title)
+              log_borders_dropped(title, refusal) unless one.picture_borders
+              return built
+            rescue Linker::TooBig => e
+              refusal = e
+            end
+          end
+          raise refusal
+        end
+
+        def split_into_levels(lowered)
+          names = lowered.sections.map(&:name)
+          LevelPieces.split(lowered.sections, entries: lowered.lowering.scene_sections, main: Lowering::MAIN,
+                                              pinned: names - lowered.lowering.routine_and_table_sections)
         end
 
         # Says, where somebody asks (VBLANK_LOG=info), that the game was built without its face
@@ -186,7 +234,7 @@ module VBlank
           end
         end
 
-        def build_exe(program, title:, cache:, scene_tiles:, picture_borders:)
+        def lower(program, cache:, scene_tiles:, picture_borders:)
           memory = Memory.new
           sound = Lowering::Sound.sounds?(program)
           songs = sound && Lowering::Sound.songs?(program)
@@ -247,16 +295,50 @@ module VBlank
                                              count_at: (lowering.variables.fetch(IR::Frames::COUNT) if counted), disc: rooms.any?)
           # Everything has its place by now, so the program goes where the places end (Memory#program_at).
           late = Runtime.late_sections(memory, faces: lowering.fills_faces?)
-          linked = Linker.new(runtime + game + late, memory: memory).link
+          Lowered.new(program: program, lowering: lowering, memory: memory, rooms: rooms, runtime: runtime, game: game,
+                      late: late, picture_borders: picture_borders)
+        end
+
+        def link_whole(lowered, title:)
+          linked = Linker.new(lowered.sections, memory: lowered.memory).link
+          exe(lowered, linked, title: title, disc_data: (lowered.rooms.disc_data if lowered.rooms.any?), levels: [])
+        end
+
+        # The small levels that fit in what memory the biggest leaves stay in it, so that a pause
+        # screen does not push a level out (LevelPieces::Split#keeping_small_levels).
+        def link_by_level(lowered, split, title:)
+          tables = lowered.rooms.any? ? lowered.rooms.disc_data : "".b
+          linked = link_overlays(lowered, split, tables: tables)
+          roomier = split.keeping_small_levels(linked.spare)
+          unless roomier.levels.size == split.levels.size
+            split = roomier
+            linked = link_overlays(lowered, split, tables: tables)
+          end
+          exe(lowered, linked, title: title, disc_data: tables + linked.level_images.join, levels: split.levels.keys)
+        end
+
+        # +split+ linked with its levels on the disc after +tables+, the disc's other data.
+        def link_overlays(lowered, split, tables:)
+          first_sector = Cartridge::PS1Disc::DATA_AT + Cartridge::PS1Disc.sectors_for(tables.bytesize)
+          overlays = LevelOverlays.new(split, first_sector: first_sector, disc_routine: !lowered.rooms.any?,
+                                              gte: lowered.lowering.draws_places?)
+          Linker.new(overlays.resident, memory: lowered.memory, levels: overlays.levels, redirects: overlays.redirects).link
+        end
+
+        # +linked+ as a PS-X EXE carrying its Places, and what it reads from the disc, if anything.
+        def exe(lowered, linked, title:, disc_data:, levels:)
+          lowering = lowered.lowering
+          memory = lowered.memory
           built = Places.new(variables: lowering.variables, lists: lowering.lists.transform_values(&:to_a),
                              runtime: memory.places.select { |name, _| name.start_with?("rt ") },
-                             source_program: program, code: linked.places, bytes: byte_counts(linked),
+                             source_program: lowered.program, code: linked.places, bytes: byte_counts(linked),
                              routines: game_routines(lowering, linked), sound_entries: lowering.sound_entries,
                              sound_voicing: (lowering.sound_voicing if lowering.sound?), recording_names: lowering.recording_names,
                              slot_places: lowering.slot_places, work_memory: memory,
-                             sharing_variables: lowering.sharing_variables, picture_borders: picture_borders)
+                             sharing_variables: lowering.sharing_variables, picture_borders: lowered.picture_borders,
+                             levels: levels)
           Cartridge::PS1EXE.new(linked.image, title: title, entry: linked.address_of("rt_boot"), load_at: memory.program_at,
-                                              built: built, disc_data: (rooms.disc_data if rooms.any?))
+                                              built: built, disc_data: disc_data)
         end
 
         def game_routines(lowering, linked)

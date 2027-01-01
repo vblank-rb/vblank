@@ -110,6 +110,7 @@ module VBlank
       def self.run(rom, frames: FRAMES, settle: SETTLE, keys: [])
         IR::Buttons.refuse_unholdable_buttons!(keys, Console::PLAYSTATION)
         built = rom.built or raise ArgumentError, "this program carries no record of its build to play it from"
+        refuse_levels!(built)
         Emulator.load_ps1!
         headless = IR::Backends::PS1::HeadlessRun.new.hold(*keys).run(built.source_program, frames: settle + frames + 1)
         took = ((settle + 1)..(settle + frames)).to_h { |pass| [pass, headless.frames_took(pass)] }
@@ -131,12 +132,23 @@ module VBlank
       # +routines+ is how many of a frame's routines each reading keeps.
       def self.run_tape(rom, tape:, frames:, routines: TapeProfile::ROUTINES_KEPT)
         places = rom.built or raise ArgumentError, "this program carries no record of its build to play it from"
+        refuse_levels!(places)
         Emulator.load_ps1!
         meter = Meter.new(time: time_by_routine(places), file_name: FILE_NAME,
                           shown_at: places.runtime.fetch(IR::Backends::PS1::Runtime::Frame::SHOWN),
                           passes_at: places.waits_counted_at, routines: routines,
                           multitap: IR::Backends::PS1::Runtime::Pads.reads_multitap?(places.source_program))
         TapeProfile.play(rom, tape: tape, frames: frames, meter: meter)
+      end
+
+      # A program with levels on the disc runs one level's routine and then another's at one
+      # address, so the time counted at an address cannot be given to a routine.
+      def self.refuse_levels!(places)
+        return if places.levels.empty?
+
+        raise ProfileError, "This game reads each of its levels from the disc into the same memory, so a profile " \
+                            "cannot tell one level's routines from another's. To profile it, build one level of it " \
+                            "alone (`slices:`)."
       end
 
       # A tape's frames measured on the PlayStation's core, which reads main RAM rather than a work

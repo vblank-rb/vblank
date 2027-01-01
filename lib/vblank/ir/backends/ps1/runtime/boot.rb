@@ -187,7 +187,9 @@ module VBlank
             # throughout: the status register holds the one bit and nothing else.
             #
             # The cache is 4K, 1024 words in 256 lines, and it is left on, as the BIOS leaves it.
-            def emit_instruction_cache_emptied(asm, h)
+            # +labels+ begins the names of the places in it, one beginning for each copy a program
+            # holds.
+            def emit_instruction_cache_emptied(asm, h, labels: "rt_cache")
               control = lambda do |value|
                 asm.li(:t0, value)
                 asm.sw(:t0, 0, :t1)
@@ -204,21 +206,21 @@ module VBlank
                 asm.interrupts_off
                 asm.nop
               end
-              asm.la(:t0, "rt_cache_uncached")
+              asm.la(:t0, "#{labels}_uncached")
               asm.lui(:t1, h::UNCACHED >> 16)
               asm.or(:t0, :t0, :t1)
               asm.jr(:t0)
-              asm.label("rt_cache_uncached")
+              asm.label("#{labels}_uncached")
               asm.li(:t1, h::CACHE_CONTROL)
               asm.li(:t4, h::INSTRUCTION_CACHE_BYTES)
               control.call(h::CACHE_CONTROL_TAG_TEST)
-              every.call("rt_cache_lines", h::INSTRUCTION_CACHE_LINE_BYTES)
+              every.call("#{labels}_lines", h::INSTRUCTION_CACHE_LINE_BYTES)
               control.call(h::CACHE_CONTROL_CACHE_ON)
-              every.call("rt_cache_words", 4)
+              every.call("#{labels}_words", 4)
               control.call(h::CACHE_CONTROL_SET_BY_BIOS)
-              asm.la(:t0, "rt_cache_emptied")
+              asm.la(:t0, "#{labels}_emptied")
               asm.jr(:t0)
-              asm.label("rt_cache_emptied")
+              asm.label("#{labels}_emptied")
             end
 
             # The sound chip's main volume at nought, and the chip off, until a game's sound is made.

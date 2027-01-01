@@ -71,16 +71,11 @@ module VBlank
             @rooms.flat_map { |room| room.groups.compact }.map { |group| group.image.ljust(group.sectors * SECTOR, "\0") }.join
           end
 
-          # The words the runtime reads a group of +room+ by, for each group number: where it starts on the
-          # disc, as the minute, second and sector the drive's Setloc takes (psx-spx, "CDROM Controller
-          # Command Summary"), a byte each in BCD from the low byte up; then how many sectors it takes.
-          # Nought sectors for a number naming no group.
+          # The words the runtime reads a group of +room+ by, for each group number
+          # (Runtime::Disc.entry_words). Nought sectors for a number naming no group.
           def entries(room)
             room.groups.flat_map do |group|
-              next [0, 0] if group.nil?
-
-              minute, second, frame = Cartridge::CDSector.header(group.first_sector).bytes.first(3)
-              [minute | (second << 8) | (frame << 16), group.sectors]
+              group ? Runtime::Disc.entry_words(group.first_sector, group.sectors) : [0, 0]
             end
           end
 

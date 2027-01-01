@@ -306,6 +306,14 @@ module VBlank
              *color_sections, *face_sections, *sound_sections, *collision_sections]
           end
 
+          # The sections a level can keep to itself when it is read from the disc as it starts
+          # (Backends::LevelPieces): the game's routines and its tables. Every other section holds
+          # what the runtime keeps pointing at, or writes, after the code that named it has run.
+          def routine_and_table_sections = @section_routines.keys + @plan.tables_read.map { |table| table_label(table.name) }
+
+          # The sections of the scenes' routines, where a level starts.
+          def scene_sections = @scenes.keys.map { |scene| self.class.routine_label(scene) }
+
           private
 
           # A backdrop of a colour (`screen ..., backdrop:`, or a list of colours the backdrop follows), and a

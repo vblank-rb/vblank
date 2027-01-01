@@ -29,6 +29,14 @@ module VBlank
           module Disc
             module_function
 
+            # The two words rt_disc_load reads +sectors+ sectors from +first_sector+ on by: where
+            # they start, as the minute, second and sector the drive's Setloc takes (psx-spx, "CDROM
+            # Controller Command Summary"), a byte each in BCD from the low byte up, and how many.
+            def entry_words(first_sector, sectors)
+              minute, second, frame = Cartridge::CDSector.header(first_sector).bytes.first(3)
+              [minute | (second << 8) | (frame << 16), sectors]
+            end
+
             # rt_disc_load: a0 the group's number, a1 the address of its set's entries (TableRooms#entries,
             # two words a group: the place, then the sectors), a2 how many groups the set has, a3 the place
             # keeping which group is loaded (its number and one, nought for none), t4 the room's address.
