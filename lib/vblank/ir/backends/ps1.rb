@@ -220,10 +220,24 @@ module VBlank
             next # they do not all fit in video memory or memory, so fewer stay
           end
           first.exe
-        rescue TextureMemory::Full
-          raise if refusal.is_a?(Linker::TooBig)
+        rescue TextureMemory::Full => e
+          refuse_by_level!(program, cache, refusal.is_a?(Linker::TooBig) ? e : refusal)
+        rescue Linker::TooBig => e
+          refuse_by_level!(program, cache, e)
+        end
 
-          raise refusal
+        # +error+, why +program+ does not fit, raised. Where a wait keeps the pictures of the
+        # scenes' sprites in memory (Lowering::Levels#level_claims), it says so, since a level read
+        # without that wait takes its own pictures alone.
+        def refuse_by_level!(program, cache, error)
+          waiting = cache.plan.handover.first_wait_within_pass
+          scene_sprites = program.walk.any? { |node| node.kind == :object && node.scene }
+          raise error unless waiting && scene_sprites && cache.plan.scenes.size > 1
+
+          waits = waiting == :loop ? "the game loop waits for the screen a second time" : "the scene #{waiting.to_s.delete_prefix("_scene_").to_sym.inspect} waits for the screen"
+          raise error, "#{error.message} The pictures of every scene's sprites stay in memory and in video memory, " \
+                       "because #{waits} part way through a pass. To read each scene's pictures as it starts, " \
+                       "take that wait_vblank out."
         end
 
         # A program read by level: its EXE, how it was split, the lowering that did it, and the

@@ -406,7 +406,24 @@ module VBlank
         lines.index { |node| node.equal?(line) } > @first_waiting_line
       end
 
+      # Where the game waits for the screen part way through a pass: the first of the scenes it
+      # picks whose code can wait, as its name, or :loop for a second wait in the game loop, or
+      # nil. Such a wait can come before the pass has placed the sprites of the scene that just
+      # took over, while those of the scene before still show.
+      def first_wait_within_pass
+        scene = dispatched_scenes.find { |name| @funcs.key?(name) && waits?(Reach.statements_under(@funcs.fetch(name))) }
+        return scene if scene
+
+        turns = @program.walk.find { |node| node.kind == :loop }
+        return nil unless turns
+
+        lines = Reach.statements_under(turns).reject { |node| node.kind == :case }
+        :loop if lines.count { |node| node.kind == :wait_vblank } > 1 || waits?(lines.reject { |node| node.kind == :wait_vblank })
+      end
+
       private
+
+      def waits?(lines) = reaches?(lines) { |node| node.kind == :wait_vblank }
 
       # The statements that change which map a background shows, or a cell of it.
       MAP_CHANGES = %i[set_tile set_tile_block show_map].freeze

@@ -228,6 +228,7 @@ module VBlank
             @kept_scenes = kept_scenes
             @arrivals = []
             @placing_routines = {}
+            @level_placings = []
             @table_scenes = {}
             @art_sections = []
             @level_data_sections = []
@@ -308,11 +309,12 @@ module VBlank
             arrivals = arrival_sections
             keep_clip_box
             over_picture = sprites_over_picture_section
+            level_placings = level_placing_sections
             filling = face_filling_routines.map { |name| routines.fetch(name) }
             others = routines.except(*face_filling_routines).values
             # The pictures are known once every routine is made, so their tables come last: a screen drawn
             # from tiles registers its sprites' pictures with the painted art first.
-            code = [*filling, data_section, *table_sections, *others, *arrivals, *timers, *placings, main, *over_picture]
+            code = [*filling, data_section, *table_sections, *others, *arrivals, *timers, *placings, main, *over_picture, *level_placings]
             pictures = picture_sections
             painted = paint_sections(code + pictures, art: pictures)
             @art_sections = (pictures + painted).map(&:name)

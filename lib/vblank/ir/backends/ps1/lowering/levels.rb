@@ -50,13 +50,19 @@ module VBlank
 
             # Each section that code in memory names but reads only while one level is up, with that
             # level's entry (LevelPieces.split): the arrivals, the tables the placing of a scene's
-            # sprites reads, and the lists of a level's textures to copy into video memory.
+            # sprites reads, the cells of a scene's maps, which its level is asked for before they
+            # are read (#emit_level_needed), and the lists of a level's textures to copy into video
+            # memory.
             def level_claims
               claims = @arrivals.to_h { |scene| [arrival_label(scene), self.class.routine_label(scene)] }
-              @table_scenes.each do |label, scenes|
-                scene, another = scenes.keys
-                claims[label] = self.class.routine_label(scene) if another.nil? && @scenes.key?(scene)
+              @level_placings.each { |label, scene, _| claims[label] = self.class.routine_label(scene) }
+              if sprites_by_level?
+                @table_scenes.each do |label, scenes|
+                  scene, another = scenes.keys
+                  claims[label] = self.class.routine_label(scene) if another.nil? && @scenes.key?(scene)
+                end
               end
+              @grids.each_value { |label, bg, _| claims[label] = self.class.routine_label(bg.scene) if bg.scene }
               claims.merge(level_uploads.invert).select { |_, entry| level_entries.include?(entry) }
             end
 
@@ -67,6 +73,16 @@ module VBlank
             private
 
             def by_level? = !@kept_scenes.nil?
+
+            # Whether the tables naming each scene's sprites, and so their pictures, are read with
+            # the scene's level. Not where the game waits part way through a pass: such a wait can
+            # come before the pass places the sprites of the level it just read, and draws those of
+            # the level before, as the interpreter shows them. Their pictures must still be there.
+            def sprites_by_level?
+              return @sprites_by_level if defined?(@sprites_by_level)
+
+              @sprites_by_level = by_level? && !@handover.first_wait_within_pass
+            end
 
             def need_label(entry) = "need level #{entry}"
 
@@ -92,6 +108,35 @@ module VBlank
             def placing_sections
               @placing_routines.values.map do |label, node|
                 routine_section(label, [], routine: "the sprites") { emit_placing(node) }
+              end
+            end
+
+            # The scene whose level holds everything +run+ of sprites reads, where they are all one
+            # scene's and that scene is read from the disc; nil otherwise.
+            def level_of_sprites(run)
+              return unless sprites_by_level? && !@placing_in_level
+
+              scene, another = sprites_in(run).map(&:scene).uniq
+              scene if another.nil? && scene && level_entries.include?(self.class.routine_label(scene))
+            end
+
+            # The placing of a level's sprites is a routine read with the level, so that memory
+            # does not hold more code for each level more. The level is asked for first, and with
+            # another level's code running, +past+ leaves them unplaced.
+            def emit_level_placing_call(scene, members, past)
+              emit_level_needed(scene, past)
+              label = "level sprites #{@level_placings.size}"
+              @level_placings << [label, scene, members]
+              call_routine(label)
+            end
+
+            def level_placing_sections
+              @level_placings.map do |label, scene, members|
+                routine_section(label, [], routine: "the sprites") do
+                  @placing_in_level = scene
+                  emit_run_members(members)
+                  @placing_in_level = nil
+                end
               end
             end
 

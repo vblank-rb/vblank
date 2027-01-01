@@ -771,6 +771,10 @@ module VBlank
               field, rows = grid_of(map)
               columns = copied_columns(bg, map)
               cells = which ? LabelAddress.new(grid_label(bg, which)) : Build.int(0)
+              # The cells are its level's (#level_claims), and this can be code in memory. A label
+              # only where it is jumped to: one keeps the assembler from filling a delay slot.
+              skip = fresh_label("plane_not_put_up") if by_level? && which && @lowering_scene != bg.scene
+              emit_level_needed(bg.scene, skip) if skip
               runtime_call("rt_plane_put_up", [Build.int(plane_of(bg)), cells, Build.int(reset_view),
                                                Build.int(columns.bit_length - 1), Build.int(rows), Build.int(plane_table_word(bg)),
                                                Build.int(background_level(bg))])
@@ -780,10 +784,11 @@ module VBlank
                 emit_big_map_off_plane(plane_of(bg))
                 emit_store_number(shown_map_variable(bg), which) if bg.streams?
               end
-              return if reset_view.zero?
-
-              emit_bar_put_up(bg) if bg.bar?
-              emit_writes_on_put_up(bg)
+              unless reset_view.zero?
+                emit_bar_put_up(bg) if bg.bar?
+                emit_writes_on_put_up(bg)
+              end
+              @asm.label(skip) if skip
             end
 
             # +bg+'s plane comes round after +columns+ columns of cells, wider than the cells copied onto it,
@@ -1301,11 +1306,18 @@ module VBlank
             def emit_shown_run(run)
               past = fresh_label("shown_run_off")
               run.tests.each { |test| jump_unless(test, past) }
-              run.members.each do |member|
-                member.is_a?(ShownRun) ? emit_shown_run(member) : emit_sprite_placing(member.first, shown: member.last)
-              end
+              scene = level_of_sprites(run)
+              scene ? emit_level_placing_call(scene, run.members, past) : emit_run_members(run.members)
               @asm.label(past)
             end
+
+            def emit_run_members(members)
+              members.each do |member|
+                member.is_a?(ShownRun) ? emit_shown_run(member) : emit_sprite_placing(member.first, shown: member.last)
+              end
+            end
+
+            def sprites_in(run) = run.members.flat_map { |member| member.is_a?(ShownRun) ? sprites_in(member) : [member.first] }
 
             # One sprite placed if it is showing (Reference#objects_on_screen: its `active` is 1),
             # from the table of its pictures in the colours it is drawn with now. +shown_known+ for
@@ -1320,7 +1332,7 @@ module VBlank
               elsif !shown_known
                 jump_unless(Build.binop(:==, obj.active, Build.int(1)), skip)
               end
-              emit_level_needed(obj.scene, skip)
+              emit_level_needed(obj.scene, skip) if sprites_by_level? && !@placing_in_level
               table = obj.recolors.empty? ? LabelAddress.new(scene_pose_table(obj, followed_lists(obj))) : emit_recolored_pose_table(obj)
               level = [sprite_level(obj)] if @levels
               runtime_call("rt_sprite_place", [table, obj.pose, obj.x, obj.y, Build.int(@sprite_names.name_number(obj.declared)), *level])

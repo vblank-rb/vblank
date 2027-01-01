@@ -368,11 +368,11 @@ class TestPS1LevelsFromDisc < Minitest::Test
     b.program
   end
 
-  private def assert_plays_from_disc(program, frames:)
+  private def assert_plays_from_disc(program, frames:, passes: frames)
     run = PS1::CheckedRun.new
     assert run.build(program).disc, "two levels whose pictures do not fit together are built as a disc"
     run.run(program, frames: frames)
-    assert_equal frames, run[:n]
+    assert_equal passes, run[:n]
   end
 
   # A pass places the sprites of the scene its number picked as the pass began, which need not be
@@ -402,6 +402,76 @@ class TestPS1LevelsFromDisc < Minitest::Test
     end
 
     assert_plays_from_disc(program, frames: 8)
+  end
+
+  # Two levels that go on the disc for their tables, the first of +pictures+ of each level's
+  # sprites, where the second waits for the screen as it starts.
+  private def waiting_game(pictures)
+    two_level_game(:tiled) do
+      tables = Array.new(2) { |level| table :"map#{level}", Array.new(PAIR_WORDS) { |at| TestPS1LevelsFromDisc.entry(level, at) }, width: :word }
+      n = 0
+      mode = 0
+      read = 0
+      scene(:cave) do
+        pictures.times { |k| sprite :"cave#{k}", at: [k * 20, k * 15], image: :"art0_#{k}" }
+        read = tables[0][n]
+      end
+      scene(:sea) do
+        pictures.times { |k| sprite :"sea#{k}", at: [200 - (k * 20), k * 15], image: :"art1_#{k}" }
+        read = tables[1][n]
+        wait_vblank if n == 3
+      end
+      game_loop do
+        case mode
+        when 0 then call :cave
+        when 1 then call :sea
+        end
+        n += 1
+        mode = 1 if n == 3
+        wait_vblank
+      end
+    end
+  end
+
+  # A wait in the code of a level that has just been read comes before its sprites are placed,
+  # while those of the level before still show. Their pictures are kept, so the checked run,
+  # which holds that wait's frame to the interpreter's too, sees them drawn.
+  def test_a_level_that_waits_as_it_starts_still_shows_the_sprites_of_the_level_before
+    assert_plays_from_disc(waiting_game(3), frames: 8, passes: 7) # the scene's own wait takes a frame
+  end
+
+  def test_pictures_that_a_wait_keeps_and_video_memory_cannot_hold_are_refused_naming_the_wait
+    error = assert_raises(VBlank::BuildError) { PS1::CheckedRun.new.build(waiting_game(PICTURES_PER_SIDE)) }
+
+    assert_match(/the scene :sea waits for the screen/, error.message)
+  end
+
+  # A wait keeps the pictures of the scenes' sprites in memory, and this game has none: its
+  # pictures are painted, and the loop paints both scenes' pictures.
+  def test_a_wait_is_not_blamed_where_it_keeps_no_sprites_pictures
+    program = two_level_game(:bitmap) do
+      n = 0
+      mode = 0
+      scene(:cave) { PICTURES_PER_SIDE.times { |k| blit :"art0_#{k}", k * 20, 0 } }
+      scene(:sea) do
+        wait_vblank if n == 3
+        PICTURES_PER_SIDE.times { |k| blit :"art1_#{k}", k * 20, 0 }
+      end
+      game_loop do
+        case mode
+        when 0 then call :cave
+        when 1 then call :sea
+        end
+        2.times { |level| PICTURES_PER_SIDE.times { |k| blit :"art#{level}_#{k}", k * 20, 80 + (level * 60) } }
+        n += 1
+        mode = 1 if n == 2
+        wait_vblank
+      end
+    end
+
+    error = assert_raises(VBlank::BuildError) { PS1::CheckedRun.new.build(program) }
+
+    refute_match(/waits for the screen/, error.message)
   end
 
   # A level change reads once where the scene's number changes above the `case`, inside a
@@ -748,6 +818,80 @@ class TestPS1LevelsFromDisc < Minitest::Test
     run.run(program, frames: 9)
 
     assert_equal 9, run[:n]
+  end
+
+  # The code that places a scene's sprites is its level's alone, so memory does not hold more of it
+  # for each level more.
+  def test_the_code_that_places_a_levels_sprites_is_read_with_it
+    program = two_level_game(:tiled) do
+      n = 0
+      mode = 0
+      scene(:cave) { PICTURES_PER_SIDE.times { |k| sprite :"cave#{k}", at: [k * 20, k * 15], image: :"art0_#{k}" } }
+      scene(:sea) { PICTURES_PER_SIDE.times { |k| sprite :"sea#{k}", at: [200 - (k * 20), k * 15], image: :"art1_#{k}" } }
+      game_loop do
+        case mode
+        when 0 then call :cave
+        when 1 then call :sea
+        end
+        n += 1
+        mode = 1 if n == 3
+        wait_vblank
+      end
+    end
+    run = PS1::CheckedRun.new
+    rom = run.build(program)
+    first_level_code = rom.built.code.fetch("routine _scene_cave")
+    placings = rom.built.code.keys.grep(/\Alevel sprites \d+\z/)
+
+    assert_equal 2, placings.size, "a routine places each level's sprites"
+    placings.each { |label| assert_operator rom.built.code.fetch(label), :>=, first_level_code, "#{label} is in a level" }
+    run.run(program, frames: 8)
+    assert_equal 8, run[:n]
+  end
+
+  # A map chosen while a level runs is copied onto its plane by code that stays in memory. The map
+  # is still its level's alone, and is read with it.
+  def test_a_map_that_code_in_memory_puts_up_is_read_with_its_level
+    program = two_level_game(:tiled) do
+      image(:green_tile, "#" => :green) { (["#" * 8] * 8).join("\n") }
+      image(:red_tile, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :ground, "#" => :green_tile, "r" => :red_tile
+      rooms = Array.new(2) do |level|
+        { hall: Array.new(32) { "#r" * 16 }, cellar: Array.new(32) { (level.zero? ? "r###" : "rr##") * 8 } }
+      end
+      n = 0
+      mode = 0
+      scene(:cave) do
+        floor = background :cave_floor, tiles: :ground, map: rooms[0]
+        floor.show_map :cellar if n == 1
+        PICTURES_PER_SIDE.times { |k| sprite :"cave#{k}", at: [k * 20, 100], image: :"art0_#{k}" }
+      end
+      scene(:sea) do
+        floor = background :sea_floor, tiles: :ground, map: rooms[1]
+        floor.show_map :cellar if n == 4
+        PICTURES_PER_SIDE.times { |k| sprite :"sea#{k}", at: [k * 20, 100], image: :"art1_#{k}" }
+      end
+      game_loop do
+        case mode
+        when 0 then call :cave
+        when 1 then call :sea
+        end
+        n += 1
+        mode = 1 if n == 3
+        wait_vblank
+      end
+    end
+    run = PS1::CheckedRun.new
+    rom = run.build(program)
+
+    assert rom.disc, "the two levels are read from the disc"
+    first_level_code = rom.built.code.fetch("routine _scene_cave")
+    grids = rom.built.code.keys.grep(/\Atiles grid \d+\z/)
+    assert_equal 4, grids.size
+    grids.each { |grid| assert_operator rom.built.code.fetch(grid), :>, first_level_code, "#{grid} is in the room for levels" }
+    run.run(program, frames: 7)
+
+    assert_equal 7, run[:n]
   end
 
   # Two levels that fit in memory together: nothing of them needs the disc.
