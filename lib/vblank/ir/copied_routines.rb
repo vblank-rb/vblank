@@ -109,6 +109,7 @@ module VBlank
           separate_grouped_routines
           callees # read before any routine is made one, which changes what calls what
           @calls = @program.walk.select { |node| node.kind == :call }.group_by(&:target)
+          @coalescing = CopyCoalescing.new(@program, @calls)
           @estimates = PassEstimate.bounds(@program)
           @nodes = @program.walk.count
           in_order_of_merging.each { |names| merge_group(names) }
@@ -233,10 +234,12 @@ module VBlank
           # The numbers that differ, one variable for all the places that differ alike.
           differing = (0...outlines.first.numbers.size).group_by { |at| outlines.map { |outline| outline.numbers[at].last } }
                                                        .reject { |values, _| values.uniq.size == 1 }
-          return unless worth_merging?(names, outlines, differing)
+          coalesced = coalescible(names, outlines)
+          return unless worth_merging?(names, outlines, differing, coalesced: coalesced)
 
           source = @calls.fetch(names.first, []).first&.source
           renamed = rename_own(names.first, outlines, source)
+          renamed = coalesce(renamed, coalesced)
           handed = differing.map do |values, places|
             variable = make_variable(nil, source)
             places.each do |at|
@@ -249,6 +252,44 @@ module VBlank
           names.drop(1).each { |name| @removed << name }
           outlines.each { |outline| @unnamed.concat(outline.temporaries) }
           rename_routine(names)
+        end
+
+        # The variables of the copies' own, one for each place they name otherwise, as [the name
+        # each copy has].
+        def differing_temporaries(outlines)
+          outlines.first.temporaries.each_index.map { |at| outlines.map { |outline| outline.temporaries[at] } }
+                  .reject { |had| had.uniq.size == 1 }
+        end
+
+        # Of those that a call would copy in or out, the ones no call has to: each copy's routine
+        # sets it before it reads it, and the lines that read it after a call can read the one
+        # variable the routine will set (CopyCoalescing). Gives each with those reads.
+        def coalescible(names, outlines)
+          differing_temporaries(outlines).each_with_object({}) do |had, found|
+            next unless names.each_with_index.any? { |name, member| copied?(name, had[member]) }
+
+            answers = names.zip(had)
+            next unless answers.all? { |name, variable| set_before_read?(name, variable) }
+
+            reads = @coalescing.reads_after_calls(answers)
+            found[had] = reads if reads
+          end
+        end
+
+        def copied?(name, variable) = @flows.taken_in?(name, variable) || @flows.left_out?(name, variable)
+
+        def set_before_read?(name, variable)
+          @assignments ||= {}
+          @assignments[name] ||= DefiniteAssignment.new(@funcs.fetch(name), flags: @temporaries - @flows.exchanged(name).to_a)
+          @assignments[name].set_before_read?(variable)
+        end
+
+        # Makes each line that read a coalesced variable after a call read the routine's one
+        # variable, and gives the renamed variables that are still copied.
+        def coalesce(renamed, coalesced)
+          done, copied = renamed.partition { |_, had| coalesced.key?(had) }
+          done.each { |fresh, had| coalesced[had].each { |read| read.set_operand(:name, fresh) } }
+          copied
         end
 
         # How many nodes longer a line of a copy is where the number in its +operand+ is read from a
@@ -268,9 +309,8 @@ module VBlank
         # Is the program that much smaller with the copies +names+ made one that a pass may get as
         # much longer as it does? Setting a variable is two nodes at each call, and a number read
         # from a variable costs #nodes_to_read_variable, each time its line runs.
-        def worth_merging?(names, outlines, differing)
-          renamed = outlines.first.temporaries.each_index.map { |at| outlines.map { |outline| outline.temporaries[at] } }
-                            .reject { |had| had.uniq.size == 1 }
+        def worth_merging?(names, outlines, differing, coalesced:)
+          renamed = differing_temporaries(outlines).reject { |had| coalesced.key?(had) }
           at_a_call = names.each_with_index.to_h do |name, member|
             copied = renamed.sum { |had| [@flows.taken_in?(name, had[member]), @flows.left_out?(name, had[member])].count(true) }
             [name, 2 * (differing.size + copied)]
@@ -358,6 +398,7 @@ module VBlank
           [*before, *after].each { |line| line.source = call.source }
           after.reverse_each { |line| lines.insert_child(place + 1, line) }
           before.reverse_each { |line| lines.insert_child(place, line) }
+          @coalescing.index_added_lines([*before, *after])
         end
 
         def outline_of(name)

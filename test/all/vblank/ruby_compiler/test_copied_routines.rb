@@ -303,6 +303,66 @@ class CopiedWalkers
   end
 end
 
+# Squares ranked and counted: a method that answers with an early `return`, and methods that ask
+# it. None is handed a number, so the copies of each are alike line for line.
+class CopiedRanks
+  attr_reader :total
+
+  def initialize
+    @marks = Array.new(16) { |i| i % 5 }
+    @square = 0
+    @total = 0
+  end
+
+  def stir(turn) = @marks[turn % 16] = turn % 5
+
+  def rank
+    return 4 if @marks[@square] > 3
+    return 2 if @marks[@square] == 2
+
+    6.times do |way|
+      @total += 1 if @marks[@square] > way
+      @total &= 0x7FF
+    end
+    1
+  end
+
+  def count
+    @square = (@square + 1) & 15
+    worth = rank
+    6.times do |way|
+      @total += worth if @total > way
+      @total &= 0x7FF
+    end
+  end
+
+  # Reads an answer after another call has been made.
+  def compare
+    @square = (@square + 1) & 15
+    mine = rank
+    @square = (@square + 3) & 15
+    theirs = rank
+    6.times do |way|
+      @total += mine - theirs if mine > way
+      @total &= 0x7FF
+    end
+  end
+
+  # Adds to an answer in a loop that asks again.
+  def climb
+    @square = (@square + 1) & 15
+    best = rank
+    3.times do
+      @square = (@square + 5) & 15
+      best += rank if best < 9
+    end
+    6.times do |way|
+      @total += best if best > way
+      @total &= 0x7FF
+    end
+  end
+end
+
 # The routines a method is built into, one for each number it was handed, made one where the game
 # gets smaller by much more than a pass gets longer (IR::CopiedRoutines).
 class TestCopiedRoutines < Minitest::Test
@@ -530,6 +590,44 @@ class TestCopiedRoutines < Minitest::Test
     program = VBlank::Cartridge::EvaluatedGame.new(game_block_for(:compiled, game), options: for_computer).program
 
     assert_equal 1, routines(program, "show", of: "CopiedMarker").size
+  end
+
+  def test_copies_of_a_method_that_answers_are_one_routine_and_so_are_the_ones_that_ask_it
+    program = built_program(:compiled, &ranking(:count, long_pass: false))
+
+    assert_equal %w[CopiedRanks_rank], routines(program, "rank", of: "CopiedRanks").map { |routine| routine.name.to_s }
+    assert_equal %w[CopiedRanks_count], routines(program, "count", of: "CopiedRanks").map { |routine| routine.name.to_s }
+  end
+
+  def test_the_one_routine_that_answers_early_agrees_with_ruby
+    agrees("each square's rank, counted", reads: %i[total], passes: 5, on: COMPILER, &ranking(:count, long_pass: false))
+  end
+
+  def test_an_answer_read_after_another_call_of_the_routine_is_still_right
+    agrees("two squares compared", reads: %i[total], passes: 5, on: COMPILER, &ranking(:compare, long_pass: true))
+  end
+
+  def test_an_answer_added_to_in_a_loop_that_asks_again_is_still_right
+    agrees("the best square found", reads: %i[total], passes: 5, on: COMPILER, &ranking(:climb, long_pass: true))
+  end
+
+  private def ranking(method, long_pass:)
+    proc do
+      ranks = CopiedRanks.new
+      work = CopiedPassWork.new
+      total = turn = 0
+      game_loop do
+        turn += 1
+        work.work(turn) if long_pass
+        ranks.stir(turn)
+        case method
+        when :count then 12.times { ranks.count }
+        when :compare then 12.times { ranks.compare }
+        when :climb then 12.times { ranks.climb }
+        end
+        total = ranks.total
+      end
+    end
   end
 
   def test_each_number_keeps_a_routine_with_the_shortcut_off

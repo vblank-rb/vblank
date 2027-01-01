@@ -61,6 +61,84 @@ class TestCopiedRoutinesIR < Minitest::Test
     assert_merged_plays_alike(build, reads: %i[total other])
   end
 
+  # The lines that read an answer where the routine set it: right after each call, twice, and in
+  # the test of an `if` that calls again.
+  def test_an_answer_read_right_after_its_call_is_not_copied
+    assert_one_routine_with_no_copies do |answer|
+      [call(:first), add(:other, answer.(1)), add(:other, answer.(1)),
+       call(:second), if_(binop(:>, answer.(2), int(0)), call(:tally))]
+    end
+  end
+
+  # A `return` is a flag, and the lines after it are skipped while the flag is 0. Each way through
+  # sets the answer, though no one line always does.
+  def test_an_answer_set_before_or_after_an_early_return_is_not_copied
+    lines = lambda do |held, flag|
+      [set(flag, int(0)),
+       if_(binop(:==, binop(:&, var_ref(:total), int(1)), int(1)),
+           set(held, binop(:+, var_ref(:total), int(3))), set(flag, int(1))),
+       if_(binop(:==, binop(:!=, var_ref(flag), int(0)), int(0)),
+           set(held, binop(:+, var_ref(:total), int(9))))]
+    end
+
+    assert_one_routine_with_no_copies(lines) { |answer| [call(:first), add(:other, answer.(1)), call(:second), add(:other, answer.(2))] }
+  end
+
+  def test_an_answer_that_one_way_through_leaves_as_it_was_is_still_copied
+    lines = ->(held, _flag) { [if_(binop(:<, var_ref(:total), int(100)), set(held, binop(:+, var_ref(:total), int(3))))] }
+
+    assert_copied_and_plays_alike(lines) { |answer| [call(:first), add(:other, answer.(1)), call(:second), add(:other, answer.(2))] }
+  end
+
+  def test_an_answer_read_after_another_call_is_still_copied
+    assert_copied_and_plays_alike do |answer|
+      [call(:first), call(:second), add(:other, answer.(1)), add(:other, answer.(2))]
+    end
+  end
+
+  def test_an_answer_read_twice_with_another_call_between_is_still_copied
+    assert_copied_and_plays_alike do |answer|
+      [call(:first), add(:other, answer.(1)), call(:second), add(:other, answer.(1)), add(:other, answer.(2))]
+    end
+  end
+
+  def test_an_answer_read_after_a_routine_that_calls_again_is_still_copied
+    assert_copied_and_plays_alike do |answer|
+      [call(:first), call(:relay), add(:other, answer.(1)), call(:second), add(:other, answer.(2))]
+    end
+  end
+
+  def test_an_answer_read_in_a_loop_that_calls_again_is_still_copied
+    assert_copied_and_plays_alike do |answer|
+      [call(:first), repeat(int(3), :__times, add(:other, answer.(1)), call(:second), add(:other, answer.(2)))]
+    end
+  end
+
+  def test_an_answer_read_after_the_test_its_call_is_under_is_still_copied
+    assert_copied_and_plays_alike do |answer|
+      [if_(binop(:==, binop(:&, var_ref(:turn), int(1)), int(0)), call(:first)),
+       add(:other, answer.(1)), call(:second), add(:other, answer.(2)), add(:turn, int(1))]
+    end
+  end
+
+  def test_an_answer_read_after_a_frame_ends_is_still_copied
+    assert_copied_and_plays_alike do |answer|
+      [call(:first), wait_vblank, add(:other, answer.(1)), call(:second), add(:other, answer.(2))]
+    end
+  end
+
+  def test_an_answer_the_caller_changes_is_still_copied
+    assert_copied_and_plays_alike do |answer|
+      [call(:first), add(:__kept_1, int(1)), add(:other, answer.(1)), call(:second), add(:other, answer.(2))]
+    end
+  end
+
+  def test_an_answer_the_caller_reads_before_its_call_is_still_copied
+    assert_copied_and_plays_alike do |answer|
+      [add(:other, answer.(1)), call(:first), call(:second), add(:other, answer.(2))]
+    end
+  end
+
   def test_routines_whose_variables_are_held_two_ways_stay_two
     routine = lambda do |name, number, held|
       func(name, set(held, binop(:+, var_ref(:total), int(number))), *filler(number), add(:total, var_ref(held)))
@@ -250,6 +328,58 @@ class TestCopiedRoutinesIR < Minitest::Test
   # Lines that add the routine's own number again and again, so that where a variable stands for
   # it, each line takes it.
   def filler(number, lines = LINES) = Array.new(lines) { add(:total, int(number)) }
+
+  # What each of two copies does to answer in +held+, +_flag+ being a variable of its own too.
+  def answering = ->(held, _flag) { [set(held, binop(:+, var_ref(:total), int(3)))] }
+
+  # Two copies of a method that answers, alike but for their variables, and a game whose loop is
+  # what the block gives. The block is handed a read of each copy's answer. With +pass_work+, the
+  # pass is long enough that a copy made at each call costs little of it.
+  def answering_game(lines, pass_work:)
+    copies = [[:first, :__kept_1, :__flag_1], [:second, :__kept_2, :__flag_2]].map do |name, held, flag|
+      func(name, *lines.call(held, flag), *filler(3))
+    end
+    answer = ->(copy) { var_ref(:"__kept_#{copy}") }
+    body = yield(answer)
+    program(set(:total, int(0)), set(:other, int(0)), set(:turn, int(0)),
+            *Array.new(400) { add(:spare, int(1)) }, *copies,
+            func(:relay, call(:second)), func(:tally, add(:other, int(1))),
+            loop_(*(pass_work ? [long_loop] : []), *body, wait_vblank))
+  end
+
+  def merge_answering(program)
+    VBlank::IR::CopiedRoutines.merge!(program, { first: :method, second: :method },
+                                      %i[__kept_1 __kept_2 __flag_1 __flag_2], kept: [], kept_as: ->(_) {}) { |_name, _like| }
+  end
+
+  # The copies are made one where the pass is too short to pay for a copy at each call, so no call
+  # copies the answer.
+  def assert_one_routine_with_no_copies(lines = answering, &body)
+    assert_answering_game_plays_alike(lines, pass_work: false, &body)
+  end
+
+  # The pass is long enough to pay for the copies. A short one leaves the two as they are, which
+  # shows that the answer is not read where the routine sets it.
+  def assert_copied_and_plays_alike(lines = answering, &body)
+    short = answering_game(lines, pass_work: false, &body)
+    merge_answering(short)
+
+    assert_includes routine_names(short), :second, "a copy at each call is too dear for a short pass"
+    assert_answering_game_plays_alike(lines, pass_work: true, &body)
+  end
+
+  def assert_answering_game_plays_alike(lines, pass_work:, &body)
+    unmerged = answering_game(lines, pass_work: pass_work, &body)
+    merged = answering_game(lines, pass_work: pass_work, &body)
+    merge_answering(merged)
+
+    refute_includes routine_names(merged), :second, "the two are one routine"
+    before = Reference.new.run(unmerged, frames: 4)
+    after = Reference.new.run(merged, frames: 4)
+    assert_operator before[:other], :!=, 0
+    assert_equal before[:other], after[:other]
+    assert_equal before[:total], after[:total]
+  end
 
   def assert_merged_plays_alike(build, reads:)
     unmerged = build.call
