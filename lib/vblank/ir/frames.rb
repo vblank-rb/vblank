@@ -241,17 +241,16 @@ module VBlank
       # dispatch on a number of its own is left as it is.
       def self.scene_dispatch?(node) = node.kind == :case && node.clauses.any? { |_, target| Modes.scene_func?(target) }
 
-      # Is every write of the scene number +number+ in +statements+ a `set` that a dispatch on it follows at once, in the
-      # same lines? Then nothing but a scene taking over changes the number, so at the end of a pass it names the scene
-      # that ran last, which is the one the frame shows: it is noted there, not as the pass starts. A scene written as a
-      # class is run so (RubyCompiler::PerFrameVerbs#emit_scene_object_run), however deep the line that runs it.
+      # Is every write of the scene number +number+ in +statements+ a `set` that a dispatch on it
+      # follows at once, in the same lines? Then nothing but a scene taking over changes the number,
+      # so at the end of a pass it names the scene that ran last, which is the one the frame shows:
+      # it is noted there, not by the dispatch. A scene written as a class is run so
+      # (RubyCompiler::PerFrameVerbs#emit_scene_object_run), however deep the line that runs it.
       #--
-      # A write by a timer's handler is left out on purpose. Counting it would note the number as
-      # the pass starts, and a pass that then set it and ran a scene would be drawn with the number
-      # from before: with `mode = 0` and a dispatch on the fourth pass, after a handler set
-      # `mode = 1`, the picture would show the scene for 1, which that pass did not run. Noted at
-      # the end, it shows what the pass ran. A console that places its sprites after the wait can
-      # still differ by the ticks of that wait, which the order with a copy cannot have had yet.
+      # A write by a timer's handler is left out on purpose: the line that sets the number still
+      # stands beside its dispatch, so the end of the pass names the scene that ran. A console
+      # that places its sprites after the wait can still differ by the ticks of that wait, which the
+      # order with a copy cannot have had yet.
       #++
       def self.set_only_beside_dispatch?(statements, number)
         writes = 0

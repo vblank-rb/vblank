@@ -298,9 +298,9 @@ module VBlank
       # One scene dispatch running whichever of +scenes+ is up: the same `case` a `call` of a name
       # the game keeps builds, so a lowering that works out each scene's own pictures and colours
       # sees one dispatch however many scenes pick. The scene that runs, +up+, is marked as the one
-      # up on the line before it, even where the pick is in the arms of an `if`: a game loop in the
-      # console's order shows the scene of the same pass only where the number is set right there
-      # (IR::Frames.set_only_beside_dispatch?).
+      # up on the line before it, even where the pick is in the arms of an `if`: the number then
+      # names the scene that ran as the pass ends, so a game loop in the console's order notes it
+      # there and not at each dispatch (IR::Frames.set_only_beside_dispatch?).
       def emit_scene_cases_of(scenes, up: IR::Build.var_ref(@ruby_compiler_scene_ran.node.name))
         record(IR::Build.set(@ruby_compiler_scene_up.node.name, up))
         emit_scene_case(@ruby_compiler_scene_up, scenes.map { |scene| [[scene_object_number(scene)], scene_objects.fetch(scene)] })

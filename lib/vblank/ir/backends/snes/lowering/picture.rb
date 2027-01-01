@@ -1383,8 +1383,9 @@ module VBlank
             # number that picks the scene. The arriving scene's tiles would go in under the leaving
             # scene's sprites, so they are held for one blank (Runtime::Picture's SCENE_TILES_HELD)
             # and go in after the next pass, the first to show the arriving scene's sprites. A
-            # dispatch is noted as it reads the number, which leaves the two alike. A scene picked
-            # by more than one variable is not held.
+            # dispatch the loop notes leaves the two alike; one in a routine, on a number the loop's
+            # own lines pick by too, is not noted and can leave them apart. A scene picked by more
+            # than one variable is not held.
             def emit_scene_sprite_tiles_held(scene)
               vars = scene_dispatch_vars.fetch(scene, [])
               return unless vars.one? && !noted_as_pass_ends?(vars.first)
