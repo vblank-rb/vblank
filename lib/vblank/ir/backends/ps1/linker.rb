@@ -70,13 +70,12 @@ module VBlank
 
           def biggest_level = @levels.max_by { |level| level.sum(&:size) } || []
 
+          # The room the levels are read into, a whole number of sectors, as the drive reads them.
+          def room_bytes = Cartridge::PS1Disc.sectors_for(biggest_level.sum(&:size)) * Cartridge::PS1Disc::SECTOR
+
           def on_whole_sectors(image)
             image.ljust(Cartridge::PS1Disc.sectors_for(image.bytesize) * Cartridge::PS1Disc::SECTOR, "\0")
           end
-
-          # The room the levels are read into, which holds a whole number of sectors, as the drive
-          # reads them.
-          def room_bytes = Cartridge::PS1Disc.sectors_for(biggest_level.sum(&:size)) * Cartridge::PS1Disc::SECTOR
 
           def place_sections
             total = resident_bytes + room_bytes

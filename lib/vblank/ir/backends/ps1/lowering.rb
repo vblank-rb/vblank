@@ -216,13 +216,20 @@ module VBlank
           include PlaceTurning
           include Sound
           include ShownSort
+          include Levels
 
           # +rooms+ is where the game's tables in groups go (TableRooms), placed in +memory+
           # already. +scene_tiles+ keeps each scene's own tiles in video memory only while it is up
-          # (Picture).
+          # (Picture). +kept_scenes+ is nil for a program whole in memory, and for one that reads
+          # its levels from the disc the scenes that stay in memory (Levels).
           def initialize(program, memory:, cache: BuildCache.for(PS1, program), rooms: TableRooms.new(program, cache.plan),
-                         picture_borders: true, scene_tiles: false)
+                         picture_borders: true, scene_tiles: false, kept_scenes: nil)
             @program = program
+            @kept_scenes = kept_scenes
+            @arrivals = []
+            @placing_routines = {}
+            @table_scenes = {}
+            @art_sections = []
             @picture_borders = picture_borders
             @scene_tiles = scene_tiles
             @memory = memory
@@ -296,23 +303,20 @@ module VBlank
             @lowering_scene = nil
             timers = timer_sections
             main = routine_section(MAIN, @program.children, routine: "the game loop")
+            placings = placing_sections
+            arrivals = arrival_sections
             keep_clip_box
             over_picture = sprites_over_picture_section
             filling = face_filling_routines.map { |name| routines.fetch(name) }
             others = routines.except(*face_filling_routines).values
             # The pictures are known once every routine is made, so their tables come last: a screen drawn
             # from tiles registers its sprites' pictures with the painted art first.
-            [*filling, data_section, *table_sections, *others, *timers, main, *over_picture, *picture_sections, *paint_sections,
-             *color_sections, *face_sections, *sound_sections, *collision_sections]
+            code = [*filling, data_section, *table_sections, *others, *arrivals, *timers, *placings, main, *over_picture]
+            pictures = picture_sections
+            painted = paint_sections(code + pictures, art: pictures)
+            @art_sections = (pictures + painted).map(&:name)
+            [*code, *pictures, *painted, *color_sections, *face_sections, *sound_sections, *collision_sections]
           end
-
-          # The sections a level can keep to itself when it is read from the disc as it starts
-          # (Backends::LevelPieces): the game's routines and its tables. Every other section holds
-          # what the runtime keeps pointing at, or writes, after the code that named it has run.
-          def routine_and_table_sections = @section_routines.keys + @plan.tables_read.map { |table| table_label(table.name) }
-
-          # The sections of the scenes' routines, where a level starts.
-          def scene_sections = @scenes.keys.map { |scene| self.class.routine_label(scene) }
 
           private
 
@@ -950,13 +954,13 @@ module VBlank
               emit_value(Build.binop(:==, Build.var_ref(@scene), Build.int(-1)))
               emit_store(at_power_on)
               emit_store_number(@scene, number)
-              emit_scene_arrival(scene)
+              emit_arrival(scene)
               jump_unless(Build.var_ref(at_power_on), done)
               call_routine(label)
               @asm.b(done)
             else
               emit_store_number(@scene, number)
-              emit_scene_arrival(scene)
+              emit_arrival(scene)
             end
             @asm.label(staying)
             call_routine(label)

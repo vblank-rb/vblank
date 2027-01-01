@@ -105,9 +105,10 @@ module VBlank
           #
           # +texel_owner+ is the texture whose texels in video RAM it reads, where it has none of
           # its own. +places+ is each texel's number in its recolouring table, for the texture that
-          # owns the texels of several colourings.
+          # owns the texels of several colourings. +level+ is the level whose pictures alone draw
+          # it, in a program that reads its levels from the disc, and nil for one that stays.
           Texture = Struct.new(:width, :height, :texels, :aligned, :depth, :table, :x, :y,
-                               :texel_owner, :places) do
+                               :texel_owner, :places, :level) do
             def colors = texels.uniq
 
             # Each texel as the number of its colour, counted in the order the colours first come:
@@ -329,19 +330,30 @@ module VBlank
 
           # Every texture given its depth, its colour table and its place, and every table its place. Called
           # once, after the last texture is added.
+          #
+          # ### Levels take turns
+          #
+          # A texture of a level (Texture#level) is in video memory only while its level is: every
+          # level's textures are placed from the same spot, after those that stay, so video memory
+          # holds the ones that stay and the biggest level. Colour tables all stay.
           def allocate!
             share_tables
             place_tables
             place_textures
           end
 
-          # What is copied into video RAM at power-on: every texture, then every colour table, then the rest
-          # (#add_upload).
+          # What is copied into video RAM at power-on: every texture that stays, then every colour
+          # table, then the rest (#add_upload).
           def uploads
-            owners = textures.reject(&:texel_owner)
-            owners.map { |t| upload(t.x, t.y, t.width_halfwords, t.height, t.halfwords) } +
+            texture_uploads(nil) +
               tables.map { |table| upload(table.x, table.y, table.capacity, 1, Array.new(table.capacity) { |i| table.entries[i] || 0 }) } +
               @extra_uploads
+          end
+
+          # The textures of +level+ copied into video RAM, as that level is read.
+          def texture_uploads(level)
+            textures.reject(&:texel_owner).select { |one| one.level == level }
+                    .map { |t| upload(t.x, t.y, t.width_halfwords, t.height, t.halfwords) }
           end
 
           # How many halfwords of video RAM the textures and tables take.
@@ -384,7 +396,7 @@ module VBlank
           # A hash from a texture to all the textures of its picture (#pattern), for each of
           # +untabled+ whose picture comes in several colours and is worth keeping once.
           def recolored_groups(untabled)
-            alike = untabled.group_by { |one| [one.width, one.height, one.aligned, one.pattern] }
+            alike = untabled.group_by { |one| [one.level, one.width, one.height, one.aligned, one.pattern] }
             worth = alike.values.select { |group| saves_by_recoloring?(group) }
             worth.each_with_object({}.compare_by_identity) do |group, of|
               group.each { |texture| of[texture] = group }
@@ -530,14 +542,17 @@ module VBlank
           end
 
           def place_textures
+            stay, levelled = textures.reject(&:texel_owner).partition { |one| one.level.nil? }
             shelves = []
-            owners = textures.reject(&:texel_owner)
-            owners.sort_by { |one| -one.height }.each { |one| place_texture(one, shelves) }
+            place_tallest_first(stay, shelves)
+            levelled.group_by(&:level).each_value { |own| place_tallest_first(own, shelves.dup) }
             textures.select(&:texel_owner).each do |texture|
               texture.x = texture.texel_owner.x
               texture.y = texture.texel_owner.y
             end
           end
+
+          def place_tallest_first(textures, shelves) = textures.sort_by { |one| -one.height }.each { |one| place_texture(one, shelves) }
 
           # A texture goes on the first shelf it fits, or on a new shelf under the last in the first
           # area with room for one (#shelf_areas).

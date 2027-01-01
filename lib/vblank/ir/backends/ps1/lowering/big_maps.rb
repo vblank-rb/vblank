@@ -121,8 +121,9 @@ module VBlank
             end
 
             # Each big map's records and cells, added to +asm+.
-            def add_big_map_tables(asm)
+            def add_big_map_tables(tables)
               @big_records.each.with_index do |(bg, label), number|
+                asm = tables.asm_for(label)
                 copy = @map_copies[bg]
                 asm.align
                 asm.label(label)

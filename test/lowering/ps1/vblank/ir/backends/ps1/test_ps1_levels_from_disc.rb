@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "many_tiles"
 
 # A PlayStation game whose levels do not all fit in the console's 2 megabytes of RAM, built as a
 # disc that holds each level's code and tables, and played from it in Beetle PSX, held to the
@@ -132,6 +133,63 @@ class TestPS1LevelsFromDisc < Minitest::Test
     assert_match(/slices/, error.message)
   end
 
+  # The cave starts a song of its own, with a long note on a shaped instrument, and a sound effect,
+  # and stops neither. The sea is read over it from the third pass and plays on under them.
+  private def sounding_game
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
+    b.instance_eval do
+      cave_map, sea_map = Array.new(2) { |level| table :"map#{level}", Array.new(300_000, level), width: :word }
+      instrument :horn, pcm: [60, 20, -60, -20] * 2_000, rate: 8_000, note: :C4, envelope: { release: 0.5 }
+      song(:drone) do
+        tempo 150
+        voice(:lead) { |v| 16.times { |n| v.note n.even? ? :C5 : :G5, :eighth } }
+        voice(:held, plays: :horn) { |v| v.note :C4, :whole; v.note :E4, :whole }
+      end
+      long = VBlank::Audio::Score.new(
+        tempo: 150, plays_once: true,
+        parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :C6, length: 400)])]
+      )
+      effects = sound_effects :sfx, { long: long }
+      level = 0
+      passes = 0
+      read = 0
+      scene :cave do
+        read = cave_map[passes]
+        play_song :drone if passes == 0
+        effects.play :long if passes == 1
+        passes += 1
+      end
+      scene :sea do
+        read = sea_map[passes]
+        passes += 1
+      end
+      game_loop do
+        case level
+        when 0 then call :cave
+        when 1 then call :sea
+        end
+        level = 1 if passes == 2
+        wait_vblank
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  # The checked run holds the sound chip's voices and the sound log to the interpreter's after every
+  # pass, so the song and the effect are heard to go on from memory that stays.
+  def test_a_song_and_a_sound_one_level_started_play_on_in_the_next
+    program = sounding_game
+    run = PS1::CheckedRun.new
+    rom = run.build(program)
+
+    assert rom.disc, "two levels too big to be in memory together are read from the disc"
+    run.run(program, frames: 60)
+
+    assert_equal 60, run[:passes]
+    assert_equal 1, run[:read], "the sea's map is the one read"
+  end
+
   # Two levels too big to be in memory together, and a pause screen of a few instructions, with
   # music and a list of +slots+ numbers. The first pass and the second are the cave, the third the
   # pause, and then the cave again. The sea is never played.
@@ -204,6 +262,204 @@ class TestPS1LevelsFromDisc < Minitest::Test
     frames = 1
     frames += 1 while frames < 900 && reader.step.var(:passes).zero?
     frames
+  end
+
+  # Pictures of each level of the art game, each PICTURE_SIDE texels square and of more than 256
+  # colours, so each takes 32K of video memory: one level's fit beside the screen, not all three
+  # levels'.
+  PICTURES_PER_LEVEL = 7
+  PICTURE_SIDE = 128
+
+  # The colours of picture +number+ of +level+, none the same as another picture's.
+  def self.art(level, number)
+    Array.new(PICTURE_SIDE * PICTURE_SIDE) { |at| ((at * (level + 2)) + (number * 977)) & 0x7FFF }
+  end
+
+  # The same three scenes in the same order, each with a map, a set of tiles and sprites of its own.
+  private def art_game
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
+    b.instance_eval do
+      screen :tiled
+      maps = %i[red green blue].each_with_index.map do |color, level|
+        ManyTiles.declare(self, :"set#{level}", 40, color, from: level * 40)
+      end
+      3.times do |level|
+        PICTURES_PER_LEVEL.times do |number|
+          image :"art#{level}_#{number}", width: PICTURE_SIDE, height: PICTURE_SIDE,
+                                          data: TestPS1LevelsFromDisc.art(level, number)
+        end
+      end
+      song(:tune) do
+        tempo 150
+        voice(:lead) { |v| 8.times { v.note :C5, :sixteenth } }
+      end
+      level = 0
+      passes = 0
+      scene :cave do
+        floor = background :cave_floor, tiles: :set0, map: maps[0]
+        floor.set_tile 1, 1, 30 if passes == 0
+        PICTURES_PER_LEVEL.times { |n| sprite :"cave#{n}", at: [n * 40, 24 + (n * 20)], image: :"art0_#{n}" }
+        passes += 1
+      end
+      scene :sea do
+        background :sea_floor, tiles: :set1, map: maps[1]
+        PICTURES_PER_LEVEL.times { |n| sprite :"sea#{n}", at: [n * 40, 24 + (n * 20)], image: :"art1_#{n}" }
+        passes += 1
+      end
+      scene :sky do
+        background :sky_floor, tiles: :set2, map: maps[2]
+        PICTURES_PER_LEVEL.times { |n| sprite :"sky#{n}", at: [n * 40, 24 + (n * 20)], image: :"art2_#{n}" }
+        passes += 1
+      end
+      play_song :tune
+      game_loop do
+        case level
+        when 0 then call :cave
+        when 1 then call :sea
+        when 2 then call :sky
+        end
+        level = 1 if passes == 2
+        level = 2 if passes == 3
+        level = 0 if passes == 4
+        wait_vblank
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  # The checked run holds every pass's picture to the interpreter's, so each level's map, tiles and
+  # sprites are seen to be read and sent to video memory before the pass that shows them, and the
+  # cell the cave changed in its first pass is seen back as declared when the cave starts again.
+  def test_each_levels_maps_and_pictures_are_read_with_it
+    program = art_game
+    run = PS1::CheckedRun.new
+    rom = run.build(program)
+
+    assert rom.disc, "levels whose pictures do not all fit in video memory are built as a disc"
+    assert_operator rom.bytes.bytesize, :<, 3 * PICTURES_PER_LEVEL * PICTURE_SIDE * PICTURE_SIDE * 2,
+                    "the program holds no level's pictures"
+
+    run.run(program, frames: 6)
+
+    assert_equal 6, run[:passes]
+    assert_equal 1, run.frames_took(3), "a pass in the level already in memory reads nothing"
+    assert_operator run.frames_took(6), :>, 1, "the cave is read again when the game comes back to it"
+  end
+
+  # Pictures of each level of a game of two, which do not fit in video memory together.
+  PICTURES_PER_SIDE = 11
+
+  # A game of the scenes cave and sea, +screen+ declared as given, each with pictures of its own.
+  # The block declares the scenes and the game loop.
+  private def two_level_game(*screen, **options, &game)
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
+    b.instance_eval do
+      screen(*screen, **options)
+      2.times do |level|
+        PICTURES_PER_SIDE.times do |number|
+          image :"art#{level}_#{number}", width: PICTURE_SIDE, height: PICTURE_SIDE,
+                                          data: TestPS1LevelsFromDisc.art(level, number)
+        end
+      end
+      instance_exec(&game)
+    end
+    b.finalize_program
+    b.program
+  end
+
+  private def assert_plays_from_disc(program, frames:)
+    run = PS1::CheckedRun.new
+    assert run.build(program).disc, "two levels whose pictures do not fit together are built as a disc"
+    run.run(program, frames: frames)
+    assert_equal frames, run[:n]
+  end
+
+  # A pass places the sprites of the scene its number picked as the pass began, which need not be
+  # the scene it ran: the number can change before the case that reads it, and a pass can run no
+  # scene. The sea's first sprite has two pictures, so the two levels' tables differ in shape.
+  def test_sprites_are_placed_with_their_own_level_read_whatever_the_pass_ran
+    program = two_level_game(:tiled) do
+      n = 0
+      mode = 0
+      scene(:cave) { PICTURES_PER_SIDE.times { |k| sprite :"cave#{k}", at: [k * 20, k * 15], image: :"art0_#{k}" } }
+      scene(:sea) do
+        sprite :flip, at: [100, 100], frames: %i[art1_0 art1_1], rate: 2
+        PICTURES_PER_SIDE.times { |k| sprite :"sea#{k}", at: [200 - (k * 20), k * 15], image: :"art1_#{k}" }
+      end
+      game_loop do
+        n += 1
+        mode = 1 if n == 3
+        if n != 6
+          case mode
+          when 0 then call :cave
+          when 1 then call :sea
+          end
+        end
+        mode = 0 if n == 5
+        wait_vblank
+      end
+    end
+
+    assert_plays_from_disc(program, frames: 8)
+  end
+
+  # On a tear-free screen the sprites over the picture are placed as a pass's page is shown, from
+  # a number that can already name the next level, and the first pass shows before any other.
+  def test_sprites_over_a_tear_free_picture_are_placed_with_their_level_read
+    program = two_level_game(:bitmap, tear_free: true) do
+      n = 0
+      mode = 0
+      scene(:cave) do
+        clear_screen :black
+        7.times { |k| blit :"art0_#{k}", (k % 5) * 40, (k / 5) * 30 }
+        sprite :crab, at: [20, 150], image: :art0_7, over_picture: true
+      end
+      scene(:sea) do
+        clear_screen :blue
+        7.times { |k| blit :"art1_#{k}", (k % 5) * 40, (k / 5) * 30 }
+        sprite :fish, at: [160, 130], image: :art1_7, over_picture: true
+      end
+      game_loop do
+        case mode
+        when 0 then call :cave
+        when 1 then call :sea
+        end
+        n += 1
+        mode = 1 if n == 3
+        wait_vblank
+      end
+    end
+
+    assert_plays_from_disc(program, frames: 6)
+  end
+
+  # A timer's handler runs whichever level is in memory, so the picture it draws stays there, even
+  # one a level draws too.
+  def test_a_picture_a_timer_and_one_level_draw_stays_in_memory
+    program = two_level_game(:bitmap) do
+      image :badge, width: 24, height: 24, data: Array.new(24 * 24) { |at| (at * 53) & 0x7FFF }
+      n = 0
+      mode = 0
+      scene(:cave) do
+        PICTURES_PER_SIDE.times { |k| blit :"art0_#{k}", (k % 5) * 40, (k / 5) * 30 }
+        blit :badge, 200, 10
+      end
+      scene(:sea) { PICTURES_PER_SIDE.times { |k| blit :"art1_#{k}", (k % 5) * 40, (k / 5) * 30 } }
+      beat = timer :beat, per_second: 60
+      beat.on_tick { blit :badge, 10, 200 }
+      game_loop do
+        case mode
+        when 0 then call :cave
+        when 1 then call :sea
+        end
+        n += 1
+        mode = 1 if n == 3
+        wait_vblank
+      end
+    end
+
+    assert_plays_from_disc(program, frames: 6)
   end
 
   # Two levels that fit in memory together: nothing of them needs the disc.

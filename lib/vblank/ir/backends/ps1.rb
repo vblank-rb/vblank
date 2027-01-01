@@ -33,6 +33,8 @@ require_relative "ps1/level_overlays" # a program whose levels are read from the
 require_relative "ps1/painted_art"
 require_relative "ps1/painted_numbers" # a painted screen drawn in colour numbers, for a game that fades it
 require_relative "ps1/plane_colors" # the colour table each background is drawn through
+require_relative "ps1/lowering/table_sections" # tables in one section, or each in its own for a program read by level
+require_relative "ps1/lowering/levels"    # what a program read by level lowers its own way
 require_relative "ps1/lowering/paint"
 require_relative "ps1/lowering/big_maps"  # A map bigger than a plane, brought into view as the view moves
 require_relative "ps1/lowering/picture"
@@ -147,15 +149,24 @@ module VBlank
         # A game whose tiles and pictures do not all fit in video memory is built again with each
         # scene's own tiles there only while it is up (+scene_tiles+, Lowering::Picture), as a
         # console game loads a level's art when the level starts. A game that fits is not built so.
+        #
+        # A game that does not fit in memory whole, with its tiles copied in by scene or not, is
+        # built as a disc that reads each level as it starts (#build_by_level).
         def build(program, title: "VBLANK", cache: BuildCache.for(PS1, program))
+          build_whole(program, title: title, cache: cache)
+        rescue TextureMemory::Full, Linker::TooBig => e
+          build_by_level(program, title: title, cache: cache, refusal: e)
+        end
+
+        private
+
+        def build_whole(program, title:, cache:)
           build_with_borders_if_they_fit(program, title: title, cache: cache, scene_tiles: false)
         rescue TextureMemory::Full => e
           raise unless scenes_show_backgrounds?(cache.plan)
 
           build_by_scene(program, title: title, cache: cache, first_refusal: e)
         end
-
-        private
 
         # Whether some scene has a background of its own, whose tiles can be copied in as it starts.
         def scenes_show_backgrounds?(plan)
@@ -174,16 +185,7 @@ module VBlank
         end
 
         def build_with_borders_if_they_fit(program, title:, cache:, scene_tiles:)
-          lowered = []
-          build_whole(program, title: title, cache: cache, scene_tiles: scene_tiles, lowered: lowered)
-        rescue Linker::TooBig => e
-          build_by_level(lowered, title: title, refusal: e)
-        end
-
-        # The program whole in memory. Each lowering it makes is added to +lowered+.
-        def build_whole(program, title:, cache:, scene_tiles:, lowered:)
-          lowered << lower(program, cache: cache, scene_tiles: scene_tiles, picture_borders: true)
-          link_whole(lowered.last, title: title)
+          link_whole(lower(program, cache: cache, scene_tiles: scene_tiles, picture_borders: true), title: title)
         rescue TextureMemory::Full, Linker::TooBig => e
           # A face picture's copied column and row take video memory, and main memory in the
           # program that carries the picture (PlaceFaces#bordered_pictures). A game that fits
@@ -191,37 +193,68 @@ module VBlank
           # this second build. A game with no picture to copy would only be built the same again.
           raise if PlaceFaces.new(program).bordered_pictures.empty?
 
-          lowered << lower(program, cache: cache, scene_tiles: scene_tiles, picture_borders: false)
-          built = link_whole(lowered.last, title: title)
+          built = link_whole(lower(program, cache: cache, scene_tiles: scene_tiles, picture_borders: false), title: title)
           log_borders_dropped(title, e)
           built
         end
 
         # For a game that does not fit in memory whole, its levels on the disc, each read into
-        # memory as it starts (Backends::LevelPieces). Nothing is lowered again: each lowering made
-        # already is linked this other way, the one with the face pictures' edges first. +refusal+
-        # is why the game did not fit whole, and stands for a game with fewer than two levels, which
-        # has nothing to gain.
-        def build_by_level(lowered, title:, refusal:)
-          lowered.each do |one|
-            split = split_into_levels(one)
-            break if split.levels.size < 2
+        # memory and video memory as it starts (Backends::LevelPieces). +refusal+ is why the game
+        # did not fit whole, and stands for a game with fewer than two levels, which has nothing to
+        # gain.
+        #
+        # It stands too where a game short of video memory does not fit by level either: it names
+        # what did not fit, which the second build could blame on something else. A game too big
+        # for main memory is told what the second build found, which counts its biggest level.
+        #
+        # The small levels that fit in the room left over then stay in memory, as many as can, the
+        # smallest first, so that a pause screen does not push a level out.
+        def build_by_level(program, title:, cache:, refusal:)
+          first = link_levels(program, kept: [], title: title, cache: cache) or raise refusal
 
-            begin
-              built = link_by_level(one, split, title: title)
-              log_borders_dropped(title, refusal) unless one.picture_borders
-              return built
-            rescue Linker::TooBig => e
-              refusal = e
-            end
+          staying = first.split.small_levels(first.spare).map { |entry| first.lowering.scene_of(entry) }
+          staying.length.downto(1) do |count|
+            kept = link_levels(program, kept: staying.first(count), title: title, cache: cache)
+            return kept.exe if kept
+          rescue LoweringError
+            next # they do not all fit in video memory or memory, so fewer stay
           end
+          first.exe
+        rescue TextureMemory::Full
+          raise if refusal.is_a?(Linker::TooBig)
+
           raise refusal
         end
 
+        # A program read by level: its EXE, how it was split, the lowering that did it, and the
+        # bytes of memory it leaves free.
+        ByLevel = Data.define(:exe, :split, :lowering, :spare)
+
+        # +program+ read by level, with the scenes +kept+ staying in memory, as a ByLevel, or nil
+        # where that leaves fewer than two levels. Each way of building it is tried in turn: each
+        # scene's tiles copied in as it starts, which needs one variable to pick the scenes, and
+        # the face pictures' edges kept.
+        def link_levels(program, kept:, title:, cache:)
+          borders = PlaceFaces.new(program).bordered_pictures.empty? ? [true] : [true, false]
+          failure = nil
+          [true, false].product(borders).each do |scene_tiles, picture_borders|
+            lowered = lower(program, cache: cache, scene_tiles: scene_tiles, picture_borders: picture_borders, kept_scenes: kept)
+            split = split_into_levels(lowered)
+            return nil if split.levels.size < 2
+
+            return link_by_level(lowered, split, title: title).tap { log_borders_dropped(title, failure) unless picture_borders }
+          rescue LoweringError => e
+            failure = e
+          end
+          raise failure
+        end
+
         def split_into_levels(lowered)
+          lowering = lowered.lowering
           names = lowered.sections.map(&:name)
-          LevelPieces.split(lowered.sections, entries: lowered.lowering.scene_sections, main: Lowering::MAIN,
-                                              pinned: names - lowered.lowering.routine_and_table_sections)
+          LevelPieces.split(lowered.sections, entries: lowering.level_entries, shared: lowering.shared_routines,
+                                              pinned: names - lowering.ownable_sections, claims: lowering.level_claims,
+                                              interrupting: lowering.interrupting_routines)
         end
 
         # Says, where somebody asks (VBLANK_LOG=info), that the game was built without its face
@@ -234,7 +267,7 @@ module VBlank
           end
         end
 
-        def lower(program, cache:, scene_tiles:, picture_borders:)
+        def lower(program, cache:, scene_tiles:, picture_borders:, kept_scenes: nil)
           memory = Memory.new
           sound = Lowering::Sound.sounds?(program)
           songs = sound && Lowering::Sound.songs?(program)
@@ -273,7 +306,7 @@ module VBlank
           rooms = TableRooms.new(program, cache.plan)
           rooms.place(memory)
           lowering = Lowering.new(program, memory: memory, cache: cache, rooms: rooms, picture_borders: picture_borders,
-                                           scene_tiles: scene_tiles)
+                                           scene_tiles: scene_tiles, kept_scenes: kept_scenes)
           game = lowering.sections
           runtime = Runtime.sections(memory, main: Lowering::MAIN, frame_begins: lowering.frame_begins,
                                              faces: lowering.fills_faces?, fogged: fogged, gte: lowering.draws_places?,
@@ -291,6 +324,7 @@ module VBlank
                                              collides: lowering.collides?, by_number: by_number, over_picture: over_picture,
                                              camera: camera, pixelates: pixelates,
                                              scene_tiles: lowering.copies_scene_tiles?,
+                                             level_uploads: lowering.level_uploads.any?,
                                              columns: program.walk.any? { |node| node.kind == :draw_column_at },
                                              count_at: (lowering.variables.fetch(IR::Frames::COUNT) if counted), disc: rooms.any?)
           # Everything has its place by now, so the program goes where the places end (Memory#program_at).
@@ -304,25 +338,18 @@ module VBlank
           exe(lowered, linked, title: title, disc_data: (lowered.rooms.disc_data if lowered.rooms.any?), levels: [])
         end
 
-        # The small levels that fit in what memory the biggest leaves stay in it, so that a pause
-        # screen does not push a level out (LevelPieces::Split#keeping_small_levels).
         def link_by_level(lowered, split, title:)
           tables = lowered.rooms.any? ? lowered.rooms.disc_data : "".b
-          linked = link_overlays(lowered, split, tables: tables)
-          roomier = split.keeping_small_levels(linked.spare)
-          unless roomier.levels.size == split.levels.size
-            split = roomier
-            linked = link_overlays(lowered, split, tables: tables)
-          end
-          exe(lowered, linked, title: title, disc_data: tables + linked.level_images.join, levels: split.levels.keys)
-        end
-
-        # +split+ linked with its levels on the disc after +tables+, the disc's other data.
-        def link_overlays(lowered, split, tables:)
           first_sector = Cartridge::PS1Disc::DATA_AT + Cartridge::PS1Disc.sectors_for(tables.bytesize)
+          lowering = lowered.lowering
           overlays = LevelOverlays.new(split, first_sector: first_sector, disc_routine: !lowered.rooms.any?,
-                                              gte: lowered.lowering.draws_places?)
-          Linker.new(overlays.resident, memory: lowered.memory, levels: overlays.levels, redirects: overlays.redirects).link
+                                              gte: lowering.draws_places?, uploads: lowering.level_uploads,
+                                              needed: lowering.needed_entries,
+                                              doors: split.levels.keys.to_h { |entry| [entry, lowering.level_doors(entry)] })
+          linked = Linker.new(overlays.resident, memory: lowered.memory, levels: overlays.levels,
+                                                 redirects: overlays.redirects).link
+          built = exe(lowered, linked, title: title, disc_data: tables + linked.level_images.join, levels: split.levels.keys)
+          ByLevel.new(exe: built, split: split, lowering: lowering, spare: linked.spare)
         end
 
         # +linked+ as a PS-X EXE carrying its Places, and what it reads from the disc, if anything.

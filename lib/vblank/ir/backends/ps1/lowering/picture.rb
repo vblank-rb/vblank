@@ -385,6 +385,7 @@ module VBlank
 
               levels = obj.layers.map { |layer| depths[IR::Stacking.choice_name(obj, layer)] }
               table = @level_tables[[declared, *levels]] ||= "tiles sprite levels #{@level_tables.length}"
+              note_table_scene(table, obj.scene)
               level = @sprite_level ||= keep_local(:sprite_level)
               picked = fresh_label("level_picked")
               # The number one more, so the table's first entry, the declared layer's level, is for a number naming
@@ -1182,7 +1183,12 @@ module VBlank
             # the runtime from its table of pictures; or none at all on the pass after `hide_sprites`.
             def emit_present_objects(node)
               return unless @tiled || @over_picture
+              return emit_placing_call(node) if by_level?
 
+              emit_placing(node)
+            end
+
+            def emit_placing(node)
               hidden = sprites_hidden_flag
               placing = fresh_label("sprites_placed")
               done = fresh_label("sprites_done")
@@ -1233,7 +1239,7 @@ module VBlank
               return [] unless @over_picture
 
               step = IR::SpritesOverPicture.frame_sprite_step(@program)
-              [routine_section(SPRITES_OVER_PICTURE, [], routine: "the sprites over the picture") { emit_present_objects(step) if step }]
+              [routine_section(SPRITES_OVER_PICTURE, [], routine: "the sprites over the picture") { emit_placing(step) if step }]
             end
 
             # A run the game puts in order as it runs: its list holds the run's sprites back to front, each by its
@@ -1311,7 +1317,8 @@ module VBlank
               elsif !shown_known
                 jump_unless(Build.binop(:==, obj.active, Build.int(1)), skip)
               end
-              table = obj.recolors.empty? ? LabelAddress.new(pose_table(obj.poses, followed_lists(obj))) : emit_recolored_pose_table(obj)
+              emit_level_needed(obj.scene, skip)
+              table = obj.recolors.empty? ? LabelAddress.new(scene_pose_table(obj, followed_lists(obj))) : emit_recolored_pose_table(obj)
               level = [sprite_level(obj)] if @levels
               runtime_call("rt_sprite_place", [table, obj.pose, obj.x, obj.y, Build.int(@sprite_names.name_number(obj.declared)), *level])
               @asm.label(skip)
@@ -1363,8 +1370,9 @@ module VBlank
             # keeps picks the table: a number naming none of the lists draws its own colours. Kept in a number of
             # the lowering's own, which the placing reads.
             def emit_recolored_pose_table(obj)
-              tables = [nil, *obj.recolors].map { |colors| pose_table(obj.poses, Array.new(obj.poses.length, colors_of_list(colors))) }
+              tables = [nil, *obj.recolors].map { |colors| scene_pose_table(obj, Array.new(obj.poses.length, colors_of_list(colors))) }
               choice = @pose_set_tables[tables] ||= "tiles pose sets #{@pose_set_tables.length}"
+              note_table_scene(choice, obj.scene)
               picked = @picked_poses ||= keep_local(:picked_poses)
               own = fresh_label("own_colors")
               emit_value(obj.recolor)
@@ -1395,6 +1403,9 @@ module VBlank
             # art. Sprites that face the same poses in the same colours read one table.
             def pose_table(poses, colors) = (@pose_tables[[poses, colors]] ||= "tiles poses #{@pose_tables.length}")
 
+            # #pose_table of +obj+'s poses, noting the scene its placing reads it in.
+            def scene_pose_table(obj, colors) = pose_table(obj.poses, colors).tap { |table| note_table_scene(table, obj.scene) }
+
             # Reference#exec_hide_sprites: the next placing of the sprites places none.
             def emit_hide_sprites(_node) = emit_store_number(sprites_hidden_flag, 1)
 
@@ -1409,31 +1420,36 @@ module VBlank
             def picture_sections
               return [] unless @tiled || @over_picture
 
-              asm = R3000.new("tiles tables", holds: TABLES_HOLDING)
+              tables = TableSections.new("tiles tables", holds: TABLES_HOLDING, apart: by_level?)
               @grids.each_value do |label, bg, which|
+                asm = tables.asm_for(label)
                 asm.label(label)
                 asm.data_words(grid_words(bg, bg.every_map.fetch(which)))
               end
               @pick_tables.each do |places, label|
+                asm = tables.asm_for(label)
                 asm.label(label)
                 asm.data_words(places)
               end
               @pose_tables.each do |(poses, colors), label|
+                asm = tables.asm_for(label)
                 asm.label(label)
                 asm.data_words(poses.length)
                 poses.zip(colors) { |pose, color| asm.data_words(@sprite_names.picture_number(pose), sprite_picture(pose, color).label) }
               end
-              @pose_set_tables.each do |tables, label|
+              @pose_set_tables.each do |poses, label|
+                asm = tables.asm_for(label)
                 asm.label(label)
-                asm.data_words(tables)
+                asm.data_words(poses)
               end
               @level_tables.each do |levels, label|
+                asm = tables.asm_for(label)
                 asm.label(label)
                 asm.data_words(levels)
               end
-              add_big_map_tables(asm)
+              add_big_map_tables(tables)
               upload_tile_sheet if @tiled
-              [asm.section]
+              tables.to_a
             end
 
             # The cells of +map+ as its table: the columns copied to the plane a row

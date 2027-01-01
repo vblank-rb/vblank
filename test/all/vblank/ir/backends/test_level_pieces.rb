@@ -13,8 +13,8 @@ class TestLevelPieces < Minitest::Test
     Sections::Section.new(name: name, bytes: "\0".b * bytes, labels: { name => 0 }, fixups: fixups, home: :any, holds: nil)
   end
 
-  private def split(pieces, entries:, pinned: ["runtime"])
-    result = VBlank::IR::Backends::LevelPieces.split(pieces, entries: entries, main: "main", pinned: pinned)
+  private def split(pieces, entries:, pinned: ["runtime"], claims: {})
+    result = VBlank::IR::Backends::LevelPieces.split(pieces, entries: entries, shared: ["main"], pinned: pinned, claims: claims)
     [result.resident.map(&:name), result.levels.transform_values { |sections| sections.map(&:name) }]
   end
 
@@ -51,13 +51,10 @@ class TestLevelPieces < Minitest::Test
     pieces = [section("runtime", "main"), section("main", "field", "pause", "cave", "menu", "runtime"),
               section("field", "runtime", bytes: 900), section("pause", "runtime", bytes: 40),
               section("cave", "runtime", bytes: 700), section("menu", "runtime", bytes: 80)]
-    levels = VBlank::IR::Backends::LevelPieces.split(pieces, entries: %w[field pause cave menu], main: "main", pinned: ["runtime"])
+    levels = VBlank::IR::Backends::LevelPieces.split(pieces, entries: %w[field pause cave menu], shared: ["main"], pinned: ["runtime"])
 
-    kept = levels.keeping_small_levels(120)
-
-    assert_equal %w[field cave], kept.levels.keys
-    assert_equal %w[runtime main pause menu], kept.resident.map(&:name)
-    assert_equal %w[field cave menu], levels.keeping_small_levels(79).levels.keys
+    assert_equal %w[pause menu], levels.small_levels(120)
+    assert_equal %w[pause], levels.small_levels(119)
   end
 
   def test_what_a_pinned_piece_points_at_stays
@@ -68,5 +65,22 @@ class TestLevelPieces < Minitest::Test
 
     assert_equal %w[runtime main art rock], resident
     assert_equal({ "cave" => %w[cave bats], "sea" => %w[sea] }, levels)
+  end
+
+  # Code that stays in memory can name a level's art where it reads it only while that level is up,
+  # such as the placing of a scene's sprites. The caller says so, since names alone cannot. What is
+  # claimed and named by nothing, such as the list of what to copy as the level is read, is the
+  # level's too.
+  def test_what_is_claimed_for_a_level_is_that_levels_though_the_main_routine_names_it
+    pieces = [section("runtime", "main"), section("main", "cave", "sea", "bat poses", "fish poses", "cloud poses"),
+              section("bat poses", "bat"), section("fish poses", "fish"), section("cloud poses", "cloud"),
+              section("cave"), section("sea", "cloud poses"), section("bat"), section("fish"), section("cloud"),
+              section("bat uploads", "bat")]
+    claims = { "bat poses" => "cave", "fish poses" => "sea", "cloud poses" => "cave", "bat uploads" => "cave" }
+
+    resident, levels = split(pieces, entries: %w[cave sea], claims: claims)
+
+    assert_equal ["runtime", "main", "cloud poses", "cloud"], resident
+    assert_equal({ "cave" => ["bat poses", "cave", "bat", "bat uploads"], "sea" => ["fish poses", "sea", "fish"] }, levels)
   end
 end

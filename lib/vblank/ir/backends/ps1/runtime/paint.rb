@@ -136,7 +136,7 @@ module VBlank
             #
             # +camera+ for a game that moves the camera, +pixelates+ for one that shows its picture in blocks.
             def emit(asm, memory, faces: false, shown_by: nil, placed_before_ticks: false, camera: false, pixelates: false,
-                     scene_tiles: false)
+                     scene_tiles: false, level_uploads: false)
               at = ->(name) { Runtime.at(memory, name) }
               emit_start(asm, at)
               emit_area(asm, at)
@@ -152,6 +152,7 @@ module VBlank
               end
               emit_upload(asm)
               emit_scene_tiles(asm) if scene_tiles
+              emit_level_upload(asm) if level_uploads
               emit_patches(asm, at)
             end
 
@@ -1142,6 +1143,19 @@ module VBlank
               asm.lw(:ra, 0, :sp)
               asm.lw(:s0, 4, :sp)
               asm.jr(:ra) { asm.addiu(:sp, :sp, 8) }
+            end
+
+            # Copies a level's textures in as it is read from the disc (Runtime::Levels). The
+            # routine is rt_level_upload, and it takes in a0 the level's table of copies. A texture
+            # is not a whole number of blocks, so the blocks are a word each, as at power-on.
+            def emit_level_upload(asm)
+              asm.label("rt_level_upload")
+              asm.addiu(:sp, :sp, -8)
+              asm.sw(:ra, 0, :sp)
+              asm.sw(:s0, 4, :sp)
+              asm.jal("rt_draw_list_finish")
+              asm.move(:s0, :a0)
+              emit_upload_pieces(asm, "rt_level_upload", block_words: 1)
             end
 
             # Copies a scene's tiles in as the game runs. The routine is rt_scene_tiles, and it

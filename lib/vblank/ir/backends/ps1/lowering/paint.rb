@@ -205,11 +205,14 @@ module VBlank
             # The tables Runtime::Paint reads, as sections for the Linker: every picture's pieces, the lists
             # of pictures a number picks from, what is copied into video RAM at power-on (every texture and
             # colour table), and their halfwords. Made last, once every texture has been asked for.
-            def paint_sections
+            # +sections+ are the ones made so far, and +art+ the pictures' tables among them.
+            def paint_sections(sections, art:)
               fill_numbers_table if @painted_numbers
+              assign_texture_levels(sections, art: art) if by_level?
               texture_memory.allocate!
-              tables = R3000.new("paint tables", holds: TABLES_HOLDING)
+              records = TableSections.new("paint tables", holds: TABLES_HOLDING, apart: by_level?)
               painted_art.pictures.each do |picture|
+                tables = records.asm_for(picture.label)
                 tables.label(picture.label)
                 tables.data_words(picture.pieces.length)
                 picture.pieces.each do |piece|
@@ -218,16 +221,20 @@ module VBlank
                 end
               end
               picture_list_labels.each do |labels, list|
+                tables = records.asm_for(list)
                 tables.label(list)
                 tables.data_words(labels.length, *labels)
               end
-              column_pictures.each_value { |picture| write_column_table(tables, picture) }
+              column_pictures.each_value { |picture| write_column_table(records.asm_for(picture.label), picture) }
               copies = []
-              write_upload_table(tables, "paint uploads", texture_memory.uploads, copies: copies, block_words: 1)
+              write_upload_table(records.asm_for("paint uploads"), "paint uploads", texture_memory.uploads, copies: copies, block_words: 1)
               texture_memory.later_uploads.each do |label, uploads|
-                write_upload_table(tables, label, uploads, copies: copies, block_words: Runtime::Paint::SCENE_BLOCK_WORDS)
+                write_upload_table(records.asm_for(label), label, uploads, copies: copies, block_words: Runtime::Paint::SCENE_BLOCK_WORDS)
               end
-              [tables.section, *copies]
+              level_uploads.each do |entry, label|
+                write_upload_table(records.asm_for(label), label, texture_memory.texture_uploads(entry), copies: copies, block_words: 1)
+              end
+              [*records.to_a, *copies]
             end
 
             private
