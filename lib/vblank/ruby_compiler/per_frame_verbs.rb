@@ -876,7 +876,8 @@ module VBlank
       def take_outside_snapshot(given, given_keywords)
         return nil unless Ractor.main? && start_over_written_in_game_files?
 
-        OutsideChanges.snapshot(game_modules_with_slots, game_constant_names, given_roots(given, given_keywords))
+        OutsideChanges.snapshot(game_modules_with_slots, game_constant_names,
+                                stale_fields: @ruby_compiler_places.stale_fields, given_roots: given_roots(given, given_keywords))
       end
 
       # The places outside the scene that are the game block's own: what the scene is given (a

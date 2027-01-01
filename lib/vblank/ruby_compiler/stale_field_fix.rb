@@ -14,7 +14,10 @@ module VBlank
 
         def initialize(field)
           @field = field
-          @writers = field.writers.map { |writer, statement| [repeat_at(writer), statement] }
+          @writers = field.writers.flat_map do |writer, statements|
+            call = repeat_at(writer)
+            statements.map { |statement| [call, statement] }
+          end
         end
 
         def words

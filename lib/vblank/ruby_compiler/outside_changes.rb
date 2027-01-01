@@ -53,7 +53,8 @@ module VBlank
 
         # +modules+ are the classes and modules the game wrote (HeldBy.game_modules) and
         # +constant_names+ the names of the constants of the top level it wrote.
-        def initialize(modules, constant_names, given_roots = {})
+        def initialize(modules, constant_names, stale_fields:, given_roots: {})
+          @stale_fields = stale_fields
           @modules = modules
           @constant_names = constant_names
           @given_roots = given_roots
@@ -93,7 +94,13 @@ module VBlank
           old.size == now.size ? nil : now.size
         end
 
-        def same?(one, other) = one.equal?(other) || (Numeric === one && one == other) # rubocop:disable Style/CaseEquality -- any object
+        # A field's stand-in refuses a question about its number, so it is the same only as itself.
+        def same?(one, other)
+          return true if one.equal?(other)
+          return false if StaleFields.stand_in?(one) || StaleFields.stand_in?(other)
+
+          Numeric === one && one == other # rubocop:disable Style/CaseEquality -- any object
+        end
 
         def read_roots
           return unless Ractor.main?
@@ -158,6 +165,7 @@ module VBlank
             next if immediate?(object) || @signatures.key?(object) || closed?(object)
 
             signature = signature_of(object) or next
+            signature = with_bent_fields_as_left(object, *signature)
             @signatures[object] = signature
             signature.last.each_with_index do |item, index|
               next if immediate?(item) || @parents.key?(item)
@@ -167,6 +175,21 @@ module VBlank
             end
           end
         end
+
+        # A field that only a bend writes holds what Ruby left in it: making the scene again
+        # keeps the block, and changes nothing.
+        def with_bent_fields_as_left(object, kind, items)
+          case kind
+          when :fields, :hash
+            [kind, items.each_slice(2).flat_map { |step, held| [step, left_in(object, step, held)] }]
+          when :struct
+            members = Kernel.instance_method(:class).bind_call(object).members
+            [kind, items.each_with_index.map { |held, at| left_in(object, members[at], held) }]
+          else [kind, items]
+          end
+        end
+
+        def left_in(object, step, held) = @stale_fields.left_in(object, step, held, of_bends_only: true)
 
         def immediate?(object) = NOTHING.any? { |kind| kind === object } # rubocop:disable Style/CaseEquality -- any object
 
@@ -254,7 +277,9 @@ module VBlank
       #
       # +given_roots+ are more places outside the scenes, by the words that name them: what the
       # scene is given, the locals of the game's block and the `@` variables it set.
-      def self.snapshot(modules, constant_names, given_roots = {}) = Snapshot.new(modules, constant_names, given_roots)
+      def self.snapshot(modules, constant_names, stale_fields:, given_roots: {})
+        Snapshot.new(modules, constant_names, stale_fields:, given_roots:)
+      end
     end
   end
 end

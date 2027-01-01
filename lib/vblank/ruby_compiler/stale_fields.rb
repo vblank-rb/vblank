@@ -29,10 +29,26 @@ module VBlank
       # A field the console counted: +object+ and its field +name+ (nil for the items of an Array or
       # a Hash), +written+ as a message names it,
       # what Ruby +left+ in it, what it holds +now+ in place of that, the +writer+ line as
-      # "path:line", and +counts+, each such line => the statement recorded there.
+      # "path:line", and +writers+, each such line => the statements recorded there.
       Field = Struct.new(:object, :name, :written, :left, :now, :writer, :writers) do
         def restore = Places.set_field(object, name, left)
         def replace = Places.set_field(object, name, now)
+      end
+
+      # Is +value+ what a counted field holds in place of its number? A question about its number
+      # is refused, so the library asks this before it compares one.
+      def self.stand_in?(value) = StandIn === value
+
+      # What Ruby left in the field +step+ of +object+, which holds +held+: +held+ itself, unless
+      # the console counts the field and it still holds what was put in place of Ruby's number.
+      # With +of_bends_only+, only a field that nothing but bends write counts so: a bend's block
+      # is kept for the console to run as the game plays, and other lines run as setup does.
+      def left_in(object, step, held, of_bends_only: false)
+        field = @fields[[object.__id__, step]] || (Symbol === step && @fields[[object.__id__, step.name]])
+        return held unless field && Places.same?(field.now, held)
+        return held if of_bends_only && !field.writers.each_value.all? { |statements| statements.all? { |each| each.kind == :scroll_rows } }
+
+        field.left
       end
 
       def initialize(builder, places)
@@ -67,7 +83,7 @@ module VBlank
         @fields[[object.__id__, name]] = field
         field.written = written
         field.writer = with_folder(writer.to_s, object)
-        field.writers[field.writer] = statement
+        (field.writers[field.writer] ||= []) << statement
         return field.now = held if own_handle?(held, variable)
         # Ruby's own test of a class asks the value nothing, so such a field is left as it was.
         return forget(field) if !known && Lines.new(field, @builder.setup_tree).kind_tested?

@@ -889,3 +889,161 @@ class TestStartOverKeptInAClass < Minitest::Test
     refused("memo read only", /SceneKeptTable changes `Thread\.current\[:kept_table\]` outside the scene/, on: :compiled, &READ_ONLY_GAME)
   end
 end
+
+# A sea whose bend keeps the row it was asked in an object it is handed, and a shore whose bend
+# reads it.
+KeptSeaRow = Struct.new(:row)
+KeptShoreSaw = Struct.new(:row)
+
+class SceneKeptBentSea < VBlank::Scene
+  def initialize(sea)
+    @sea = sea
+    background(:sea, tiles: :stripes, map: Array.new(20) { "#" * 30 }).scroll_each_row do |row|
+      @sea.row = row
+      0
+    end
+  end
+
+  def update = nil
+end
+
+class SceneKeptBentShore < VBlank::Scene
+  def initialize(sea, saw)
+    @sea = sea
+    @saw = saw
+    background(:shore, tiles: :stripes, map: Array.new(20) { "#" * 30 }).scroll_each_row do |row|
+      @saw.row = @sea.row if row == 1
+      0
+    end
+  end
+
+  def update = nil
+end
+
+class SceneKeptRepeats < VBlank::Scene
+  def initialize(at)
+    @at = at
+    repeat(5) { @at.x += 8 }
+  end
+
+  def update = nil
+end
+
+# A sea whose setup has the console add to the row on the very line that sets its bend.
+class SceneKeptAddsBesideBend < VBlank::Scene
+  def initialize(sea)
+    @sea = sea
+    water = background(:sea, tiles: :stripes, map: Array.new(20) { "#" * 30 })
+    repeat(5) { @sea.row += 8 }; water.scroll_each_row { |row| @sea.row = row; 0 } # rubocop:disable Style/Semicolon -- one line on purpose
+  end
+
+  def update = nil
+end
+
+# A bend set in a scene's `initialize` writes a field the console changes. Looking for what a
+# scene's making changed must not ask that field for its number.
+class TestStartOverBesideARowBend < Minitest::Test
+  include RubyAnswers
+
+  runs_on_the_main_ractor!
+
+  # Starts over a part that holds neither bending scene.
+  BENT_GAME = proc do
+    screen :tiled
+    image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
+    tiles :stripes, "#" => :bar
+    sea_row = KeptSeaRow.new(0)
+    saw = KeptShoreSaw.new(-1)
+    sea = scene SceneKeptBentSea, sea_row
+    shore = scene SceneKeptBentShore, sea_row, saw
+    part :play
+    own = KeptCount.new
+    k = m = 0
+    game_loop do
+      k += 1
+      if k < 3
+        sea.update
+      else
+        shore.update
+      end
+      own.n += 1
+      start_over :play if k == 4
+      m = own.n
+    end
+  end
+
+  # The same game with both bending scenes in the part that starts over.
+  BENT_STARTED_OVER_GAME = proc do
+    screen :tiled
+    image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
+    tiles :stripes, "#" => :bar
+    sea_row = KeptSeaRow.new(0)
+    saw = KeptShoreSaw.new(-1)
+    part :play
+    sea = scene SceneKeptBentSea, sea_row
+    shore = scene SceneKeptBentShore, sea_row, saw
+    own = KeptCount.new
+    k = m = 0
+    game_loop do
+      k += 1
+      if k < 3
+        sea.update
+      else
+        shore.update
+      end
+      own.n += 1
+      start_over :play if k == 4
+      m = own.n
+    end
+  end
+
+  # Starts over a scene whose setup has the console add to a field of an object it is handed.
+  REPEATING_GAME = proc do
+    at = KeptPoint.new(0)
+    part :play
+    repeats = scene SceneKeptRepeats, at
+    k = 0
+    game_loop do
+      k += 1
+      repeats.update
+      start_over :play if k == 4
+    end
+  end
+
+  # Starts over a scene that has the console add to a row and bends it, on one line.
+  ADDS_BESIDE_BEND_GAME = proc do
+    screen :tiled
+    image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
+    tiles :stripes, "#" => :bar
+    sea_row = KeptSeaRow.new(0)
+    part :play
+    sea = scene SceneKeptAddsBesideBend, sea_row
+    k = 0
+    game_loop do
+      k += 1
+      sea.update
+      start_over :play if k == 4
+    end
+  end
+
+  def test_a_bend_writing_a_field_of_a_handed_object_builds_and_plays
+    run = game_player.run(built_program(:compiled, &BENT_GAME), frames: 6)
+
+    assert_equal [VBlank::Console.described(game_console).screen_height - 1, 2], [run[:saw_row], run[:m]]
+  end
+
+  def test_starting_over_the_bending_scene_builds_and_plays
+    run = game_player.run(built_program(:compiled, &BENT_STARTED_OVER_GAME), frames: 6)
+
+    assert_equal [VBlank::Console.described(game_console).screen_height - 1, 2], [run[:saw_row], run[:m]]
+  end
+
+  def test_starting_over_a_scene_that_adds_and_bends_on_one_line_is_refused
+    refused("add and bend on one line", /changes `the argument 1\.row` outside the scene/, &ADDS_BESIDE_BEND_GAME)
+  end
+
+  # The console adds as the scene is made, and Ruby adds again when it makes the scene again.
+  def test_starting_over_a_scene_that_has_the_console_add_is_refused
+    refused("repeating scene", /changes `the argument 1\.x` outside the scene/, &REPEATING_GAME)
+  end
+end
