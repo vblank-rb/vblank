@@ -376,14 +376,16 @@ module VBlank
             return unless sound?
             return watch_frame_wakes unless @places.runtime.key?(Runtime::DriverTimer::ON)
 
-            @sound_clock = SoundClock.new(@places.code, ->(name) { runtime_place(name) })
+            @sound_clock = SoundClock.new(@places.code, ->(name) { runtime_place(name) },
+                                          first_instructions: @rom.first_instructions)
             @core.watch_arrivals(@sound_clock.watches)
             @core.take_raises # starts the log
             @core.take_spu_writes # starts the log
           end
 
           def watch_frame_wakes
-            @frame_clock = SoundClock.new(@places.code, ->(name) { runtime_place(name) }, watched: SoundClock::FRAMES_WATCHED)
+            @frame_clock = SoundClock.new(@places.code, ->(name) { runtime_place(name) }, watched: SoundClock::FRAMES_WATCHED,
+                                                                                          first_instructions: @rom.first_instructions)
             @core.watch_arrivals(@frame_clock.watches)
           end
 

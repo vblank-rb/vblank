@@ -30,6 +30,34 @@ class TestPS1SoundClock < Minitest::Test
 
   private def arrivals(clock) = clock.arrivals.map { |arrival| [arrival.kind, arrival.cycle] }
 
+  # A console started from a disc runs its BIOS first, which writes to the sound chip for its
+  # start-up sound. Those writes are not the program's. One the program makes after it has started
+  # is, and is still held to its wakes.
+  def test_only_writes_made_before_the_program_started_are_left_out
+    boot = 0x8001_0000
+    clock = SoundClock.new({ "rt_boot" => boot }, ->(_name) { 0 })
+    clock.read(0, records(boot, boot + NEXT, from: 1_000))
+    clock.read_spu_writes(0, [[0x188, 1, 500], [0x188, 2, 1_500]])
+
+    assert_equal [[0x188, 2, 1_500]], clock.spu_writes
+  end
+
+  # The console's BIOS runs code of its own where a program is later loaded, so the program has
+  # started only when its entry point is reached with its own first two instructions there. What
+  # the processor ran at any watched address before is not the program's.
+  def test_what_ran_where_the_program_lies_before_it_started_is_left_out
+    boot = 0x8001_0000
+    wake = CODE.fetch("rt_sound_wake")
+    clock = SoundClock.new(CODE.merge("rt_boot" => boot), ->(_name) { 0 },
+                           watched: SoundClock::FRAMES_WATCHED, first_instructions: [7, 8])
+    clock.read(0, [[wake, 100, 0, 0], [boot, 200, 1, 2], [wake, 300, 0, 0], [boot, 400, 7, 8], [boot + NEXT, 401, 0, 0],
+                   [wake, 500, 0, 0]])
+    clock.read_spu_writes(0, [[0x188, 1, 350], [0x188, 2, 450]])
+
+    assert_equal [[:program_starts, 400], [:blank_wake, 500]], arrivals(clock)
+    assert_equal [[0x188, 2, 450]], clock.spu_writes
+  end
+
   def test_the_instruction_after_each_one_watched_is_watched_too
     watches = SoundClock.new(CODE, ->(_name) { 0 }, watched: SoundClock::FRAMES_WATCHED).watches
 

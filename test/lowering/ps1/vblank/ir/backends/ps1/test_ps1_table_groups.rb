@@ -5,7 +5,8 @@ require "test_helper"
 # A PlayStation game whose data is more than the console's 2 megabytes of RAM, kept in table groups
 # (`table_groups`), built as a disc and played from it in Beetle PSX: each level's tables read from the
 # disc into one room when the game loads the level, and the game held to the interpreter after every
-# pass. The levels together are bigger than RAM; the program and the biggest level fit.
+# pass, its music included. The levels together are bigger than RAM; the program and the biggest
+# level fit.
 #
 # How fast a level loads is the drive's: the console's own games read a level's sectors one after
 # another at double speed, each sent to RAM by the DMA, while the game waits (psx-spx, "CDROM Controller
@@ -33,6 +34,11 @@ class TestPS1TableGroups < Minitest::Test
       names = table :names, [100, 200, 300]
       levels = table_groups :levels, words.each_index.to_h { |level| [level, [:"map#{level}"]] }
       clock = timer :clock, per_second: 60
+      song(:tune) do
+        tempo 150
+        voice(:lead) { |v| 8.times { v.note :C5, :sixteenth } }
+      end
+      play_song :tune
       level = 0
       passes = 0
       read = 0

@@ -41,6 +41,8 @@ module VBlank
           Watch = Data.define(:kind, :places)
 
           WATCHED = {
+            # The program's first instruction, before which nothing is the program's (#started?).
+            "rt_boot" => Watch.new(:program_starts, []),
             # The first pass's end is served and the wake clock starts: the blanks that pass took.
             "rt_timer_start" => Watch.new(:clock_starts, [Runtime::Frame::FRAMES_TAKEN]),
             # The count of the line timer has been read: the lines since the clock's nought.
@@ -80,15 +82,17 @@ module VBlank
           # and its end, the game stopping, each entry of the sound log, and each sound asked for
           # `now: true`.
           FRAMES_WATCHED = WATCHED.slice("rt_interrupt_blank_wakes", "rt_sound_wake", "rt_sound_wake_done", "rt_wait_vblank",
-                                         "rt_wait_return", "rt_halt", "rt_sound_log")
+                                         "rt_wait_return", "rt_halt", "rt_sound_log", "rt_boot")
                                   .merge(Runtime::SoundClock::HERE.to_h { |routine| [routine, Watch.new(:sound_called, [])] })
                                   .freeze
 
           INSTRUCTION_BYTES = 4 # An R3000 instruction, so the next one is this far on
 
           # +code+ is where each label of the program went (Places#code), +place+ the address of a
-          # runtime place by its name, and +watched+ the labels watched.
-          def initialize(code, place, watched: WATCHED)
+          # runtime place by its name, and +watched+ the labels watched. +first_instructions+ is the
+          # program's first two as its EXE holds them (Cartridge::PS1EXE#first_instructions), which
+          # say when it has started; with none, every arrival counts.
+          def initialize(code, place, watched: WATCHED, first_instructions: nil)
             @watched = watched.filter_map { |label, watch| [code.fetch(label) & 0x1FFF_FFFF, watch] if code.key?(label) }.to_h
             @places = place
             @arrivals = []
@@ -97,6 +101,8 @@ module VBlank
             @unconfirmed = {}
             @raises = []
             @spu_writes = []
+            @first_instructions = first_instructions
+            @started = first_instructions.nil? || @watched.values.none? { |watch| watch.kind == :program_starts }
           end
 
           # Every arrival so far, oldest first.
@@ -109,13 +115,20 @@ module VBlank
           # first (RubyPS1Emulator::Core::Raise), on the same clock as the arrivals.
           attr_reader :raises
 
-          # Every write to the sound chip's registers, as [register, value, clock], oldest first.
-          attr_reader :spu_writes
+          # Every write to the sound chip's registers the program made, as [register, value, clock],
+          # oldest first. A console started from a disc runs its BIOS first, which sets the sound
+          # chip up and plays its own start-up sound before the program's first instruction, so
+          # writes made before that (#started?) are left out. Where the program was never seen to
+          # start, every write is given.
+          def spu_writes
+            started = @arrivals.find { |arrival| arrival.kind == :program_starts } or return @spu_writes
+            @spu_writes.drop_while { |_, _, clock| clock < started.cycle }
+          end
 
           # What the emulator is told to watch: each address, with the RAM words kept at it, and the
           # instruction after each.
           def watches
-            kept = @watched.transform_values { |watch| watch.places.map { |name| @places.call(name) } }
+            kept = @watched.to_h { |address, watch| [address, words_kept(address, watch)] }
             @watched.each_key { |address| kept[address + INSTRUCTION_BYTES] ||= [] }
             kept
           end
@@ -158,11 +171,29 @@ module VBlank
 
           private
 
+          # The RAM words kept with each arrival at +address+: the runtime's numbers it is watched
+          # for, and at the program's start the two instructions there.
+          def words_kept(address, watch)
+            return [address, address + INSTRUCTION_BYTES] if watch.kind == :program_starts && @first_instructions
+
+            watch.places.map { |name| @places.call(name) }
+          end
+
+          # Whether the program has started, as of an arrival at +watch+ with +words+ in RAM. The
+          # console's BIOS runs code of its own from 80030000h, its shell, before it loads a
+          # program from a disc (psx-spx, "BIOS Memory Map"), so a program loaded over those
+          # addresses has its places passed before it is there. It has started when its entry point
+          # is reached with its own instructions in it.
+          def started?(watch, words)
+            @started ||= watch.kind == :program_starts && words.first(2) == @first_instructions
+          end
+
           # One record of the emulator's: an arrival at a watched +address+, the proof that the
           # instruction before it ran, or both.
           def note_arrival(address, clock, words)
             @unconfirmed.delete(address - INSTRUCTION_BYTES)
             watch = @watched[address] or return
+            return unless started?(watch, words)
 
             take_back(@unconfirmed.delete(address))
             arrival = Arrival.new(watch.kind, clock, words.first(watch.places.size))

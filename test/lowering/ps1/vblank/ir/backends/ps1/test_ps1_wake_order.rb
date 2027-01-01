@@ -330,6 +330,16 @@ class TestPS1WakeOrder < Minitest::Test
     played(game({ interrupts_per_second: 480 }), frames: 30)
   end
 
+  # Writes made before the program's first instruction are the BIOS's and are left out
+  # (SoundClock#spu_writes). One the program makes as it starts is its own.
+  def test_a_cartridge_that_lets_a_voice_go_as_it_starts_is_refused
+    stray = lambda do |asm, h|
+      __real_emit_sound_quiet(asm, h)
+      asm.sh(:zero, 0x1F80_1D8C & 0xFFFF, :s1) # key off, voices 0 to 15
+    end
+    assert_match(/outside every wake/, played_with(Runtime::Boot, :emit_sound_quiet, stray, game({ interrupts_per_second: 120 })))
+  end
+
   def test_a_cartridge_whose_timer_target_is_a_line_late_is_refused
     late = ->(asm, at, plan) { __real_emit_step(TargetShifted.new(asm, 1), at, plan) }
     assert_match(/raised no interrupt at that line/, played_with(Runtime::DriverTimer, :emit_step, late, game({ interrupts_per_second: 120 })))
