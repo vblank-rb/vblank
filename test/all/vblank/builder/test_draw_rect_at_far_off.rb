@@ -88,6 +88,24 @@ class TestDrawRectAtFarOff < Minitest::Test
     end
   end
 
+  # The area drawing is held to is written into the game, and its size can be as large.
+  def test_an_area_of_a_huge_or_negative_size_is_held_to_the_screen
+    [[100, 20, 2_147_483_647, 4], [100, 20, 4, 2_147_483_647],
+     [-2_147_483_640, 20, -100, 4], [100, -2_147_483_640, 4, -100]].each do |area|
+      b = Builder.new
+      b.instance_eval do
+        screen :bitmap
+        game_loop do
+          clear_screen :black
+          inside(*area) { fill_rect 0, 0, 240, 160, :white }
+        end
+      end
+      b.finalize_program
+
+      assert_backends_agree(b.program, frames: 3, name: "AREA")
+    end
+  end
+
   def test_a_rectangle_at_the_top_of_the_range_in_y_draws_nothing
     b = Builder.new
     b.instance_eval do

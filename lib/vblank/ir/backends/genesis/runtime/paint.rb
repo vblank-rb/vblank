@@ -743,8 +743,7 @@ module VBlank
             # edge, so a rectangle with nothing on the screen is an empty one.
             def emit_area(asm, at)
               asm.label("rt_paint_area")
-              asm.add(:l, asm.d(0), asm.d(2))
-              asm.add(:l, asm.d(1), asm.d(3))
+              emit_far_edges(asm, "rt_paint_area")
               [[0, WIDTH, AREA_LEFT], [1, HEIGHT, AREA_TOP], [2, WIDTH, AREA_RIGHT], [3, HEIGHT, AREA_BOTTOM]].each do |register, most, place|
                 low = "rt_paint_area_low_#{place}"
                 high = "rt_paint_area_high_#{place}"
@@ -766,8 +765,7 @@ module VBlank
             # start by itself, then whole bytes, then the odd pixel at its end.
             def emit_fill(asm, memory, at)
               asm.label("rt_paint_fill")
-              asm.add(:l, asm.d(0), asm.d(2)) # the right edge
-              asm.add(:l, asm.d(1), asm.d(3)) # the bottom edge
+              emit_far_edges(asm, "rt_paint_fill")
               emit_clip(asm, at)
               asm.cmp(:l, asm.d(2), asm.d(0))
               asm.branch(:ge, "rt_paint_fill_done")
@@ -810,6 +808,26 @@ module VBlank
               asm.rts
 
               emit_mark(asm, memory, at)
+            end
+
+            # D2 and D3, a rectangle's width and height, made its right and bottom edges from its
+            # left and top in D0 and D1, each any number. A sum past the largest number would come
+            # round to the far side of nought, so it stays at the largest, which is held to the
+            # screen's edge. One past the smallest is nought: no painting starts before nought, so
+            # nothing is inside it. A sum that fits costs one branch.
+            def emit_far_edges(asm, routine)
+              [[0, 2], [1, 3]].each do |start, edge|
+                fits = "#{routine}_fits_#{edge}"
+                below = "#{routine}_below_#{edge}"
+                asm.add(:l, asm.d(start), asm.d(edge))
+                asm.branch_near(:vc, fits)
+                asm.branch_near(:pl, below) # a sum that came round has the other sign
+                asm.move(:l, asm.imm(IR::Int32::MAX), asm.d(edge))
+                asm.bra(fits)
+                asm.label(below)
+                asm.moveq(0, asm.d(edge))
+                asm.label(fits)
+              end
             end
 
             # The rectangle in D0 (left), D1 (top), D2 (right) and D3 (bottom) held to the area.
