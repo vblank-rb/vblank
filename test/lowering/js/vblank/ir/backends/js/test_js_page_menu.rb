@@ -39,26 +39,6 @@ class TestJSPageMenu < Minitest::Test
   # The window of variables scrolled and shut with the menu closed, and the key that does it on the page.
   ON_VARIABLES = { scroll_up: [:up, "ArrowUp"], scroll_down: [:down, "ArrowDown"], shut: [:close, "Escape"] }.freeze
 
-  # +before+ is script run before the game is made: what a browser kept from an earlier visit.
-  private def page_with_menu(game = walking_game, more: "", before: "")
-    factory, = JS.new.factory_and_data_file(computer_program(game), title: game.title, menu: game.menu?)
-    <<~HTML
-      <!doctype html>
-      <canvas id="one" width="240" height="160"></canvas>
-      <script>
-      (function () {
-      "use strict";
-      #{before}
-      #{factory}
-      window.games = [createGame({ canvas: document.getElementById("one"), menu: true #{more} })];
-      })();
-      </script>
-    HTML
-  end
-
-  # +game+ as a page builds it, with the players a computer seats.
-  private def computer_program(game) = game.checked_program(err: nil, console: game.consoles.first, for_computer: true)
-
   private def asked_of_page = "js JSON.stringify(games[0].menu)"
   private def asked_with_variables = "js JSON.stringify([games[0].menu, games[0].readState({ lists: false }).vars])"
 
@@ -225,7 +205,7 @@ class TestJSPageMenu < Minitest::Test
   # What the page kept that it cannot use is shown over the picture, named, until a console button
   # answers it; the rest of what it kept is used.
   def test_stored_settings_the_page_cannot_use_are_shown_until_a_button_answers
-    kept = { volume: 300, muted: "yes", fast_forward_speed: 6, frame_time: 1, keys: { right: "KeyQ" }, pads: "x" }
+    kept = { volume: 300, muted: "yes", fast_forward_speed: 6, frame_time: 1, keys: { right: "KeyQ" }, pads: "x", pad_numbers: "standard" }
     problems = "vblank-settings, in this site's storage:\n" \
                "volume is a whole number from 0 to 100, not 300.\n" \
                "muted is on or off, not \"yes\".\n" \
@@ -556,7 +536,7 @@ class TestJSPageMenu < Minitest::Test
   # button, is not the Genesis's, so C stays alone there, and saving keeps it.
   def test_a_genesis_page_leaves_the_other_consoles_y_as_it_was_kept
     game = buttons_game_for(:genesis)
-    before = "localStorage.setItem(\"vblank-settings\", #{JSON.generate(JSON.generate({ pads: { y: [2, nil] } }))});"
+    before = "localStorage.setItem(\"vblank-settings\", #{JSON.generate(JSON.generate({ pads: { y: [2, nil] }, pad_numbers: "standard" }))});"
     pressed_c = played_page(["down KeyC", "play 3", "picture one"], game, html: page_with_menu(game))
     lines = played_page(["pad connect", "pad press 2", "play 3", "picture one", "down KeyM", "up KeyM",
                          'js localStorage.getItem("vblank-settings")'], game, html: page_with_menu(game, before: before))

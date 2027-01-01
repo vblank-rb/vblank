@@ -16,10 +16,13 @@
  *                       or coming up, by the browser's name for it (ArrowRight)
  *   pad connect         a controller plugged in, laid out the standard way (the browser's
  *                       "standard" mapping), which the page is told of
+ *   pad connect SHAPE   ...or one a browser gives with no "standard" mapping, by a shape of SHAPES:
+ *                       its id, and how many buttons and axes it has
  *   pad disconnect      ...and taken out again
  *   pad press N / pad release N   its button N going down or coming up, by the standard
  *                       layout's numbering (0 the bottom face button, 12 to 15 the d-pad)
  *   pad stick X Y       its left stick pushed to X, Y, each from -1 to 1
+ *   pad axis N V        its axis N reading V, which is not held to -1 to 1 (a hat at rest is past 1)
  *   pad N ...           any of those for the controller at index N (0 to 3), where "pad" alone is 0
  *   blur / focus        the window losing the keyboard to another, and getting it back
  *   hide / show         the page's tab hidden behind another, and shown again
@@ -101,6 +104,9 @@
  * Started with "device-pixel-ratio:R", window.devicePixelRatio is R (1 unless given); with
  * "canvas-box:WxH", the page's layout gives the canvas that size when the page sets none of its own
  * (720x480 unless given).
+ *
+ * Started with "platform:NAME", navigator.platform is NAME (empty unless given); with
+ * "refuse-gamepads", navigator.getGamepads throws, as in a frame not allowed controllers.
  *
  * Started with "cookie:NAME=VALUE" the page starts with that cookie set (once for each such flag);
  * with "persist-refused" the browser answers the page's request to keep its storage with false.
@@ -599,6 +605,33 @@ const controllers = [0, 1, 2, 3].map((index) => ({
   axes: [0, 0, 0, 0],
 }));
 
+/* Controllers a browser gives with no "standard" mapping, by the shape "pad connect" takes. Every
+ * axis reads 0 until a step moves it, as a browser's does before the first it hears of it. */
+const SHAPES = {
+  /* As Firefox on macOS gives a wired Xbox 360 controller, and the stand-in macOS makes of one. */
+  "mac-xbox": { id: "045e-028e-Controller", buttons: 15, axes: 6 },
+  unknown: { id: "1234-abcd-Some Pad", buttons: 12, axes: 4 },
+  "other-unknown": { id: "5678-abcd-Other Pad", buttons: 12, axes: 4 },
+  /* The measured id with another number of buttons, as another driver can list it. */
+  "mac-xbox-other-driver": { id: "045e-028e-Controller", buttons: 11, axes: 6 },
+  /* A controller macOS lists with nothing a browser can read. */
+  buttonless: { id: "045e-0b12-Controller", buttons: 0, axes: 0 },
+};
+
+function shaped(shape, index) {
+  const { id, buttons, axes } = SHAPES[shape];
+  return { id, index, mapping: "", connected: true,
+           buttons: Array.from({ length: buttons }, () => ({ pressed: false, value: 0 })), axes: new Array(axes).fill(0) };
+}
+
+const platform_flag = process.argv.slice(3).find((flag) => flag.startsWith("platform:"));
+function get_gamepads() {
+  if (!process.argv.includes("refuse-gamepads")) return pads.slice();
+  const refused = new Error("Access to the feature \"gamepad\" is disallowed by permissions policy.");
+  refused.name = "SecurityError";
+  throw refused;
+}
+
 /* The browser's own names, put on node's global scope — node has a navigator, a performance clock
  * and a localStorage of its own, which these take the place of — so a classic script and a
  * module both find them as they would in a browser. */
@@ -622,7 +655,7 @@ const browser = {
   /* Started with "refuse-worker", the browser refuses to start one, as a content security policy can. */
   Worker: flags.includes("refuse-worker") ? class { constructor() { throw new Error("the page's content security policy refuses it"); } } : Worker,
   navigator: {
-    getGamepads: () => pads.slice(), clipboard: { writeText: async (words) => { clipboard = words; } },
+    getGamepads: get_gamepads, platform: platform_flag ? platform_flag.slice("platform:".length) : "", clipboard: { writeText: async (words) => { clipboard = words; } },
     storage: { persist: async () => { persist_asks += 1; return !flags.includes("persist-refused"); } },
   },
   location: address_location,
@@ -672,6 +705,7 @@ function key(type, code, modifier, repeat = false) {
 function pad(...words) {
   const index = /^\d$/.test(words[0]) ? Number(words.shift()) : 0;
   const [action, a, b] = words;
+  if (action === "connect" && a) controllers[index] = shaped(a, index);
   const controller = controllers[index];
   if (action === "connect") {
     pads[index] = controller;
@@ -684,6 +718,8 @@ function pad(...words) {
   } else if (action === "pull") {
     /* A trigger part pulled: its value is how far, and the browser calls it pressed from half way. */
     controller.buttons[Number(a)] = { pressed: Number(b) >= 0.5, value: Number(b) };
+  } else if (action === "axis") {
+    controller.axes[Number(a)] = Number(b);
   } else if (action === "stick") {
     controller.axes[0] = Number(a);
     controller.axes[1] = Number(b);

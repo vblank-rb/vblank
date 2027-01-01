@@ -50,6 +50,27 @@ module WebPage
     end
   end
 
+  # +game+ as a page builds it, with the players a computer seats.
+  private def computer_program(game) = game.checked_program(err: nil, console: game.consoles.first, for_computer: true)
+
+  # A page with the menu over +game+, around a createGame of its own. +before+ is script run before
+  # the game is made (what a browser kept from an earlier visit), and +more+ more of its options.
+  private def page_with_menu(game = walking_game, more: "", before: "")
+    factory, = VBlank::IR::Backends::JS.new.factory_and_data_file(computer_program(game), title: game.title, menu: game.menu?)
+    <<~HTML
+      <!doctype html>
+      <canvas id="one" width="240" height="160"></canvas>
+      <script>
+      (function () {
+      "use strict";
+      #{before}
+      #{factory}
+      window.games = [createGame({ canvas: document.getElementById("one"), menu: true #{more} })];
+      })();
+      </script>
+    HTML
+  end
+
   # What the harness printed for +steps+ (one a line), played on +game+'s page — or on +html+, a
   # page written by hand, with +beside+ ({ name => text }) the files it loads from beside it.
   # +focused+ false starts the window without the keyboard, as a page in a frame on another site;
