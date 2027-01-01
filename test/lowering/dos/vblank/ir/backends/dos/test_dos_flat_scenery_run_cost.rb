@@ -26,8 +26,8 @@ class TestDOSFlatSceneryRunCost < Minitest::Test
   # The runs a pass draws: 41 across (a tile is 8 pixels, and an offset of the scroll shows part of one more) for 200 rows.
   RUNS_A_PASS = 41 * 200
 
-  SOLID_BOUNDS = { sixteen_bit: 35, flat: 39 }.freeze
-  SEE_THROUGH_BOUNDS = { sixteen_bit: 67, flat: 65 }.freeze
+  SOLID_BOUNDS = { sixteen_bit: 20, flat: 21 }.freeze
+  SEE_THROUGH_BOUNDS = { sixteen_bit: 44, flat: 50 }.freeze
 
   # What the flat run may cost over the 16-bit one, for the instructions that work out the place in
   # 32 bits.

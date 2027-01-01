@@ -16,9 +16,9 @@ class TestDOSStillViewCost < Minitest::Test
 
   SPRITES = 20
 
-  # The most cycles a pass of the still game may take: about a fifth above what it takes now, most
-  # of it the sprites, drawn a pixel at a time.
-  MOST_CYCLES = 355_000
+  # The most cycles a pass of the still game may take: about a tenth above what it takes now,
+  # most of it the sprites.
+  MOST_CYCLES = 117_000
 
   STRIPE = (["#.#.#.#."] * 8).join("\n").freeze
   BLOCK = (["#" * 32] * 32).join("\n").freeze

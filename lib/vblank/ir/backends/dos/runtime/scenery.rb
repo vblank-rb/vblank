@@ -73,6 +73,9 @@ module VBlank
             IN_BLOCKS = 1
             TURNS_IN_BLOCKS = 2
             NO_TILE = 0xFFFF
+            # The widths of tile, in pixels, whose solid runs are copied by a loop of their own
+            # (#emit_whole_tiles).
+            WHOLE_TILE_WIDTHS = [8, 16].freeze
 
             # A flat build keeps where a tile's pixels are (a cell, the record's +mixed+ and +colors_offset+, a run's tile) in
             # units of this many bytes from where the tiles start (see Lowering::Scenery#tile_sink), so 16 bits reach 1 MB.
@@ -1842,6 +1845,17 @@ module VBlank
                 asm.mov(:bx, :si)
                 asm.add(:bx, kept.call(MASK_DELTA))
               end
+              # Eight pixels, which is a whole tile of most backgrounds, are two words laid with no
+              # loop round them.
+              asm.cmp(:cx, 8)
+              asm.jne("rt_scenery_map_row_four")
+              [0, 4].each do |at|
+                asm.mov(:eax, X86.mem(:di, 0, seg: :es, size: 32))
+                asm.and(:eax, X86.mem(mask, at, size: 32))
+                asm.or(:eax, X86.mem(source, at, size: 32))
+                asm.stos(32)
+              end
+              asm.jmp("rt_scenery_map_row_laid")
               asm.label("rt_scenery_map_row_four")
               asm.cmp(:cx, 4)
               asm.jb("rt_scenery_map_row_one")
@@ -1866,7 +1880,20 @@ module VBlank
               asm.jmp("rt_scenery_map_row_one")
               asm.label("rt_scenery_map_row_laid")
               asm.pop(:bx)
-              asm.jmp("rt_scenery_map_row_next")
+              # On to the next cell without asking whether it starts a run of solid tiles: a
+              # see-through tile is most often followed by another, and a solid one drawn here asks
+              # after its own run.
+              asm.cmp(:bx, kept.call(ROW_END))
+              asm.jb("rt_scenery_map_row_after_mixed")
+              asm.cmp(kept.call(WRAPS), 0)
+              asm.je("rt_scenery_map_row_finished")
+              asm.mov(:bx, kept.call(ROW_BEGIN))
+              asm.label("rt_scenery_map_row_after_mixed")
+              asm.mov(:dx, kept.call(ROW_OFFSET))
+              asm.mov(:cx, kept.call(TILE_W))
+              asm.test(:bp, :bp)
+              asm.jne("rt_scenery_map_row_run")
+              asm.jmp("rt_scenery_map_row_finished")
 
               asm.label("rt_scenery_map_row_empty")
               asm.add(:di, :cx)
@@ -1880,13 +1907,116 @@ module VBlank
               asm.mov(:dx, kept.call(ROW_OFFSET))
               asm.mov(:cx, kept.call(TILE_W))
               asm.test(:bp, :bp)
+              asm.je("rt_scenery_map_row_finished")
+              # A solid tile next or no tile at all, and a whole one to draw: on into the loop for
+              # those. A tile that is see-through in places is drawn here, so that a row of them
+              # pays nothing for that loop, and so is a tile wider than the loops there are.
+              asm.cmp(:cx, WHOLE_TILE_WIDTHS.max)
+              asm.ja("rt_scenery_map_row_run")
+              asm.mov(:ax, X86.mem(:bx, 0, size: 16))
+              asm.cmp(:ax, kept.call(MIXED))
+              asm.jb("rt_scenery_map_row_start_of_run")
+              asm.cmp(:ax, NO_TILE)
               asm.jne("rt_scenery_map_row_run")
+              asm.label("rt_scenery_map_row_start_of_run")
+              asm.cmp(:bp, :cx)
+              asm.jb("rt_scenery_map_row_run") # the clip's right cuts it
+              WHOLE_TILE_WIDTHS.each do |width|
+                asm.cmp(:cx, width)
+                asm.je("rt_scenery_map_row_whole_#{width}")
+              end
+              asm.jmp("rt_scenery_map_row_run")
+              WHOLE_TILE_WIDTHS.each { |width| emit_whole_tiles(asm, memory, width, tiles_at: tiles_at) }
               asm.label("rt_scenery_map_row_finished")
               asm.pop(:ds)
               asm.label("rt_scenery_map_row_done")
               asm.pop(:ebp)
               asm.pop(:si)
               asm.ret
+            end
+
+            # A row's tiles of +width+ pixels that are solid or not there at all, one after the
+            # other: what most of a background is, so each costs what reading its cell and copying
+            # its pixels cost. How many there can be before the map's row ends or less than a tile
+            # of the screen's is left is worked out once, and counted down in CX, so no cell asks
+            # about either end.
+            #
+            # It starts where the next pixel drawn is a tile's first, with a whole tile or more of
+            # the row to go (BP), and leaves at the first tile that is see-through in places, and
+            # where less than a tile is left, for rt_scenery_map_row_run to draw with CX and DX as
+            # it takes them. DS is the art.
+            def emit_whole_tiles(asm, memory, width, tiles_at:)
+              kept = ->(name) { X86.mem(nil, memory[name], seg: :ss, size: 16) }
+              tag = "rt_scenery_map_row_whole_#{width}"
+              shift = width.bit_length - 1
+              asm.label(tag)
+              if tiles_at
+                # A tile's row is this far past where its cell's number says, taken as a place in
+                # units: its colours' copy of the tiles, the row of the tile, and where the tiles
+                # start.
+                asm.movzx(:edx, :dx)
+                asm.movzx(:eax, kept.call(COLORS_OFFSET))
+                asm.shl(:eax, TILE_UNIT_SHIFT)
+                asm.add(:edx, :eax)
+                asm.add(:edx, tiles_at)
+              else
+                asm.add(:dx, kept.call(COLORS_OFFSET))
+              end
+              # The cells to draw: those left in the map's row, or the whole tiles left on the
+              # screen's.
+              asm.label("#{tag}_count")
+              asm.mov(:cx, :bp)
+              asm.shr(:cx, shift)
+              asm.je("#{tag}_left")
+              asm.mov(:ax, kept.call(ROW_END))
+              asm.sub(:ax, :bx)
+              asm.shr(:ax, 1)
+              asm.cmp(:cx, :ax)
+              asm.jbe("#{tag}_counted")
+              asm.mov(:cx, :ax)
+              asm.label("#{tag}_counted")
+              asm.mov(:ax, :cx)
+              asm.shl(:ax, shift)
+              asm.sub(:bp, :ax) # their pixels, all at once
+
+              asm.label("#{tag}_tile")
+              asm.mov(:ax, X86.mem(:bx, 0, size: 16))
+              asm.cmp(:ax, kept.call(MIXED)) # a cell with no tile (NO_TILE) is past it too
+              asm.jae("#{tag}_not_solid")
+              if tiles_at
+                asm.movzx(:esi, :ax)
+                asm.shl(:esi, TILE_UNIT_SHIFT)
+                asm.add(:esi, :edx)
+              else
+                asm.mov(:si, :ax)
+                asm.add(:si, :dx)
+              end
+              (width / 4).times { asm.movs(32, wide: !tiles_at.nil?) }
+              asm.label("#{tag}_drawn")
+              asm.add(:bx, 2)
+              asm.dec(:cx)
+              asm.jne("#{tag}_tile")
+              asm.cmp(:bx, kept.call(ROW_END))
+              asm.jb("#{tag}_count") # the screen's row has less than a tile left
+              asm.cmp(kept.call(WRAPS), 0)
+              asm.je("rt_scenery_map_row_finished") # past the right of a map that does not come round
+              asm.mov(:bx, kept.call(ROW_BEGIN))
+              asm.jmp("#{tag}_count")
+
+              asm.label("#{tag}_not_solid")
+              asm.cmp(:ax, NO_TILE)
+              asm.jne("#{tag}_mixed")
+              asm.add(:di, width)
+              asm.jmp("#{tag}_drawn")
+              asm.label("#{tag}_mixed")
+              asm.shl(:cx, shift)
+              asm.add(:bp, :cx) # the pixels of this cell and those after it, not drawn
+              asm.label("#{tag}_left")
+              asm.mov(:dx, kept.call(ROW_OFFSET))
+              asm.mov(:cx, width)
+              asm.test(:bp, :bp)
+              asm.jne("rt_scenery_map_row_run")
+              asm.jmp("rt_scenery_map_row_finished")
             end
           end
         end
