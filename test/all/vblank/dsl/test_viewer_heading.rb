@@ -8,6 +8,10 @@ require "compiled_game"
 class TestViewerHeading < Minitest::Test
   include CompiledGame
 
+  # A turn is a few dozen products of fractions, which takes a console with no multiply
+  # instruction several frames, so a game that makes hundreds of small turns makes a few a pass.
+  TURNS_A_PASS = 9
+
   # The heading after the block has run once, the viewer handed to it, standing at [0, 1, -4] and
   # facing ahead.
   private def heading_after(&body)
@@ -166,34 +170,43 @@ class TestViewerHeading < Minitest::Test
   # Many small turns leave a viewer tipped "straight down" a little past it, where the ahead arrow
   # points back the way the viewer came. The way it faced is what it goes on reading.
   def test_a_slow_pitch_to_straight_down_keeps_the_way_faced
-    heading = heading_after do |eye|
-      eye.turn :right, by: 30
-      repeat(360) { eye.turn :down, by: 0.25 }
+    turning_passes = 360 / TURNS_A_PASS
+    turns_a_pass = TURNS_A_PASS
+    program = compiled_game("PITCH") do
+      eye = viewer :eye, at: [0.0, 1.0, -4.0]
+      seen = -1.0
+      passes = 0
+      game_loop do
+        eye.turn :right, by: 30 if passes == 0
+        repeat(turns_a_pass) { eye.turn :down, by: 0.25 } if passes < turning_passes
+        seen = eye.heading
+        passes += 1
+      end
     end
 
-    assert_in_delta 30, heading, 0.125
+    assert_in_delta 30, game_player.run(program, frames: turning_passes + 4)[:seen], 0.125
   end
 
   # look_at, orbit and glide_to hold a slower pitch still: a spot right below leaves the right
   # arrow where it was, and the picture does not spin half round.
   def test_looking_right_below_after_a_slow_pitch_does_not_turn_the_right_arrow
     [[360, 0.25], [1125, 0.08]].each do |steps, degrees|
+      turning_passes = steps / TURNS_A_PASS
+      turns_a_pass = TURNS_A_PASS
       program = compiled_game("BELOW") do
         eye = viewer :eye, at: [0.0, 1.0, -4.0]
         across = ahead = 9.0
-        done = 0
+        passes = 0
         game_loop do
-          if done == 0
-            eye.turn :right, by: 30
-            repeat(steps) { eye.turn :down, by: degrees }
-            eye.look_at [0.0, -5.0, -4.0]
-            done = 1
-          end
+          eye.turn :right, by: 30 if passes == 0
+          repeat(turns_a_pass) { eye.turn :down, by: degrees } if passes < turning_passes
+          eye.look_at [0.0, -5.0, -4.0] if passes == turning_passes
+          passes += 1
           across = eye.right_arrow[0]
           ahead = eye.right_arrow[2]
         end
       end
-      played = game_player.run(program, frames: 4)
+      played = game_player.run(program, frames: turning_passes + 4)
 
       assert_in_delta Math.cos(Math::PI / 6), played[:across], 0.005, "#{steps} turns"
       assert_in_delta(-0.5, played[:ahead], 0.005, "#{steps} turns")
