@@ -274,6 +274,10 @@ module VBlank
             emit([{ es: 0x06, cs: 0x0E, ss: 0x16, ds: 0x1E }.fetch(register)].pack("C"))
           end
 
+          # pushad and popad: the eight 32-bit registers together.
+          def pushad = emit_with_operand_size(32, [0x60])
+          def popad = emit_with_operand_size(32, [0x61])
+
           def pop(register)
             if REGISTERS_16.include?(register) || REGISTERS_32.include?(register)
               operand_size_prefix(size_of(register))

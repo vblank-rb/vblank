@@ -35,10 +35,13 @@ module DOSMovedBuild
     (pages * 512) - (last_page.zero? ? 0 : 512 - last_page) - (header_paragraphs * 16)
   end
 
+  # What the limit is worked out from: the build the test makes, with no limit put on it.
+  private def plain_builder = DOS.new
+
   # What a build holds below the first megabyte, as the build counts it: what DOS loads and the
   # pictures after it, the save memory's first 32K left out.
   private def conventional_bytes_of(program)
-    exe = DOS.new.build(program)
+    exe = plain_builder.build(program)
     extra_paragraphs = exe.bytes.unpack1("@10v")
     layout = VBlank::IR::SaveLayout
     save = ((layout.memory_of(program).size + 15) / 16) if layout.named_by?(program)

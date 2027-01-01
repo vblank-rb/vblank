@@ -163,9 +163,10 @@ module VBlank
           def reserve(memory, saves:, clock:, area:, sprites:, walks:, view: false, light: false, turned: false, stacked: false, overlaps: false,
                       sound: false, music: false, effects: 0, music_level: false, music_changes: Music::NO_CHANGES, samples: false, chip_logs: false,
                       real_call: false, extended_art: false, code_moved: false,
-                      driver_timer: nil, channel_fades: false, sprites_in_front: false)
+                      driver_timer: nil, channel_fades: false, sprites_in_front: false, reflected: nil)
             if real_call
               Flat.reserve(memory, extended_art: extended_art, code_moved: code_moved)
+              reflected&.reserve(memory)
             end
             Overlap.reserve(memory) if overlaps
             Fades.reserve(memory, channel_fades: channel_fades) if walks
@@ -212,7 +213,7 @@ module VBlank
           # view, or nil (Sprites.emit).
           def emit(asm, memory, palette:, starts:, pictures:, saves:, clock:, area:, sprites:, regions:, walks:, second:, view: false, light: nil,
                    channel_fades: false, scene_palettes: nil, front_level: nil,
-                   columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, shown_sorts: false, packs: false, overlaps: false, scenery: nil, sound: false, music_table_at: nil, effects: 0, driver_timer: nil, music_level: false, main_volume: nil, music_changes: Music::NO_CHANGES, samples: nil, extended_art: nil, real_call: !extended_art.nil?)
+                   columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, shown_sorts: false, packs: false, overlaps: false, scenery: nil, sound: false, music_table_at: nil, effects: 0, driver_timer: nil, music_level: false, main_volume: nil, music_changes: Music::NO_CHANGES, samples: nil, extended_art: nil, real_call: !extended_art.nil?, reflected: nil)
             starts += whole_screen_area(memory) if area
             starts += [[memory[Frame::CHANGED_TOP], memory.screen.height]]
             starts += Sprites.starts(memory) if sprites
@@ -239,6 +240,7 @@ module VBlank
             end
             emit_keyboard(asm, memory)
             emit_timer(asm, memory)
+            reflected&.emit_handlers(asm, memory)
             # A build whose code moves above 1 MB has these already, low, before the game's
             # code (Flat.emit_low_code).
             unless extended_art && extended_art.code_moved?

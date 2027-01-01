@@ -12,29 +12,47 @@ require "dos_moved_build"
 class TestDOSFlatTicksInCalls < Minitest::Test
   DOS = VBlank::IR::Backends::DOS
 
-  # DOS made slow: INT 21h waits for two timer interrupts, with interrupts on, and goes on to DOS's own. The routine is put
-  # in the interrupt table's free vectors, and the vector DOS had is where it jumps on to (a far jump takes the offset
-  # and then the segment, as a vector holds them).
+  # DOS made slow: INT 21h waits for +halts+ timer interrupts, with interrupts on, and goes on to
+  # DOS's own. The routine is put in the interrupt table's free vectors, and the vector DOS had is
+  # where it jumps on to (a far jump takes the offset and then the segment, as a vector holds them).
+  # CX is a number DOS is given (a write's count), so it is kept.
   module SlowDOS
     SHIM_AT = 0x1A0
     DOS_VECTOR_AT = 0x21 * 4
     STI = 0xFB
+    PUSH_CX = 0x51
+    MOV_CX = 0xB9
     HLT = 0xF4
+    LOOP_BACK_TO_HLT = [0xE2, 0xFD].freeze
+    POP_CX = 0x59
     JMP_FAR = 0xEA
 
-    def self.shim_before(dos_vector) = [STI, HLT, HLT, JMP_FAR].pack("C*") + dos_vector
+    def self.shim_before(dos_vector, halts: 2)
+      [STI, PUSH_CX, MOV_CX, halts & 0xFF, halts >> 8, HLT, *LOOP_BACK_TO_HLT, POP_CX, JMP_FAR].pack("C*") + dos_vector
+    end
+
     def self.vector = [SHIM_AT, 0].pack("vv")
   end
 
-  # A checked run whose DOS is slow, from the first pass.
-  class SlowDOSRun < DOS::CheckedRun
+  # What a run needs to have DOS made slow from the first pass.
+  module SlowedDOS
+    def initialize(halts: 2, **options)
+      super(**options)
+      @halts = halts
+    end
+
     private
 
     def press_before_first_pass
       super
-      @core.poke(SlowDOS::SHIM_AT, SlowDOS.shim_before(@core.peek(SlowDOS::DOS_VECTOR_AT, 4)))
+      @core.poke(SlowDOS::SHIM_AT, SlowDOS.shim_before(@core.peek(SlowDOS::DOS_VECTOR_AT, 4), halts: @halts))
       @core.poke(SlowDOS::DOS_VECTOR_AT, SlowDOS.vector)
     end
+  end
+
+  # A checked run whose DOS is slow, from the first pass.
+  class SlowDOSRun < DOS::CheckedRun
+    include SlowedDOS
   end
 
   SONG = [
@@ -173,6 +191,139 @@ class TestDOSFlatTicksInCallsMoved < TestDOSFlatTicksInCalls
   private def slow_run(program)
     SlowDOSMovedRun.new(conventional_bytes: small_limit(program))
   end
+
+  private def small_limit(program) = limit_for(program, under: UNDER_SMALL_PLAIN_BYTES)
+end
+
+# A build that serves the timer's and the Sound Blaster's interrupts while DOS works
+# (DOS::Runtime::ReflectedInterrupts), which no build does on its own yet
+# (DOS#reflects_interrupts?).
+class ReflectingDOS < VBlank::IR::Backends::DOS
+  private
+
+  def reflects_interrupts?(_program) = true
+end
+
+# The same again with sound served through DOS's calls: a song goes on at its own moments and a
+# recording plays on, however long DOS takes. The tests above run too, on a build that counts its
+# ticks in the program's own routine.
+class TestDOSFlatSoundThroughCalls < TestDOSFlatTicksInCalls
+  class ReflectingSlowRun < TestDOSFlatTicksInCalls::SlowDOSRun
+    private
+
+    def cartridge_builder = ReflectingDOS.new
+  end
+
+  # A slow-DOS run that only listens: a pass DOS holds for several frames is not the interpreter's.
+  class ListeningRun < DOS::HeadlessRun
+    include TestDOSFlatTicksInCalls::SlowedDOS
+
+    private
+
+    def cartridge_builder = ReflectingDOS.new
+  end
+
+  # A write each 35 ticks of 700 a second: three or four frames apart at the screen's 70 a second.
+  STEADY = Array.new(40) { |n| [0xa0, 0x20 + n, 35] }.freeze
+  # Each call of DOS's takes three frames of eight timer interrupts, and a save makes three calls or
+  # more.
+  THREE_FRAMES = 24
+
+  private def build_of(program) = ReflectingDOS.new.build(program)
+
+  private def slow_run(_program, halts: 2) = ReflectingSlowRun.new(halts: halts)
+
+  private def listening_run(_program, halts:) = ListeningRun.new(halts: halts)
+
+  private def steady_song_and_one_save
+    VBlank.game("FLATTICKS", consoles: %i[dos], variants: { dos: :none }) do
+      screen :bitmap
+      tune = chip_song :tune, chip: :adlib, writes: STEADY, ticks_per_second: 700
+      best = save_var :best, 5
+      pass = 0
+      game_loop do
+        pass += 1
+        tune.play if pass == 3
+        best += 2 if pass == 20
+      end
+    end.program(console: :dos)
+  end
+
+  private def recording_and_one_save(saving:)
+    pcm = ([100] * 8 + [-100] * 8) * 500 # one second at its rate
+    VBlank.game("FLATTICKS", consoles: %i[dos], variants: { dos: :none }) do
+      screen :bitmap
+      beat = sample :beat, pcm: pcm, rate: 8000
+      best = save_var :best, 5
+      pass = 0
+      game_loop do
+        pass += 1
+        beat.play if pass == 3
+        best += 2 if saving && pass == 20
+      end
+    end.program(console: :dos)
+  end
+
+  def test_a_songs_writes_go_on_at_their_moments_while_dos_works
+    program = steady_song_and_one_save
+    run = slow_run(program, halts: THREE_FRAMES)
+    run.run(program, frames: 80)
+    notes = run.opl_writes.filter_map { |frame, register, _| frame if register == 0xa0 }
+    apart = notes.each_cons(2).map { |before, after| after - before }
+
+    assert_operator notes.size, :>, 15, "the song did not go on"
+    assert_includes 2..5, apart.min, "writes that came due while DOS worked were made in a bunch: #{apart.inspect}"
+    assert_includes 2..5, apart.max, "the song stopped while DOS worked: #{apart.inspect}"
+  end
+
+  # The frame the recording was last heard in.
+  private def last_heard(program)
+    run = listening_run(program, halts: THREE_FRAMES)
+    run.run(program, frames: 110)
+    run.loudest_each_frame.rindex { |loudest| loudest > 1000 }
+  end
+
+  def test_a_recording_plays_on_while_dos_works
+    assert_in_delta last_heard(recording_and_one_save(saving: false)), last_heard(recording_and_one_save(saving: true)), 2,
+                    "the card played its last half over and over while DOS worked, so the recording ended late"
+  end
+end
+
+# The same with the code above 1 MB, where the routines that go up from real mode are reached in the
+# low copy and the handlers in the copy above.
+class TestDOSFlatSoundThroughCallsMoved < TestDOSFlatSoundThroughCalls
+  include DOSMovedBuild
+
+  UNDER_SMALL_PLAIN_BYTES = TestDOSFlatTicksInCallsMoved::UNDER_SMALL_PLAIN_BYTES
+
+  # A slow-DOS checked run of a moved build.
+  class ReflectingSlowMovedRun < ReflectingSlowRun
+    include DOSMovedBuild::MovedCartridge
+
+    private
+
+    def cartridge_builder = ReflectingDOS.new(conventional_bytes: @conventional_bytes)
+  end
+
+  class ListeningMovedRun < ListeningRun
+    include DOSMovedBuild::MovedCartridge
+
+    private
+
+    def cartridge_builder = ReflectingDOS.new(conventional_bytes: @conventional_bytes)
+  end
+
+  private def plain_builder = ReflectingDOS.new
+
+  private def build_of(program)
+    exe = ReflectingDOS.new(conventional_bytes: small_limit(program)).build(program)
+    assert exe.built.labels.key?(DOS::Runtime::Flat::LOW_END), "the build kept its code below 1 MB"
+    exe
+  end
+
+  private def slow_run(program, halts: 2) = ReflectingSlowMovedRun.new(conventional_bytes: small_limit(program), halts: halts)
+
+  private def listening_run(program, halts:) = ListeningMovedRun.new(conventional_bytes: small_limit(program), halts: halts)
 
   private def small_limit(program) = limit_for(program, under: UNDER_SMALL_PLAIN_BYTES)
 end

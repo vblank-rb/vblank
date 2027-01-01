@@ -23,6 +23,7 @@ require_relative "dos/runtime/rows"
 require_relative "dos/runtime/flat"
 require_relative "dos/runtime/mode_x"
 require_relative "dos/runtime/saving"
+require_relative "dos/runtime/reflected_interrupts"
 require_relative "dos/runtime/clock"
 require_relative "dos/runtime/sound"
 require_relative "dos/runtime/chip_logs"
@@ -204,6 +205,11 @@ module VBlank
           build_with_sprite_places(program, title, cache, sprite_places: shown)
         end
 
+        # Whether the timer's and the card's interrupts are served while DOS works, so that sound
+        # plays on through a call to it (Runtime::ReflectedInterrupts). A build that reads as the
+        # game plays wants it, and none reads as the game plays yet.
+        private def reflects_interrupts?(_program) = false
+
         # A test of a table with too few places gives one fewer than any pass shows.
         private def sprite_places_shown_together(program) = Lowering::Sprites.most_shown_together(program)
 
@@ -250,6 +256,9 @@ module VBlank
           # A flat build goes back to real mode to call DOS for its art above 1 MB and for its save file.
           real_call = !extended_art.nil? || (memory.screen.flat? && SaveLayout.named_by?(program))
           memory.most_sprites_placed = sprite_places if sprite_places < Lowering::Sprites.count_in(program)
+          if real_call && reflects_interrupts?(program)
+            reflected = Runtime::ReflectedInterrupts.new(samples: Lowering::Sound.samples?(program), above_1mb: !extended_art.nil?)
+          end
           walks = Lowering.walks_colors?(program)
           view = Lowering.shown_through_view?(program)
           outside_light = Lowering::Light.outside_of(program)
@@ -270,7 +279,7 @@ module VBlank
                                   music_changes: Lowering::Sound.changes_of(program),
                                   samples: Lowering::Sound.samples?(program), chip_logs: Lowering::Sound.chip_logs?(program),
                                   real_call: real_call, extended_art: !extended_art.nil?,
-                                  code_moved: code_moved)
+                                  code_moved: code_moved, reflected: reflected)
           memory.reserve(Runtime::Frame::LAST_PASS, 4) if cache.plan.keeps_last_pass_number?
           Lowering::Sprites.reserve(memory, program, sprite_places: sprite_places)
           Lowering::Scenery.reserve(memory, program)
@@ -281,7 +290,8 @@ module VBlank
             # The start is 16-bit code at the top of the image, and the tables of the switch follow it
             # (Runtime::Flat); the game's code and the runtime's after them are 32-bit.
             asm.selectors = Runtime::Flat.selectors(memory.screen, real_call: real_call)
-            Runtime::Flat.emit_real_mode_start(asm, memory, extended_art: extended_art, real_call: real_call)
+            Runtime::Flat.emit_real_mode_start(asm, memory, extended_art: extended_art, real_call: real_call,
+                                                            reflected: reflected)
             Runtime::Flat.emit_tables(asm, Runtime::Flat.handlers_by_irq(timer: "rt_timer", keyboard: "rt_keyboard",
                                                                                     sound_blaster: (Lowering::Sound.samples?(program) ? "rt_sample_irq" : nil)),
                                       screen: memory.screen, real_call: real_call)
@@ -309,7 +319,7 @@ module VBlank
                                     driver_timer: Lowering::Sound.driver_timer(program),
                                     music_level: Lowering::Sound.follows_level?(program), main_volume: program.main_volume,
                                     music_changes: Lowering::Sound.changes_of(program), samples: lowering.sample_settings,
-                                    extended_art: extended_art, real_call: real_call)
+                                    extended_art: extended_art, real_call: real_call, reflected: reflected)
           # A flat build's code can pass one segment: every place in it is a 32-bit offset, the tables the code keeps
           # (the sines, the palette fades) are read through wide places, and what is too much for the machine
           # is refused with the memory (refuse_too_much_memory!).

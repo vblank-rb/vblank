@@ -164,6 +164,10 @@ module VBlank
           # tick to the program's own handler in real mode, which is 32-bit code that real mode
           # cannot run.
           #
+          # A build that wants its sound to play on through a call (DOS#reflects_interrupts?) has
+          # neither: its timer and its card are served in protected mode while DOS works
+          # (Runtime::ReflectedInterrupts).
+          #
           # A key pressed or let go during a call is read from the keyboard's port by rt_real_keyboard, kept, and given to the
           # game's own keyboard routine after the call, so the game's buttons see it and the BIOS's buffer stays empty. DOS's
           # question about Control-C (INT 23h) is answered as its question about a disk error is (INT 24h): by the program.
@@ -481,7 +485,7 @@ module VBlank
             # ES. The byte of the command tail that asks for the start gate (see Runtime#emit_start) is kept in BL
             # all through, and the segment of the program's numbers in AX as the program tells a reader where they
             # are. Ends at the far jump into rt_protected.
-            def emit_real_mode_start(asm, memory, extended_art: nil, real_call: !extended_art.nil?)
+            def emit_real_mode_start(asm, memory, extended_art: nil, real_call: !extended_art.nil?, reflected: nil)
               ica = Diagnostics::DOSMemory
               asm.bits(16)
               asm.label("start")
@@ -540,7 +544,7 @@ module VBlank
               emit_refusals_in_words(asm, extended_art)
               extended = !extended_art.nil?
               if real_call
-                emit_real_call(asm, memory, extended: extended, code_moved: code_moved)
+                emit_real_call(asm, memory, extended: extended, code_moved: code_moved, reflected: reflected)
               end
               asm.bits(32)
             end
@@ -880,12 +884,13 @@ module VBlank
             # in the first 64K of the image where a 16-bit offset reaches it. See the comment atop this file, "Calling DOS
             # from protected mode". It is entered from rt_real_interrupt, with the stack pointer saved and interrupts off, in
             # 16-bit protected mode (CODE16, whose limit is 64K); it ends at rt_real_returned in the 32-bit code.
-            def emit_real_call(asm, memory, extended: false, code_moved: false)
+            def emit_real_call(asm, memory, extended: false, code_moved: false, reflected: nil)
               field = ->(name, size = 32) { real_field(memory, name, size) }
               asm.label("rt_real_idtr")
               asm.word(0x3FF) # the interrupt table real mode has: 256 vectors of four bytes at address nought
               asm.dword(0)
               emit_real_irq_routines(asm, memory)
+              emit_reflected_routines(asm, memory, reflected) if reflected
               # DOS asks what to do about a disk error (INT 24h) through the program's own routine,
               # as the 16-bit build has it: fail the call, so the save stays in memory.
               asm.label("rt_real_critical_error")
@@ -921,8 +926,15 @@ module VBlank
               asm.lidt(X86.mem(:si, 0, seg: :cs))
               # The controller stays where the program put it (INTERRUPT_BASE): only which lines are let through changes, to the
               # ones DOS had, less the Sound Blaster's, whose interrupt nothing in real mode answers.
-              emit_interrupt_masks(asm, field.call(:pic_master, 8), field.call(:pic_slave, 8), always_masked: SOUND_BLASTER_LINE)
+              if reflected&.samples
+                reflected.emit_master_mask(asm, field.call(:pic_master, 8), field.call(:game_master, 8))
+                asm.mov(:al, field.call(:pic_slave, 8))
+                asm.out_byte(0xA1)
+              else
+                emit_interrupt_masks(asm, field.call(:pic_master, 8), field.call(:pic_slave, 8), always_masked: SOUND_BLASTER_LINE)
+              end
               emit_real_vectors(asm, memory)
+              reflected&.emit_vectors(asm)
               %i[eax ebx ecx edx esi edi].each { |register| asm.mov(register, field.call(register)) }
               asm.sti # the BIOS's routines for a disk wait on interrupts
               if memory.reserved?(Saving::NAME)
@@ -987,15 +999,7 @@ module VBlank
               asm.mov_segment(:ax, :data)
               asm.mov(:ds, :ax)
               asm.inc(field.call(:missed_ticks))
-              asm.add(X86.mem(nil, memory[Frame::BIOS_TIME], size: 16), Runtime.timer_count(memory.screen))
-              asm.jb("rt_real_timer_bios")
-              asm.mov(:al, END_OF_INTERRUPT)
-              asm.out_byte(MASTER_COMMAND_PORT)
-              asm.jmp("rt_real_timer_done")
-              asm.label("rt_real_timer_bios")
-              asm.pushf
-              asm.call_far(field.call(:saved_vector))
-              asm.label("rt_real_timer_done")
+              emit_real_bios_tick(asm, memory, "rt_real_timer")
               asm.pop(:ds)
               asm.pop(:ax)
               asm.iret
@@ -1020,6 +1024,30 @@ module VBlank
               asm.iret
             end
             private_class_method :emit_real_irq_routines
+
+            # One tick of the timer's added to the BIOS's own sum of the chip's counts: at a carry
+            # the BIOS's timer routine is called, and it answers the controller; else this does. DS
+            # is the data segment.
+            def emit_real_bios_tick(asm, memory, name)
+              asm.add(X86.mem(nil, memory[Frame::BIOS_TIME], size: 16), Runtime.timer_count(memory.screen))
+              asm.jb("#{name}_bios")
+              asm.mov(:al, END_OF_INTERRUPT)
+              asm.out_byte(MASTER_COMMAND_PORT)
+              asm.jmp("#{name}_done")
+              asm.label("#{name}_bios")
+              asm.pushf
+              asm.call_far(real_field(memory, :saved_vector))
+              asm.label("#{name}_done")
+            end
+            private_class_method :emit_real_bios_tick
+
+            # The routines that serve the timer and the card while DOS works (ReflectedInterrupts).
+            def emit_reflected_routines(asm, memory, reflected)
+              reflected.emit_real_routines(asm, memory,
+                                           bios_tick: -> { emit_real_bios_tick(asm, memory, "rt_reflect_timer") },
+                                           tick_missed: -> { asm.inc(real_field(memory, :missed_ticks)) })
+            end
+            private_class_method :emit_reflected_routines
 
             # The real interrupt table's entries a call needs, with ES nought: the timer's and the keyboard's lines at the
             # program's routines; the other lines of the first controller (the floppy's among them) at the BIOS's own routine
