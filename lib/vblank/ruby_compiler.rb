@@ -235,7 +235,19 @@ module VBlank
       def self.made(setup, settings, known, played_onces: {}.freeze, changing_sites: Set.new.freeze, room_classes: Set.new.freeze,
                     watched_locals: Set.new.freeze, outside: nil, early_rooms: EarlyRooms::NONE)
         token = Object.new.freeze
-        block = new do
+        block = block_running(setup, settings, known, played_onces: played_onces, changing_sites: changing_sites,
+                                                      room_classes: room_classes, watched_locals: watched_locals, token: token)
+        block.keep(setup, settings, known, played_onces: played_onces, changing_sites: changing_sites, room_classes: room_classes,
+                                           outside: outside, token: token, watched_locals: watched_locals, early_rooms: early_rooms)
+      end
+
+      # The block itself, which its caller gives what it keeps. Must have no keyword with a default:
+      # Ruby counts one worked out as the method runs as a variable assigned again, and a block that
+      # reads one cannot be made shareable, as the block of a game kept in a constant is
+      # (Cartridge::Game#initialize).
+      private_class_method def self.block_running(setup, settings, known, played_onces:, changing_sites:, room_classes:,
+                                                  watched_locals:, token:)
+        new do
           extend(PerFrameVerbs)
           GameBlock.kept(token).builder = self
           start_compiling(settings, known, played_onces, changing_sites, room_classes, watched_locals)
@@ -247,8 +259,6 @@ module VBlank
           kept.note_outside(setup)
           kept.outside.watching_unseen { keeping_array_settings { running_setup(setup) { instance_exec(&setup) } } }
         end
-        block.keep(setup, settings, known, played_onces: played_onces, changing_sites: changing_sites, room_classes: room_classes,
-                                           outside: outside, token: token, watched_locals: watched_locals, early_rooms: early_rooms)
       end
 
       attr_reader :setup, :settings, :known, :played_onces, :changing_sites, :room_classes, :watched_locals
