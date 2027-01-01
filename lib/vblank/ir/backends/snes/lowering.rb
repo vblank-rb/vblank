@@ -1055,10 +1055,7 @@ module VBlank
           def emit_slot_into_variable(node, name)
             place, _capacity, width = list_placed(node)
             slot = fixed_slot_address(node)
-            unless slot
-              emit_slot_into_x(place, list_slots(node).stride, index_halves(node.index),
-                               checked: !index_inside_full_list?(node.name, node.index))
-            end
+            emit_slot_of_index_into_x(place, list_slots(node).stride, node) unless slot
             slots = slot || list_slots(node).base
             low, high = variable_halves(name)
             if width == 4
@@ -1855,7 +1852,7 @@ module VBlank
             return emit_read_slot_at_x(slot, width, x: false, unsigned: unsigned) if slot
 
             slots = list_slots(node)
-            emit_slot_into_x(place, slots.stride, index_halves(node.index), checked: !index_inside_full_list?(node.name, node.index))
+            emit_slot_of_index_into_x(place, slots.stride, node)
             emit_read_slot_at_x(slots.base, width, unsigned: unsigned)
           end
 
@@ -2588,15 +2585,51 @@ module VBlank
           # index worked out and known inside the list (#index_inside_full_list?) has only its low
           # half worked out (#emit_low_half), which is all X takes: `row[(t + 3) & 31]` is an add and
           # an AND of one half, where the whole number is both halves stored and read back.
+          #
+          # So has one proven to stay in 16 bits (#half_index_range), tested in those 16 first.
           def emit_slot_of_index_into_x(place, stride, node)
             inside = index_inside_full_list?(node.name, node.index)
-            unless inside && index_in_place(node.index).nil?
+            range = half_index_range(node) unless inside
+            unless (inside || range) && index_in_place(node.index).nil?
               return emit_slot_into_x(place, stride, index_halves(node.index), checked: !inside)
             end
 
             emit_low_half(node.index, 16)
+            emit_half_index_test(place, range) if range
             (stride - 1).bit_length.times { @asm.asl }
             @asm.tax
+          end
+
+          # The range of the index the read +node+ works out, where its low half is the whole
+          # number: one proven to stay in two bytes, with a sign or without (NumberRanges). Nil for
+          # any other, and for one that may be below nought in a list past 32768 items, where the
+          # low half of such a number is an item's.
+          def half_index_range(node)
+            range = proven_range(node.index)
+            return range if NumberRanges.inside?(range, NumberRanges::UNSIGNED_HALF)
+
+            range if within_half?(range) && list_placed(node)[1] <= 0x8000
+          end
+
+          # The index in A, which +range+ holds, tested against the length of the list at +place+
+          # with one unsigned compare, where a number below nought is $8000 or more. Outside the
+          # list, it is made whole for the runtime, which stops the game.
+          def emit_half_index_test(place, range)
+            inside = fresh("inside_the_list")
+            @asm.cmp(full_length_at(place) || @asm.long(place, Runtime::Lists::LENGTH))
+            @asm.bcc(inside)
+            @asm.sta(@asm.direct(R1))
+            if range.begin.negative?
+              @asm.lda(@asm.direct(R1))
+              emit_sign_of_a
+              @asm.sta(@asm.direct(R1 + 2))
+            else
+              @asm.stz(@asm.direct(R1 + 2))
+            end
+            @asm.ldx(place & 0xFFFF)
+            @asm.ldy(place >> 16)
+            call_routine("rt_list_outside")
+            @asm.label(inside)
           end
 
           # What X holds when a slot is read at it: the low half of the variable +index+ (a place in
