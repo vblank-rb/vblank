@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "ruby_answers"
+require_relative "../../../ruby_answers_parts"
 
 # Tests, loops and the locals of a pass on the plain Ruby compiler, held to Ruby's own answers
 # (RubyAnswers): each case runs as plain Ruby and as the game built by the compiler, and by the
