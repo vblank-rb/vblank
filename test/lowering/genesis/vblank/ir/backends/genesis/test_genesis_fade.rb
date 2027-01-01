@@ -148,7 +148,7 @@ class TestGenesisFade < Minitest::Test
       end)
     end
 
-    assert_match(/fades part of the screen, and a Sega Genesis cannot/, error.message)
+    assert_match(/fades part of the screen.* a Sega Genesis.* fade the whole screen/, error.message)
   end
 
   private

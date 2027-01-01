@@ -41,13 +41,14 @@ module PaletteWalkTests
   end
 
   # A fade placed under a layer, or held to part of the screen, needs a blend. A console without one
-  # refuses it in its answers' words (Console::Questions), the same words on every such console.
+  # refuses it in its answers' words (Console::Questions), which name the console and the way to fix
+  # it.
   def test_a_fade_of_part_of_the_screen_is_refused_in_the_answers_words
     kit = VBlank::Console.for(self.class::CONSOLE)
     PART_OF_THE_SCREEN.each do |where|
       error = assert_raises(VBlank::BuildError, where.keys.first.to_s) { kit.lowering.new.build(part_faded(where)) }
 
-      assert_match(/fades part of the screen, and a #{kit.title} cannot/, error.message)
+      assert_match(/fades part of the screen.* a #{kit.title}.* fade the whole screen/, error.message)
     end
   end
 
