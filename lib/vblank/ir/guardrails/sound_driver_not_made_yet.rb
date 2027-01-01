@@ -82,6 +82,9 @@ module VBlank
             made = HABITS_OF_THE_SOUND_PROGRAM if console.name == SUPER_NINTENDO && sound_program_plays?(program)
             made += [FAST_TICKS] if console.sound_walks_every_due_tick
             found = habits(program).except(*made)
+            # With no wakes the Super Nintendo's reasons have no timer to be about: RowWithoutWakes
+            # says what to do.
+            found = found.except(ROWS) if console.name == SUPER_NINTENDO && !Tunes.effect_interrupt_rate(program)
             found = found.merge(excess_ticks_per_wake(program, console)) if console.sound_most_ticks_a_wake
             # A fast tempo keeps a game off the Super Nintendo's sound program, and with it every
             # habit the program makes: those findings would only say the tempo again.

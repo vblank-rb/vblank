@@ -14,15 +14,27 @@ module VBlank
         # (SNES#slow_wake_findings). A game that names no timer is not looked at here: it builds on
         # either player as before.
         module SoundProgramRefusal
-          # Raises the refusal where +program+ names a timer, plays sound, and the sound program cannot play it.
-          # +chip+ is whether the board has a Super FX.
+          # Raises the refusal where +program+ names a timer, plays sound, and the sound program
+          # cannot play it, or, on a board with a Super FX (+chip+), sends a request at a screen row
+          # with no timer at all.
           def self.refuse!(program, chip:)
+            refuse_row_request_on_chip!(program) if chip
             return unless IR::SoundTimeline.of(program, program.described_console).timer?
             return unless program.walk.any? { |node| %i[play_song play_from_list play_sound_effect].include?(node.kind) }
             return if Lowering::Sound.sound_program?(program, chip: chip)
 
             reasons = reasons_for(program, chip: chip)
             raise LoweringError, message(reasons, driver_removable: own_voice_songs(program).empty?)
+          end
+
+          # A request at a screen row is the sound program's to send, and a game with no timer has
+          # none of the refusal above to say that for it.
+          def self.refuse_row_request_on_chip!(program)
+            return if IR::SoundTimeline.of(program, program.described_console).timer?
+            return unless program.walk.any? { |node| IR::Tunes::ROW_REQUESTS.include?(node.kind) && node.sent_after_rows }
+
+            raise LoweringError, "The board has a Super FX chip. A request with `sent_after_rows:` needs the sound " \
+                                 "program, and it cannot run on that board. To fix this, remove `sent_after_rows:`."
           end
 
           # The text of each check of Lowering::Sound.sound_program? that +program+ fails, in the order they are asked.
