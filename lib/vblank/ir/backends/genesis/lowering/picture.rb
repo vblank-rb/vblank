@@ -490,9 +490,8 @@ module VBlank
             # one that came: a scene picked after the loop's own wait, once the pass's sprites are
             # placed (IR::Frames.loop_in_console_order), has its map up beside them. Kept in the
             #   room
-            # the scenes take turns with, that sprite would be drawn from whatever the arriving
-            #   scene
-            # put there. Built with :sprites, for a game whose sprite
+            # the scenes take turns with, that sprite would be drawn from what the arriving
+            # scene put there. Built with :sprites, for a game whose sprite
             # pictures do not all fit beside a scene's backgrounds, a scene's own take turns too, and
             # the ways of writing the loop that show such a frame are refused
             # (#refuse_hand_over_inside_test!).
