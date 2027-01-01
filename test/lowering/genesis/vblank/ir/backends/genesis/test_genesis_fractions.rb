@@ -77,6 +77,28 @@ class TestGenesisFractions < Minitest::Test
     refute_equal 0, run[:x]
   end
 
+  # A turn of a viewer is a few dozen products of fractions. The 68000 multiplies 16 bits by 16 in
+  # one instruction (MULU), so a product of two such numbers is four of those and some additions,
+  # and two turns fit in a frame.
+  def test_two_turns_of_a_viewer_a_pass_keep_every_frame
+    game = VBlank.game("TWO TURNS", consoles: %i[genesis]) do
+      eye = viewer :eye, at: [0.0, 1.0, -4.0]
+      passes = 0
+      seen = 0.0
+      game_loop do
+        eye.turn :down, by: 0.25
+        eye.turn :right, by: 0.25
+        seen = eye.right_arrow[0]
+        passes += 1
+      end
+    end
+    reader = VBlank::Diagnostics::Verifier.new(game.build_rom(console: :genesis, out: nil, err: nil), frames: 10)
+    before = reader.var(:passes)
+    reader.step(60)
+
+    assert_operator reader.var(:passes) - before, :>=, 59
+  end
+
   private
 
   def program_of(&game)

@@ -166,10 +166,11 @@ module VBlank
             # fraction's bits in D2, the answer in D0. Both need more than 32 bits while they work, which
             # the 68000 has only as two registers held as one: D4 the top half and D5 the bottom.
             #
-            # rt_mul_fix forms the whole product of the two sizes, a shift and an add 32 times, and brings it
-            # down by the bits. The interpreter shifts a product below nought down by flooring it, which
-            # is what taking the size's shifted-down value and turning it round does not do, so a product
-            # below nought has the bits' worth of ones added before it is shifted: -1.5 is the floor of
+            # rt_mul_fix forms the whole product of the two sizes (#emit_whole_product) and brings
+            # it down by the bits. The interpreter shifts a product below nought down by flooring
+            # it, which is what taking the size's shifted-down value and turning it round does not
+            # do, so a product below nought has the bits' worth of ones added before it is shifted:
+            # -1.5 is the floor of
             # -1.25, not of -1.5's truncation. What does not fit 32 bits wraps.
             #
             # rt_div_fix puts the numerator's size up by the bits into the two registers and divides by the
@@ -180,6 +181,35 @@ module VBlank
             def emit_fractions(asm)
               emit_mul_fix(asm)
               emit_div_fix(asm)
+            end
+
+            # The whole product of the two sizes in D0 and D1, 64 bits, into D4 (the top half) and
+            # D5: each size is a high and a low 16 bits, and MULU multiplies two of those, so four
+            # of them and their sum make it. Uses D2 and D3.
+            def emit_whole_product(asm)
+              asm.move(:l, asm.d(0), asm.d(2))
+              asm.swap(asm.d(2)) # the first's high 16
+              asm.move(:l, asm.d(1), asm.d(3))
+              asm.swap(asm.d(3)) # the second's high 16
+              asm.move(:l, asm.d(2), asm.d(4))
+              asm.mulu(asm.d(3), asm.d(4)) # high by high: the top half
+              asm.move(:l, asm.d(0), asm.d(5))
+              asm.mulu(asm.d(1), asm.d(5)) # low by low: the bottom half
+              asm.mulu(asm.d(1), asm.d(2))
+              asm.mulu(asm.d(0), asm.d(3))
+              asm.add(:l, asm.d(3), asm.d(2)) # the two of one high and one low, which go 16 bits up
+              asm.branch(:cc, "rt_mul_fix_middle")
+              asm.add(:l, asm.imm(0x10000), asm.d(4)) # their sum was 33 bits
+              asm.label("rt_mul_fix_middle")
+              asm.swap(asm.d(2))
+              asm.moveq(0, asm.d(3))
+              asm.move(:w, asm.d(2), asm.d(3))
+              asm.clr(:w, asm.d(2))
+              asm.add(:l, asm.d(3), asm.d(4))
+              asm.add(:l, asm.d(2), asm.d(5))
+              asm.branch(:cc, "rt_mul_fix_whole")
+              asm.addq(:l, 1, asm.d(4))
+              asm.label("rt_mul_fix_whole")
             end
 
             def emit_mul_fix(asm)
@@ -193,23 +223,7 @@ module VBlank
               asm.tst(:l, asm.d(1))
               asm.branch_over(:pl, 2)
               asm.neg(:l, asm.d(1))
-              asm.moveq(0, asm.d(2)) # the first size, as 64 bits, in D2 and D3
-              asm.move(:l, asm.d(0), asm.d(3))
-              asm.moveq(0, asm.d(4)) # the product, in D4 and D5
-              asm.moveq(0, asm.d(5))
-              asm.moveq(31, asm.d(0))
-              asm.label("rt_mul_fix_bit")
-              asm.lsr(:l, 1, asm.d(1))
-              asm.branch(:cc, "rt_mul_fix_shift")
-              asm.add(:l, asm.d(3), asm.d(5))
-              asm.branch(:cc, "rt_mul_fix_carried")
-              asm.addq(:l, 1, asm.d(4))
-              asm.label("rt_mul_fix_carried")
-              asm.add(:l, asm.d(2), asm.d(4))
-              asm.label("rt_mul_fix_shift")
-              asm.lsl(:l, 1, asm.d(3))
-              asm.roxl(:l, 1, asm.d(2))
-              asm.dbra(asm.d(0), "rt_mul_fix_bit")
+              emit_whole_product(asm)
               asm.tst(:l, asm.d(6))
               asm.branch(:pl, "rt_mul_fix_down")
               asm.moveq(1, asm.d(0))
