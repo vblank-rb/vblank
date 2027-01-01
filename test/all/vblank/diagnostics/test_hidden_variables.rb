@@ -98,10 +98,10 @@ class TestHiddenVariables < Minitest::Test
     REPORT.as_json(rom).dig(:hidden_variables, :lines).each { |line| refute_empty line[:says] }
   end
 
-  # A read that may be past the end keeps its item, or nil. A place that is sure to be in the table
-  # needs no such variable, as the advice says.
+  # A read that may be past the end, which its line handles, keeps its item, or nil. A place that is
+  # sure to be in the table needs no such variable, as the advice says.
   def test_a_read_that_may_be_past_the_end_of_a_table_is_told_as_one
-    may_be_past = reasons_of_a_read { |table, n| table[n] == 2 }
+    may_be_past = reasons_of_a_read { |table, n| (table[n] || 0) == 2 }
     sure = reasons_of_a_read { |table, n| table[n % 4] == 2 }
 
     assert_includes may_be_past, :read_item
