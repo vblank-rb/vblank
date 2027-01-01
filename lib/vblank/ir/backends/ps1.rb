@@ -141,6 +141,15 @@ module VBlank
           def sections = runtime + game + late
         end
 
+        # The most bytes of scenes that stay in memory in a program read by level
+        # (#build_by_level).
+        #
+        # A scene that stays is part of the program's file, which the BIOS reads from the disc
+        # before the program starts, at double speed, as the program reads a level (psx-spx,
+        # "Kernel (BIOS)", CdReadSector). So every kept byte is read before the first picture,
+        # whether its scene is ever played or not, and only what is small is worth that.
+        MOST_KEPT_SCENE_BYTES = 128 * 1024
+
         # What the build found to say about what it decided (Cartridge::LoweredBuild): nothing yet.
         def findings = (@findings ||= [])
 
@@ -207,12 +216,14 @@ module VBlank
         # what did not fit, which the second build could blame on something else. A game too big
         # for main memory is told what the second build found, which counts its biggest level.
         #
-        # The small levels that fit in the room left over then stay in memory, as many as can, the
-        # smallest first, so that a pause screen does not push a level out.
+        # The smallest levels then stay in memory where there is room left over, up to
+        # MOST_KEPT_SCENE_BYTES in all, so that going to a pause screen or a menu and back reads
+        # nothing.
         def build_by_level(program, title:, cache:, refusal:)
           first = link_levels(program, kept: [], title: title, cache: cache) or raise refusal
 
-          staying = first.split.small_levels(first.spare).map { |entry| first.lowering.scene_of(entry) }
+          room = [first.spare, MOST_KEPT_SCENE_BYTES].min
+          staying = first.split.small_levels(room).map { |entry| first.lowering.scene_of(entry) }
           staying.length.downto(1) do |count|
             kept = link_levels(program, kept: staying.first(count), title: title, cache: cache)
             return kept.exe if kept

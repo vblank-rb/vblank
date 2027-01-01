@@ -242,6 +242,38 @@ class TestPS1LevelsFromDisc < Minitest::Test
     assert_equal [1, 1, 1], [4, 5, 6].map { |pass| run.frames_took(pass) }
   end
 
+  # A scene kept in memory is part of the program's file, which the BIOS reads before the program
+  # starts, so only small ones are kept: the third scene here, with a table of 200,000 bytes, is
+  # read as it starts, though memory has room for it.
+  def test_a_scene_that_is_not_small_is_read_from_the_disc_though_memory_has_room_for_it
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
+    b.instance_eval do
+      maps = [300_000, 300_000, 50_000].each_with_index.map do |words, level|
+        table :"map#{level}", Array.new(words, level + 1), width: :word
+      end
+      mode = 0
+      total = 0
+      3.times { |level| scene(:"level#{level}") { total += maps[level][total % 7] } }
+      game_loop do
+        case mode
+        when 0 then call :level0
+        when 1 then call :level1
+        when 2 then call :level2
+        end
+        mode += 1 if mode < 2
+        wait_vblank
+      end
+    end
+    b.finalize_program
+    program = b.program
+    run = PS1::CheckedRun.new
+    rom = run.build(program)
+    run.run(program, frames: 6)
+
+    assert_equal 3, rom.built.levels.size
+    assert_equal 2, run[:mode]
+  end
+
   # Two levels read from the disc, and a program file of more than 1.3 MB, most of it a table
   # both read. With +stuck+, the game loop's first turn never ends.
   private def slow_starting_game(stuck: false)
