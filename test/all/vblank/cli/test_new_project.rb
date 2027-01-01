@@ -494,6 +494,15 @@ class TestNewProject < Minitest::Test
     end
   end
 
+  def test_the_notes_for_an_ai_check_one_console_where_the_game_has_several
+    { "gbc,ps1" => true, "gbc" => false }.each do |consoles, several|
+      project("checkers", "--consoles", consoles) do |folder, _out, _dir|
+        notes = File.read(File.join(folder, "AGENTS.md"))
+        assert_equal several, notes.include?("CONSOLE=gbc bundle exec rake test:consoles"), consoles
+      end
+    end
+  end
+
   def test_no_agents_leaves_out_the_notes_for_an_ai
     project("checkers", "--no-agents") do |folder, _out, _dir|
       assert_equal PROJECT_FILES - %w[AGENTS.md CLAUDE.md], files_in(folder)

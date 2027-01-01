@@ -70,8 +70,15 @@ Do not write the whole game before the first build. Work in these steps:
 - Run the test: `<%= bundle %>rake test`
 - Check each console's own build: `<%= bundle %>rake test:consoles`. It plays the same
   tests again and plays each console's cartridge in an emulator. It also finds sprites that a
-  console cannot draw. Run it before you say that a change is done. It says what it did not
-  check, and why.
+  console cannot draw. It says what it did not check, and why.
+<%- if project.consoles.size > 1 -%>
+  Before you say that a change is done, check only the console that the change is for, because
+  that is quicker: `CONSOLE=<%= project.consoles.first %> <%= bundle %>rake test:consoles`. Add `TEST=` and a test file to
+  check less. Check every console when a person asks for it, and before somebody else gets
+  the game.
+<%- else -%>
+  Run it before you say that a change is done. Add `TEST=` and a test file to check less.
+<%- end -%>
 - Build the game: `<%= bundle %>vblank build <%= project.game_file %>`
 - Play it in a window, when a person plays: `<%= bundle %>vblank run <%= project.game_file %>`
 - Read about a command: `<%= bundle %>vblank run --help`

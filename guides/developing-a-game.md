@@ -113,6 +113,8 @@ bundle exec rake test:consoles
 
 It plays the same tests again for each console of the game, and plays each console's cartridge in an emulator. A difference fails the test and names the step. At the end it says what it checked on each console, and what it did not check and why. It cannot check the Game Boy Advance yet.
 
+While you work on one console, check only that one, which is quicker: `CONSOLE=gbc bundle exec rake test:consoles`. Check every console before you give the game to somebody.
+
 When you find a fault, write a test that shows it, then fix it.
 
 When a whole screen must stay as it is, such as the title or the board after a move, write `assert_looks_like :title` at that point of a play. It checks the screen against a picture. The first time, there is no picture: the test waits for you, and the run says so. Run the tests, then run `bundle exec vblank approve` in your terminal. It shows you each new picture and asks yes or no.
