@@ -17,6 +17,9 @@ module VBlank
           # In a program that reads its levels from the disc, the copies of one level's maps and
           # of another's are never wanted at once, and a level puts its maps up as declared as it
           # starts. So they take turns in one room, as big as the level that changes most.
+          #
+          # A big map that code in memory shows or changes, a line of the game loop say, is named by
+          # that code, so its tables stay in memory rather than going with its level.
           module BigMaps
             include BigMapRules
 
