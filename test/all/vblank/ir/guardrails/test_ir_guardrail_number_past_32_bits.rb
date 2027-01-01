@@ -36,7 +36,7 @@ class TestIRGuardrailNumberPast32Bits < Minitest::Test
       game_loop { t = 10_000_000_000 }
     end
 
-    program = VBlank.game("WIDE", consoles: [:gba], &game).program(console: :gba)
+    program = VBlank.game("WIDE", consoles: [game_console], &game).program(console: game_console)
 
     assert_equal 1_410_065_408, game_player.run(program, frames: 3)[:t]
   end
