@@ -581,7 +581,7 @@ module VBlank
                 asm.sta(asm.direct(out))
                 asm.lda(asm.direct(from + 2))
                 asm.adc(asm.direct(size + 2))
-                asm.sta(asm.direct(out + 2))
+                Paint.emit_far_edge(asm, "doubled fill", out)
               end
               Paint.emit_clamp(asm, "doubled fill", R.call(0), s.area_left, s.area_right, f.left)
               Paint.emit_clamp(asm, "doubled fill", R.call(5), s.area_left, s.area_right, f.right)

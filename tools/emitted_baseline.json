@@ -18,7 +18,7 @@
       "data": 500
     },
     "animate@snes": {
-      "code": 16292,
+      "code": 16340,
       "data": 1193
     },
     "bird": {
@@ -46,7 +46,7 @@
       "data": 12
     },
     "buffered_bounce@snes": {
-      "code": 16311,
+      "code": 16359,
       "data": 555
     },
     "cave": {
@@ -74,7 +74,7 @@
       "data": 3124
     },
     "corridor@snes": {
-      "code": 12038,
+      "code": 12086,
       "data": 5203
     },
     "cube3d": {
@@ -118,7 +118,7 @@
       "data": 688
     },
     "floating_digits@snes": {
-      "code": 18118,
+      "code": 18166,
       "data": 12275
     },
     "flowers": {
@@ -158,7 +158,7 @@
       "data": 440
     },
     "font_styles@snes": {
-      "code": 16392,
+      "code": 16440,
       "data": 2187
     },
     "fonts": {
@@ -178,7 +178,7 @@
       "data": 596
     },
     "fonts@snes": {
-      "code": 16424,
+      "code": 16472,
       "data": 3089
     },
     "grid_cursor": {
@@ -198,7 +198,7 @@
       "data": 12
     },
     "grid_cursor@snes": {
-      "code": 14821,
+      "code": 14869,
       "data": 555
     },
     "hero": {
@@ -358,7 +358,7 @@
       "data": 12
     },
     "pixels@snes": {
-      "code": 14499,
+      "code": 14547,
       "data": 555
     },
     "pong": {
@@ -378,7 +378,7 @@
       "data": 0
     },
     "raycaster@snes": {
-      "code": 16904,
+      "code": 16952,
       "data": 2667
     },
     "rotozoom_bg": {
@@ -446,7 +446,7 @@
       "data": 0
     },
     "snake@snes": {
-      "code": 26874,
+      "code": 26922,
       "data": 16690
     },
     "snake_buffered": {
@@ -490,7 +490,7 @@
       "data": 164
     },
     "sprite_mover@snes": {
-      "code": 15528,
+      "code": 15576,
       "data": 2407
     },
     "tiles": {

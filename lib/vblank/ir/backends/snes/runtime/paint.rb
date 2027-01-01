@@ -482,7 +482,7 @@ module VBlank
                 asm.sta(asm.direct(out))
                 asm.lda(asm.direct(at + 2))
                 asm.adc(asm.direct(size + 2))
-                asm.sta(asm.direct(out + 2))
+                emit_far_edge(asm, "area", out)
               end
               asm.stz(asm.direct(s.temp))
               asm.lda(width)
@@ -526,6 +526,22 @@ module VBlank
               asm.lda(height)
               asm.sta(asm.abs(area + 6))
               asm.rtl
+            end
+
+            # The high half of a right or bottom edge, in A straight from its sum, stored at +out+.
+            # A sum that does not fit in 32 bits comes out on the other side of nought, so the edge
+            # is made the far end of the numbers the true sum is on, which emit_clamp holds to the
+            # bounds. A sum that fits costs one branch.
+            def emit_far_edge(asm, routine, out)
+              tag = "rt paint far edge #{routine} #{out}"
+              asm.bvc("#{tag} fits")
+              asm.bmi("#{tag} above")
+              asm.lda(0x8000)
+              asm.bra("#{tag} fits")
+              asm.label("#{tag} above")
+              asm.lda(0x7FFF)
+              asm.label("#{tag} fits")
+              asm.sta(asm.direct(out + 2))
             end
 
             # +out+ = the 32-bit number at +at+ held between the words at +low+ and +high+ (two small
@@ -1083,7 +1099,7 @@ module VBlank
                 asm.sta(asm.direct(out))
                 asm.lda(asm.direct(at + 2))
                 asm.adc(asm.direct(size + 2))
-                asm.sta(asm.direct(out + 2))
+                emit_far_edge(asm, "fill", out)
               end
               emit_clamp(asm, "fill", R.call(0), s.area_left, s.area_right, s.left)
               emit_clamp(asm, "fill", R.call(5), s.area_left, s.area_right, s.right)

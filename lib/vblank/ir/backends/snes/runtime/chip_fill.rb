@@ -448,6 +448,7 @@ module VBlank
               end
               gsu.with(5).add(1)
               gsu.with(6).adc(2)
+              emit_far_edge(gsu)
               emit_call(gsu, CLAMP)
               gsu.stw(9)
               gsu.inc(9)
@@ -491,6 +492,22 @@ module VBlank
               end
               emit_planes(gsu)
               emit_jump(gsu, BAND)
+            end
+
+            # R6, the high half of a right or bottom edge, straight from its sum. A sum that does
+            # not fit in 32 bits comes out on the other side of nought, so the edge is made the far
+            # end of the numbers the true sum is on (Paint's emit_far_edge).
+            def emit_far_edge(gsu)
+              gsu.bvc("chip fill edge fits")
+              gsu.nop
+              gsu.bmi("chip fill edge above")
+              gsu.nop
+              gsu.iwt(6, 0x8000)
+              gsu.bra("chip fill edge fits")
+              gsu.nop
+              gsu.label("chip fill edge above")
+              gsu.iwt(6, 0x7FFF)
+              gsu.label("chip fill edge fits")
             end
 
             def emit_call(gsu, label)

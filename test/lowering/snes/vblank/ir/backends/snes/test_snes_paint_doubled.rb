@@ -78,6 +78,24 @@ class TestSNESPaintDoubled < Minitest::Test
     assert_equal VBlank::Graphics::Color.resolve(:red), picture[(10 * 256) + 6]
   end
 
+  # Sizes and places whose sum does not fit in 32 bits, drawn and as the area drawing is held to.
+  def test_rectangles_past_the_end_of_the_numbers_are_held_to_the_screen
+    game = VBlank.game("FARBIG", consoles: %i[snes]) do
+      screen :bitmap, pixel_size: 2
+      game_loop do
+        clear_screen :black
+        draw_rect_at 50, 10, 2_147_483_647, 4, :white
+        draw_rect_at 10, 50, 4, 2_147_483_647, :red
+        draw_rect_at(-2_147_483_640, 20, -100, 4, :green)
+        draw_rect_at 50, -2_147_483_640, 4, -100, :green
+        inside(30, 30, 2_147_483_647, 8) { fill_rect 0, 0, 128, 112, :blue }
+        inside(-2_147_483_640, 40, -100, 8) { fill_rect 0, 0, 128, 112, :yellow }
+      end
+    end
+
+    game_player.run(game.program(console: :snes), frames: 3)
+  end
+
   def test_a_whole_repaint_copies_in_fewer_frames_with_rows_given_up
     whole, whole_rate = copy_measured(nil)
     shortened, shortened_rate = copy_measured(16...96)

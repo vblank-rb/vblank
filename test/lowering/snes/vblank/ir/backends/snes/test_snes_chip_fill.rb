@@ -35,6 +35,22 @@ class TestSNESChipFill < Minitest::Test
     end
   end
 
+  # Sizes and places whose sum does not fit in 32 bits, drawn and as the area drawing is held to.
+  def self.far_off
+    VBlank.game("CHIP FAR RECTANGLES", consoles: %i[snes]) do
+      screen :bitmap
+      game_loop do
+        clear_screen :black
+        draw_rect_at 100, 20, 2_147_483_647, 4, :white
+        draw_rect_at 20, 100, 4, 2_147_483_647, :red
+        draw_rect_at(-2_147_483_640, 30, -100, 4, :green)
+        draw_rect_at 100, -2_147_483_640, 4, -100, :green
+        inside(60, 60, 2_147_483_647, 8) { fill_rect 0, 0, 256, 224, :blue }
+        inside(-2_147_483_640, 80, -100, 8) { fill_rect 0, 0, 256, 224, :yellow }
+      end
+    end
+  end
+
   # One rectangle, 20 pixels square, moving across a screen cleared each pass.
   def self.one_rectangle
     VBlank.game("CHIP ONE RECTANGLE", consoles: %i[snes]) do
@@ -66,6 +82,10 @@ class TestSNESChipFill < Minitest::Test
 
   def test_rectangles_the_chip_paints_are_the_interpreters_on_every_pass
     game_player.run(self.class.edges.program(console: :snes, variant: :superfx), frames: 60)
+  end
+
+  def test_the_chip_holds_rectangles_past_the_end_of_the_numbers_to_the_screen
+    game_player.run(self.class.far_off.program(console: :snes, variant: :superfx), frames: 3)
   end
 
   # The bar sits between what the console's own processor left painting the rectangle and what
