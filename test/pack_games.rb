@@ -289,7 +289,7 @@ module PackGames
       end,
       # With the pack left out a picture of the pack takes its colours, places and size alone. Built
       # all-in-one it is a picture given places:, which refuses an option it does not know.
-      game(:pack_picture_given_another_option, passes: 2, refused: refused_by_builder("and nothing else"),
+      game(:pack_picture_given_another_option, passes: 2, refused: refused_by_builder("does not take that option"),
                                                refused_all_in_one: "image :hero was given transparent:") do |folder, options|
         pictures(folder, options) do |pack|
           image :hero, width: 8, height: 8, colors: pack[:palette], places: pack[:sprites].tile(0), transparent: :black
