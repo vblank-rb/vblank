@@ -498,7 +498,9 @@ module VBlank
       # The test that this sprite is on the picture and may be lifted over another. With +covered+,
       # not one that painting has covered and whose line has not run: it must not be put back over
       # the painting.
-      def on_picture_to_lift(covered) = covered ? Build.binop(:and, on_picture, uncovered(covered)) : on_picture
+      def on_picture_to_lift(covered) # :nodoc:
+        covered ? Build.binop(:and, on_picture, uncovered(covered)) : on_picture
+      end
 
       # The test that no painting has covered this sprite since it was taken off.
       def uncovered(covered) = Build.binop(:!=, ref(covered), Build.int(1)) # :nodoc:

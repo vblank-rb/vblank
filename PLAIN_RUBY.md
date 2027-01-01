@@ -193,7 +193,7 @@ game_loop do
 end
 ```
 
-A read past the end of an Array stops the game, unless your code tests it for `nil`: write `(heights[column] || 0)` or `if (enemy = waiting.pop)`, or test first with `if column < heights.size`. A key that a Hash does not have stops the game in the same way, except in a Hash that your game changes.
+A read past the end of an Array stops the game, unless your code tests it for `nil`: write `(heights[column] || 0)` or `if (enemy = waiting.pop)`, or test first with `if column < heights.size`. A key that a Hash does not have stops the game in the same way, except in a Hash that your game changes. That Hash gives `nil`. An Array of Symbols, of Strings, or of `true` and `false` also gives `nil` past its end, and the game goes on.
 
 A game is often many things of one kind that come and go, such as shots. Here a cannon fires by itself. Each shot has a speed of its own, and a shot that leaves the top is taken out, so there is room for the next one.
 
