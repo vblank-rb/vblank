@@ -279,6 +279,10 @@ module VBlank
             refused_part(:solid_first_color_in_front,
                          "this build does not draw a background with both `first_color_solid: true` and `cells_in_front: true` yet, " \
                          "where a sprite is in the game or another background is in front of it.", because: :not_made),
+            refused_part(:turning_background,
+                         "this build does not turn or resize a background yet. To fix this, take away " \
+                         "`rotate!` and `scale`, or draw each size or turn as a picture of its own.",
+                         because: :not_made),
             refused_part(:solid_first_color_turning_tiles,
                          "this build does not make tiles that take turns yet. A game that paints a picture from a list is refused.",
                          because: :not_made)
