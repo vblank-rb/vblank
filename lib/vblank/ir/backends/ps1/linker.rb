@@ -41,8 +41,9 @@ module VBlank
           #
           # +levels+ is each level's sections, for a program that reads them from the disc one at a
           # time: every level is linked at one address, the room, which is as big as the biggest of
-          # them and comes after +sections+. +redirects+ gives, for a label, the one +sections+ are
-          # to point at in its place, so that a call into a level goes by way of what loads it.
+          # them and comes after +sections+. A section may be in several levels, a copy in each: a
+          # name in a level is its own copy's. +redirects+ gives, for a label, the one +sections+
+          # are to point at in its place, so that a call into a level goes by way of what loads it.
           def initialize(sections, memory: Memory.new, levels: [], redirects: {})
             @sections = sections
             @levels = levels
@@ -55,13 +56,15 @@ module VBlank
 
           def link
             resident, levels = place_sections
-            places = label_places(resident + levels.flatten(1))
+            common = label_places(resident)
+            own = levels.map { |level| label_places(level) }
             room_at = @origin + resident_bytes
-            places[LEVEL_ROOM] = room_at unless @levels.empty?
+            common[LEVEL_ROOM] = room_at unless @levels.empty?
+            places = places_named_anywhere(common, own)
             called = places.merge(@redirects.transform_values { |label| places.fetch(label) })
+            images = levels.zip(own).map { |level, named| on_whole_sectors(fill(level, common.merge(named), from: room_at)) }
             Linked.new(image: fill(resident, called, from: @origin), places: places, spare: @room - resident_bytes - room_bytes,
-                       sections: (resident + levels.flatten(1)).to_h { |one| [one.section.name, one] },
-                       level_images: levels.map { |level| on_whole_sectors(fill(level, places, from: room_at)) })
+                       sections: (resident + levels.flatten(1)).to_h { |one| [one.section.name, one] }, level_images: images)
           end
 
           private
@@ -114,6 +117,17 @@ module VBlank
 
           # Said of a program with levels, whose bytes are what is in memory at once.
           def at_once = @levels.empty? ? "" : " with its biggest level in memory"
+
+          # Every label's place, as code in memory names it and as a reader finds it: one of a
+          # section copied into several levels is its place in the first.
+          def places_named_anywhere(common, own)
+            own.reduce(common) do |places, named|
+              twice = named.keys.find { |label| common.key?(label) }
+              raise Error, "label #{twice} is defined twice" if twice
+
+              named.merge(places)
+            end
+          end
 
           def label_places(placed)
             placed.each_with_object({}) do |one, places|

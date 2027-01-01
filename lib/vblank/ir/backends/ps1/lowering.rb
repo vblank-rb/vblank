@@ -230,6 +230,7 @@ module VBlank
             @placing_routines = {}
             @table_scenes = {}
             @art_sections = []
+            @level_data_sections = []
             @picture_borders = picture_borders
             @scene_tiles = scene_tiles
             @memory = memory
@@ -315,7 +316,10 @@ module VBlank
             pictures = picture_sections
             painted = paint_sections(code + pictures, art: pictures)
             @art_sections = (pictures + painted).map(&:name)
-            [*code, *pictures, *painted, *color_sections, *face_sections, *sound_sections, *collision_sections]
+            faces = face_sections
+            collisions = collision_sections
+            @level_data_sections = (faces + collisions).map(&:name)
+            [*code, *pictures, *painted, *color_sections, *faces, *sound_sections, *collisions]
           end
 
           private

@@ -34,19 +34,21 @@ module VBlank
             def collision_sections
               return [] unless collides?
 
-              tables = R3000.new("collision tables", holds: TABLES_HOLDING)
+              records = TableSections.new("collision tables", holds: TABLES_HOLDING, apart: by_level?)
               mask_lists.each do |poses, label|
+                tables = records.asm_for(label)
                 tables.label(label)
                 tables.data_words(poses.length, *poses.map { |name| masks.fetch(name) })
               end
               masks.each do |name, label|
                 image = @cache.image(picture_named(name))
+                tables = records.asm_for(label)
                 tables.label(label)
                 tables.data_words(image.width, image.height)
                 tables.data_bytes(Array.new(image.width * image.height) { |at| image.drawn_at?(at) ? 1 : 0 })
                 tables.align
               end
-              [tables.section]
+              records.to_a
             end
 
             private

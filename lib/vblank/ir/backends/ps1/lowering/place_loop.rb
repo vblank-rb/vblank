@@ -320,7 +320,8 @@ module VBlank
               end
 
               count = table_values(PlaceDrawing.name_of(line.place, :points)).length / PlaceDrawing::POINT_STRIDE
-              records_label[:copy] ||= @memory.reserve("the light written into #{records_label[:label]}", count * 4)
+              records_label[:copy] ||= "#{records_label[:label]} light written"
+              records_label[:copy_words] = count
               words.merge(lights_copy: records_label[:copy], light_count: count)
             end
 
@@ -350,8 +351,8 @@ module VBlank
               return { slot_count: 0, slots_copy: 0 } unless retextures?(line)
 
               count = @lists.fetch(slot_list_name(line)).capacity
-              name = "the pictures written into #{records_label[:label]}"
-              records_label[:slots_copy] ||= @memory.reserve(name, count * 4)
+              records_label[:slots_copy] ||= "#{records_label[:label]} pictures written"
+              records_label[:slots_copy_words] = count
               { slot_count: count, slots_copy: records_label[:slots_copy] }
             end
 
@@ -421,22 +422,38 @@ module VBlank
             def place_loop_sections
               return [] if loop_lines.empty?
 
-              asm = R3000.new("place loop data", holds: TABLES_HOLDING)
+              tables = TableSections.new("place loop data", holds: TABLES_HOLDING, apart: by_level?)
               packed = {}
               records = {}
               loop_lines.each do |line, label|
+                asm = tables.asm_for(label)
                 asm.label(label)
                 asm.data_words(*loop_line_words(line, packed, records))
               end
-              packed.each { |key, label| emit_points_data(asm, label, key) }
+              packed.each { |key, label| emit_points_data(tables.asm_for(label), label, key) }
               records.each_value do |made|
+                asm = tables.asm_for(made[:label])
                 emit_face_records(asm, made[:label], made[:line])
-                next unless made[:counted]
+                emit_written_into_records(asm, made)
+              end
+              tables.to_a
+            end
 
+            # What the records +made+ were last written with, kept in their own section: the count
+            # of the light's changes, the light itself, or the number each slot showed. A level read
+            # again from the disc brings its records as first built, and these come back with them
+            # at nought, so the next drawing writes what the game has now.
+            def emit_written_into_records(asm, made)
+              if made[:counted]
                 asm.label(made[:counted])
                 asm.data_words(0, light_changes(made[:line].place))
               end
-              [asm.section]
+              [%i[copy copy_words], %i[slots_copy slots_copy_words]].each do |label, words|
+                next unless made[label]
+
+                asm.label(made[label])
+                asm.data_words(*Array.new(made[words], 0))
+              end
             end
 
             # The most parts each face of +line+'s is cut into (NearPieces::Caps), a halfword a

@@ -80,24 +80,19 @@ module VBlank
             def face_sections
               return [] unless fills_faces?
 
-              tables = R3000.new("face pictures", holds: TABLES_HOLDING)
+              records = TableSections.new("face pictures", holds: TABLES_HOLDING, apart: by_level?)
               face_pictures.each_value do |picture|
+                tables = records.asm_for(picture.label)
                 tables.label(picture.label)
                 tables.data_words(*face_record(picture))
               end
               face_picture_lists.each do |(names, shading), label|
+                tables = records.asm_for(label)
                 tables.label(label)
-                records = names.map do |name|
-                  case shading
-                  when :fog then Runtime::Faces::FOG_RECORD
-                  when :loop_fog then loop_fog_colors.fetch(one_color_picture(name))
-                  else face_pictures.fetch([name, shading]).label
-                  end
-                end
-                tables.data_words(records)
+                tables.data_words(face_list_records(names, shading))
               end
-              emit_fog_tables(tables)
-              [tables.section, *place_loop_sections]
+              emit_fog_tables(records)
+              [*records.to_a, *place_loop_sections]
             end
 
             # A fogged face's record (face_record's fields): no window, no colour table or page, and
@@ -106,18 +101,33 @@ module VBlank
 
             private
 
-            def emit_fog_tables(tables)
+            # The labels of the records of the list of the pictures +names+, drawn with +shading+
+            # (or :fog, or :loop_fog for a fogged line of the chip loop's).
+            def face_list_records(names, shading)
+              names.map do |name|
+                case shading
+                when :fog then Runtime::Faces::FOG_RECORD
+                when :loop_fog then loop_fog_colors.fetch(one_color_picture(name))
+                else face_pictures.fetch([name, shading]).label
+                end
+              end
+            end
+
+            def emit_fog_tables(records)
               return if fog_color_tables.empty? && loop_fog_colors.empty?
 
+              tables = records.asm_for(Runtime::Faces::FOG_RECORD)
               tables.label(Runtime::Faces::FOG_RECORD)
               tables.data_words(Console::PS1Hardware::GP0_TEXTURE_WINDOW, *FOG_RECORD_WORDS)
               fog_color_tables.each do |names, label|
+                tables = records.asm_for(label)
                 tables.label(label)
                 tables.data_words(names.map { |name| FaceFog.color_word(one_color_picture(name)) })
               end
               # A fogged line of the loop's picks a colour as it picks a picture: a record of three
               # words a colour, where the loop reads a picture's window, table and page.
               loop_fog_colors.each do |color, label|
+                tables = records.asm_for(label)
                 tables.label(label)
                 tables.data_words(FaceFog.node_color_word(color), 0, 0)
               end

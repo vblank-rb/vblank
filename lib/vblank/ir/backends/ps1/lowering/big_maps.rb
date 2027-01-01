@@ -13,12 +13,18 @@ module VBlank
           # (Runtime::BigMaps.cell_code), and a record of its size and where its cells are. A
           # background whose cells the game changes (`set_tile`) has a copy of the map showing in
           # main memory, which holds the biggest of its maps.
+          #
+          # In a program that reads its levels from the disc, the copies of one level's maps and
+          # of another's are never wanted at once, and a level puts its maps up as declared as it
+          # starts. So they take turns in one room, as big as the level that changes most.
           module BigMaps
             include BigMapRules
 
             # Where a background's copy of its map is in main memory, and the word saying which of
-            # its maps the copy holds (Runtime::BigMaps::HOLDS).
-            MapCopy = Data.define(:cells_at, :holds_at)
+            # its maps the copy holds (Runtime::BigMaps::HOLDS). A copy that takes turns has no
+            # address until the room is made (#copy_cells_at): +cells_at+ is nil, and +turn_offset+
+            # is where it is in the room.
+            MapCopy = Data.define(:cells_at, :turn_offset, :holds_at)
 
             private
 
@@ -27,6 +33,7 @@ module VBlank
               @shown_maps = {}
               @big_records = {}.compare_by_identity # a background -> the label of its maps' records
               @map_copies = {}.compare_by_identity # a background the game changes -> its MapCopy
+              @turn_copy_bytes = Hash.new(0) # a level's scene -> the bytes of its copies that take turns
               @big_planes = []
             end
 
@@ -109,9 +116,33 @@ module VBlank
               @map_copies[bg] ||= begin
                 bytes = most_copied_cells(bg) * 2
                 name = "the changed cells of background #{bg.name.inspect} (#{@map_copies.size + 1})"
-                at = @memory.reserve(name, bytes + 4)
-                MapCopy.new(cells_at: at, holds_at: at + bytes)
+                if copy_takes_turns?(bg)
+                  offset = @turn_copy_bytes[bg.scene]
+                  @turn_copy_bytes[bg.scene] += bytes
+                  MapCopy.new(cells_at: nil, turn_offset: offset, holds_at: @memory.reserve(name, 4))
+                else
+                  at = @memory.reserve(name, bytes + 4)
+                  MapCopy.new(cells_at: at, turn_offset: nil, holds_at: at + bytes)
+                end
               end
+            end
+
+            # Where +copy+'s cells are, the room that copies take turns in made the first time it is
+            # asked for, once every copy is known.
+            def copy_cells_at(copy)
+              return copy.cells_at if copy.cells_at
+
+              name = "the changed cells of the backgrounds of the level in memory"
+              @memory.reserve(name, @turn_copy_bytes.values.max) + copy.turn_offset
+            end
+
+            # As a level's scene takes over, its copy that takes turns holds nothing: another
+            # level's may have been written over it, so the map is copied again.
+            def emit_forget_map_copy(bg)
+              return unless big_map?(bg) && map_changed_by_game?(bg) && copy_takes_turns?(bg)
+
+              keep_map_copy(bg)
+              emit_store_word(:zero, @map_copies[bg].holds_at)
             end
 
             def most_copied_cells(bg)
@@ -129,7 +160,7 @@ module VBlank
                 asm.label(label)
                 bg.every_map.each_with_index do |map, which|
                   asm.data_halves(TileMap.size_of(map))
-                  asm.data_words("tiles big cells #{number} #{which}", copy&.cells_at.to_i, copy&.holds_at.to_i)
+                  asm.data_words("tiles big cells #{number} #{which}", copy ? copy_cells_at(copy) : 0, copy&.holds_at.to_i)
                 end
                 bg.every_map.each_with_index { |map, which| add_big_cells(asm, "tiles big cells #{number} #{which}", bg, map) }
               end
@@ -147,16 +178,20 @@ module VBlank
             end
 
             # The maps of every big background, and the copies of those the game changes, refused
-            # where they are more than the console's memory, before a table of them is made.
+            # where they are more than the console's memory, before a table of them is made. A game
+            # refused so may fit read by level, where only a level's maps are in memory at once and
+            # the Linker counts them.
             def refuse_maps_past_memory!
               bytes = @backgrounds.select { |bg| big_map?(bg) }.sum do |bg|
                 maps = bg.every_map.sum { |map| TileMap.size_of(map).reduce(:*) * 2 }
                 maps + (map_changed_by_game?(bg) ? most_copied_cells(bg) * 2 : 0)
               end
-              return if bytes <= Memory::LAST - Memory::FIRST
+              room = Memory::LAST - Memory::FIRST
+              return if by_level? || bytes <= room
 
-              raise LoweringError, "The maps of this game's backgrounds take #{bytes / 1024} KB, more than the " \
-                                   "#{CONSOLE.title} has of memory for them. To fix this, use smaller maps."
+              message = "The maps of this game's backgrounds take #{bytes / 1024} KB, more than the " \
+                        "#{CONSOLE.title} has of memory for them. To fix this, use smaller maps."
+              raise Linker::TooBig.new(message, memory: @memory, short: { Memory::MAIN_AREA => bytes - room })
             end
           end
         end

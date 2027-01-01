@@ -404,6 +404,38 @@ class TestPS1LevelsFromDisc < Minitest::Test
     assert_plays_from_disc(program, frames: 8)
   end
 
+  # A level change reads once where the scene's number changes above the `case`, inside a
+  # scene, or after the `case`.
+  def test_a_change_of_level_reads_once
+    program = two_level_game(:tiled) do
+      n = 0
+      mode = 0
+      scene(:cave) do
+        PICTURES_PER_SIDE.times { |k| sprite :"cave#{k}", at: [k * 20, k * 15], image: :"art0_#{k}" }
+        mode = 1 if n == 7
+      end
+      scene(:sea) { PICTURES_PER_SIDE.times { |k| sprite :"sea#{k}", at: [200 - (k * 20), k * 15], image: :"art1_#{k}" } }
+      game_loop do
+        n += 1
+        mode = 1 if n == 3
+        case mode
+        when 0 then call :cave
+        when 1 then call :sea
+        end
+        mode = 0 if n == 5
+        wait_vblank
+      end
+    end
+    run = PS1::CheckedRun.new
+    run.build(program)
+    run.run(program, frames: 10)
+
+    # The read of the level the game starts in counts among the second pass's frames.
+    reads = (3..10).map { |pass| run.frames_took(pass) }.select { |frames| frames > 1 }
+    assert_equal 3, reads.size, "one read a change, to the sea, back to the cave and to the sea"
+    assert_operator reads.max, :<, 2 * reads.min, "no pass reads twice"
+  end
+
   # On a tear-free screen the sprites over the picture are placed as a pass's page is shown, from
   # a number that can already name the next level, and the first pass shows before any other.
   def test_sprites_over_a_tear_free_picture_are_placed_with_their_level_read
@@ -460,6 +492,262 @@ class TestPS1LevelsFromDisc < Minitest::Test
     end
 
     assert_plays_from_disc(program, frames: 6)
+  end
+
+  # Four levels in two pairs, each pair with a table and pictures of its own. Kept in memory for
+  # every level, the two tables are more than RAM holds and the two sets of pictures more than
+  # video memory does; with each level holding its pair's, one level's fit.
+  PAIR_WORDS = 265_000
+  PAIR_PICTURES = 12
+
+  private def paired_game
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
+    b.instance_eval do
+      screen :tiled
+      tables = Array.new(2) { |pair| table :"map#{pair}", Array.new(PAIR_WORDS) { |at| TestPS1LevelsFromDisc.entry(pair, at) }, width: :word }
+      2.times do |pair|
+        PAIR_PICTURES.times do |number|
+          image :"art#{pair}_#{number}", width: PICTURE_SIDE, height: PICTURE_SIDE,
+                                         data: TestPS1LevelsFromDisc.art(pair, number)
+        end
+      end
+      level = 0
+      passes = 0
+      read = 0
+      4.times do |at|
+        pair = at / 2
+        scene(:"level#{at}") do
+          read = tables[pair][passes + at]
+          PAIR_PICTURES.times { |n| sprite :"level#{at}_#{n}", at: [n * 16, 24 + (at * 30)], image: :"art#{pair}_#{n}" }
+        end
+      end
+      game_loop do
+        case level
+        when 0 then call :level0
+        when 1 then call :level1
+        when 2 then call :level2
+        when 3 then call :level3
+        end
+        passes += 1
+        level = passes % 4
+        wait_vblank
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  def test_what_two_levels_of_four_use_is_read_with_each_of_them
+    program = paired_game
+    run = PS1::CheckedRun.new
+    rom = run.build(program)
+
+    assert rom.disc, "the four levels are read from the disc"
+    assert_operator 2 * PAIR_WORDS * 4, :>, VBlank::Console::PS1Hardware::RAM_SIZE, "the two tables are more than RAM holds"
+    beside_screen = VBlank::Console::PS1Hardware::VRAM_HEIGHT *
+                    (VBlank::Console::PS1Hardware::VRAM_WIDTH - VBlank::Console::PS1Hardware::SCREEN_WIDTH)
+    assert_operator 2 * PAIR_PICTURES * PICTURE_SIDE * PICTURE_SIDE, :>, beside_screen,
+                    "the two sets of pictures, a halfword a texel, are more than video memory holds"
+    run.run(program, frames: 6)
+
+    assert_equal 6, run[:passes]
+    assert_equal self.class.entry(0, 6), run[:read], "the first level's table, read from its own copy"
+  end
+
+  # Two levels whose sprites meet pixel by pixel: where each picture draws is kept a byte a pixel,
+  # which for both levels' pictures and one level's table is more than memory holds.
+  MEETING_POSES = 32
+  MEETING_WORDS = 220_000
+
+  # Picture +number+ of +level+ as rows of art, each picture drawn at pixels of its own.
+  def self.striped(level, number)
+    Array.new(PICTURE_SIDE) { |y| Array.new(PICTURE_SIDE) { |x| (x + (y * (level + 2)) + number) % 7 < 3 ? "#" : "." }.join }.join("\n")
+  end
+
+  private def meeting_game
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
+    b.instance_eval do
+      screen :tiled
+      tables = Array.new(2) { |level| table :"map#{level}", Array.new(MEETING_WORDS) { |at| TestPS1LevelsFromDisc.entry(level, at) }, width: :word }
+      poses = Array.new(2) do |level|
+        Array.new(MEETING_POSES) do |number|
+          image(:"pose#{level}_#{number}", "#" => :red, "." => :transparent) { TestPS1LevelsFromDisc.striped(level, number) }
+          :"pose#{level}_#{number}"
+        end
+      end
+      passes = 0
+      met = 0
+      read = 0
+      2.times do |level|
+        scene(:"level#{level}") do
+          hero = sprite :"hero#{level}", at: [40, 40], frames: poses[level], rate: 1
+          foe = sprite :"foe#{level}", at: [150, 40], image: poses[level][1]
+          hero.move_to 40 + (passes * 30), 40
+          met += 1 if hero.overlaps?(foe)
+          read = tables[level][passes]
+        end
+      end
+      level = 0
+      game_loop do
+        level = 1 if passes == 3
+        case level
+        when 0 then call :level0
+        when 1 then call :level1
+        end
+        passes += 1
+        wait_vblank
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  def test_what_tells_whether_pixels_meet_is_read_with_its_level
+    program = meeting_game
+    run = PS1::CheckedRun.new
+
+    assert run.build(program).disc, "the two levels are read from the disc"
+    masks = MEETING_POSES * PICTURE_SIDE * PICTURE_SIDE
+    assert_operator (2 * masks) + (MEETING_WORDS * 4) + (masks / 2), :>, VBlank::Console::PS1Hardware::RAM_SIZE,
+                    "both levels' masks beside one level's table and pictures are more than RAM holds"
+    run.run(program, frames: 6)
+
+    assert_equal 6, run[:passes]
+    assert_operator run[:met], :>, 0, "the pictures met"
+  end
+
+  # Two rooms with walls of their own, three pictures of 65536 texels each: video memory holds
+  # one room's, not both.
+  WALL_SIDE = 256
+  WALLS = 3
+
+  def self.wall(number) = Array.new(WALL_SIDE * WALL_SIDE) { |at| ((at * 3) + (number * 4099)) & 0x7FFF }
+
+  # Two passes a level, round and round the first +turns+ of three levels; +rooms+ is the room each
+  # draws. The level +changed+ changes its room on its first pass, by +change+: :picture shows a
+  # wall with another's picture, :light adds light at the corners of the first wall.
+  private def walls_game(rooms: [0, 1, 0], turns: 2, change: nil, changed: 0)
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
+    b.instance_eval do
+      screen :bitmap, tear_free: true
+      shading :dim, colors: [0x7FFF, 0x0000], levels: [[1, 1], [0, 1]]
+      halls = Array.new(2) do |room|
+        WALLS.times do |number|
+          image :"wall#{room}_#{number}", width: WALL_SIDE, height: WALL_SIDE,
+                                          data: TestPS1LevelsFromDisc.wall((room * WALLS) + number)
+        end
+        place(:"room#{room}", shading: :dim) do
+          WALLS.times do |number|
+            left = number - 1.5
+            face point(left, 0.5, 0.0), point(left + 0.9, 0.5, 0.0), point(left + 0.9, -0.5, 0.0), point(left, -0.5, 0.0),
+                 picture: :"wall#{room}_#{number}", on_picture: [[0, 0], [WALL_SIDE, 0], [WALL_SIDE, WALL_SIDE], [0, WALL_SIDE]],
+                 light: 0.2
+          end
+        end
+      end
+      eye = viewer :eye, at: [0.0, 0.0, -9.0]
+      passes = 0
+      rooms.each_with_index do |room, level|
+        scene(:"level#{level}") do
+          clear_screen :black
+          if level == changed && passes == changed * 2
+            change_picture :"room#{room}", slot: :"wall#{room}_0", to: :"wall#{room}_2" if change == :picture
+            4.times { |corner| halls[room].point_lights[corner] = 0.6 } if change == :light
+          end
+          draw_place :"room#{room}", seen_by: eye
+        end
+      end
+      level = 0
+      game_loop do
+        level = (passes / 2) % turns
+        case level
+        when 0 then call :level0
+        when 1 then call :level1
+        when 2 then call :level2
+        end
+        passes += 1
+        wait_vblank
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  # The checked run holds every pass's picture to the interpreter's, up to and past the pass the
+  # first level is read again on.
+  private def assert_rooms_play_from_disc(program, frames:)
+    run = PS1::CheckedRun.new
+
+    assert run.build(program).disc, "the two rooms' walls do not fit in video memory together"
+    run.run(program, frames: frames)
+
+    assert_equal frames, run[:passes]
+  end
+
+  def test_the_pictures_on_a_levels_walls_are_read_with_it
+    assert_rooms_play_from_disc(walls_game, frames: 6)
+  end
+
+  # A wall's picture is held in the room's records, which go with the level.
+  def test_a_wall_whose_picture_the_game_changed_shows_it_when_its_level_is_read_again
+    assert_rooms_play_from_disc(walls_game(change: :picture), frames: 6)
+  end
+
+  def test_light_the_game_added_is_on_the_walls_when_their_level_is_read_again
+    assert_rooms_play_from_disc(walls_game(change: :light), frames: 6)
+  end
+
+  # Levels 0 and 1 draw one room, each from records of its own: level 1 changes a wall, and level
+  # 0 shows it when it is read again, after level 2's room.
+  def test_a_wall_changed_in_one_level_shows_in_another_level_that_draws_the_room
+    assert_rooms_play_from_disc(walls_game(rooms: [0, 0, 1], turns: 3, change: :picture, changed: 1), frames: 8)
+  end
+
+  # Two levels, each with a wide map of its own that the game changes. Only one is up at a time, and
+  # a level goes up with its cells as declared, so one room for the changed copy serves both.
+  MAP_COLUMNS = 100
+  MAP_ROWS = 64
+
+  def test_the_changed_copies_of_two_levels_maps_take_one_room
+    program = two_level_game(:tiled) do
+      image(:green_tile, "#" => :green) { (["#" * 8] * 8).join("\n") }
+      image(:red_tile, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :ground, "#" => :green_tile, "r" => :red_tile
+      maps = Array.new(2) do |level|
+        Array.new(MAP_ROWS) { |row| Array.new(MAP_COLUMNS) { |column| ((column / (level + 1)) + row).even? ? "#" : "r" }.join }
+      end
+      n = 0
+      mode = 0
+      scene(:cave) do
+        floor = background :cave_floor, tiles: :ground, map: maps[0]
+        floor.set_tile n, 2, "r"
+        PICTURES_PER_SIDE.times { |k| sprite :"cave#{k}", at: [k * 20, 100], image: :"art0_#{k}" }
+      end
+      scene(:sea) do
+        floor = background :sea_floor, tiles: :ground, map: maps[1]
+        floor.set_tile n, 4, "#"
+        PICTURES_PER_SIDE.times { |k| sprite :"sea#{k}", at: [k * 20, 100], image: :"art1_#{k}" }
+      end
+      game_loop do
+        case mode
+        when 0 then call :cave
+        when 1 then call :sea
+        end
+        n += 1
+        mode = 1 if n == 3
+        mode = 0 if n == 6
+        wait_vblank
+      end
+    end
+    run = PS1::CheckedRun.new
+    rom = run.build(program)
+
+    assert rom.disc, "the two levels are read from the disc"
+    copies = rom.built.memory_areas.first.claims.select { |claim| claim.name.start_with?("the changed cells") }
+    assert_operator copies.sum(&:bytes), :<, 2 * MAP_COLUMNS * MAP_ROWS * 2, "the two copies are not both in memory"
+    run.run(program, frames: 9)
+
+    assert_equal 9, run[:n]
   end
 
   # Two levels that fit in memory together: nothing of them needs the disc.

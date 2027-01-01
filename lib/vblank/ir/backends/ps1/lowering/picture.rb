@@ -996,7 +996,10 @@ module VBlank
               emit_scene_tiles(scene)
               arrival.map_choices.each { |var| emit_store_number(var, 0) }
               emit_first_maps_shown(arrival.scenery)
-              arrival.scenery.each { |bg| emit_put_up(bg, 0, reset_view: 1) }
+              arrival.scenery.each do |bg|
+                emit_forget_map_copy(bg)
+                emit_put_up(bg, 0, reset_view: 1)
+              end
               ((0...@scene_planes).to_a - arrival.scenery.map { |bg| plane_of(bg) }).each do |plane|
                 runtime_call("rt_plane_take_down", [Build.int(plane)])
               end
@@ -1401,10 +1404,16 @@ module VBlank
             # The table of a sprite's pictures, each pose in its colours in +colors+ (#sprite_picture's: nil for its
             # own): how many, then each one's number (SpriteNames#picture_number) and its picture in the painted
             # art. Sprites that face the same poses in the same colours read one table.
-            def pose_table(poses, colors) = (@pose_tables[[poses, colors]] ||= "tiles poses #{@pose_tables.length}")
+            def pose_table(poses, colors, scene: nil)
+              @pose_tables[[poses, colors, scene]] ||= "tiles poses #{@pose_tables.length}"
+            end
 
-            # #pose_table of +obj+'s poses, noting the scene its placing reads it in.
-            def scene_pose_table(obj, colors) = pose_table(obj.poses, colors).tap { |table| note_table_scene(table, obj.scene) }
+            # #pose_table of +obj+'s poses, noting the scene its placing reads it in. In a program
+            # read by level, each scene has its own, which goes into its level with the pictures it
+            # names, where one the scenes shared would keep their pictures in memory for all.
+            def scene_pose_table(obj, colors)
+              pose_table(obj.poses, colors, scene: (obj.scene if by_level?)).tap { |table| note_table_scene(table, obj.scene) }
+            end
 
             # Reference#exec_hide_sprites: the next placing of the sprites places none.
             def emit_hide_sprites(_node) = emit_store_number(sprites_hidden_flag, 1)
@@ -1431,7 +1440,7 @@ module VBlank
                 asm.label(label)
                 asm.data_words(places)
               end
-              @pose_tables.each do |(poses, colors), label|
+              @pose_tables.each do |(poses, colors, _), label|
                 asm = tables.asm_for(label)
                 asm.label(label)
                 asm.data_words(poses.length)

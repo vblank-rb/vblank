@@ -2,7 +2,8 @@
 
 module VBlank
   module IR
-    # Which changes to a background can be made while its scene is down. Mixed into SceneHandover.
+    # Which changes to a background can be made while its scene is down, and which scenes run with
+    # another. Mixed into SceneHandover.
     #
     # A console keeps one layer, and one stretch of video memory, for the backgrounds of several
     # scenes. A cell, a block of cells or a map handed to a background whose scene is not up would
@@ -54,6 +55,15 @@ module VBlank
           change_can_run_while_down?(background, CELL_CHANGES) ||
             (picked_again_before_blank? && changes_of(background.name, CELL_CHANGES).any?)
         end
+      end
+
+      # Can +scene+ be picked while another scene's lines run, by one of them, by a routine they
+      # call or by a handler? It then has its screen up with that other scene part way through.
+      def picked_from_other_scenes?(scene)
+        handled = Reach.statements_from(*Reach.handlers(@program))
+        picks = handled.select { |node| node.kind == :case }.flat_map { |choice| choice.clauses.map(&:last) }
+        from = (dispatched_scenes - [scene]) | routines_called(handled)
+        picks.include?(scene) || from.any? { |routine| scenes_picked_from(routine).include?(scene) }
       end
 
       private

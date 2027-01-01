@@ -105,10 +105,10 @@ module VBlank
           #
           # +texel_owner+ is the texture whose texels in video RAM it reads, where it has none of
           # its own. +places+ is each texel's number in its recolouring table, for the texture that
-          # owns the texels of several colourings. +level+ is the level whose pictures alone draw
-          # it, in a program that reads its levels from the disc, and nil for one that stays.
+          # owns the texels of several colourings. +levels+ is the levels whose pictures draw it,
+          # in a program that reads its levels from the disc, and nil for one that stays.
           Texture = Struct.new(:width, :height, :texels, :aligned, :depth, :table, :x, :y,
-                               :texel_owner, :places, :level) do
+                               :texel_owner, :places, :levels) do
             def colors = texels.uniq
 
             # Each texel as the number of its colour, counted in the order the colours first come:
@@ -176,6 +176,8 @@ module VBlank
           # A row of textures: its top line, how tall it is, the first column still free and the
           # column past its last.
           Shelf = Data.define(:top_line, :height, :free_column, :end_column) do
+            def same_place?(other) = top_line == other.top_line && end_column == other.end_column && height == other.height
+
             # The column +texture+ can start at on this shelf: the free column, or the next page's edge
             # when the texture would run past the end of the page the free column is in; nil when it fits
             # at neither, or is taller than the shelf.
@@ -333,9 +335,11 @@ module VBlank
           #
           # ### Levels take turns
           #
-          # A texture of a level (Texture#level) is in video memory only while its level is: every
-          # level's textures are placed from the same spot, after those that stay, so video memory
-          # holds the ones that stay and the biggest level. Colour tables all stay.
+          # A texture of some levels (Texture#levels) is in video memory only while one of them is:
+          # each level's textures are placed after those that stay, over the room the other levels'
+          # take, so video memory holds the ones that stay and the biggest level. One that several
+          # levels draw has one place in all of them, which the records naming it give, so those
+          # of most levels are placed first. Colour tables all stay.
           def allocate!
             share_tables
             place_tables
@@ -350,9 +354,10 @@ module VBlank
               @extra_uploads
           end
 
-          # The textures of +level+ copied into video RAM, as that level is read.
+          # The textures of +level+ copied into video RAM, as that level is read, or, for nil, those
+          # that stay.
           def texture_uploads(level)
-            textures.reject(&:texel_owner).select { |one| one.level == level }
+            textures.reject(&:texel_owner).select { |one| level.nil? ? one.levels.nil? : one.levels&.include?(level) }
                     .map { |t| upload(t.x, t.y, t.width_halfwords, t.height, t.halfwords) }
           end
 
@@ -396,7 +401,7 @@ module VBlank
           # A hash from a texture to all the textures of its picture (#pattern), for each of
           # +untabled+ whose picture comes in several colours and is worth keeping once.
           def recolored_groups(untabled)
-            alike = untabled.group_by { |one| [one.level, one.width, one.height, one.aligned, one.pattern] }
+            alike = untabled.group_by { |one| [one.levels, one.width, one.height, one.aligned, one.pattern] }
             worth = alike.values.select { |group| saves_by_recoloring?(group) }
             worth.each_with_object({}.compare_by_identity) do |group, of|
               group.each { |texture| of[texture] = group }
@@ -542,30 +547,42 @@ module VBlank
           end
 
           def place_textures
-            stay, levelled = textures.reject(&:texel_owner).partition { |one| one.level.nil? }
+            stay, levelled = textures.reject(&:texel_owner).partition { |one| one.levels.nil? }
             shelves = []
-            place_tallest_first(stay, shelves)
-            levelled.group_by(&:level).each_value { |own| place_tallest_first(own, shelves.dup) }
+            place_tallest_first(stay, [shelves])
+            of_level = Hash.new { |lists, level| lists[level] = shelves.dup }
+            groups = levelled.group_by(&:levels)
+            groups.sort_by.with_index { |(levels, _), i| [-levels.size, i] }.each do |levels, own|
+              place_tallest_first(own, levels.map { |level| of_level[level] })
+            end
             textures.select(&:texel_owner).each do |texture|
               texture.x = texture.texel_owner.x
               texture.y = texture.texel_owner.y
             end
           end
 
-          def place_tallest_first(textures, shelves) = textures.sort_by { |one| -one.height }.each { |one| place_texture(one, shelves) }
+          # +lists+ is the shelves of each level the textures are in video memory for, or the one
+          # list of those that stay.
+          def place_tallest_first(textures, lists) = textures.sort_by { |one| -one.height }.each { |one| place_texture(one, lists) }
 
-          # A texture goes on the first shelf it fits, or on a new shelf under the last in the first
-          # area with room for one (#shelf_areas).
-          def place_texture(texture, shelves)
-            at = shelves.index { |shelf| shelf.column_for(texture) }
-            unless at
-              add_shelf(texture, shelves) or raise Full, full_message
-              at = shelves.length - 1
-            end
-            shelf = shelves[at]
+          # A texture goes on the first shelf it fits in every list, or on a new shelf under the
+          # last of them all in the first area with room for one (#shelf_areas).
+          def place_texture(texture, lists)
+            shelf = lists.first.lazy.filter_map { |one| shelf_in_every_list(one, lists) }.find { |found| found.column_for(texture) }
+            shelf ||= add_shelf(texture, lists) or raise Full, full_message
             texture.x = shelf.column_for(texture)
             texture.y = shelf.top_line
-            shelves[at] = shelf.with(free_column: texture.x + texture.width_halfwords)
+            lists.each do |shelves|
+              at = shelves.index { |one| one.same_place?(shelf) }
+              shelves[at] = shelves[at].with(free_column: texture.x + texture.width_halfwords)
+            end
+          end
+
+          # +shelf+ with the room it has in every one of +lists+, or nil where one has no shelf
+          # there.
+          def shelf_in_every_list(shelf, lists)
+            twins = lists.map { |shelves| shelves.find { |one| one.same_place?(shelf) } }
+            shelf.with(free_column: twins.map(&:free_column).max) if twins.all?
           end
 
           # Where shelves go: each half of video RAM from the first column past what is kept, and
@@ -577,16 +594,16 @@ module VBlank
             beside + @plane_gaps
           end
 
-          # A new shelf as tall as +texture+, added to +shelves+ under the last in the first area
-          # with room for it; nil when none has.
-          def add_shelf(texture, shelves)
+          # A new shelf as tall as +texture+, added to each of +lists+ under the last in the first
+          # area with room for it; nil when none has.
+          def add_shelf(texture, lists)
             shelf_areas.each do |area|
-              top = shelves.select { |shelf| area.holds?(shelf) }.map { |shelf| shelf.top_line + shelf.height }.max || area.top_line
+              top = lists.flatten.select { |shelf| area.holds?(shelf) }.map { |shelf| shelf.top_line + shelf.height }.max || area.top_line
               top = area.top_line + ((top - area.top_line + texture.height - 1) / texture.height * texture.height) if texture.aligned
               next if top + texture.height > area.lines.end
 
               shelf = Shelf.new(top_line: top, height: texture.height, free_column: area.left_column, end_column: area.end_column)
-              return shelf.tap { shelves << shelf } if shelf.column_for(texture)
+              return shelf.tap { lists.each { |shelves| shelves << shelf } } if shelf.column_for(texture)
             end
             nil
           end

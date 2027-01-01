@@ -31,6 +31,19 @@ class TestLevelPieces < Minitest::Test
     assert_equal({ "cave" => %w[cave bats], "sea" => %w[sea fish] }, levels)
   end
 
+  # Storage is free beside memory, so what two levels of three use goes into both, and only what
+  # all three use stays.
+  def test_what_some_levels_use_goes_into_each_and_what_all_use_stays
+    pieces = [section("runtime", "main"), section("main", "cave", "sea", "sky", "runtime"),
+              section("cave", "swim", "jump"), section("sea", "swim", "jump"), section("sky", "jump", "clouds"),
+              section("swim", "splash"), section("splash"), section("jump"), section("clouds")]
+
+    resident, levels = split(pieces, entries: %w[cave sea sky])
+
+    assert_equal %w[runtime main jump], resident
+    assert_equal({ "cave" => %w[cave swim splash], "sea" => %w[sea swim splash], "sky" => %w[sky clouds] }, levels)
+  end
+
   # A level loaded over the level that called it could not return to it. So a scene another level
   # reaches stays, with what it points at, and so does one the timers can start while a level runs.
   def test_a_scene_that_can_be_reached_while_a_level_runs_stays_with_what_it_points_at

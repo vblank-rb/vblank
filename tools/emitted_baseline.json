@@ -83,7 +83,7 @@
     },
     "cube3d@ps1": {
       "code": 55136,
-      "data": 10592
+      "data": 10600
     },
     "dive": {
       "code": 56396,
@@ -247,7 +247,7 @@
     },
     "lit_corridor@ps1": {
       "code": 51168,
-      "data": 8248
+      "data": 8344
     },
     "maze": {
       "code": 3164,

@@ -21,11 +21,12 @@ module VBlank
             def level_doors(entry) = [entry, arrival_label(scene_of(entry))]
 
             # The sections a level can keep to itself (Backends::LevelPieces): the game's routines,
-            # its tables and its art. Every other section holds what the runtime keeps pointing at,
-            # or writes, after the code that named it has run.
+            # its tables, its art, what its faces are drawn from and where its sprites' pictures
+            # draw. Every other section holds what the runtime keeps pointing at, or writes, after
+            # the code that named it has run.
             def ownable_sections
               @section_routines.keys - interrupting_routines - shared_routines +
-                @plan.tables_read.map { |table| table_label(table.name) } + @art_sections
+                @plan.tables_read.map { |table| table_label(table.name) } + @art_sections + @level_data_sections
             end
 
             # The routines that can run in the middle of a level's code: the timers' at a frame
@@ -37,6 +38,15 @@ module VBlank
 
             # The scenes whose sprites the placing asks the level of (#emit_level_needed), by entry.
             def needed_entries = level_entries
+
+            # Whether the copy of +bg+'s map that the game changes can take turns with the copies of
+            # other levels' maps (Lowering::BigMaps): its scene is a level's, which puts it up as it
+            # takes over, and never while another scene's lines run.
+            def copy_takes_turns?(bg)
+              by_level? && !bg.scene.nil? && level_entries.include?(self.class.routine_label(bg.scene)) &&
+                @handover.arrival(bg.scene).scenery.any? { |own| own.equal?(bg) } &&
+                !@handover.picked_from_other_scenes?(bg.scene)
+            end
 
             # Each section that code in memory names but reads only while one level is up, with that
             # level's entry (LevelPieces.split): the arrivals, the tables the placing of a scene's
@@ -115,7 +125,8 @@ module VBlank
             def assign_texture_levels(sections, art:)
               records = [*painted_art.pictures.map { |picture| [picture.label, [], picture.pieces.map(&:texture)] },
                          *picture_list_labels.map { |labels, list| [list, labels, []] },
-                         *column_pictures.values.map { |picture| [picture.label, [], picture.textures] }]
+                         *column_pictures.values.map { |picture| [picture.label, [], picture.textures] },
+                         *face_texture_records]
               stubs = records.map { |label, named, _| stand_in_section(label, named) }
               split = split_for_textures(sections + stubs, art + stubs)
               give_textures_to_levels(records, split)
@@ -128,17 +139,44 @@ module VBlank
                                           interrupting: interrupting_routines)
             end
 
+            # What names each face's texture, by the label of the section it will be in: its
+            # picture's record, the lists of records, and each of the chip loop's lines, whose
+            # faces' records hold where their textures are.
+            def face_texture_records
+              [*face_pictures.values.map { |picture| [picture.label, [], [picture.texture]] },
+               *face_picture_lists.map { |(names, shading), list| [list, face_list_records(names, shading), []] },
+               *loop_lines.map { |line, label| [label, [face_picture_lists.fetch(loop_list_key(line))], loop_line_textures(line)] }]
+            end
+
+            def loop_line_textures(line)
+              return [] if line.fog
+
+              line.pictures.to_a.map { |name| face_pictures.fetch([name, nil]).texture }
+            end
+
             def stand_in_section(label, named)
               fixups = named.map { |name| Sections::Fixup.new(offset: 0, kind: :abs32, label: name, plus: 0) }
               Sections::Section.new(name: label, bytes: "".b, labels: { label => 0 }, fixups: fixups, home: :any, holds: nil)
             end
 
+            # Each texture the levels whose records draw it (LevelPieces), unless a record that
+            # stays draws it, or every level does, and then it stays as they would (LevelPieces).
             def give_textures_to_levels(records, split)
-              level_of = split.levels.flat_map { |entry, sections| sections.map { |section| [section.name, entry] } }.to_h
+              levels_of = split.levels.each_with_object({}) do |(entry, sections), found|
+                sections.each { |section| (found[section.name] ||= []) << entry }
+              end
               drawn_by = {}.compare_by_identity
-              records.each { |label, _, textures| textures.each { |texture| (drawn_by[texture] ||= []) << level_of[label] } }
-              drawn_by.each { |texture, levels| texture.level = levels.first if levels.uniq.length == 1 }
-              drawn_by.keys.filter_map(&:level).uniq.each { |entry| level_uploads[entry] = "level uploads #{entry}" }
+              records.each { |label, _, textures| textures.each { |texture| (drawn_by[texture] ||= []) << levels_of[label] } }
+              entries = split.levels.keys
+              drawn_by.each do |texture, uses|
+                next if uses.include?(nil)
+
+                levels = entries & uses.flatten
+                texture.levels = levels unless levels.size == entries.size && entries.size > 1
+              end
+              entries.each do |entry|
+                level_uploads[entry] = "level uploads #{entry}" if drawn_by.each_key.any? { |texture| texture.levels&.include?(entry) }
+              end
             end
           end
         end
