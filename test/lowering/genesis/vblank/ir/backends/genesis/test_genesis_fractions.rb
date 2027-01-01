@@ -9,12 +9,13 @@ require "test_helper"
 # too big for 32 bits.
 class TestGenesisFractions < Minitest::Test
   Genesis = VBlank::IR::Backends::Genesis
+  Build = VBlank::IR::Build
 
   EDGES = [0, 1, -1, 3, -3, 65_536, -65_536, 98_304, -98_304, 123_456_789, -123_456_789, 0x7FFFFFFF,
            -0x80000000, 0x40000000, -0x40000000, 255, -255, 46_341, 65_535].freeze
   PAIRS = EDGES.product(EDGES).freeze
 
-  def test_products_and_quotients_of_fractions_agree_with_the_interpreter_on_the_awkward_pairs
+  def test_products_of_fractions_agree_with_the_interpreter_on_the_awkward_pairs
     firsts = PAIRS.map(&:first)
     seconds = PAIRS.map(&:last)
     program = program_of do
@@ -26,10 +27,6 @@ class TestGenesisFractions < Minitest::Test
       mul8 = 0
       mul16 = 0
       mul31 = 0
-      div0 = 0
-      div8 = 0
-      div16 = 0
-      div31 = 0
       game_loop do
         a = as[i]
         b = bs[i]
@@ -37,13 +34,28 @@ class TestGenesisFractions < Minitest::Test
         mul8 = a.times_fraction(b, fraction_bits: 8)
         mul16 = a.times_fraction(b, fraction_bits: 16)
         mul31 = a.times_fraction(b, fraction_bits: 31)
-        div0 = VBlank::DSL::Value.new(self, VBlank::IR::Build.div_fix(a.node, b.node, 0))
-        div8 = VBlank::DSL::Value.new(self, VBlank::IR::Build.div_fix(a.node, b.node, 8))
-        div16 = VBlank::DSL::Value.new(self, VBlank::IR::Build.div_fix(a.node, b.node, 16))
-        div31 = VBlank::DSL::Value.new(self, VBlank::IR::Build.div_fix(a.node, b.node, 31))
         i += 1
       end
     end
+    run = Genesis::CheckedRun.new.run(program, frames: PAIRS.length + 1)
+
+    assert_operator run[:i], :>=, PAIRS.length, "every pair was worked out"
+  end
+
+  # A game divides only at sixteen bits and 32, and stops at a divisor of nought: every size of
+  # fraction, over every pair, is a tree built by hand.
+  def test_quotients_at_every_size_of_fraction_agree_with_the_interpreter_on_the_awkward_pairs
+    divides = [0, 8, 16, 31].map do |bits|
+      Build.set(:"div#{bits}", Build.div_fix(Build.table_get(:as, Build.var_ref(:i)),
+                                             Build.table_get(:bs, Build.var_ref(:i)), bits))
+    end
+    program = Build.program(
+      Build.table(:as, PAIRS.map(&:first), width: :word, signed: true),
+      Build.table(:bs, PAIRS.map(&:last), width: :word, signed: true),
+      Build.set(:i, 0),
+      Build.loop_(*divides, Build.add(:i, 1), Build.wait_vblank),
+      console: :genesis,
+    )
     run = Genesis::CheckedRun.new.run(program, frames: PAIRS.length + 1)
 
     assert_operator run[:i], :>=, PAIRS.length, "every pair was worked out"
