@@ -233,10 +233,11 @@ module VBlank
             INTERRUPT_HELD_OFF = Console::SNESHardware::AUTO_JOYPAD
             INTERRUPT_ON = Console::SNESHardware::NMI_ON | INTERRUPT_HELD_OFF
 
-            # NMITIMEN written with +value+, A 16 bits wide before and after.
-            def emit_interrupt_setting(asm, value, rows: false)
+            # NMITIMEN written with +value+, A 16 bits wide before and after. +timed_interrupt+ has
+            # the timed interrupt on too, where +value+ leaves any interrupt on.
+            def emit_interrupt_setting(asm, value, timed_interrupt: false)
               asm.sep(0x20)
-              asm.lda(rows && value.positive? ? value | Console::SNESHardware::V_IRQ_ON : value)
+              asm.lda(timed_interrupt && value.positive? ? value | Console::SNESHardware::V_IRQ_ON : value)
               asm.sta(asm.abs(Console::SNESHardware::NMITIMEN))
               asm.rep(0x20)
             end
@@ -322,20 +323,27 @@ module VBlank
                 # the interpreter stamps a pass's requests at the blank, so a wake falling at the blank must
                 # find them there or not in the same way for every game (SoundProgram).
                 asm.jsr(asm.abs("rt_spc_frame_mark")) if sound_program
-                # The read marked due, or taken now in a pass (#emit_auto_read).
+                # The read marked due, or left to the timed interrupt in a pass (#emit_auto_read).
                 asm.label("rt_pad_read")
                 asm.lda(at.call(WAITING))
-                asm.beq("rt_pad_read_now")
+                asm.beq(sound_rows ? "rt_pad_read_now" : "rt_pad_read_in_pass")
                 asm.lda(at.call(PAD_DUE))
                 asm.bne("rt_pad_read_now")
                 asm.inc(at.call(PAD_DUE))
                 asm.bra("rt_vblank_buttons_kept")
+                unless sound_rows
+                  asm.label("rt_pad_read_in_pass")
+                  emit_pad_interrupt_request(asm, memory, controllers, wait: "rt_pad_read_now")
+                  asm.bra("rt_vblank_buttons_kept")
+                end
                 asm.label("rt_pad_read_now")
                 asm.jsr(asm.abs("rt_pad_take"))
                 asm.label("rt_vblank_buttons_kept")
                 # A picture of big pixels sent behind the game, a blank at a time.
                 asm.jsr(asm.abs("rt_paint_doubled_behind")) if PaintDoubledSend.behind?(memory)
               end
+
+              emit_pad_interrupt(asm, memory) { asm.jsr(asm.abs("rt_pad_take_settled")) } unless sound_rows
 
               # The end of a pass: count it, move on what keeps time by the frame, mark the game as
               # waiting, and wait for the screen. What keeps time by the frame moves on here, before
@@ -386,27 +394,45 @@ module VBlank
               end
               asm.rtl
 
-              emit_show_pass_routines(asm, memory, at, dims, goes_on_in_blank: memory.reserved?(Sound::QUEUE),
-                                                             count_at: count_at)
-              emit_buttons(asm, memory, Reading.new(pad: pad, tap: tap, extra_buttons: extra_buttons, controllers: controllers, rows: sound_rows))
-              emit_stopping(asm, memory, plays_on)
+              emit_show_pass_routines(asm, memory, at, dims: dims, goes_on_in_blank: memory.reserved?(Sound::QUEUE),
+                                                             count_at: count_at, sound_rows: sound_rows)
+              emit_buttons(asm, memory, Reading.new(pad: pad, tap: tap, extra_buttons: extra_buttons, controllers: controllers, sound_rows: sound_rows))
+              emit_stopping(asm, memory, plays_on, sound_rows: sound_rows)
             end
 
             # How a runtime reads its controllers: the direct page it works in (+pad+, and +tap+ for
-            # a Super Multitap), whether it turns X and Y round, and how many it reads.
-            Reading = Data.define(:pad, :tap, :extra_buttons, :controllers, :rows) do
+            # a Super Multitap), whether it turns X and Y round, how many it reads, and whether the
+            # game sends sound at screen rows (+sound_rows+, #emit_auto_read).
+            Reading = Data.define(:pad, :tap, :extra_buttons, :controllers, :sound_rows) do
               def multitap? = controllers == MULTITAP_CONTROLLERS
             end
 
-            # The interrupt that signals a frame has been drawn. Everything it touches is saved, and it
-            # works on a direct page of its own. The frame is counted and the buttons read (the
-            # block emits the reading), so a pass that spans several frames answers for each of them,
-            # as the interpreter's does. +work_done+ names the place after the last of its work,
-            # before the registers are put back (a label costs no bytes), where a checked run logs
-            # the 65816's arrival (HeadlessRun, SoundStamps#words_sent_within_blank_work?).
+            # The interrupt that signals a frame has been drawn. Everything it touches is saved, and
+            # it works on a direct page of its own. The frame is counted and the buttons read, or
+            # their read asked for later (the block emits either, #emit_auto_read), so a pass that
+            # spans several frames answers for each of them, as the interpreter's does. +work_done+
+            # names the place after the last of its work, before the registers are put back (a label
+            # costs no bytes), where a checked run logs the 65816's arrival (HeadlessRun,
+            # SoundStamps#words_sent_within_blank_work?).
             def emit_interrupt_body(asm, memory, work_done: nil)
-              h = Console::SNESHardware
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
+              emit_registers_saved(asm)
+              asm.lda(asm.abs(Console::SNESHardware::RDNMI)) # read, so the interrupt is not taken again
+              asm.rep(0x20)
+              yield
+              asm.inc(at.call(FRAMES))
+              asm.bne("rt_vblank_counted")
+              asm.inc(at.call(FRAMES, 2))
+              asm.label("rt_vblank_counted")
+              asm.lda(1)
+              asm.sta(at.call(VBLANK))
+              asm.label(work_done) if work_done
+              emit_registers_put_back(asm)
+            end
+
+            # The start of an interrupt that works on the interrupt's own direct page: every
+            # register saved, the data bank $80, A left 8 bits wide.
+            def emit_registers_saved(asm)
               asm.rep(0x30)
               asm.pha
               asm.phx
@@ -419,22 +445,72 @@ module VBlank
               asm.lda(0x80)
               asm.pha
               asm.plb
-              asm.lda(asm.abs(h::RDNMI)) # read, so the interrupt is not taken again
-              asm.rep(0x20)
-              yield
-              asm.inc(at.call(FRAMES))
-              asm.bne("rt_vblank_counted")
-              asm.inc(at.call(FRAMES, 2))
-              asm.label("rt_vblank_counted")
-              asm.lda(1)
-              asm.sta(at.call(VBLANK))
-              asm.label(work_done) if work_done
+            end
+
+            # ...and its end, A 16 bits wide.
+            def emit_registers_put_back(asm)
               asm.pld
               asm.plb
               asm.ply
               asm.plx
               asm.pla
               asm.rti
+            end
+
+            # Where the interrupted code's flags are on the stack once #emit_registers_saved is
+            # done: above D, the data bank, Y, X and A. Bit 2 is I, set where the timed interrupt is
+            # masked.
+            SAVED_FLAGS_STACK_OFFSET = 10
+            IRQ_DISABLE_FLAG = 0x04
+
+            # The timed interrupt's line: the first that always begins after the console's read has
+            # ended. The read starts by dot 95.5 of line 225 and takes 4224 master clocks, so it
+            # ends on line 228 (SNESdev wiki, "MMIO registers", HVBJOY; fullsnes, "SNES Controllers
+            # I/O Ports, Automatic Reading").
+            PAD_INTERRUPT_LINE = 229
+
+            # In the blank's interrupt, while a pass runs: the timed interrupt asked for, to take
+            # the console's read when it is there (#emit_pad_interrupt), and the read marked due.
+            #
+            # It goes to +wait+, which waits for the read and takes it, where a timed interrupt
+            # cannot serve. That is where the read is there already, as it is when the blank's
+            # interrupt came late (a long copy holds it off): PAD_INTERRUPT_LINE may have gone by,
+            # and would not come again before the next read. A read seen still going leaves most of
+            # a line before that. It is also where the interrupted code has the timed interrupt
+            # masked, as all of setting up has. A 16 bits wide.
+            def emit_pad_interrupt_request(asm, memory, controllers, wait:)
+              asm.lda(asm.stack(SAVED_FLAGS_STACK_OFFSET))
+              asm.and_a(IRQ_DISABLE_FLAG)
+              asm.bne(wait)
+              emit_unless_read_settled(asm, "#{wait}_not_there", "#{wait}_there", multitap: controllers == MULTITAP_CONTROLLERS)
+              asm.bra(wait)
+              asm.label("#{wait}_not_there")
+              asm.lda(1)
+              asm.sta(asm.abs(memory[PAD_DUE]))
+              emit_interrupt_setting(asm, INTERRUPT_ON, timed_interrupt: true)
+            end
+
+            # The timed interrupt (the IRQ) of a game whose blank asks for one to take the read
+            # (#emit_auto_read), which comes only where asked (#emit_pad_interrupt_request):
+            # switched off again, which lets go of it too (fullsnes, NMITIMEN), and the read taken,
+            # which the block emits, unless a wait took it first. It does not ask the line, so a
+            # reading of the line it lands in the middle of is not spoiled (Blank#emit_line_now).
+            #
+            # Where the interrupted code was just switching the interrupts off (INTERRUPT_HELD_OFF),
+            # this puts the blank's back on. That is safe: the next blank is most of a frame away,
+            # and such code is done in a few lines.
+            def emit_pad_interrupt(asm, memory)
+              asm.label("rt_pad_interrupt")
+              emit_registers_saved(asm)
+              asm.lda(asm.abs(Console::SNESHardware::TIMEUP)) # read, so the interrupt is not taken again
+              asm.lda(INTERRUPT_ON)
+              asm.sta(asm.abs(Console::SNESHardware::NMITIMEN))
+              asm.rep(0x20)
+              asm.lda(asm.abs(memory[PAD_DUE]))
+              asm.beq("rt_pad_interrupt_done")
+              yield
+              asm.label("rt_pad_interrupt_done")
+              emit_registers_put_back(asm)
             end
 
             # A blank counted by hand, while the screen's interrupt is held off: FRAMES one more if a
@@ -455,32 +531,54 @@ module VBlank
               asm.label(label)
             end
 
-            # The same interrupt, as a routine of its own with the buttons' reading written into it
-            # rather than called, for a copy of it that runs from work RAM (Runtime::Chip). Its
-            # branches are relative and every address it names is fixed, so it runs wherever it is
-            # copied to. The controllers are turned into IR::Buttons's order bit by bit here, not
-            # through the table rt_buttons_remapped reads, which is in the cartridge and out of the
-            # processor's reach while the chip runs. The chip runs inside a pass, so the console's
-            # own read is taken here at once, as rt_pad_take takes it.
-            def emit_interrupt_whole(asm, memory, pad:, tap: nil, extra_buttons: false, controllers: 1)
-              at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
+            # Both interrupts, with the buttons' reading emitted beside them as a routine of its
+            # own, for a copy of them that runs from work RAM (Runtime::Chip), at the 16-bit address
+            # +base+ of any bank. Their branches are relative, the one routine is called by its
+            # place from +base+, and every other address they name is fixed. The controllers are
+            # turned into IR::Buttons's order bit by bit here, not through the table
+            # rt_buttons_remapped reads, which is in the cartridge and out of the processor's reach
+            # while the chip runs. The chip runs inside a pass, so the console's own read is left to
+            # the timed interrupt (#emit_auto_read).
+            #
+            # Gives how far along each interrupt starts, as [the blank's, the timed one's].
+            def emit_interrupt_whole(asm, memory, base:, pad:, tap: nil, extra_buttons: false, controllers: 1)
+              take = asm.abs(base + asm.here)
+              emit_settled_read_taken_whole(asm, memory, pad: pad, tap: tap, extra_buttons: extra_buttons, controllers: controllers)
+              blank_at = asm.here
+              asm.widths(a16: true, xy16: true)
               emit_interrupt_body(asm, memory) do
+                emit_pad_interrupt_request(asm, memory, controllers, wait: "rt_whole_wait")
+                asm.bra("rt_whole_kept")
+                asm.label("rt_whole_wait")
                 emit_auto_read_awaited(asm, "rt_whole_auto_read", multitap: controllers == MULTITAP_CONTROLLERS)
-                asm.stz(at.call(PAD_DUE))
-                remapped = lambda do |controller, label|
-                  emit_controller_update(asm, at, pad, controller) do
-                    asm.lda(controller_word_place(asm, tap, controllers, controller))
-                    asm.sta(asm.direct(pad))
-                    emit_buttons_remapped_in_place(asm, pad, label, extra_buttons)
-                  end
-                end
-                remapped.call(CONTROLLERS.first, "rt_whole_auto_read_0")
-                emit_tap_bits_after_auto_read(asm, tap, "rt_whole_tap") if controllers == MULTITAP_CONTROLLERS
-                other_controllers(controllers).each_with_index do |controller, index|
-                  remapped.call(controller, "rt_whole_auto_read_#{index + 1}")
-                end
-                emit_line_latched_again(asm)
+                asm.jsr(take)
+                asm.label("rt_whole_kept")
               end
+              timed_at = asm.here
+              emit_pad_interrupt(asm, memory) { asm.jsr(take) }
+              [blank_at, timed_at]
+            end
+
+            # The routine both interrupts of that copy call (JSR): a read that is there taken, as
+            # rt_pad_take_settled takes it.
+            def emit_settled_read_taken_whole(asm, memory, pad:, tap:, extra_buttons:, controllers:)
+              at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
+              asm.widths(a16: true, xy16: true)
+              asm.stz(at.call(PAD_DUE))
+              remapped = lambda do |controller, label|
+                emit_controller_update(asm, at, pad, controller) do
+                  asm.lda(controller_word_place(asm, tap, controllers, controller))
+                  asm.sta(asm.direct(pad))
+                  emit_buttons_remapped_in_place(asm, pad, label, extra_buttons)
+                end
+              end
+              remapped.call(CONTROLLERS.first, "rt_whole_auto_read_0")
+              emit_tap_bits_after_auto_read(asm, tap, "rt_whole_tap") if controllers == MULTITAP_CONTROLLERS
+              other_controllers(controllers).each_with_index do |controller, index|
+                remapped.call(controller, "rt_whole_auto_read_#{index + 1}")
+              end
+              emit_line_latched_again(asm)
+              asm.rts
             end
 
             # Where +controller+'s word is, as the console hands it over: through a Super Multitap,
@@ -571,7 +669,7 @@ module VBlank
             # are copied in the blank. Then the sleeps it waits for the blank in, and the step that
             # moves on what keeps time by the frame. +goes_on_in_blank+ for a pass that ends inside the
             # blank to go straight on to the copying (#emit_sleep_unless_in_blank).
-            def emit_show_pass_routines(asm, memory, at, dims, goes_on_in_blank:, count_at: nil)
+            def emit_show_pass_routines(asm, memory, at, dims:, goes_on_in_blank:, sound_rows:, count_at: nil)
               h = Console::SNESHardware
               asm.label("rt_show_pass")
               asm.jsr(asm.abs("rt_pose_rooms_prepare")) if memory.reserved?(PoseRooms::QUEUE)
@@ -628,7 +726,7 @@ module VBlank
               asm.label("rt_show_pass_sending")
               asm.rts
 
-              emit_sleep_unless_in_blank(asm, at) if goes_on_in_blank
+              emit_sleep_unless_in_blank(asm, at, sound_rows) if goes_on_in_blank
               asm.label("rt_sleep_until_vblank")
               emit_rest_due_sent(asm, memory, "rt_sleep_until_vblank_rest")
               asm.stz(at.call(VBLANK))
@@ -720,7 +818,11 @@ module VBlank
             # gets. A pass that goes straight on is waiting only while the blank lasts, and the emulator
             # stops only as a blank begins, so a reader that looks once a frame does not find it
             # waiting (CartridgeHeadlessRun#passes_missed).
-            def emit_sleep_unless_in_blank(asm, at)
+            #
+            # The timed interrupt the blank may have asked for (#emit_pad_interrupt_request) is
+            # switched off before the copying, which it would hold up between a look at the line and
+            # the copy that look allowed. The read stays due, and is taken where the wait ends.
+            def emit_sleep_unless_in_blank(asm, at, sound_rows)
               asm.label("rt_sleep_unless_in_blank")
               asm.lda(at.call(FRAMES))
               asm.cmp(at.call(FRAMES_MARK))
@@ -728,6 +830,7 @@ module VBlank
               Blank.emit_line_now(asm)
               asm.cmp(Blank::FIRST_BLANK_LINE)
               asm.bcc("rt_sleep_until_vblank")
+              emit_interrupt_setting(asm, INTERRUPT_ON) unless sound_rows
               asm.rts
             end
 
@@ -779,7 +882,7 @@ module VBlank
               # held off is taken as soon as it is allowed again. A read of the console's still due is
               # taken first.
               asm.label("rt_read_buttons")
-              emit_interrupt_setting(asm, INTERRUPT_HELD_OFF, rows: reading.rows)
+              emit_interrupt_setting(asm, INTERRUPT_HELD_OFF, timed_interrupt: reading.sound_rows)
               asm.lda(at.call(PAD_DUE))
               asm.beq("rt_read_buttons_none_due")
               asm.jsr(asm.abs("rt_pad_take"))
@@ -800,7 +903,7 @@ module VBlank
               emit_players_counted(asm, at, others.map(&:pressed), "rt_read_buttons_joined") if counted
               asm.lda(at.call(FRAMES))
               asm.tay
-              emit_interrupt_setting(asm, INTERRUPT_ON, rows: reading.rows)
+              emit_interrupt_setting(asm, INTERRUPT_ON, timed_interrupt: reading.sound_rows)
               asm.tya
               asm.sec
               asm.sbc(at.call(FRAMES_MARK))
@@ -848,33 +951,44 @@ module VBlank
                 emit_blank_counted_by_hand(asm, memory, "rt_buttons_from_power_on_blank_counted")
                 asm.rep(0x20)
               end
-              emit_interrupt_setting(asm, INTERRUPT_ON, rows: reading.rows)
+              unless reading.sound_rows # the timed interrupt, from here on taken wherever it is asked for (#emit_pad_interrupt_request)
+                asm.lda(PAD_INTERRUPT_LINE)
+                asm.sta(asm.abs(Console::SNESHardware::VTIMEL))
+                asm.cli
+              end
+              emit_interrupt_setting(asm, INTERRUPT_ON, timed_interrupt: reading.sound_rows)
               asm.rtl
             end
 
             # The console's own read of the controllers, taken from its registers.
             #
             # It is there from about three lines into the blank (#emit_buttons), so the blank's
-            # interrupt, which comes as the blank begins, would have to wait for it. It does that
-            # only while a pass is running, since then the frame's buttons are wanted before the
-            # pass goes on and nothing else will take them. A game waiting at a frame boundary is
-            # copying its picture to the console as the blank begins, as the console's own games
-            # are, and takes the read once that is done, where its wait ends (rt_read_buttons):
-            # the interrupt only marks it due (PAD_DUE). The copy of the sprite table alone takes
-            # longer than the console's read, so the read is there by then. A wait that runs into
-            # another blank first takes a read still due as it waits (#emit_due_read_taken).
+            # interrupt, which comes as the blank begins, would have to wait for it. While a pass is
+            # running nothing in the pass is sure to take it before the next read writes over it, so
+            # the interrupt asks for a second one, timed for the line after the read has ended
+            # (#emit_pad_interrupt_request), and the pass goes on meanwhile. A game that sends sound
+            # at screen rows (+sound_rows+) has that interrupt in use (SoundRows), and there the
+            # blank's waits, so it is the one kind of game that still waits inside a pass. A game
+            # waiting at a frame boundary is copying its picture to the console as the blank begins,
+            # as the console's own games are, and takes the read once that is done, where its wait
+            # ends (rt_read_buttons): the interrupt only marks it due (PAD_DUE). The copy of the
+            # sprite table alone takes longer than the console's read, so the read is there by then.
+            # A wait that runs into another blank first takes a read still due as it waits
+            # (#emit_due_read_taken).
             #
             # A Super Multitap's first two plugs come through the second port's two lines, so the
             # console's read leaves them in JOY2L and JOY4L, as Nintendo's MULTI5 routine takes
             # them; its last plug alone is read by hand (#emit_tap_bits_after_auto_read).
             #
-            #   rt_pad_read   in the interrupt (#emit): the read marked due, or taken now in a pass
+            #   rt_pad_read   in the interrupt (#emit): the read marked due, and timed in a pass
             #   rt_pad_take   (JSR, the interrupt held off or running): the read taken, once there
+            #   rt_pad_take_settled (the same): a read known to be there taken
             #   rt_pad_take_due (JSR): a read still due taken, the interrupt held off meanwhile; X kept
             def emit_auto_read(asm, at, reading)
               pad = reading.pad
               asm.label("rt_pad_take")
               emit_auto_read_awaited(asm, "rt_pad_take_wait", multitap: reading.multitap?)
+              asm.label("rt_pad_take_settled")
               asm.stz(at.call(PAD_DUE))
               asm.jsr(asm.abs("rt_tap_read")) if reading.multitap?
               CONTROLLERS.first(reading.controllers).each do |controller|
@@ -887,11 +1001,11 @@ module VBlank
               asm.rts
 
               asm.label("rt_pad_take_due")
-              emit_interrupt_setting(asm, INTERRUPT_HELD_OFF, rows: reading.rows)
+              emit_interrupt_setting(asm, INTERRUPT_HELD_OFF, timed_interrupt: reading.sound_rows)
               asm.phx
               asm.jsr(asm.abs("rt_pad_take"))
               asm.plx
-              emit_interrupt_setting(asm, INTERRUPT_ON, rows: reading.rows)
+              emit_interrupt_setting(asm, INTERRUPT_ON, timed_interrupt: reading.sound_rows)
               asm.rts
             end
 
@@ -1162,7 +1276,13 @@ module VBlank
             # processor sleeps from then on. Going wrong is the same, with what went wrong written
             # down first (rt_fault, A = what went wrong, the list and the numbers already in FAULT).
             # With +plays_on+ a game that is over goes on to #emit_playing_on instead.
-            def emit_stopping(asm, memory, plays_on)
+            #
+            # That copy is made while the game is not marked as waiting, so a blank that begins as
+            # it waits would ask for the timed interrupt, which would come in the middle of it. It
+            # is masked here for good (unless the game's sound at screen rows needs it,
+            # #emit_auto_read), and the blank's interrupt then waits for the read itself, before the
+            # copy starts.
+            def emit_stopping(asm, memory, plays_on, sound_rows:)
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
               asm.label("rt_halt")
               asm.rep(0x30)
@@ -1172,6 +1292,10 @@ module VBlank
               if plays_on
                 asm.cmp(HALTED)
                 asm.beq("rt_playing_on")
+              end
+              unless sound_rows
+                asm.sei
+                emit_interrupt_setting(asm, INTERRUPT_ON) # one asked for already let go of
               end
               asm.jsl(asm.long("rt_tint_prepare"))
               asm.jsl(asm.long("rt_picture_prepare"))

@@ -333,12 +333,13 @@ module VBlank
             # first so OPVCT gives its low byte, then its ninth bit. (fullsnes, "SNES PPU Timers and
             # Status".) Leaves A 16 bits wide.
             #
-            # The timed interrupt of a game that sends sound at screen rows (SoundRows) reads the line the
-            # same way, and its read of STAT78 sends the next OPVCT read back to the low byte. One coming
-            # between this read's two OPVCT reads would make the second one the low byte again, so the
-            # interrupt is held off from before STAT78 to after it (PHP, SEI, then PLP puts it back as it was),
-            # when +guarded+. A game that sends none has no such interrupt and no guard. The interrupt's own
-            # read runs with it held off already.
+            # The timed interrupt of a game that sends sound at screen rows (SoundRows) reads the
+            # line the same way, and its read of STAT78 sends the next OPVCT read back to the low
+            # byte. One coming between this read's two OPVCT reads would make the second one the low
+            # byte again, so the interrupt is held off from before STAT78 to after it (PHP, SEI,
+            # then PLP puts it back as it was), when +guarded+. The timed interrupt of any other
+            # game takes the controllers' read and does not ask the line (Frame#emit_pad_interrupt),
+            # so it needs no guard. The interrupt's own read runs with it held off already.
             def emit_line_now(asm, guarded: false)
               h = Console::SNESHardware
               if guarded

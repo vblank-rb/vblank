@@ -1017,7 +1017,7 @@ module VBlank
               emit_own_sound_turns(asm, memory) if own_sounds
               asm.stz(at.call(PASS_LOG_HOLD))
               [PASS_PLAY_TURNS, PLAYS_SINCE_STOP, PASS_STOP_COUNT].each { |name| asm.stz(at.call(name)) } if plays
-              Frame.emit_interrupt_setting(asm, Frame::INTERRUPT_HELD_OFF, rows: rows)
+              Frame.emit_interrupt_setting(asm, Frame::INTERRUPT_HELD_OFF, timed_interrupt: rows)
               asm.lda(at.call(MARKS))
               asm.cmp(at.call(PASS_LOG_MARKS))
               asm.beq("rt_spc_pass_log_marked")
@@ -1036,7 +1036,7 @@ module VBlank
               asm.bne("rt_spc_pass_log_marking")
               asm.label("rt_spc_pass_log_marked")
               emit_staged_live(asm, memory)
-              Frame.emit_interrupt_setting(asm, Frame::INTERRUPT_ON, rows: rows)
+              Frame.emit_interrupt_setting(asm, Frame::INTERRUPT_ON, timed_interrupt: rows)
               asm.rtl
             end
 

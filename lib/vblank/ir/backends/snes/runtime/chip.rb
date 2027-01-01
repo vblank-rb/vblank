@@ -26,9 +26,12 @@ module VBlank
           #     (the NMI, whose vector is at $FFEA) as $0108, and the other interrupt (the IRQ, at
           #     $FFEE) as $010C (bsnes, SuperFX::CPUROM::read in sfc/coprocessor/superfx/bus.cpp).
           #     So a long jump is written at $0108 (NMI_LANDING), to a copy of the whole vertical
-          #     blank's interrupt kept in work RAM (INTERRUPT), and a return at $010C (IRQ_LANDING).
+          #     blank's interrupt kept in work RAM (INTERRUPT), and another at $010C (IRQ_LANDING), to the
+          #     timed interrupt that takes the controllers' read, kept in the same copy. A game with
+          #     the chip sends no sound at screen rows, so that interrupt has no other use
+          #     (Frame#emit_auto_read).
           #     That copy reads nothing from the cartridge, which would answer with the same sixteen
-          #     bytes: the buttons' reading is written into it rather than called
+          #     bytes: the buttons' reading is kept in it too
           #     (Frame#emit_interrupt_whole). So the interrupt keeps coming while the chip runs: every
           #     frame is counted and every frame's buttons read, as the interpreter counts and reads
           #     them however long a pass is. Those bytes are in the vertical blank's own direct page,
@@ -56,13 +59,13 @@ module VBlank
 
             module_function
 
-            # +extra_buttons+ and +controllers+ set what the interrupt reads, as Frame.emit is
-            # told. Its size does not hang on which byte of the direct page it reads the controller
-            # in, so it is measured with any (and a Super Multitap's words with any).
+            # +extra_buttons+ and +controllers+ set what the interrupt reads, as Frame.emit is told.
+            # Its size does not hang on which byte of the direct page it reads the controller in, so
+            # it is measured with any (and a Super Multitap's words with any).
             def reserve(memory, extra_buttons: false, controllers: 1)
               memory.reserve(WAIT, WAIT_BYTES)
-              size = interrupt_code(memory, pad: 0, tap: 0, extra_buttons: extra_buttons, controllers: controllers).bytesize
-              memory.reserve_far(INTERRUPT, size)
+              code = interrupt_code(memory, base: 0, pad: 0, tap: 0, extra_buttons: extra_buttons, controllers: controllers)
+              memory.reserve_far(INTERRUPT, code.bytes.bytesize)
             end
 
             # rt_chip_start: the chip set up, and the waiting loop and the interrupt copied into work
@@ -73,7 +76,8 @@ module VBlank
             # so. The chip's other registers ($3000-$301D) are the caller's to set before
             # rt_chip_run. +pad+, +tap+, +extra_buttons+ and +controllers+ are what Frame.emit is told.
             def emit(asm, memory, pad:, tap: nil, extra_buttons: false, controllers: 1)
-              interrupt = interrupt_code(memory, pad: pad, tap: tap, extra_buttons: extra_buttons, controllers: controllers)
+              interrupt = interrupt_code(memory, base: memory[INTERRUPT] & 0xFFFF, pad: pad, tap: tap,
+                                                 extra_buttons: extra_buttons, controllers: controllers)
               emit_start(asm, memory, interrupt)
               emit_run(asm, memory)
             end
@@ -87,15 +91,15 @@ module VBlank
               asm.lda(h::GSU_IRQ_OFF)
               asm.sta(asm.abs(h::GSU_CFGR))
               asm.stz(asm.abs(h::GSU_SCMR))
-              emit_copy(asm, "rt_chip_wait_code", memory[WAIT], wait_code.bytesize)
-              emit_copy(asm, "rt_chip_interrupt_code", memory[INTERRUPT], interrupt.bytesize)
-              emit_interrupt_landings(asm, memory[INTERRUPT])
+              emit_copy(asm, "rt_chip_wait_code", memory[WAIT], wait_code.bytes.bytesize)
+              emit_copy(asm, "rt_chip_interrupt_code", memory[INTERRUPT], interrupt.bytes.bytesize)
+              emit_interrupt_landings(asm, memory[INTERRUPT], interrupt)
               asm.rep(0x20)
               asm.rtl
               asm.label("rt_chip_wait_code")
-              asm.data_bytes(wait_code.unpack("C*"))
+              asm.data_bytes(wait_code.bytes.unpack("C*"))
               asm.label("rt_chip_interrupt_code")
-              asm.data_bytes(interrupt.unpack("C*"))
+              asm.data_bytes(interrupt.bytes.unpack("C*"))
             end
 
             # +count+ bytes from the cartridge at +from+ to work RAM at +to+ (a long address), A 8 bits
@@ -110,10 +114,11 @@ module VBlank
               asm.bne("#{from}_copy")
             end
 
-            # JML to +interrupt+ at NMI_LANDING, and RTI at IRQ_LANDING, A 8 bits wide.
-            def emit_interrupt_landings(asm, interrupt)
-              jml = W65816::OPERATED[:jml][:long]
-              bytes = [jml, interrupt & 0xFF, (interrupt >> 8) & 0xFF, interrupt >> 16, W65816::SINGLES[:rti]]
+            # JML to the blank's interrupt of +code+, copied to +place+, at NMI_LANDING, and to its
+            # timed one at IRQ_LANDING. A 8 bits wide.
+            def emit_interrupt_landings(asm, place, code)
+              jump = ->(to) { [W65816::OPERATED[:jml][:long], to & 0xFF, (to >> 8) & 0xFF, to >> 16] }
+              bytes = jump.call(place + code.blank_at) + jump.call(place + code.timed_at)
               bytes.each_with_index do |byte, at|
                 asm.lda(byte)
                 asm.sta(asm.abs(NMI_LANDING + at))
@@ -144,7 +149,10 @@ module VBlank
               asm.rtl
             end
 
-            # The waiting loop, as bytes to copy into work RAM. Called long with A, X and Y 16 bits
+            # The waiting loop as bytes to copy into work RAM, and how far along its turns start.
+            WaitCode = Data.define(:bytes, :loop_at)
+
+            # The waiting loop, as a WaitCode. Called long with A, X and Y 16 bits
             # wide, A the program's address and X what SCMR is to hold, it hands the chip the ROM and
             # its RAM and starts it, goes round until the chip's GO bit falls, and takes the ROM and
             # RAM back. All of that is here rather than in the cartridge because from the moment the
@@ -164,6 +172,7 @@ module VBlank
               # Writing R15's high byte starts the chip: a 16-bit store writes $301E, then $301F.
               asm.sta(asm.abs(h::GSU_R15))
               asm.sep(0x20)
+              loop_at = asm.here
               asm.label("wait")
               asm.lda(asm.abs(h::GSU_SFR))
               asm.and_a(h::GSU_GO)
@@ -173,15 +182,19 @@ module VBlank
               code = Linker.new([asm.section]).link.bytes.byteslice(0, asm.here)
               raise "the chip's waiting loop is #{code.bytesize} bytes, over #{WAIT_BYTES}" if code.bytesize > WAIT_BYTES
 
-              code
+              WaitCode.new(bytes: code, loop_at: loop_at)
             end
 
-            # The vertical blank's interrupt whole (Frame#emit_interrupt_whole), as bytes to copy
-            # into work RAM.
-            def interrupt_code(memory, pad:, tap:, extra_buttons:, controllers:)
+            # Both interrupts whole, as bytes to copy into work RAM, and how far along each starts.
+            InterruptCode = Data.define(:bytes, :blank_at, :timed_at)
+
+            # Frame#emit_interrupt_whole as an InterruptCode, to run at the 16-bit address +base+.
+            def interrupt_code(memory, base:, pad:, tap:, extra_buttons:, controllers:)
               asm = W65816.new("rt chip interrupt")
-              Frame.emit_interrupt_whole(asm, memory, pad: pad, tap: tap, extra_buttons: extra_buttons, controllers: controllers)
-              Linker.new([asm.section]).link.bytes.byteslice(0, asm.here)
+              blank_at, timed_at = Frame.emit_interrupt_whole(asm, memory, base: base, pad: pad, tap: tap,
+                                                                           extra_buttons: extra_buttons, controllers: controllers)
+              bytes = Linker.new([asm.section]).link.bytes.byteslice(0, asm.here)
+              InterruptCode.new(bytes: bytes, blank_at: blank_at, timed_at: timed_at)
             end
           end
         end

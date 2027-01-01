@@ -11,6 +11,10 @@
 # can change without moving a number. A line of plain assignment must build no bigger than the
 # verb's did, so the pins go down when the build gets smaller and never up. Each game is written
 # out in full because the compiler reads a game's own lines.
+#
+# The Super Nintendo's numbers are counted another way (#size_of): every byte of code, the noughts
+# of an address among them, so code that only moved cannot count for more or less. They are what
+# the plain lines themselves cost, measured that way on ef6bf7379.
 module PlainAssignmentCostGames
   NAMES = %w[clamp! flip! abs! negate_abs! increase! decrease! store! approach! bounce!].freeze
 
@@ -21,8 +25,8 @@ module PlainAssignmentCostGames
            "decrease!" => 12, "store!" => 6, "approach!" => 53, "bounce!" => 49 },
     gbc: { "clamp!" => 14, "flip!" => 44, "abs!" => 44, "negate_abs!" => 66, "increase!" => 16,
            "decrease!" => 16, "store!" => 13, "approach!" => 93, "bounce!" => 131 },
-    snes: { "clamp!" => 36, "flip!" => 23, "abs!" => 27, "negate_abs!" => 35, "increase!" => 12,
-            "decrease!" => 12, "store!" => 6, "approach!" => 75, "bounce!" => 87 }
+    snes: { "clamp!" => 63, "flip!" => 8, "abs!" => 10, "negate_abs!" => 14, "increase!" => 15,
+            "decrease!" => 15, "store!" => 7, "approach!" => 83, "bounce!" => 59 }
   }.freeze
 
   # What a second copy of the step added to that game as the verb.
@@ -31,8 +35,8 @@ module PlainAssignmentCostGames
            "decrease!" => 12, "store!" => 6, "approach!" => 53, "bounce!" => 53 },
     gbc: { "clamp!" => 28, "flip!" => 23, "abs!" => 23, "negate_abs!" => 44, "increase!" => 16,
            "decrease!" => 16, "store!" => 13, "approach!" => 95, "bounce!" => 112 },
-    snes: { "clamp!" => 48, "flip!" => 23, "abs!" => 27, "negate_abs!" => 35, "increase!" => 12,
-            "decrease!" => 12, "store!" => 6, "approach!" => 76, "bounce!" => 86 }
+    snes: { "clamp!" => 74, "flip!" => 8, "abs!" => 11, "negate_abs!" => 12, "increase!" => 15,
+            "decrease!" => 15, "store!" => 7, "approach!" => 82, "bounce!" => 58 }
   }.freeze
 
   # The games' shape with no step in it, built as +console+.
@@ -252,8 +256,14 @@ module PlainAssignmentCostGames
     }
   end
 
-  # The bytes of +rom+ that are not the cartridge's padding.
+  # The bytes of +rom+ that are not the cartridge's padding: for the Super Nintendo's, every byte
+  # of the first bank up to the padding that runs to its header, and for the others, each byte that
+  # is neither nought nor all ones.
   def self.size_of(rom)
+    if rom.is_a?(VBlank::Cartridge::SNESROM)
+      return rom.bytes.byteslice(0, VBlank::Console::SNESHardware::HEADER_AT).sub(/[\x00\xFF]+\z/n, "".b).bytesize
+    end
+
     bytes = rom.respond_to?(:bytes) ? rom.bytes : rom.buffer
     bytes.each_byte.count { |byte| !byte.zero? && byte != 0xFF }
   end

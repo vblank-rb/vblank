@@ -129,9 +129,9 @@ class TestSNESInt32 < Minitest::Test
     SNES::Runtime::Boot.emit_zero(asm)
     SNES::Runtime::Int32.emit(asm, SNES::Runtime::Int32.scratch(SNES::Memory.new))
     asm.instance_eval do
-      %w[rt_start rt_halt rt_vblank_interrupt].each do |name|
+      %w[rt_start rt_halt rt_vblank_interrupt rt_pad_interrupt].each do |name|
         label name
-        name == "rt_vblank_interrupt" ? rti : rtl
+        name.end_with?("_interrupt") ? rti : rtl
       end
       label "test_main"
       label "test_wait"

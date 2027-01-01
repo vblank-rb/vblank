@@ -30,8 +30,8 @@ module VBlank
 
             # The section in the cartridge's first bank: the reset and the interrupts' entry points,
             # each of which jumps on to the fast copy at once.
-            # +sound_rows+ for a game that sends requests at screen rows: the other interrupt, the screen's
-            # timed one, goes to Runtime::SoundRows, and is a bare return for any other game.
+            # The other interrupt, the screen's timed one, goes to the controllers' read
+            # (Frame#emit_auto_read), or to Runtime::SoundRows with +sound_rows+.
             def emit_vectors(asm, sound_rows: false)
               asm.label("rt_reset")
               asm.sei
@@ -41,11 +41,7 @@ module VBlank
               asm.label("rt_nmi")
               asm.jml(asm.long("rt_vblank_interrupt"))
               asm.label("rt_irq")
-              if sound_rows
-                asm.jml(asm.long("rt_row_interrupt"))
-              else
-                asm.rti
-              end
+              asm.jml(asm.long(sound_rows ? "rt_row_interrupt" : "rt_pad_interrupt"))
             end
 
             # How much one copy of a counted clearing fills (#emit_memories_cleared_counted): a quarter

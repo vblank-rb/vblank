@@ -38,8 +38,10 @@ module VBlank
           #
           # ### One command at a time
           #
-          # The processor boots with interrupts masked (SEI), and the game never unmasks them. The first request at a row
-          # does (CLI, as #emit_request ends), since a game that sends none has no use for the interrupt.
+          # The processor boots with interrupts masked (SEI). A game that sends at rows leaves them
+          # so until its first request at a row unmasks them (CLI, as #emit_request ends). A game
+          # with no rows unmasks them at power-on, for the controllers' timed interrupt
+          # (Frame#emit_auto_read).
           #
           # The timed interrupt writes the mailboxes, as the blank's interrupt and the game's own commands
           # do, so it takes the same rule as theirs (SoundProgram, "One command at a time"): it sends only
