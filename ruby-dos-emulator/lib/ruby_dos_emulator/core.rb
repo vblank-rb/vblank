@@ -17,7 +17,7 @@ module RubyDOSEmulator
   #   core.destroy
   #
   # A LIBRETRO CORE IS ONE MACHINE PER LIBRARY: it keeps the whole PC in the library's own globals.
-  # So each Core loads a copy of the library of its own (CoreCopy), and two Cores in one process are
+  # So each Core loads a copy of the library of its own (KeptCopy), and two Cores in one process are
   # two machines that cannot see each other.
   #
   # THE MACHINE IS SET BY A DOSBOX CONFIGURATION FILE (#configuration), which is the "game" the core
@@ -310,7 +310,8 @@ module RubyDOSEmulator
 
         @machine&.close
         @machine = nil
-        @copy&.delete # Windows deletes no library that is loaded, so there the copy goes now
+        @copy&.give_back # after the machine is shut: the next machine loads the same file
+        @copy = nil
         FileUtils.rm_rf(@dir) if @dir
         @dir = nil
         lease = @lease
@@ -323,7 +324,7 @@ module RubyDOSEmulator
 
     # Opens a copy of the core of its own and starts the machine on +program+.
     def start(program)
-      @copy = @shutdown.copy = CoreCopy.make
+      @copy = @shutdown.copy = KeptCopy.take
       @machine = @shutdown.machine = Machine.new(@copy.path, @dir)
       load_program(program)
       @machine.note_native_memory(native_bytes)
@@ -331,10 +332,6 @@ module RubyDOSEmulator
       @machine.set_controller_port_device(0, KEYBOARD)
     rescue Machine::Unpatched
       raise LoadError, CoreLibrary.unpatched_message(CoreLibrary.path)
-    ensure
-      # At once, so a process that ends with the machine running leaves no file behind. Windows refuses,
-      # and there a later machine deletes it (CoreCopy.make).
-      @copy&.delete
     end
 
     def memory(id) = @machine.memory(id)

@@ -16,7 +16,7 @@
  * functions; nothing here is called back, and no Ruby runs while the core runs.
  *
  * ONE MACHINE PER COPY. The core keeps the whole PC, and the probe its picture and sound, in the
- * library's globals, so each Machine opens a copy of the library of its own (CoreCopy), and two Machines
+ * library's globals, so each Machine opens a copy of the library of its own (KeptCopy), and two Machines
  * in two Ractors, on two threads, share nothing.
  */
 #include <ruby.h>

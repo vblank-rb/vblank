@@ -18,6 +18,8 @@ class TestCoreCleanup < Minitest::Test
   CORES = 12
   # Well under CORES: the collector runs while they are made, so only the latest few are alive.
   MOST_ALIVE = 6
+  # The folder of the core's copies (KeptCopy), which stays to be used again.
+  KEPT_COPIES = %r{\Aruby-dos-emulator-\d+-\d+/\z}
 
   # The most alive at once, not the number at the end: a collection the process comes to by itself
   # can leave none alive after it, however many piled up before. In a process of its own, where no
@@ -73,7 +75,8 @@ class TestCoreCleanup < Minitest::Test
         abort "the machine started"
       rescue LoadError
         cache = ENV.fetch(RubyDOSEmulator::DriveCache::DIRECTORY_SETTING)
-        puts "folders \#{Dir.glob('**/*/', base: Dir.tmpdir).size} in use \#{Dir.glob('**/dirty', base: cache).size}"
+        folders = Dir.glob('**/*/', base: Dir.tmpdir).grep_v(#{KEPT_COPIES.inspect})
+        puts "folders \#{folders.size} in use \#{Dir.glob('**/dirty', base: cache).size}"
       end
     RUBY
 
@@ -132,7 +135,7 @@ class TestCoreCleanup < Minitest::Test
   # and no cached drive is still marked as in use.
   def assert_leaves_nothing(script)
     in_a_process_of_its_own(fill_screen(5), script) do |temporary, cache|
-      assert_empty Dir.glob("**/*/", base: temporary), "folders were left behind"
+      assert_empty Dir.glob("**/*/", base: temporary).grep_v(KEPT_COPIES), "folders were left behind"
       assert_empty Dir.glob("**/dirty", base: cache), "a drive was not given back"
     end
   end

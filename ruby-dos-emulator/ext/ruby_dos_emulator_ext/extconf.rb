@@ -7,7 +7,7 @@ return if !File.directory?(__dir__) && load(File.expand_path(__FILE__))
 require "mkmf"
 
 # What DOSBox is played through (RubyDOSEmulator::Machine). It links nothing but the system's dlopen: the
-# core is opened when a machine is made, from the copy CoreCopy makes, and never linked in here.
+# core is opened when a machine is made, from a copy KeptCopy makes, and never linked in here.
 # Linux keeps dlopen in libdl before glibc 2.34; elsewhere it is in the C library.
 have_library("dl", "dlopen") unless RUBY_PLATFORM.match?(/mingw|mswin/)
 
