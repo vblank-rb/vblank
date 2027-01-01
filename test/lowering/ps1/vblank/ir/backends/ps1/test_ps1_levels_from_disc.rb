@@ -1324,4 +1324,62 @@ class TestPS1LevelsFromDisc < Minitest::Test
     b.finalize_program
     assert_raises(PS1::LoweringError) { PS1::CheckedRun.new.build(b.program) }
   end
+
+  # A checked run whose sound memory reads as all nought, as one written over would.
+  class WrittenOverSoundMemory < PS1::CheckedRun
+    def sound_ram = "\0".b * super.bytesize
+  end
+
+  def test_the_check_fails_a_voice_reading_sound_memory_that_holds_something_else
+    error = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      WrittenOverSoundMemory.new.run(recordings_game, frames: 100)
+    end
+    assert_match(/holds :hum/, error.message)
+  end
+
+  # :deep and :high are too big for sound memory together, so each is read with its level, and
+  # neither is played. :pip is played by the sea on pass +pip_at+ of the game: its third is the
+  # pass that reads the sea.
+  private def arrival_game(pip_at)
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
+    b.instance_eval do
+      deep = sample :deep, pcm: TestPS1LevelsFromDisc.square_recording(300, period: 4, height: 0x70), rate: 44_100
+      high = sample :high, pcm: TestPS1LevelsFromDisc.square_recording(250, period: 6, height: 0x50), rate: 44_100
+      pip = sample :pip, pcm: TestPS1LevelsFromDisc.square_recording(8, period: 8, height: 0x30), rate: 44_100
+      level = 0
+      passes = 0
+      scene(:cave) { deep.play if passes == 100 }
+      scene(:sea) do
+        pip.play if passes == pip_at
+        high.play if passes == 100
+      end
+      game_loop do
+        case level
+        when 0 then call :cave
+        when 1 then call :sea
+        end
+        passes += 1
+        level = 1 if passes == 3
+        wait_vblank
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  # The console starts a sound asked for after a level's read once the read is done, frames into
+  # the pass; the interpreter's run of the pass starts it at the top, so the check has it wait.
+  def test_a_sound_played_on_the_pass_that_reads_its_level_agrees
+    run = PS1::CheckedRun.new
+    run.run(arrival_game(3), frames: 120)
+
+    assert run.rom.disc
+    assert_operator run.frames_took(5), :>, 20, "the read takes longer than :pip lasts"
+  end
+
+  def test_the_check_fails_that_sound_a_pass_late
+    run = PS1::CheckedRun.new.use_program_for_interpreter(arrival_game(3))
+
+    assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) { run.run(arrival_game(4), frames: 120) }
+  end
 end

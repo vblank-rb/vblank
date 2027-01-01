@@ -99,7 +99,84 @@ module VBlank
             self
           end
 
+          # Play +program+ on the interpreter's side in place of the one the cartridge is built
+          # from: a test hands it the game with one line wrong, to show the check catches it.
+          # Returns self.
+          def use_program_for_interpreter(program)
+            @interpreter_program = program
+            self
+          end
+
           private
+
+          def play_on_interpreter(program, ...) = super(@interpreter_program || program, ...)
+
+          def start_run(program)
+            super
+            @level_loaded = 0
+            @passes_reading_levels = {} # each pass that read a level
+            @logged_at_blanks = {} # a pass -> the log's count at each blank it ran on through
+            @voices_reading_other_bytes = {} # a place -> [the frame, the recording] it was first seen at
+            @other_bytes_difference = nil
+          end
+
+          def play_frame
+            super
+            return unless @places.code.key?(Runtime::Levels::LOADED)
+
+            note_sounds_by_blank
+            note_voices_reading_other_bytes
+          end
+
+          # What the pass running had logged by this blank, and whether it has read a level, which
+          # the runtime names as the read starts (Runtime::Levels). A pass's first blank here is
+          # the one that ended the wait before it.
+          def note_sounds_by_blank
+            (@logged_at_blanks[passes + 1] ||= []) << read32(runtime_place(Runtime::Sound::LOGGED)) if sound?
+            loaded = read32(@places.code.fetch(Runtime::Levels::LOADED))
+            return if loaded == @level_loaded
+
+            @level_loaded = loaded
+            @passes_reading_levels[passes + 1] = true
+          end
+
+          # Each voice that holds a recording reads that recording's bytes. A level's recordings
+          # written over one still sounding would sound wrong while the log and the chip's registers
+          # stay right. A frame can end between a place being taken and its voice being told where
+          # to start, so a voice counts at the second frame running.
+          def note_voices_reading_other_bytes
+            memory = @places.sound_voicing&.memory
+            return if @other_bytes_difference || !memory&.level_base
+
+            seen = @voices_reading_other_bytes
+            @voices_reading_other_bytes = {}
+            held_voices.each do |voice|
+              next if voice.blocks.empty? || voice.blocks.any? { |bytes| sound_ram.byteslice(voice.start, bytes.bytesize) == bytes }
+
+              first = seen[voice.place]
+              @voices_reading_other_bytes[voice.place] = [@frames_played, voice.recording]
+              next unless first&.last == voice.recording
+
+              @other_bytes_difference = "frame #{first.first}: the voice that holds #{voice.recording.inspect} starts at " \
+                                        "byte #{voice.start} of sound memory, which holds something else"
+            end
+          end
+
+          # A place that holds a recording: its name, the byte of sound memory its voice starts at,
+          # and the bytes that recording can be kept as.
+          HeldVoice = Data.define(:place, :recording, :start, :blocks)
+
+          def held_voices
+            memory = @places.sound_voicing.memory
+            places_now.each_with_index.filter_map do |held, place|
+              next if held.recording.zero?
+
+              name = @places.recording_names.fetch(held.recording - 1)
+              register = SPUWrites.register(Runtime::Recordings::FIRST_VOICE + place, Console::PS1Hardware::SPU_START)
+              HeldVoice.new(place: place, recording: name, start: spu_registers.fetch(register) * 8,
+                            blocks: memory.recording_blocks(name))
+            end
+          end
 
           # The drawer of the lines the maths chip's loop draws, made from the program, its
           # pictures kept with a border or not as the build kept them.
@@ -119,6 +196,7 @@ module VBlank
           # (HeadlessRun#read_end_of_timer_run).
           def prepare_interpreter(interpreter)
             super
+            start_recordings_late_after_reads(interpreter)
             interpreter.draw_places_with(@place_faces)
             interpreter.fill_faces_with(@faces)
             interpreter.fill_columns_with(@columns)
@@ -126,6 +204,19 @@ module VBlank
             interpreter.play_sound_through_stopped_pass(@stopped_pass_frames) if @stopped_pass_frames
             calls = call_moments
             interpreter.move_sound_calls(calls) unless calls.empty?
+          end
+
+          # In a pass that reads a level, a recording asked for after the read starts frames into
+          # the pass, on the console. The interpreter runs the pass before its frames, so it is told
+          # to start it as many blanks late as had gone by before the program logged it.
+          def start_recordings_late_after_reads(interpreter)
+            return if @passes_reading_levels.empty?
+
+            interpreter.start_recordings_late do |pass, logged|
+              next unless @passes_reading_levels.key?(pass)
+
+              [@logged_at_blanks.fetch(pass, []).drop(1).count { |before| before < logged }, frames_took(pass) - 1].min
+            end
           end
 
           # A call stamped on a line the console's clock does not bear out is reported ahead of what
@@ -187,6 +278,8 @@ module VBlank
           # (SPUWrites.after). The log agreeing is not enough: a write dropped on the way or sent to the wrong
           # register would leave the log right and the sound wrong.
           def further_difference(_program, _before)
+            return @other_bytes_difference if @other_bytes_difference
+
             unless @stopped_pass_frames
               return self.class.sounds_difference(@interpreter_sounds, audio_played) || unended_pass_difference ||
                      wake_moments_difference || spu_difference || @unstamped_calls

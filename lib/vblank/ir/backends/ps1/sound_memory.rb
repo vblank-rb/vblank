@@ -188,6 +188,14 @@ module VBlank
             @loops.fetch(kept) { raise LoweringError, "no sound #{name.inspect} is in sound memory" }.start
           end
 
+          # The bytes of each loop recording +name+ is kept as, staying in memory or going with a
+          # level: what a voice that plays it can be set to read. None for one laid out as the game
+          # starts.
+          def recording_blocks(name)
+            kept = @kept_as.filter_map { |(_, recording, _), loop_name| loop_name if recording == name }
+            kept.map { |loop_name| (@loops[loop_name] || @level_loops.values.filter_map { _1[loop_name] }.first).bytes }
+          end
+
           # The recordings played once through, each loop they are kept as with their names and its
           # bytes: [the loop's name, the recordings' names, bytes].
           def once_through_loops

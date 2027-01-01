@@ -613,6 +613,14 @@ module VBlank
         # Before a run: the moment each `play` and `stop` of a recording is made at, in the order
         # the game makes them, in frames. A recording a call after a blank its pass spans starts
         # after that blank, as the console's does (SoundProgram#play_here).
+        # A recording a pass starts is not mixed for as many frames as the block gives, nil or
+        # nought for none, told the pass and the count of the log with the play in it. For the
+        # check of a console that starts some sounds of a pass frames into it
+        # (PS1::CheckedRun#start_recordings_late_after_reads).
+        def start_recordings_late(&frames)
+          @mixer.start_late { |logged| frames.call(@frame + 1, logged) }
+        end
+
         def move_recording_calls(moments)
           @recording_call_moves = moments.dup
           self
@@ -2247,6 +2255,7 @@ module VBlank
             @sound.wake_at_blank(blank)
             @mixer.step_envelopes
           end
+          @mixer.count_down_late_starts
           @sound.time_blank(blank)
         end
 

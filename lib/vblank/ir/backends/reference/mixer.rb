@@ -91,6 +91,10 @@ module VBlank
                              :chip_envelope, :fade_out, :pan,
                              keyword_init: true)
 
+          # A recording asked for and not yet started (#start_late): the +node+ that plays it, its
+          # +info+, its +entry+ in the log, and how many +blanks+ are still to go by.
+          LateStart = Struct.new(:node, :info, :entry, :blanks, keyword_init: true)
+
           # One voice of the mix as it is read back (#places): the Voice sounding on it, nil for a free one,
           # and how the last note to leave it free did so, RAN_OUT where its recording ended by itself,
           # STOPPED where its note was ended, nil where none has, and how many notes have
@@ -136,6 +140,7 @@ module VBlank
           def initialize(log:, named_sounds:)
             @named_sounds = named_sounds
             @unmixed = [] # [place, voice, start] of each sound of the game's started since the last mix
+            @late = []    # the recordings asked for and not yet started (#start_late)
             @log = log
             @slots = Array.new(Audio::Sound::MIXER_VOICES) # until the clock sets the console's own (#start_clock)
             @chip_voices = [] # a chip voice -> the recording standing in for its note (#start_chip)
@@ -249,6 +254,14 @@ module VBlank
           def start(node)
             info = sample_info(node.name)
             @log << [:sample, node.name]
+            blanks = @frames_late&.call(@log.size)
+            return start_voice(node, info, @log.size - 1) unless blanks&.positive?
+
+            @late << LateStart.new(node: node, info: info, entry: @log.size - 1, blanks: blanks)
+          end
+
+          # The voice for the play +node+, whose entry in the log is numbered +entry+.
+          private def start_voice(node, info, entry)
             free = @slots.index(nil) || quietest_releasing_slot
             started = @named_sounds.start(:sample, node.name, heard: !free.nil? && node.volume != :mute)
             return record_drop unless free
@@ -259,7 +272,7 @@ module VBlank
             @unmixed << [free, voice, started]
             @starts[free] += 1
             @on_voice_start&.call(free, voice)
-            @places_by_entry[@log.size - 1] = free
+            @places_by_entry[entry] = free
             record_peak_voices
           end
 
@@ -316,6 +329,7 @@ module VBlank
           # name is given). A note the music is playing is the music's to stop.
           def stop(name)
             @slots.each_index { |slot| free_slot(slot, STOPPED) if @slots[slot]&.owner == GAME && (name.nil? || @slots[slot].name == name) }
+            @late.reject! { |late| name.nil? || late.node.name == name }
             @log << [:stop_sample]
           end
 
@@ -328,6 +342,20 @@ module VBlank
           # In a program mixed at sixteen bits too, each voice adds its sample at sixteen bits into
           # a second running total as it goes, by the same arithmetic, and each of those totals is
           # held to -32768 to 32767 (#full_depth_slices).
+          # A recording asked for from now on takes a voice only once as many blanks have gone by as
+          # the block gives, nil or nought for none, told the count of the log with the play's own
+          # entry in it (Reference#start_recordings_late).
+          def start_late(&frames) = @frames_late = frames
+
+          # One blank fewer for each recording not yet started, and each with none left started.
+          def count_down_late_starts
+            return if @late.empty?
+
+            @late.each { |late| late.blanks -= 1 }
+            due, @late = @late.partition { |late| late.blanks.zero? }
+            due.each { |late| start_voice(late.node, late.info, late.entry) }
+          end
+
           def mix
             return unless @clock
 

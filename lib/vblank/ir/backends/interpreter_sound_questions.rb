@@ -17,6 +17,7 @@ module VBlank
           move_wakes: "to move the moments its sound timer wakes at",
           move_recording_calls: "to move the moments its recordings are played and stopped at",
           recording_calls_heard_at_wake: "for a recording to start at the wake that hears its call",
+          start_recordings_late: "to start some of its recordings frames late",
           sound_timeline: "where each blank and sound wake of the game falls",
           sound_wake_moments: "for the moment of each sound wake",
           row_request_stamps: "for the moments its requests sent at a row are stamped at",
