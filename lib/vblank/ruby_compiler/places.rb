@@ -262,13 +262,15 @@ module VBlank
         end
       end
 
+      # Each object a local of a game block holds, once for each local that holds it.
+      def local_objects = objects_by_local_name.each_value.flat_map(&:itself)
+
       # The objects of class +kind+ that setup made and the game blocks' locals reach: held by a
       # local, by an Array, or by the fields of a part, whatever the game reaches first. The walk is
       # #reach_uncached's. It leaves out the library's own objects, and an Array whose first item is
       # no object, so a long Array of numbers is not read.
       def setup_objects_of(kind)
-        held = objects_by_local_name.each_value.flat_map(&:itself)
-        roots = held.map { |object| [object, []] }
+        roots = local_objects.map { |object| [object, []] }
         reach_uncached(roots, copy: false) { |object| skip_for_setup_count?(object) }
           .keys.select { |object| object.instance_of?(kind) }
       end

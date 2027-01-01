@@ -106,6 +106,7 @@ require_relative "ruby_compiler/unmade_handles"   # Nil tests of a sprite its li
 require_relative "ruby_compiler/reading_reason"   # Why a game is read again, for the build's log
 require_relative "ruby_compiler/order"            # Ruby's order of evaluation, kept for values read later
 require_relative "ruby_compiler/exits"            # Leaving a method or block part way
+require_relative "ruby_compiler/early_rooms"      # The rooms found from what setup made, before a reading does
 require_relative "ruby_compiler/making"           # Objects made in per-frame code
 require_relative "ruby_compiler/object_room"      # The room of many slots a class's objects live in
 require_relative "ruby_compiler/array_memory"      # Which memory a room is in, from its Arrays' `fast:`
@@ -231,8 +232,8 @@ module VBlank
 
       def self.kept(token) = (Ractor.current[KEPT] ||= ObjectSpace::WeakKeyMap.new)[token] ||= Kept.new
 
-      def self.made(setup, settings, known, played_onces = {}.freeze, changing_sites = Set.new.freeze, room_classes = Set.new.freeze,
-                    watched_locals = Set.new.freeze, outside: nil)
+      def self.made(setup, settings, known, played_onces: {}.freeze, changing_sites: Set.new.freeze, room_classes: Set.new.freeze,
+                    watched_locals: Set.new.freeze, outside: nil, early_rooms: EarlyRooms::NONE)
         token = Object.new.freeze
         block = new do
           extend(PerFrameVerbs)
@@ -246,10 +247,14 @@ module VBlank
           kept.note_outside(setup)
           kept.outside.watching_unseen { keeping_array_settings { running_setup(setup) { instance_exec(&setup) } } }
         end
-        block.keep(setup, settings, known, played_onces, changing_sites, room_classes, outside, token, watched_locals: watched_locals)
+        block.keep(setup, settings, known, played_onces: played_onces, changing_sites: changing_sites, room_classes: room_classes,
+                                           outside: outside, token: token, watched_locals: watched_locals, early_rooms: early_rooms)
       end
 
       attr_reader :setup, :settings, :known, :played_onces, :changing_sites, :room_classes, :watched_locals
+
+      # The rooms given early, found from what setup made (EarlyRooms).
+      attr_reader :early_rooms
 
       # The folder of the file the game's block is in.
       def game_folder = File.dirname(File.expand_path(setup.source_location.first))
@@ -266,8 +271,8 @@ module VBlank
 
       def note_builder(builder) = GameBlock.kept(@token).builder = builder
 
-      def keep(setup, settings, known, played_onces, changing_sites, room_classes, outside, token = Object.new.freeze,
-               watched_locals: Set.new.freeze)
+      def keep(setup, settings, known, played_onces:, changing_sites:, room_classes:, outside: nil, token: Object.new.freeze,
+               watched_locals: Set.new.freeze, early_rooms: EarlyRooms::OFF)
         @token = token
         GameBlock.kept(token).outside = outside if outside
         @setup = setup
@@ -277,6 +282,7 @@ module VBlank
         @changing_sites = changing_sites
         @room_classes = room_classes
         @watched_locals = watched_locals
+        @early_rooms = early_rooms
         self
       end
 
@@ -288,8 +294,46 @@ module VBlank
                        watched_locals: @watched_locals)
         rooms = known.grep(Places::RoomClass).to_set(&:kind_name)
         watched = (watched_locals | (builder&.part_locals_to_watch || [])).freeze
-        GameBlock.made(@setup, @settings, known.freeze, played_onces, changing_sites, (room_classes | rooms).freeze, watched, outside: outside)
+        all = (room_classes | rooms).freeze
+        early = early_rooms_with(all - @room_classes, plain: EarlyRooms::Plain.new(known: known.freeze, played_onces: played_onces,
+                                                                                   changing_sites: changing_sites, room_classes: all,
+                                                                                   watched_locals: watched))
+        GameBlock.made(@setup, @settings, known.freeze, played_onces: played_onces, changing_sites: changing_sites,
+                                                        room_classes: (all | early.classes).freeze, watched_locals: watched,
+                                                        outside: outside, early_rooms: early)
       end
+
+      # The early rooms of the next reading, which gives +rooms+ to classes for the first time, and
+      # would start with +plain+ were none found early. Where this block has not been read there is
+      # nothing setup made to follow.
+      private def early_rooms_with(rooms, plain:)
+        return early_rooms unless builder&.compiled_places
+
+        early_rooms.widened(builder.compiled_places, rooms, plain: plain)
+      end
+
+      # This game read as it is read with no room found early for the classes named in +gone+, from
+      # where it stood before the first early room, knowing still what became of each nil test of a
+      # handle, which may have been found since. With no room left, none is looked for again.
+      def without_early_rooms(gone = early_rooms.classes)
+        plain = early_rooms.plain
+        rest = early_rooms.without(gone)
+        rest = EarlyRooms::OFF unless rest.any?
+        GameBlock.made(@setup, @settings, (plain.known | handle_test_facts).freeze,
+                       played_onces: plain.played_onces, changing_sites: plain.changing_sites,
+                                                       room_classes: (plain.room_classes | rest.classes).freeze,
+                                                       watched_locals: plain.watched_locals, outside: outside, early_rooms: rest)
+      end
+
+      # What this game knows of its nil tests of handles: which are played, and which the build
+      # answers.
+      private def handle_test_facts
+        tested = known.grep(UnmadeHandles::Tested).flat_map { |fact| UnmadeHandles.known_to_test(fact.line) }
+        known.grep(UnmadeHandles::Untested) + tested
+      end
+
+      # Is this the game of +block+ with a room found early dropped?
+      def drops_early_rooms_of?(block) = !block.early_rooms.classes.subset?(early_rooms.classes)
 
       # The lines of game code whose handles the reading on +builder+ asked for nil, and that this
       # block does not know to be played or not (UnmadeHandles).
@@ -321,7 +365,8 @@ module VBlank
       # answered by the build.
       def from_nothing_without_handle_tests
         lines = known.grep(UnmadeHandles::Tested).map(&:line) + known.grep(UnmadeHandles::Untested).map(&:line)
-        GameBlock.made(@setup, @settings, Set.new.freeze, outside: outside).answering_handle_tests(lines)
+        GameBlock.made(@setup, @settings, Set.new.freeze, outside: outside,
+                       early_rooms: early_rooms.looking? ? EarlyRooms::NONE : EarlyRooms::OFF).answering_handle_tests(lines)
       end
 
       # Takes on what the reading of +block+, and every reading of the build before it, started
@@ -344,7 +389,9 @@ module VBlank
       # This game, knowing all it knows, with the shortcut +name+ off (Shortcuts).
       def without_shortcut(name)
         settings = @settings.with(shortcuts: Shortcuts.without(*@settings.shortcuts.off, name))
-        GameBlock.made(@setup, settings, @known, @played_onces, @changing_sites, @room_classes, @watched_locals, outside: outside)
+        GameBlock.made(@setup, settings, @known, played_onces: @played_onces, changing_sites: @changing_sites,
+                                                 room_classes: @room_classes, watched_locals: @watched_locals,
+                                                 outside: outside, early_rooms: EarlyRooms::OFF)
       end
     end
 
@@ -361,7 +408,8 @@ module VBlank
           start_compiling(settings, known, played_onces, changing_sites, room_classes)
           note_game_folder(game_folder)
         end
-        block.keep(nil, settings, known, played_onces, changing_sites, room_classes, nil).in_folder(game_folder)
+        block.keep(nil, settings, known, played_onces: played_onces, changing_sites: changing_sites, room_classes: room_classes)
+             .in_folder(game_folder)
       end
 
       def in_folder(game_folder)
@@ -474,7 +522,27 @@ module VBlank
     def next_build(block, builder)
       return nil unless block.is_a?(GameBlock) && compiling?(builder)
 
-      next_block_shaping_kept_program(block, builder)
+      dropping_early_rooms_that_fail(block) do
+        next_block_shaping_kept_program(block, builder) || without_unconfirmed_rooms(block, builder)
+      end
+    end
+
+    # The block to read +block+ again with, without the early rooms that its settled reading on
+    # +builder+ does not bear out, or nil where it bears out each one.
+    def without_unconfirmed_rooms(block, builder)
+      gone = block.early_rooms.unconfirmed(builder)
+      block.without_early_rooms(gone) unless gone.empty?
+    end
+
+    # Runs the block, which reads +block+ or asks what that reading is. Where the reading has rooms
+    # given early and stops, they may be why, so the game is read again without them
+    # (GameBlock#without_early_rooms): an error that is the game's own is met there again.
+    def dropping_early_rooms_that_fail(block)
+      yield
+    rescue StandardError
+      raise unless block.is_a?(GameBlock) && block.early_rooms.any?
+
+      block.without_early_rooms
     end
 
     # The block to read the game again with after the reading of +block+, for which
@@ -561,14 +629,16 @@ module VBlank
     # Builds +block+ by yielding, and gives the block to build the game with again from the start
     # where a once was found to be made as the game plays (Once::MadeAsPlayed), a making site's
     # objects to change after they are made (Making::ChangedAfterMade) or a class's to need a room
-    # (Making::NeedsRoom), or where the build was refused before it knew every played place, or nil where
-    # the build ran to its end. Starting again takes back whatever the build did before it was stopped: what it
-    # declared went with the build it was declared in. The places that build found played are
-    # carried on, since they are played in every build.
+    # (Making::NeedsRoom), or where the build was refused before it knew every played place, or nil
+    # where the build ran to its end. Starting again takes back whatever the build did before it was
+    # stopped: what it declared went with the build it was declared in. The places that build found
+    # played are carried on, since they are played in every build.
     def build_onces_known(block)
-      again = block_to_read_again(block) { yield }
-      refuse_mistakes_of_round!(block.builder) if again && block.is_a?(GameBlock)
-      again
+      dropping_early_rooms_that_fail(block) do
+        again = block_to_read_again(block) { yield }
+        refuse_mistakes_of_round!(block.builder) if again && block.is_a?(GameBlock)
+        again
+      end
     end
 
     # Stops a build that would read the game again, where the reading on +builder+ met a mistake

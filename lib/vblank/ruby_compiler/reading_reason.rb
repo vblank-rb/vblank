@@ -104,16 +104,23 @@ module VBlank
 
       # The reasons the next reading holds beside what it knows.
       def self.block_reasons(read, following)
-        rooms = following.room_classes - read.room_classes
+        early = following.early_rooms.classes - read.room_classes
+        rooms = following.room_classes - read.room_classes - early
+        dropped = read.early_rooms.classes - following.early_rooms.classes
         [
           counted(following.played_onces.keys - read.played_onces.keys, "`||=` lines made as the game plays"),
           counted((following.changing_sites - read.changing_sites).to_a, "objects that change after they are made"),
-          rooms.empty? ? nil : Reason.new("room for objects made in play", rooms.size, listed(rooms.to_a)),
+          named("room for objects made in play", rooms),
+          named("rooms found early from what setup made", early),
+          named("rooms found early that were not needed", dropped),
           counted((following.watched_locals - read.watched_locals).to_a, "setup lines to watch")
         ].compact
       end
 
       def self.counted(found, words) = found && !found.empty? ? Reason.new(words, found.size, nil) : nil
+
+      # A reason that the log gives the names +found+ for, or nil for none.
+      def self.named(words, found) = found.empty? ? nil : Reason.new(words, found.size, listed(found.to_a))
 
       def self.listed(names)
         more = names.size - NAMES_LISTED

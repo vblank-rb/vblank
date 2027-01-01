@@ -120,6 +120,7 @@ and what was done about it:
 |---|---|
 | A line changes a name, a field or an Array that the reading took as fixed | Needed: the code was built as if it never changes. |
 | A place is found to hold one of several objects, or a class to need a room for objects made in play | Needed, for the same reason. |
+| A class needs a room, and its objects hold objects of other classes, which then need rooms too | Found ahead, in place of a reading for each class of the chain: the next reading gives each of them a room, from the objects setup made (`EarlyRooms`). Where the settled build does not bear such a room out, or a reading with one stops, the game is read again without them. |
 | A number is proved to stay below a size | Needed for the smaller code: the proof takes tests out of it. |
 | A line tests for nil a read past an Array's end, which the reading built to stop the game | Needed: the next reading builds the read to give nil. |
 | That nil reaches more places | Needed, until a reading finds nothing new. |

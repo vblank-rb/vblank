@@ -502,6 +502,9 @@ module VBlank
       # The slot +object+, an object setup made, holds here, or nil where it has none.
       def pinned_number(object) = @pinned[object]
 
+      # Does the field +name+ hold an object of the class named +kind_name+, or nil, and no other?
+      def holds_only?(name, kind_name) = @field_kinds[name] == :object && @held_kinds[name] && RubyCompiler.class_name(@held_kinds[name]) == kind_name
+
       # For a test that reads by name an object setup made, in slot +slot+ (KeptNames): nil where
       # a name holds it there for the whole game, else the list that keeps the pass each slot was
       # last let go of or taken in, which is above 0 once either happens to it.

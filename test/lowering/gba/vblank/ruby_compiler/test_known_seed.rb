@@ -15,6 +15,18 @@ require "tmpdir"
 SeedBall = Struct.new(:x)
 SeedDot = Struct.new(:x, :y)
 
+# Two classes where the first holds the second, so a room for the second is found early.
+class SeedArm
+  attr_reader :reach
+  def initialize = @reach = SeedReach.new
+end
+
+class SeedReach
+  attr_reader :hp
+  def initialize = @hp = 1
+  def grow = @hp += 1
+end
+
 # A game written in a module, as a game file does: nothing in its block belongs to a scope, so it is
 # cut loose from it.
 module SeedShared
@@ -342,6 +354,31 @@ class TestKnownSeed < Minitest::Test
     assert_equal 1, setup_runs, "setup runs once with a seed"
     assert_equal first, second
     assert_match(/known seed.*used/, @said.string)
+  end
+
+  def test_a_game_with_a_room_found_early_takes_one_round_with_a_seed_and_the_same_bytes
+    first = digest_of(game_with_a_chain)
+    forget_setup_runs
+    second = digest_of(game_with_a_chain)
+
+    assert_equal 1, setup_runs, "the unchanged game starts from what was kept"
+    assert_equal first, second
+    assert_equal cartridge_digest(game_with_a_chain), second
+  end
+
+  private def game_with_a_chain
+    runs_file = @runs_file
+    VBlank.game("SEEDED", consoles: %i[gba]) do
+      File.write(runs_file, "x", mode: "a")
+      screen :tiled
+      arms = [SeedArm.new, SeedArm.new]
+      at = 0
+      game_loop do
+        at = (at + 1) & 1
+        arms[at].reach.grow
+        draw_number arms[at].reach.hp, 10, 10, :white
+      end
+    end
   end
 
   def test_a_seed_with_a_place_the_build_does_not_write_is_rejected_and_the_bytes_are_the_same

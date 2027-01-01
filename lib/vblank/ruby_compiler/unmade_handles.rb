@@ -339,7 +339,9 @@ module VBlank
         found = finding(lines)
         next_reading = self.class.reading_of(following, lines)
         left = next_reading.starts_as?(reading) ? readings_left - 1 : readings_left
-        return found.with(reading: next_reading, readings_left: left, readings_taken: readings_taken + 1) if left.positive?
+        # A reading that a wrong guess of a room cost (EarlyRooms) is not one of the trial's.
+        taken = next_reading.drops_early_rooms_of?(reading) ? readings_taken : readings_taken + 1
+        return found.with(reading: next_reading, readings_left: left, readings_taken: taken) if left.positive?
 
         found.without_places(found.places_of_lines) if found.places_of_lines.any? && !renewed
       end

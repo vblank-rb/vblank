@@ -47,6 +47,24 @@ class TestReadingCounts < Minitest::Test
     def first = @sums[0]
   end
 
+  # Three classes, each holding the next, whose Array of the first is read at a place worked out.
+  class Reach
+    attr_reader :hp
+    def initialize = @hp = 1
+    def grow = @hp += 1
+  end
+
+  class Arm
+    attr_reader :reach
+    def initialize = @reach = Reach.new
+  end
+
+  class Body
+    attr_reader :arm, :x
+    def initialize(x) = (@x = x; @arm = Arm.new)
+    def step = (@x += 1; @arm.reach.grow)
+  end
+
   runs_on_the_main_ractor! # a trace on methods of the compiler
 
   # The readings and bodies of a build of +game+ from nothing.
@@ -167,6 +185,90 @@ class TestReadingCounts < Minitest::Test
 
   def test_a_read_written_into_a_drawn_field_costs_no_reading_of_its_own
     assert_equal([2, 29], counts(game_putting_reads_into_drawn_fields))
+  end
+
+  # The first reading finds that the first class needs a room of many slots. The objects setup made
+  # of it hold those of the other two, so the next reading gives each of them a room too.
+  def test_a_chain_of_classes_that_hold_each_other_is_found_in_one_reading
+    assert_equal 3, counts(chain).first
+  end
+
+  # An object that holds one of two classes, and the first of a chain.
+  class Lamp
+    attr_reader :hp
+    def initialize(hp) = @hp = hp
+    def burn = @hp += 1
+  end
+
+  class Torch < Lamp
+    def burn = @hp += 2
+  end
+
+  class Room
+    attr_accessor :lamp
+    attr_reader :body
+    def initialize(lamp) = (@lamp = lamp; @body = Body.new(1))
+    def step = (@lamp.burn; @body.step)
+    def sum = @lamp.hp + @body.x
+  end
+
+  # A field that setup shows holding two classes is a choice, so no room is guessed through it, and
+  # the chain beside it is found as ever.
+  def test_no_room_is_guessed_through_a_field_that_holds_two_classes
+    game = VBlank.game("TWO", consoles: %i[gba]) do
+      screen :tiled
+      rooms = [Room.new(Lamp.new(1)), Room.new(Torch.new(2))]
+      at = 0
+      game_loop do
+        at = (at + 1) & 1
+        rooms[at].step
+        draw_number rooms[at].sum, 10, 10, :white
+      end
+    end
+
+    assert_equal 3, counts(game).first
+  end
+
+  # The field is given a Torch in play, which setup does not show, so the room found early for Lamp
+  # is wrong. It is dropped, and the rooms of the chain beside it are kept.
+  def test_a_wrong_room_is_dropped_and_the_others_are_kept
+    game = VBlank.game("ONE", consoles: %i[gba]) do
+      screen :tiled
+      rooms = [Room.new(Lamp.new(1)), Room.new(Lamp.new(2))]
+      torch = Torch.new(9)
+      at = n = 0
+      game_loop do
+        n += 1
+        at = (at + 1) & 1
+        rooms[at].lamp = torch if n == 5
+        rooms[at].step
+        draw_number rooms[at].sum, 10, 10, :white
+      end
+    end
+
+    assert_equal 6, counts(game).first
+  end
+
+  # Ruby cannot say where a class inside a module with no name was written: such an object is passed
+  # over, and the chain beside it is found as ever.
+  def test_an_object_of_a_class_with_no_constant_name_is_passed_over_in_the_walk
+    unnamed = Module.new.tap { |home| home.module_eval("class Odd; end", __FILE__, __LINE__) }.const_get(:Odd)
+
+    assert_equal 3, counts(chain(beside: unnamed)).first
+  end
+
+  private def chain(beside: nil)
+    VBlank.game("CHAIN", consoles: %i[gba]) do
+      screen :tiled
+      bodies = [Body.new(1), Body.new(2)]
+      odd = beside&.new
+      at = 0
+      game_loop do
+        at = (at + 1) & 1
+        bodies[at].step
+        draw_number bodies[at].arm.reach.hp + bodies[at].x, 10, 10, :white
+      end
+    end
   end
 
   # What a routine setup calls writes is learnt from it as the game's lines make it, so making its
