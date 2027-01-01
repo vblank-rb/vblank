@@ -2474,7 +2474,8 @@ module VBlank
           # (DSL::Pool::SLOT_PARTS), each made full when the game starts. So the test that the
           # index is inside the list, five instructions on every read, can never fail there and is
           # left out. So is it where the index is known to stay below the capacity from how it is
-          # written: a loop's variable, a mask or a remainder (ControlFlow#index_known_below). Every
+          # written: a loop's variable, a mask or a remainder (ControlFlow#index_known_below), or
+          # from what every write to what it reads can put there (ControlFlow#proven_range). Every
           # other list read or write keeps it: one ever made longer or shorter, any other index
           # worked out, or another pool's slot.
           def index_inside_full_list?(list, index)
@@ -2486,6 +2487,8 @@ module VBlank
 
             below = index_known_below(index)
             return true if below && below <= capacity
+
+            return true if proven_within?(index, 0..(capacity - 1))
 
             pool = DSL::Pool.owner_of_list(list)
             return false if pool.nil?
@@ -2946,9 +2949,7 @@ module VBlank
 
             last = table.values.length - 1
             index = proven_within?(node.index, 0..last) ? node.index : LoweringPlan.index_kept_in_range(node.index, last + 1)
-            emit_low_half_unflagged(index, 16, depth + 1)
-            @asm.asl if bytes == 2
-            @asm.tax
+            emit_entry_place_into_x(index, bytes, depth)
             @asm.lda(@asm.long_x(table_label(table.name)))
             return true unless bytes == 1 && bits == 16
 
@@ -2961,6 +2962,19 @@ module VBlank
             @asm.ora(0xFF00)
             @asm.label(positive)
             true
+          end
+
+          # X = where entry +index+ of a table of +bytes+ an entry starts. A byte table at an index
+          # kept in a variable loads X from it, 12 master clocks less than a load into A and a TAX.
+          def emit_entry_place_into_x(index, bytes, depth)
+            place = low_half_operand(index, 16)
+            if bytes == 1 && variable_operand?(place) && @asm.accumulator_holds != place.value + place.plus
+              return @asm.ldx(place)
+            end
+
+            emit_low_half_unflagged(index, 16, depth + 1)
+            @asm.asl if bytes == 2
+            @asm.tax
           end
 
           # A = A turned round: every bit flipped and one added.

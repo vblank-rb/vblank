@@ -74,7 +74,7 @@
       "data": 3124
     },
     "corridor@snes": {
-      "code": 12086,
+      "code": 12083,
       "data": 5203
     },
     "cube3d": {
@@ -130,7 +130,7 @@
       "data": 4800
     },
     "flowers@snes": {
-      "code": 6061,
+      "code": 6058,
       "data": 2832
     },
     "foggy_road": {
@@ -206,7 +206,7 @@
       "data": 0
     },
     "hero@snes": {
-      "code": 46821,
+      "code": 44828,
       "data": 13831
     },
     "jukebox": {
@@ -290,7 +290,7 @@
       "data": 13972
     },
     "pacman@snes": {
-      "code": 17150,
+      "code": 17147,
       "data": 7330
     },
     "panorama": {
@@ -306,7 +306,7 @@
       "data": 32136
     },
     "panorama@snes": {
-      "code": 7150,
+      "code": 7147,
       "data": 7474
     },
     "parallax": {
@@ -338,7 +338,7 @@
       "data": 18712
     },
     "piano@snes": {
-      "code": 9960,
+      "code": 9824,
       "data": 9826
     },
     "pixels": {
@@ -378,7 +378,7 @@
       "data": 0
     },
     "raycaster@snes": {
-      "code": 16952,
+      "code": 16949,
       "data": 2667
     },
     "rotozoom_bg": {
@@ -446,7 +446,7 @@
       "data": 0
     },
     "snake@snes": {
-      "code": 26922,
+      "code": 26874,
       "data": 16690
     },
     "snake_buffered": {
@@ -470,7 +470,7 @@
       "data": 384
     },
     "sparks@snes": {
-      "code": 11258,
+      "code": 11245,
       "data": 787
     },
     "sprite_mover": {
@@ -490,7 +490,7 @@
       "data": 164
     },
     "sprite_mover@snes": {
-      "code": 15576,
+      "code": 15564,
       "data": 2407
     },
     "tiles": {
@@ -526,7 +526,7 @@
       "data": 6044
     },
     "tower@snes": {
-      "code": 14036,
+      "code": 14012,
       "data": 8099
     },
     "two_rooms": {
