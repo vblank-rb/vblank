@@ -142,11 +142,10 @@ module VBlank
               def queue_limit = queue + (QUEUE_ENTRIES * ENTRY)
             end
 
-            # The words of +state+: where PROCESS is on the queue, the ways back of process, finish
-            # PAINT and PLOT, the row PLOT is at, the batch's PLOT x and y for its tile column, what READY
-            # makes ready (the tile column, a first row and how many rows), and the rows of tiles it
-            # need not fill with the clear colour (from +whole_from+ to just before +whole_to+).
-            STATE = %i[at process_back finish_back paint_back plot_back row x_base y_base ready_rows whole_from whole_to].freeze
+            # The words of +state+: where PROCESS is on the queue, the ways back of process, finish,
+            # PAINT and PLOT, the row PLOT is at, the batch's PLOT x and y for its tile column, and
+            # how many rows the batch has.
+            STATE = %i[at process_back finish_back paint_back plot_back row x_base y_base ready_rows].freeze
             STATE_BYTES = STATE.length * 2
 
             # The bytes of each of Places, for ChipCode to keep them.
@@ -705,7 +704,7 @@ module VBlank
               gsu.sm(places.ragged, 0)
               gsu.label("chip columns all slots")
               emit_whole_rows(gsu, places)
-              emit_call(gsu, READY)
+              emit_make_tiles_ready(gsu, places)
               emit_fill(gsu, places)
               emit_call(gsu, WALKS)
               emit_call(gsu, PLOT)
@@ -718,10 +717,14 @@ module VBlank
             end
 
             # The rows of tiles READY need not fill with the clear colour: those the batch covers
-            # from top to bottom, when it paints every pixel of them; none otherwise.
+            # from top to bottom, when it paints every pixel of them; none otherwise. The first of
+            # them in R0, and how many in WHOLE. A batch inside one row of tiles, with neither its
+            # top nor its bottom on an edge of that row, gets -1 for WHOLE: its first whole row
+            # would be the next one down. READY's PAST_WHOLE is -1 for the batch's row then too,
+            # which is not below WHOLE, so the tile is filled.
             def emit_whole_rows(gsu, places)
               gsu.ibt(0, 0)
-              gsu.ibt(1, 0)
+              gsu.ibt(WHOLE, 0)
               gsu.lm(2, places.ragged)
               gsu.lm(3, places.holes)
               gsu.from(2).to(2).or_(3)
@@ -730,11 +733,10 @@ module VBlank
               gsu.lm(0, places.top)
               gsu.add(gsu.imm(7))
               3.times { gsu.lsr }
-              gsu.lm(1, places.bottom)
-              3.times { gsu.with(1).lsr }
+              gsu.lm(WHOLE, places.bottom)
+              3.times { gsu.with(WHOLE).lsr }
+              gsu.with(WHOLE).sub(0)
               gsu.label("chip columns whole rows known")
-              gsu.sm(state(places, :whole_from), 0)
-              gsu.sm(state(places, :whole_to), 1)
             end
 
             # A ragged batch's scratch columns all nought, as far down as the batch goes.
@@ -862,93 +864,111 @@ module VBlank
               emit_return(gsu)
             end
 
-            # Ready (link): the batch's tiles, in its column of tiles from its top for ready_rows
-            # rows, made ready and marked changed.
+            # Ready: the batch's tiles, in its column of tiles from its top for ready_rows rows,
+            # made ready and marked changed, in registers from #emit_make_tiles_ready: the tile
+            # COLUMN, the TILE and its GENERATION_AT, where DIRTY_AT keeps its row's leftmost and
+            # rightmost changed tile, this GENERATION, where the next tile made ready is listed
+            # (READIED_AT), how far down past the first row of tiles painted whole it is
+            # (PAST_WHOLE) and how many of those there are (WHOLE), and A_ROW, from a tile to the
+            # one under it. R12 counts the tiles.
+            #
+            # AT is the batch's top row, and then its first row of tiles and that row's place in
+            # DIRTY and among the tiles, while #emit_make_tiles_ready works those out; in
+            # #emit_clear_tile it is the next byte of the tile to fill. There CLEAR is where the
+            # next of the clear colour's four words is, and PAIRS counts the four. PAIRS and A_ROW
+            # are both register 3, which #emit_clear_tile gives back to A_ROW when it is done.
             COLUMN = 1
-            TILE_ROW = 2
-            LAST_ROW = 3
+            AT = 2
+            A_ROW = 3
+            PAIRS = 3
             TILE = 4
-            AT = 5
-            PAIRS = 6
+            GENERATION_AT = 5
+            DIRTY_AT = 6
             CLEAR = 7
             GENERATION = 8
+            PAST_WHOLE = 9
+            WHOLE = 10
+            READIED_AT = 11
+
+            # The registers READY works in loaded, with WHOLE and the first row of tiles painted
+            # whole (R0) known already, and the jump to READY. The label READY comes back to is here
+            # too, where the new length of the list of tiles made ready is stored.
+            def emit_make_tiles_ready(gsu, places)
+              gsu.lm(COLUMN, places.column)
+              gsu.lm(AT, places.top)
+              gsu.lm(12, state(places, :ready_rows))
+              gsu.with(12).add(AT)
+              gsu.dec(12)
+              [AT, 12].each { |register| 3.times { gsu.with(register).lsr } }
+              gsu.with(12).sub(AT)
+              gsu.inc(12)
+              gsu.from(AT).to(PAST_WHOLE).sub(0)
+              # TILE = the row of tiles * 32 + COLUMN, by way of four bytes of DIRTY a row
+              2.times { gsu.with(AT).add(AT) }
+              gsu.iwt(DIRTY_AT, places.dirty)
+              gsu.with(DIRTY_AT).add(AT)
+              3.times { gsu.with(AT).add(AT) }
+              gsu.from(AT).to(TILE).add(COLUMN)
+              gsu.iwt(GENERATION_AT, GENERATIONS)
+              gsu.with(GENERATION_AT).add(TILE)
+              gsu.lm(GENERATION, places.generation)
+              gsu.iwt(READIED_AT, places.readied)
+              gsu.lm(0, places.readied_count)
+              gsu.with(READIED_AT).add(0)
+              gsu.ibt(A_ROW, Paint::COLUMNS)
+              gsu.iwt(13, READY)
+              emit_jump(gsu, READY)
+              gsu.label("chip column tiles ready")
+              gsu.iwt(0, places.readied)
+              gsu.from(READIED_AT).to(0).sub(0)
+              gsu.sm(places.readied_count, 0)
+            end
 
             def emit_ready(gsu, places)
               gsu.label(READY)
-              gsu.lm(COLUMN, places.column)
-              gsu.lm(TILE_ROW, places.top)
-              gsu.lm(LAST_ROW, state(places, :ready_rows))
-              gsu.with(LAST_ROW)
-              gsu.add(TILE_ROW)
-              gsu.dec(LAST_ROW)
-              [TILE_ROW, LAST_ROW].each { |register| 3.times { gsu.with(register).lsr } }
-              gsu.lm(GENERATION, places.generation)
-              gsu.label("chip column tile")
-              # TILE = TILE_ROW * 32 + COLUMN
-              gsu.move(TILE, TILE_ROW)
-              5.times { gsu.with(TILE).add(TILE) }
-              gsu.with(TILE).add(COLUMN)
-              emit_mark_changed(gsu, places)
-              gsu.iwt(AT, GENERATIONS)
-              gsu.with(AT).add(TILE)
-              gsu.ldb(AT)
-              gsu.from(0).cmp(GENERATION)
+              emit_mark_changed(gsu)
+              gsu.ldb(GENERATION_AT)
+              gsu.cmp(GENERATION)
               gsu.beq("chip column tile ready")
               gsu.nop
-              gsu.from(GENERATION).stb(AT)
+              gsu.from(GENERATION).stb(GENERATION_AT)
               # Filled with the clear colour unless the batch paints all of it.
-              gsu.lm(0, state(places, :whole_from))
-              gsu.from(TILE_ROW).cmp(0)
-              gsu.bcc("chip column tile filled")
-              gsu.nop
-              gsu.lm(0, state(places, :whole_to))
-              gsu.from(TILE_ROW).cmp(0)
+              gsu.from(PAST_WHOLE).cmp(WHOLE)
               gsu.bcc("chip column tile whole")
               gsu.nop
-              gsu.label("chip column tile filled")
               emit_clear_tile(gsu, places)
               gsu.label("chip column tile whole")
-              gsu.lm(0, places.readied_count)
-              gsu.iwt(AT, places.readied)
-              gsu.with(AT).add(0)
-              gsu.from(TILE).stw(AT)
-              gsu.add(gsu.imm(2))
-              gsu.sm(places.readied_count, 0)
+              gsu.from(TILE).stw(READIED_AT)
+              2.times { gsu.inc(READIED_AT) }
               gsu.label("chip column tile ready")
-              gsu.from(TILE_ROW).cmp(LAST_ROW)
-              gsu.beq("chip column tiles ready")
-              gsu.nop
-              gsu.inc(TILE_ROW)
-              gsu.iwt(15, "chip column tile")
-              gsu.nop
-              gsu.label("chip column tiles ready")
-              emit_return(gsu)
+              gsu.with(TILE).add(A_ROW)
+              gsu.with(GENERATION_AT).add(A_ROW)
+              gsu.loop
+              gsu.inc(PAST_WHOLE)
+              emit_jump(gsu, "chip column tiles ready")
             end
 
             # The row of tiles' leftmost changed tile made COLUMN if it is further right, and its
-            # rightmost if it is further left.
-            def emit_mark_changed(gsu, places)
-              gsu.move(AT, TILE_ROW)
-              2.times { gsu.with(AT).add(AT) }
-              gsu.iwt(0, places.dirty)
-              gsu.with(AT).add(0)
-              gsu.ldw(AT)
+            # rightmost if it is further left, and DIRTY_AT the next row's.
+            def emit_mark_changed(gsu)
+              gsu.ldw(DIRTY_AT)
               gsu.from(COLUMN).cmp(0)
               gsu.bcs("chip column left kept")
               gsu.nop
-              gsu.from(COLUMN).stw(AT)
+              gsu.from(COLUMN).stw(DIRTY_AT)
               gsu.label("chip column left kept")
-              gsu.inc(AT)
-              gsu.inc(AT)
-              gsu.ldw(AT)
-              gsu.from(0).cmp(COLUMN)
+              2.times { gsu.inc(DIRTY_AT) }
+              gsu.ldw(DIRTY_AT)
+              gsu.cmp(COLUMN)
               gsu.bcs("chip column right kept")
               gsu.nop
-              gsu.from(COLUMN).stw(AT)
+              gsu.from(COLUMN).stw(DIRTY_AT)
               gsu.label("chip column right kept")
+              2.times { gsu.inc(DIRTY_AT) }
             end
 
             # TILE's 64 bytes the clear colour: each of its eight rows the clear colour's four words.
+            # It counts in A_ROW's register, and puts A_ROW back.
             def emit_clear_tile(gsu, places)
               gsu.move(AT, TILE)
               6.times { gsu.with(AT).add(AT) }
@@ -966,6 +986,7 @@ module VBlank
               gsu.dec(PAIRS)
               gsu.bne("chip column clear pair")
               gsu.nop
+              gsu.ibt(A_ROW, Paint::COLUMNS)
             end
           end
         end

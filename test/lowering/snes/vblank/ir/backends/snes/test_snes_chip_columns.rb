@@ -452,8 +452,9 @@ class TestSNESChipColumns < Minitest::Test
   # at best (docs/snes/super-fx-picture-to-screen.md).
   #
   # 120 columns took four until a pixel of a column took fewer of the chip's cycles to read from the
-  # cartridge and each column's words were written once.
-  MOST_FRAMES = { [120, 120] => 3, [104, 120] => 3, [40, 40] => 1 }.freeze
+  # cartridge and each column's words were written once. 124 rows of them took four on some passes
+  # until a tile took fewer cycles to make ready.
+  MOST_FRAMES = { [120, 120] => 3, [120, 124] => 3, [104, 120] => 3, [40, 40] => 1 }.freeze
 
   MOST_FRAMES.each do |(columns, tall), most|
     define_method(:"test_#{columns}_columns_#{tall}_high_take_#{most}_frames_a_pass_on_the_chip") do

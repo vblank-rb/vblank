@@ -210,5 +210,5 @@ not the copy: the copy would fit a pass of three frames.
 ## How to see it
 
 `VBLANK_CHIP_FRAMES=1 rake test:lowering:snes TEST=test/lowering/snes/vblank/ir/backends/snes/test_snes_chip_columns.rb`
-prints the frames a pass of both views. `rom.profile` on a Super FX build says where a pass went;
-its waiting share counts the wait for the screen to go off.
+prints the frames a pass of each of the four sizes of view. `rom.profile` on a Super FX build says
+where a pass went; its waiting share counts the wait for the screen to go off.
