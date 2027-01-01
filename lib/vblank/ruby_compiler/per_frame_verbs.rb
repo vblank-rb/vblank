@@ -339,11 +339,14 @@ module VBlank
       end
       private :scene_of_class, :scene_update_method, :walked_update, :scene_object_routine_name, :emit_scene_pass_start
 
-      def func(name, *, **, &) = super(name, *, **, &per_frame_block(routine: name, &))
+      def func(name, *, **, &block)
+        note_routine_self(name, block)
+        super(name, *, **, &per_frame_block(routine: name, &block))
+      end
 
       # A routine of a pool's, run for the thing a walk is on (`Pool#func`), is game code.
       def declare_instance_routine(pool, name, &) = super(pool, name, &per_frame_block(routine: name, &))
-      def once_a_frame(*, &) = super(*, &per_frame_block(&))
+      def once_a_frame(*, &block) = super(*, &per_frame_block(&block)).tap { |name| note_routine_self(name, block) }
       def every(*, &) = super(*, &per_frame_block(&))
       def after(*, &) = super(*, &per_frame_block(&))
       def repeat(count, **settings, &block)
@@ -1142,19 +1145,26 @@ module VBlank
         @ruby_compiler_setup_parts = SetupParts.new(Source.tree_of(setup), watched_locals: @ruby_compiler_watched_locals)
         watch_locals_worked_out
         @ruby_compiler_shown_arguments = []
+        completed = false
         begin
-          entry = KeptTraces.current.watch(setup, :b_call) { |point| @ruby_compiler_setup_binding ||= point.binding }
-          @ruby_compiler_setup_parts.watching_lines(setup, -> { statement_mark }) { recording_initialized(setup_initialized) { yield } }
-        rescue BelowLoop::Reached => e
-          raise BelowLoop.refusal(e)
-        rescue NameError => e
-          of_number = Refused.refusal_for_handle_method_on_number(e, VBlank::LIBRARY_FOLDER, @ruby_compiler_places) if e.is_a?(NoMethodError)
-          raise of_number || BareVerbRefusal.refusal_in_setup(e, self) || e
+          begin
+            entry = KeptTraces.current.watch(setup, :b_call) { |point| @ruby_compiler_setup_binding ||= point.binding }
+            @ruby_compiler_setup_parts.watching_lines(setup, -> { statement_mark }) { recording_initialized(setup_initialized) { yield } }
+          rescue BelowLoop::Reached => e
+            raise BelowLoop.refusal(e)
+          rescue NameError => e
+            of_number = Refused.refusal_for_handle_method_on_number(e, VBlank::LIBRARY_FOLDER, @ruby_compiler_places) if e.is_a?(NoMethodError)
+            raise of_number || BareVerbRefusal.refusal_in_setup(e, self) || e
+          ensure
+            entry&.disable
+            stop_setup_watches
+            stop_tracing_changes
+          end
+          completed = true
         ensure
-          entry&.disable
-          stop_setup_watches
-          stop_tracing_changes
+          @ruby_compiler_places.stale_fields.restore unless completed # the setting up was stopped
         end
+        @ruby_compiler_places.stale_fields.refuse_uses_and_restore!
         note_values_at_setup_end
         @ruby_compiler_places.store_numbers_setup_left(@ruby_compiler_setup_binding) if @ruby_compiler_setup_binding
         claim_kept_places!
@@ -2729,6 +2739,9 @@ module VBlank
 
       # The binding of the game block's one run of setup, or nil before it runs.
       def setup_binding = @ruby_compiler_setup_binding
+
+      # The tree of the game block (Source::Found).
+      def setup_tree = Source.tree_of(@ruby_compiler_setup)
 
       # The Places::Key of the game block's own local +name+.
       def game_block_key(name) = @ruby_compiler_setup_parts.key(name)

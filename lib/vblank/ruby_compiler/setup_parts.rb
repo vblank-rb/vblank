@@ -530,6 +530,10 @@ module VBlank
       # value takes instead, or nil.
       def before_rebinds(&block) = @before_rebind = block
 
+      # The block is run with what a line gave a name that holds a variable, and the line, before
+      # it is stored.
+      def checking_rebinds(&block) = @check_rebind = block
+
       # The block is run for a `var` a line gives anything but a number. It writes the variable and
       # answers true, or answers false and the name is left as Ruby has it.
       def named_value_writes(&block) = @write_named_value = block
@@ -547,6 +551,7 @@ module VBlank
           given = binding.local_variable_get(name)
           next if given.equal?(held)
 
+          @check_rebind&.call(given, @locals_written&.last)
           @before_rebind&.call(binding, held, @locals_written&.last, nil)
 
           # A local the build handed a variable is a plain number to Ruby. A plain value it is given

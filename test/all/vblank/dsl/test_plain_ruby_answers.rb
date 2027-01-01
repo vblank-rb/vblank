@@ -2174,6 +2174,387 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # A field of an object of the game's: Ruby asks no one before it reads one, so it holds a stand-in
+  # from the line that counts it (StaleFields).
+
+  def test_an_initialize_that_counts_a_number_and_adds_to_it_is_refused_and_its_fix_plays
+    refused_and_mended(AnswerAddsAfterCount, AnswerAddsAfterCountMended, "is used here")
+  end
+
+  def test_an_initialize_that_counts_a_number_and_works_another_out_from_it_is_refused_and_its_fix_plays
+    refused_and_mended(AnswerCopiesAfterCount, AnswerCopiesAfterCountMended, "is used here")
+  end
+
+  def test_an_initialize_that_counts_a_number_and_sets_it_again_is_refused_and_its_fix_plays
+    refused_and_mended(AnswerSetsAfterCount, AnswerSetsAfterCountMended, "is set again here")
+  end
+
+  def test_an_initialize_that_counts_a_number_and_tests_it_is_refused_and_its_fix_plays
+    refused_and_mended(AnswerTestsAfterCount, AnswerTestsAfterCountMended, "is used here")
+  end
+
+  def test_an_initialize_that_counts_a_number_and_adds_to_it_after_a_routine_is_refused_and_its_fix_plays
+    refused_in_words(AnswerAddsAfterCalls, AnswerAddsAfterCountMended, "is set again here")
+  end
+
+  def test_an_initialize_that_counts_a_number_and_works_another_out_after_a_routine_is_refused_and_its_fix_plays
+    refused_in_words(AnswerCopiesAfterCalls, AnswerCopiesAfterCountMended, "is used here")
+  end
+
+  def test_an_initialize_that_counts_a_number_and_sets_it_again_after_a_routine_is_refused_and_its_fix_plays
+    refused_in_words(AnswerSetsAfterCalls, AnswerSetsAfterCountMended, "is set again here")
+  end
+
+  def test_an_initialize_that_counts_a_number_and_tests_it_after_a_routine_is_refused_and_its_fix_plays
+    refused_in_words(AnswerTestsAfterCalls, AnswerTestsAfterCountMended, "is used here")
+  end
+
+  # A game of +kind+ is refused for what its `initialize` has +done+ with `@x`, and one of +mended+,
+  # the class as the refusal says to write it, answers as Ruby does.
+  private def refused_and_mended(kind, mended, done)
+    message = counted_refusal(kind, done)
+    assert_equal class_text(mended.name), mended_by(message, class_text(kind.name)).sub(kind.name, mended.name)
+    mended_agrees(mended)
+  end
+
+  # The same where the console's block needs the console, so the refusal gives no line to copy.
+  private def refused_in_words(kind, mended, done)
+    message = counted_refusal(kind, done)
+    assert_match(/use `@x` only in the `game_loop`\. Or count it with Ruby's own `times`/, message)
+    refute_match(/repeat\(1\)/, message)
+    mended_agrees(mended)
+  end
+
+  private def counted_refusal(kind, done)
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      built_program do
+        row = kind.new(self)
+        seen = 0
+        game_loop { seen = row.x + (row.y * 1000) }
+      end
+    end
+    assert_counted_refusal(error, kind, done)
+    error.message
+  end
+
+  private def mended_agrees(mended)
+    agrees("#{mended.name}, mended", reads: %i[seen], passes: 2) do
+      row = mended.new(self)
+      seen = 0
+      game_loop { seen = row.x + (row.y * 1000) }
+    end
+  end
+
+  def test_a_method_that_adds_to_a_number_it_had_counted_is_refused_and_its_fix_plays
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      built_program do
+        row = AnswerSpreads.new
+        row.spread(self)
+        seen = 0
+        game_loop { seen = row.x }
+      end
+    end
+    assert_counted_refusal(error, AnswerSpreads, "is used here")
+    agrees("a method that counts and adds, mended", reads: %i[seen], passes: 2) do
+      row = AnswerSpreadsMended.new
+      row.spread(self)
+      seen = 0
+      game_loop { seen = row.x }
+    end
+  end
+
+  def test_a_scene_that_adds_to_a_number_it_had_counted_is_refused_and_its_fix_plays
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      built_program do
+        field = scene AnswerCountingScene
+        seen = 0
+        game_loop do
+          field.update
+          seen = field.x
+        end
+      end
+    end
+    assert_counted_refusal(error, AnswerCountingScene, "is used here")
+    agrees("a scene that counts and adds, mended", reads: %i[seen], passes: 2) do
+      field = scene AnswerCountingSceneMended
+      seen = 0
+      game_loop do
+        field.update
+        seen = field.x
+      end
+    end
+  end
+
+  COUNTED_FIX = /`@x` is (?:used|set again|copied) here.*above the loop.*`5\.times` in place of `game\.repeat\(5\)`/m
+
+  def test_a_line_of_the_game_block_that_works_out_a_counted_field_is_refused
+    refused("x = row.x + 2", COUNTED_FIX) do
+      row = AnswerCountedField.new(self)
+      x = row.x + 2
+      game_loop { x += 0 }
+    end
+    agrees("x = row.x + 2, mended", reads: %i[x], passes: 2) do
+      row = AnswerCountedFieldByTimes.new(self)
+      x = row.x + 2
+      game_loop { x += 0 }
+    end
+  end
+
+  def test_a_line_of_the_game_block_that_copies_a_counted_field_is_refused
+    refused("x = row.x", COUNTED_FIX) do
+      row = AnswerCountedField.new(self)
+      x = row.x
+      game_loop { x += 0 }
+    end
+    refused("row.y = row.x", COUNTED_FIX) do
+      row = AnswerCountedField.new(self)
+      row.y = row.x
+      seen = 0
+      game_loop { seen = row.y }
+    end
+    refused("xs = [row.x]", COUNTED_FIX) do
+      row = AnswerCountedField.new(self)
+      xs = [row.x]
+      seen = 0
+      game_loop { seen = xs[0] }
+    end
+    agrees("a counted field copied, mended", reads: %i[x seen], passes: 2) do
+      row = AnswerCountedFieldByTimes.new(self)
+      x = row.x
+      row.y = row.x
+      xs = [row.x]
+      seen = 0
+      game_loop { seen = row.y + xs[0] + x }
+    end
+  end
+
+  def test_a_line_of_the_game_block_that_sets_a_counted_field_is_refused
+    refused("row.x = 20", COUNTED_FIX) do
+      row = AnswerCountedField.new(self)
+      row.x = 20
+      seen = 0
+      game_loop { seen = row.x }
+    end
+    refused("row.put, a method that sets it", COUNTED_FIX) do
+      row = AnswerCountedField.new(self)
+      row.put
+      seen = 0
+      game_loop { seen = row.x }
+    end
+    agrees("a counted field set again, mended", reads: %i[seen], passes: 2) do
+      row = AnswerCountedFieldByTimes.new(self)
+      row.put
+      seen = 0
+      game_loop { seen = row.x }
+    end
+  end
+
+  # Ruby answers these from the object, with no operator a handle could stand in for.
+  def test_a_question_ruby_answers_by_itself_of_a_counted_field_is_refused
+    refused("text made with it", COUNTED_FIX) do
+      row = AnswerCountedField.new(self)
+      width = row.label.length
+      seen = 0
+      game_loop { seen = width + row.x }
+    end
+    refused("[41].include?(row.x)", COUNTED_FIX) do
+      row = AnswerCountedField.new(self)
+      found = [41].include?(row.x) ? 1 : 0
+      seen = 0
+      game_loop { seen = found + row.x }
+    end
+    refused("case row.x", COUNTED_FIX) do
+      row = AnswerCountedField.new(self)
+      found = case row.x
+              when 41 then 1
+              else 0
+              end
+      seen = 0
+      game_loop { seen = found + row.x }
+    end
+    refused("drawn above the loop", COUNTED_FIX) do
+      screen :bitmap
+      row = AnswerCountedField.new(self)
+      draw_rect_at row.x, 20, 4, 4, :red
+      seen = 0
+      game_loop { seen = row.x }
+    end
+  end
+
+  def test_a_number_added_to_one_the_object_had_gets_no_line_to_copy
+    refused_in_words(AnswerAddsOwnAfterCalls, AnswerAddsOwnAfterCallsMended, "is used here")
+  end
+
+  def test_a_name_of_the_game_block_given_a_counted_field_gets_no_line_to_copy
+    refused("x = row.x + 2 after a routine", /is used here.*use `@x` only in the `game_loop`/m) do
+      row = AnswerCountedByRoutine.new(self)
+      x = row.x + 2
+      game_loop { x += 0 }
+    end
+  end
+
+  def test_a_local_the_console_counts_and_then_given_a_counted_field_is_refused_by_name
+    refused("n = row.x", /`@x` is copied here.*The console runs .* later/m) do
+      row = AnswerCountedField.new(self)
+      n = 2
+      repeat(3) { n += 1 }
+      n = row.x
+      game_loop { n += 0 }
+    end
+  end
+
+  def test_a_counted_field_asked_what_kind_it_is_answers_as_ruby_does
+    agrees("is_a?, class, respond_to? and frozen?", reads: %i[seen], passes: 2) do
+      row = AnswerCountedField.new(self)
+      a = row.x.is_a?(Integer) ? 1 : 0
+      b = row.x.kind_of?(Numeric) ? 1 : 0
+      c = row.x.instance_of?(Integer) ? 1 : 0
+      d = row.x.class == Integer ? 1 : 0
+      e = row.x.frozen? ? 1 : 0
+      f = row.x.respond_to?(:each) ? 1 : 0
+      seen = 0
+      game_loop { seen = row.x + (100 * (a + (2 * b) + (4 * c) + (8 * d) + (16 * e) + (32 * f))) }
+    end
+  end
+
+  def test_a_counted_field_that_ruby_tests_the_class_of_is_answered_as_before
+    agrees("case, ===, in and grep of a field", reads: %i[seen], passes: 2) do
+      row = AnswerCountedField.new(self)
+      a = case row.x
+          when Integer then 1
+          else 2
+          end
+      b = Integer === row.x ? 1 : 2
+      c = (row.x in Integer) ? 1 : 2
+      d = [row.x].grep(Integer).size
+      seen = 0
+      game_loop { seen = row.x + (100 * (a + (3 * b) + (9 * c) + (27 * d))) }
+    end
+    agrees("a class that tests its own field, and a copy of it", reads: %i[seen], passes: 2) do
+      row = AnswerTestsItsKind.new(self)
+      seen = 0
+      game_loop { seen = row.x + (100 * row.y) }
+    end
+  end
+
+  def test_a_counted_field_asked_which_object_it_is_is_refused
+    refused("equal?", COUNTED_FIX) do
+      row = AnswerCountedField.new(self)
+      found = row.x.equal?(41) ? 1 : 0
+      seen = 0
+      game_loop { seen = found + row.x }
+    end
+  end
+
+  def test_a_rescue_around_a_counted_field_does_not_take_the_refusal
+    refused("row.x + 2 inside a rescue", COUNTED_FIX) do
+      row = AnswerCountedField.new(self)
+      found = begin
+        row.x + 2
+      rescue StandardError
+        0
+      end
+      seen = 0
+      game_loop { seen = found + row.x }
+    end
+  end
+
+  def test_a_build_inside_a_rescue_still_refuses_a_counted_field_set_again
+    raise "an error the caller handles"
+  rescue RuntimeError
+    refused("row.x = 20 inside a rescue", COUNTED_FIX) do
+      row = AnswerCountedField.new(self)
+      row.x = 20
+    end
+  end
+
+  def test_an_object_saved_with_marshal_after_the_console_counts_its_field_is_refused
+    refused("Marshal.dump after a repeat", COUNTED_FIX) do
+      row = AnswerCountedField.new(self)
+      Marshal.dump(row)
+      seen = 0
+      game_loop { seen = row.x }
+    end
+  end
+
+  def test_an_object_frozen_after_the_console_counts_its_field_is_refused
+    refused("freeze after a repeat", /The object of `@x` is frozen here.*`5\.times` in place of `game\.repeat\(5\)`/m) do
+      row = AnswerFrozenAfterCount.new(self)
+      seen = 0
+      game_loop { seen = row.x }
+    end
+  end
+
+  def test_an_object_frozen_after_waits_count_its_field_is_told_to_drop_the_freeze
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      built_program do
+        row = AnswerFrozenAfterWaits.new(self)
+        seen = 0
+        game_loop { seen = row.x }
+      end
+    end
+    file, line = Object.const_source_location("AnswerFrozenAfterWaits")
+    frozen = line + File.readlines(file).drop(line - 1).index { |each| each.strip == "freeze" }
+    assert_match(/\A#{File.basename(file)}:#{frozen}: The object of `@x` is frozen here.*take out the `freeze` on line #{frozen}\./m, error.message)
+    agrees("the freeze taken out", reads: %i[seen], passes: 2) do
+      row = AnswerFrozenAfterWaitsMended.new(self)
+      seen = 0
+      game_loop { seen = row.x }
+    end
+  end
+
+  def test_a_counted_field_that_only_the_game_reads_is_built
+    agrees("a field counted once, twice, and in each of an Array", reads: %i[seen], passes: 2) do
+      row = AnswerCountedField.new(self)
+      twice = AnswerCountedTwice.new(self)
+      rows = Array.new(3) { AnswerCountedField.new(self) }
+      seen = 0
+      game_loop { seen = row.x + (twice.x * 100) + (rows[2].x * 10_000) }
+    end
+  end
+
+  def test_a_field_the_console_gives_a_known_number_is_used_above_the_loop
+    agrees("repeat(5) { @x = 3 }, then @y = @x + 2", reads: %i[seen], passes: 2) do
+      row = AnswerGivenKnown.new(self)
+      seen = 0
+      game_loop { seen = row.y + (row.x * 10) }
+    end
+  end
+
+  def test_a_flag_the_console_sets_is_tested_above_the_loop
+    agrees("repeat(1) { @lit = true }, then @lit ? 5 : 9", reads: %i[seen], passes: 2) do
+      row = AnswerLitByConsole.new(self)
+      seen = 0
+      game_loop { seen = row.x }
+    end
+  end
+
+  # +error+ names the line of +kind+ that used `@x` and the one that counts it.
+  private def assert_counted_refusal(error, kind, done)
+    file, = Object.const_source_location(kind.name)
+    lines = File.readlines(file)
+    name = Regexp.escape(File.basename(file))
+    found = error.message.match(/\A#{name}:(\d+): `@x` #{done}.*above the loop.*^The console runs #{name}:(\d+) later/m)
+
+    assert found, error.message
+    used, counted = found.captures.map(&:to_i)
+    assert_operator used, :>, counted
+    assert_includes lines[used - 1], "@x"
+    assert_includes lines[counted - 1], "repeat(5)"
+  end
+
+  private def class_text(name)
+    file, line = Object.const_source_location(name)
+    File.readlines(file).drop(line - 1).then { |lines| lines.first(lines.index("end\n") + 1).join }
+  end
+
+  # +text+ with the fix at the end of +message+ made in it, as an author would.
+  private def mended_by(message, text)
+    swapped = message.match(/write `([^`]*)` in place of `([^`]*)`/)
+    assert swapped, message
+    text.sub(swapped[2], swapped[1])
+  end
+
   # --- a number the build knows, written on the console ---
   #
   # A line that leaves a place with one number, a Symbol, true or false leaves Ruby's local with it

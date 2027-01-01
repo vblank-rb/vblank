@@ -1464,3 +1464,345 @@ class AnswerHoldsItem
     @item = item
   end
 end
+
+# An object whose `x` the console counts while the game is set up, for a later line to use.
+class AnswerCountedField
+  attr_accessor :x, :y
+
+  def initialize(game)
+    @x = 1
+    @y = 0
+    game.repeat(5) { @x += 8 }
+  end
+
+  def put = @x = 20
+  def label = "at #{@x}"
+end
+
+# The same, counted in Ruby: what the refusal of a later use says to write.
+class AnswerCountedFieldByTimes
+  attr_accessor :x, :y
+
+  def initialize(_game)
+    @x = 1
+    @y = 0
+    5.times { @x += 8 }
+  end
+
+  def put = @x = 20
+  def label = "at #{@x}"
+end
+
+# An object that adds to a number right after the console counts it.
+class AnswerAddsAfterCount
+  attr_reader :x, :y
+
+  def initialize(game)
+    @x = 1
+    @y = 0
+    game.repeat(5) { @x += 8 }
+    @x += 2
+  end
+end
+
+# The same as its refusal says to write it.
+class AnswerAddsAfterCountMended
+  attr_reader :x, :y
+
+  def initialize(game)
+    @x = 1
+    @y = 0
+    5.times { @x += 8 }
+    @x += 2
+  end
+end
+
+# An object that works a second number out from the counted one.
+class AnswerCopiesAfterCount
+  attr_reader :x, :y
+
+  def initialize(game)
+    @x = 1
+    @y = 0
+    game.repeat(5) { @x += 8 }
+    @y = @x + 2
+  end
+end
+
+# The same as its refusal says to write it.
+class AnswerCopiesAfterCountMended
+  attr_reader :x, :y
+
+  def initialize(game)
+    @x = 1
+    @y = 0
+    5.times { @x += 8 }
+    @y = @x + 2
+  end
+end
+
+# An object that sets the counted number again.
+class AnswerSetsAfterCount
+  attr_reader :x, :y
+
+  def initialize(game)
+    @x = 1
+    @y = 0
+    game.repeat(5) { @x += 8 }
+    @x = 20
+  end
+end
+
+# The same as its refusal says to write it.
+class AnswerSetsAfterCountMended
+  attr_reader :x, :y
+
+  def initialize(game)
+    @x = 1
+    @y = 0
+    5.times { @x += 8 }
+    @x = 20
+  end
+end
+
+# An object that tests the counted number.
+class AnswerTestsAfterCount
+  attr_reader :x, :y
+
+  def initialize(game)
+    @x = 1
+    @y = 0
+    game.repeat(5) { @x += 8 }
+    @x = 60 if @x > 30
+  end
+end
+
+# The same as its refusal says to write it.
+class AnswerTestsAfterCountMended
+  attr_reader :x, :y
+
+  def initialize(game)
+    @x = 1
+    @y = 0
+    5.times { @x += 8 }
+    @x = 60 if @x > 30
+  end
+end
+
+# An object that counts and adds in a method setup calls.
+class AnswerSpreads
+  attr_reader :x
+
+  def initialize = @x = 1
+
+  def spread(game)
+    game.repeat(5) { @x += 8 }
+    @x += 2
+  end
+end
+
+# The same as its refusal says to write it.
+class AnswerSpreadsMended
+  attr_reader :x
+
+  def initialize = @x = 1
+
+  def spread(game)
+    5.times { @x += 8 }
+    @x += 2
+  end
+end
+
+# A scene that adds to a number right after the console counts it.
+class AnswerCountingScene < VBlank::Scene
+  attr_reader :x
+
+  def initialize
+    @x = 1
+    repeat(5) { @x += 8 }
+    @x += 2
+  end
+
+  def update = nil
+end
+
+# The same as its refusal says to write it.
+class AnswerCountingSceneMended < VBlank::Scene
+  attr_reader :x
+
+  def initialize
+    @x = 1
+    5.times { @x += 8 }
+    @x += 2
+  end
+
+  def update = nil
+end
+
+# An object whose number a routine counts, which only the console runs, and then adds to.
+class AnswerAddsAfterCalls
+  attr_reader :x, :y
+
+  def initialize(game)
+    @x = 1
+    @y = 0
+    game.func(:bump) { @x += 8 }
+    game.repeat(5) { game.call(:bump) }
+    @x += 2
+  end
+end
+
+# The same, which works a second number out.
+class AnswerCopiesAfterCalls
+  attr_reader :x, :y
+
+  def initialize(game)
+    @x = 1
+    @y = 0
+    game.func(:bump) { @x += 8 }
+    game.repeat(5) { game.call(:bump) }
+    @y = @x + 2
+  end
+end
+
+# The same, which sets the number again.
+class AnswerSetsAfterCalls
+  attr_reader :x, :y
+
+  def initialize(game)
+    @x = 1
+    @y = 0
+    game.func(:bump) { @x += 8 }
+    game.repeat(5) { game.call(:bump) }
+    @x = 20
+  end
+end
+
+# The same, which tests the number.
+class AnswerTestsAfterCalls
+  attr_reader :x, :y
+
+  def initialize(game)
+    @x = 1
+    @y = 0
+    game.func(:bump) { @x += 8 }
+    game.repeat(5) { game.call(:bump) }
+    @x = 60 if @x > 30
+  end
+end
+
+# An object that the console gives a number the build knows, which a later line of setup uses.
+class AnswerGivenKnown
+  attr_reader :x, :y
+
+  def initialize(game)
+    @x = 1
+    game.repeat(5) { @x = 3 }
+    @y = @x + 2
+  end
+end
+
+# An object that freezes itself after the console counts its number.
+class AnswerFrozenAfterCount
+  attr_reader :x
+
+  def initialize(game)
+    @x = 1
+    game.repeat(5) { @x += 8 }
+    freeze
+  end
+end
+
+# An object that the console counts twice, with no use of the number between.
+class AnswerCountedTwice
+  attr_reader :x
+
+  def initialize(game)
+    @x = 1
+    game.repeat(5) { @x += 8 }
+    game.repeat(2) { @x += 1 }
+  end
+end
+
+# An object that the console sets a flag of, which a later line of setup tests.
+class AnswerLitByConsole
+  attr_reader :x
+
+  def initialize(game)
+    @lit = false
+    game.repeat(1) { @lit = true }
+    @x = @lit ? 5 : 9
+  end
+end
+
+# The same, which adds the counted number to one the object already has.
+class AnswerAddsOwnAfterCalls
+  attr_reader :x, :y
+
+  def initialize(game)
+    @x = 1
+    @y = 5
+    game.func(:bump) { @x += 8 }
+    game.repeat(5) { game.call(:bump) }
+    @y = @y + @x
+  end
+end
+
+# The same as its refusal says to write it.
+class AnswerAddsOwnAfterCallsMended
+  attr_reader :x, :y
+
+  def initialize(game)
+    @x = 1
+    @y = 5
+    5.times { @x += 8 }
+    @y = @y + @x
+  end
+end
+
+# An object whose number only a routine counts, for a line of the game block to use.
+class AnswerCountedByRoutine
+  attr_reader :x
+
+  def initialize(game)
+    @x = 1
+    game.func(:bump) { @x += 8 }
+    game.repeat(5) { game.call(:bump) }
+  end
+end
+
+# An object that freezes itself after a count that waits, which only the console can do.
+class AnswerFrozenAfterWaits
+  attr_reader :x
+
+  def initialize(game)
+    @x = 1
+    game.repeat(5) { @x += 8; game.wait_vblank }
+    freeze
+  end
+end
+
+# The same as its refusal says to write it.
+class AnswerFrozenAfterWaitsMended
+  attr_reader :x
+
+  def initialize(game)
+    @x = 1
+    game.repeat(5) { @x += 8; game.wait_vblank }
+  end
+end
+
+# An object that tests the class of its number, and of a copy of it, after the console counts it.
+class AnswerTestsItsKind
+  attr_reader :x, :y
+
+  def initialize(game)
+    @x = 1
+    game.repeat(5) { @x += 8 }
+    copy = @x
+    @y = case copy
+         when Integer then 3
+         else 4
+         end
+  end
+end

@@ -65,6 +65,10 @@ require_relative "ruby_compiler/picked_names"     # Names picked while the game 
 require_relative "ruby_compiler/named_numbers"    # A verb handed a number of the game by its name
 require_relative "ruby_compiler/stale_reads"      # A use of a place the console has written
 require_relative "ruby_compiler/known_writes"     # What a statement the console runs leaves in a place
+require_relative "ruby_compiler/stale_fields"     # A field the console counts, kept from a later line of setup
+require_relative "ruby_compiler/stale_field_stand_in" # What such a field holds until the setting up ends
+require_relative "ruby_compiler/stale_field_lines" # The line that used such a field
+require_relative "ruby_compiler/stale_field_fix"  # What its refusal says to write
 require_relative "ruby_compiler/setup_writes"     # A number of the setting up written on the console
 require_relative "ruby_compiler/setup_wait_reads" # What a block reads at a wait of the setting up
 require_relative "ruby_compiler/setup_scene_calls" # `call mode` above the game loop

@@ -51,15 +51,15 @@ module VBlank
       end
 
       # The statements of +routine+, which the setting up calls, and the places its variables keep
-      # (KnownWrites::Step and Slot).
-      SetupRoutineKey = Data.define(:routine, :steps, :slots)
+      # (KnownWrites::Step and Slot). +self_path+ leads to the object its block was written in,
+      # where one of those places is a field: a later build finds the object by it before a local
+      # holds it.
+      SetupRoutineKey = Data.define(:routine, :steps, :slots, :self_path)
 
       # A verb given +name+ in the setting up wrote it where its local held no whole number.
       SetupNamedWriteKey = Data.define(:name)
 
-      def note_setup_routine(routine, steps, slots)
-        @written << SetupRoutineKey.new(routine: routine, steps: steps, slots: slots)
-      end
+      def note_setup_routine(found) = @written << found
 
       # What the last build found of +routine+, or nil.
       def setup_routine(routine) = known_of(SetupRoutineKey).reverse_each.find { |noted| noted.routine == routine }
@@ -1238,15 +1238,29 @@ module VBlank
       # Runs the block, a walk of game code. No line of setup runs while it does, so setup's locals hold what they held
       # when it began (a once that runs as setup code says so, #locals_changed!), and what the walk learns of where
       # setup's objects are can be kept until it ends.
-      def while_walking
+      def while_walking(&)
         @walking += 1
-        yield
+        @walking == 1 ? stale_fields.while_walking(&) : yield
       ensure
         @walking -= 1
         locals_changed! if @walking.zero? && !@setup_finished
       end
 
       def walking? = @walking.positive?
+
+      # The fields that the console counts in the setting up (StaleFields).
+      def stale_fields = @stale_fields ||= StaleFields.new(@builder, self)
+
+      # The object whose field +key+ (a FieldKey) is, as this build found it, or nil. +selves+ are
+      # objects known by another road, each [object, path].
+      def object_of_key(key, selves)
+        found = @written_objects&.[](key) and return found
+
+        object, path = selves.find { |_object, each| each && key.path.first(each.size) == each }
+        return object_at(key.path) unless path
+
+        key.path.drop(path.size).reduce(object) { |held, step| (part_at_step(held, step) or return nil).last }
+      end
 
       # The game block has run to its end, so no setup code runs between one walk and the next: a once that runs while
       # building still says so (#locals_changed!), and what a walk learnt of where setup's objects are stays for the next.
@@ -1492,6 +1506,7 @@ module VBlank
       def write_field(object, name, place, first_answer_method: nil)
         needs_no_copy!(object, place, @value_starts.fetch(object)) if @value_starts.key?(object)
         key = field_key(object, name, place)
+        (@written_objects ||= {})[key] = object
         # A field the game sets may hold a part that no local reached until now. The walk changes none of setup's objects, so
         # the search for what each root owns and the search for paths stay as they are.
         @unreached.clear
@@ -3197,6 +3212,26 @@ module VBlank
         binding = @builder.setup_binding
         locals = binding ? binding.local_variables.map { |name| binding.local_variable_get(name) } : []
         [*held, *locals]
+      end
+
+      # Gives the block each part that setup's locals and fields lead to, as [object, step, part]:
+      # the object is nil for a local, and the step its name.
+      def each_part_setup_holds
+        binding = @builder.setup_binding
+        locals = binding ? binding.local_variables.map { |name| [name, binding.local_variable_get(name)] } : []
+        locals.each { |name, part| yield nil, name, part }
+        seen = {}.compare_by_identity
+        queue = [*own_game_values, *@made.map(&:first)]
+        until queue.empty?
+          object = queue.shift
+          next if holds_nothing?(object) || !(Object === object) || seen.key?(object) || Places.same?(object, @builder)
+
+          seen[object] = true
+          each_part(object, held_copy(object, copy: false)) do |step, part|
+            yield object, step, part
+            queue << part
+          end
+        end
       end
 
       # The one search for paths that serves every target asked while a walk runs, where setup does not run and the graph

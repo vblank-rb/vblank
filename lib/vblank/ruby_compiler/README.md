@@ -140,6 +140,10 @@ faster way is" warning in the design is not built.
 | `setup_writes.rb` | A number of the setting up written on the console, read from its variable after |
 | `known_writes.rb` | What a statement the console runs leaves in a number, where the build knows it |
 | `stale_reads.rb` | A line that uses a field or a block's local after the console wrote it |
+| `stale_fields.rb` | A field of an object the console counts, kept from a later line of setup |
+| `stale_field_stand_in.rb` | What such a field holds until the setting up ends |
+| `stale_field_lines.rb` | The line that used such a field |
+| `stale_field_fix.rb` | What the refusal of that line says to write |
 | `kinds.rb` | What kind of value a place holds, and the variable that holds it |
 | `branches.rb`, `loops.rb` | Tests and locals; loops, `break` and `next` |
 | `methods.rb` | Calls on the game's own objects, and their fields |

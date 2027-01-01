@@ -24,6 +24,9 @@ module VBlank
     #   every line after reads and writes the variable. A test of it, a `case`, text made with
     #   it and the other questions Ruby has no hook for are refused (SetupParts, StaleReads).
     #
+    # A field of an object of the game's can be handed no variable, as no hook tells of a later
+    # write of it. So it holds a stand-in that refuses a later use (StaleFields).
+    #
     # ### How the writes are found
     #
     # * A statement the setting up records is looked at as it is recorded (#hand_locals_written_by).
@@ -113,7 +116,7 @@ module VBlank
 
         read = @ruby_compiler_called_routines || called_routines
         read.frame_uses.each { |uses| note_uses(uses) }
-        read.routines.each { |found| @ruby_compiler_places.note_setup_routine(found.routine, found.steps, found.slots) }
+        read.routines.each { |found| @ruby_compiler_places.note_setup_routine(found) }
       end
 
       # The routines the setting up called, and those they call.
@@ -130,9 +133,27 @@ module VBlank
 
           steps = routines[name].children.map { |child| KnownWrites.step(child, written_values) }
           routines[name].walk { |statement| waiting.concat(statement.callees) }
-          found << Places::SetupRoutineKey.new(routine: name, steps: steps, slots: slots_of(steps))
+          slots = slots_of(steps)
+          found << Places::SetupRoutineKey.new(routine: name, steps: steps, slots: slots, self_path: self_path_of(name, slots))
         end
         CalledRoutines.new(routines: found, frame_uses: frame_uses_reached(routines))
+      end
+
+      # The object +block+, the body of the routine +name+, was written in.
+      def note_routine_self(name, block)
+        return unless block.instance_of?(Proc) && @ruby_compiler_in_setup
+
+        receiver = Procs.binding_of(block)&.receiver
+        (@ruby_compiler_routine_selves ||= {})[name] = receiver unless Places.same?(receiver, self)
+      end
+
+      # The path to the object the routine +name+ was written in, where one of +slots+ is a field of
+      # a part.
+      private def self_path_of(name, slots)
+        object = @ruby_compiler_routine_selves&.fetch(name, nil)
+        return if object.nil? || slots.each_value.none? { |slot| slot.kept.is_a?(Places::FieldKey) }
+
+        @ruby_compiler_places.path_of(object)
       end
 
       # The routines the setting up called, or may run by a name (SetupSceneCalls).
@@ -683,6 +704,8 @@ module VBlank
       # A block's statements are in it only once it has run.
       private def push_container(node)
         mark = statement_mark
+        # The walk of the loop reads what setup left, so a copied number is looked for before it.
+        @ruby_compiler_places.stale_fields.refuse_copied! if node.kind == :loop && running_setup_line?
         answer = super
         if running_setup_line?
           unless %i[func loop on_timer].include?(node.kind)
@@ -851,6 +874,7 @@ module VBlank
         end
         @ruby_compiler_setup_parts.name_writing_lines { |variable_name| written_line_words(variable_name) }
         @ruby_compiler_setup_parts.named_value_writes { |handle, given| write_named_value_after_wait(handle, given) }
+        @ruby_compiler_setup_parts.checking_rebinds { |given, line| @ruby_compiler_places.stale_fields.refuse_rebind_to!(given, line) }
         @ruby_compiler_setup_parts.before_rebinds do |at, held, line, item|
           # A block being recorded runs its lines more than once, where a copy would start again.
           keep_held_numbers(at, held, line, item) if statement_mark.container.equal?(@program)
@@ -919,13 +943,43 @@ module VBlank
         run.run([step])
         by_place = slots.group_by { |_, slot| slot.kept }
         written.filter_map { |name| slots[name]&.kept }.uniq.each do |kept|
-          next (@ruby_compiler_stale_places ||= []) << [kept, node.source, at_wait || node.source] unless kept.is_a?(Symbol)
+          left = at_wait ? KnownWrites::UNKNOWN : KnownWrites.value_left(run, by_place.fetch(kept))
+          unless kept.is_a?(Symbol)
+            (@ruby_compiler_stale_places ||= []) << [kept, node.source, at_wait || node.source]
+            keep_field_from_setup(kept, left, node, routines: routines, writer: at_wait || node.source)
+            next
+          end
 
-          case (left = at_wait ? KnownWrites::UNKNOWN : KnownWrites.value_left(run, by_place.fetch(kept)))
+          case left
           when KnownWrites::Known then give_local_plain_value(kept, left.value, node.source)
           when KnownWrites::UNKNOWN then hand_local_its_variable(kept, at_wait || node.source)
           end
         end
+      end
+
+      # The console leaves +left+ in the field of +key+, by the statement +node+ of +writer+: no
+      # later line of the setting up may use the number Ruby holds (StaleFields).
+      def keep_field_from_setup(key, left, node, routines:, writer:)
+        return if !key.is_a?(Places::FieldKey) || key.path == [:self]
+        # A build that did not know the field is played read its number as setup left it, and
+        # another build follows. Nor is it known yet what a routine leaves that the last build did
+        # not find.
+        return unless @ruby_compiler_places.written_last_build?(key)
+        return if routine_not_found?(node.walk.flat_map { |each| each.callees.to_a }, routines)
+
+        selves = routines.filter_map { |name, noted| [@ruby_compiler_routine_selves[name], noted.self_path] if @ruby_compiler_routine_selves&.key?(name) }
+        object = @ruby_compiler_places.object_of_key(key, selves)
+        return if object.nil? || object.frozen? || object.class.name.to_s.start_with?("VBlank::")
+
+        written = key.name.start_with?("@") ? key.name.to_s : @ruby_compiler_places.written_place([*key.path, key.name])
+        @ruby_compiler_places.stale_fields.note_console_write(object, key.name, written: written, known: left, writer: writer, statement: node,
+                                                                variable: @ruby_compiler_places.variable_of(key))
+      end
+
+      # Is one of the routines +names+, or one they call, missing from +routines+, what the last
+      # build found?
+      def routine_not_found?(names, routines)
+        names.any? { |name| !routines.key?(name) } || routines.each_value.any? { |noted| noted.steps.any? { |step| callees_of(step).any? { |name| !routines.key?(name) } } }
       end
 
       # What each variable of +slots+ holds before a statement runs: what its local holds plainly
