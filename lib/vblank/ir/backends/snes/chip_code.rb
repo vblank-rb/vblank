@@ -583,20 +583,22 @@ module VBlank
             emit_branch(:bmi, done)
             @gsu.from(HIGH).to(0).or_(LOW)
             emit_branch(:beq, done)
-            emit_queued(Runtime::ChipColumns::HEIGHT)
+            columns = Runtime::ChipColumns
+            emit_queued(columns::HEIGHT, picture.height)
             value(Build.clamped(node.slice, Build.int(0), Build.int(picture.width - 1)))
             emit_column_start(picture)
-            emit_queued(Runtime::ChipColumns::TEXELS)
+            emit_queued(columns::TEXELS, picture.see_through ? 1 : 0, node.width || 1)
             value(node.x)
-            emit_queued(Runtime::ChipColumns::X)
+            emit_queued(columns::X)
             value(node.top)
-            emit_queued(Runtime::ChipColumns::TOP)
-            emit_column_queued(picture, node.width || 1)
+            emit_queued(columns::TOP)
+            emit_column_queued
             @gsu.label(done)
           end
 
-          # LOW and HIGH into the column at the end of the queue, +offset+ bytes into it.
-          def emit_queued(offset)
+          # LOW and HIGH into the column at the end of the queue, +offset+ bytes into it, and then
+          # +words+, known as the game is built.
+          def emit_queued(offset, *words)
             @gsu.lm(6, paint_places.queue_end)
             unless offset.zero?
               @gsu.ibt(0, offset)
@@ -605,28 +607,25 @@ module VBlank
             @gsu.from(LOW).stw(6)
             2.times { @gsu.inc(6) }
             @gsu.from(HIGH).stw(6)
+            words.each do |word|
+              2.times { @gsu.inc(6) }
+              load_half(word, 0)
+              @gsu.stw(6)
+            end
           end
 
-          # The rest of the column at the end of the queue (the picture's height, the strip's width,
-          # whether the picture has see-through pixels), the queue moved on past it, and worked
-          # through when full.
-          def emit_column_queued(picture, width)
-            columns = Runtime::ChipColumns
+          # The queue moved on past the column at its end, and worked through when full.
+          def emit_column_queued
             places = paint_places
             worked = fresh("queue_room")
             @gsu.lm(6, places.queue_end)
-            @gsu.ibt(0, columns::PICTURE_HEIGHT)
+            @gsu.ibt(0, Runtime::ChipColumns::ENTRY)
             @gsu.with(6).add(0)
-            [picture.height, width, picture.see_through ? 1 : 0].each do |word|
-              @gsu.iwt(0, word)
-              @gsu.stw(6)
-              2.times { @gsu.inc(6) }
-            end
             @gsu.sm(places.queue_end, 6)
             @gsu.iwt(0, places.queue_limit)
             @gsu.from(6).cmp(0)
             emit_branch(:bne, worked)
-            emit_call_of(columns::PROCESS)
+            emit_call_of(Runtime::ChipColumns::PROCESS)
             @gsu.label(worked)
           end
 

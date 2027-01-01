@@ -14,6 +14,7 @@ module VBlank
           # LOW and HIGH, the right one in RIGHT_LOW and RIGHT_HIGH, and the answer back in LOW and HIGH.
           # A sum may use every other register but R14, whose every write starts a read of the ROM,
           # and R15, the program counter. Nothing here is kept in a register from one sum to the next.
+          # MULTIPLY leaves R9 and R10 alone, so a caller can keep a value in each across it.
           #
           # The chip has one-byte instructions, and a fetch that goes ahead. The byte after a jump or
           # a branch runs whether it is taken or not, and it must be a single byte, since an

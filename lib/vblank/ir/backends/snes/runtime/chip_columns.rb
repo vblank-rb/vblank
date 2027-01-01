@@ -16,23 +16,24 @@ module VBlank
           # what this does: the columns a run draws are held back, eight neighbours at a time, and
           # painted a row of eight pixels at a time.
           #
-          # Holding back. ChipCode writes each column the game draws (its x, top and height, where the
-          # picture's column starts in the cartridge, the picture's height, how many columns wide the
-          # strip is and whether the picture has see-through pixels) onto a queue, and calls PROCESS
-          # when the queue is full and FINISH as the run ends. PROCESS works out what the console's
-          # lowering works out for a column (Lowering::Paint#emit_column_walk): the step down the
-          # picture, the rows inside the area, and where the walk stands at the first of them. Each
-          # column of the strip inside the area goes into a SLOT of the batch, the slot of its place
-          # in its tile, and the batch is painted (PAINT) when a column comes that belongs to another
-          # tile or to a slot already taken, and as the run ends. Nothing else a run on the chip does
-          # reads the screen, so painting later paints the same picture.
+          # Holding back. ChipCode writes each column the game draws (its x, top and height, where
+          # the picture's column starts in the cartridge, the picture's height, how many columns
+          # wide the strip is and whether the picture has see-through pixels) onto a queue, and
+          # calls PROCESS when the queue is full and FINISH as the run ends. PROCESS works out what
+          # the console's lowering works out for a column (Lowering::Paint#emit_column_walk): the
+          # step down the picture, the rows inside the area, and where the walk stands at the first
+          # of them. Each column of the strip inside the area goes into a SLOT of the batch, the
+          # slot of its place in its tile, and the batch is painted (PAINT) when a column with rows
+          # to show comes that belongs to another tile or to a slot already taken, and as the run
+          # ends. Nothing else a run on the chip does reads the screen, so painting later paints the
+          # same picture.
           #
-          # Painting a batch. First the tiles it covers are made ready, as Paint's rt_paint_mark does
-          # (READY, below). Then each slot's column is walked down the picture into a scratch column
-          # of bytes, a byte a pixel, one column of them for each slot (WALKS). Then the chip's PLOT
-          # paints the batch's rows from those bytes, a row of eight at a time (rows): plot keeps the
-          # pixels of a tile's row and writes the row's eight bytes once all eight are in, or reads
-          # them first and writes back only its own when fewer are.
+          # Painting a batch. First the tiles it covers are made ready, as Paint's rt_paint_mark
+          # does (READY, below). Then each slot's column is walked down the picture into a scratch
+          # column of bytes, a byte a pixel, one column of them for each slot (WALKS). Then the
+          # chip's PLOT paints the batch's rows from those bytes, a row of eight at a time (PLOT):
+          # plot keeps the pixels of a tile's row and writes the row's eight bytes once all eight
+          # are in, or reads them first and writes back only its own when fewer are.
           #
           # Plot leaves a pixel of place 0 as it was. So the chip's own table of a picture's columns
           # (Lowering::Paint#column_sections) has place 0 for a see-through pixel, and its black
@@ -87,40 +88,33 @@ module VBlank
             PLOT = "chip columns plot"
             DIVIDE = "chip columns divide"
 
-            # A column on the queue, as ChipCode writes it: the offset of each word. From TEXELS on
-            # it is in the order the record keeps it, so that it is copied in one loop.
-            TOP = 0
+            # A column on the queue, as ChipCode writes it and #emit_column reads it. Its words, in
+            # order: its x and its height (32 bits each), the picture's height, its top (32 bits),
+            # where the picture's column starts in the cartridge (TEXELS, then its bank), whether
+            # the picture has see-through pixels, and how many columns wide the strip is (ACROSS).
+            # The numbers here are where the words named are, in bytes, and ENTRY the size of it
+            # all.
+            X = 0
             HEIGHT = 4
-            TEXELS = 8
-            BANK = 10
-            X = 12
-            PICTURE_HEIGHT = 16
-            ACROSS = 18
-            SEE = 20
+            TOP = 10
+            TEXELS = 14
+            ACROSS = 20
             ENTRY = 22
             QUEUE_ENTRIES = 16
 
-            # A column of the batch, a slot of it, and the same worked out for the column at hand
-            # (+record+): its first row on the screen, how many rows, where the walk stands at the
-            # first (65536ths of a row of the picture, low half first) and its step, and where the
-            # picture's column is in the cartridge.
-            SLOT_Y = 0
-            SLOT_ROWS = 2
-            SLOT_AT = 4
-            SLOT_STEP = 8
-            SLOT_TEXELS = 12
-            SLOT_BANK = 14
+            # A column of the batch, a slot of it, in the order #emit_column writes it and the walk
+            # reads it: how many rows (nought in a slot not taken), its first row on the screen,
+            # where the walk stands at the first (65536ths of a row of the picture, low half first)
+            # and its step, and where the picture's column is in the cartridge.
+            SLOT_ROWS = 0
             SLOT = 16
             SLOTS = 8
-            # The record goes on past a slot with the rest of the column at hand, copied from the
-            # queue: its x (32 bits), the picture's height, how many columns wide the strip is, and
-            # whether the picture has see-through pixels.
-            RECORD_X = SLOT_BANK + 2
-            RECORD_ACROSS = RECORD_X + (ACROSS - X)
-            RECORD_SEE = RECORD_X + (SEE - X)
-            RECORD = RECORD_X + (ENTRY - X)
-            # The words copied from the queue into the record.
-            RECORD_COPIED = (ENTRY - TEXELS) / 2
+
+            # What +memo+ keeps: the last picture height and column height (32 bits) and the step
+            # (32 bits) they came to; then, from here, the last first row shown (32 bits) that was
+            # not the column's own top, and where the walk stood at it with that step (32 bits).
+            MEMO_FIRST = 10
+            MEMO = MEMO_FIRST + 8
 
             # A scratch column of bytes for each slot, as tall as the screen.
             SCRATCH_COLUMN = Paint::HEIGHT
@@ -128,22 +122,18 @@ module VBlank
             PLOT_SETTINGS = 0x10
 
             # The 16-bit places in the chip's RAM it uses. +queue+ (QUEUE_ENTRIES of ENTRY bytes),
-            # +queue_end+ where the next goes; +slots+ (SLOTS of SLOT bytes) and the batch's +mask+ of
-            # slots taken, its tile +column+, its +top+ row and +bottom+ (just past), whether it is
-            # +ragged+ and whether it has +holes+ (see-through pixels); +record+ (RECORD bytes) for
-            # the column at hand, and in it its +see+, +x+ and +across+; +memo+, the last picture height,
-            # column height (32 bits) and step (32 bits) worked out; +scratch+, the scratch columns;
+            # +queue_end+ where the next goes; +slots+ (SLOTS of SLOT bytes) and the +count+ of the
+            # batch's slots taken, its tile +column+, its +top+ row and +bottom+ (just past),
+            # whether it is +ragged+ and whether it has +holes+ (see-through pixels); +memo+, the
+            # last sums worked out (MEMO_FIRST); +scratch+, the scratch columns;
             # +state+, words for the routines' own use; and what the console hands over of the
             # painted screen: the screen's +generation+, the clear colour's four words of planes
             # (+clear+), each row of tiles' leftmost and rightmost changed tile (+dirty+), the tiles
             # made ready (+readied+, after +readied_count+, the bytes of it in use), and the +area+
             # painting is held to (left, top, right, bottom, four bytes each).
-            Places = Data.define(:queue, :queue_end, :slots, :mask, :column, :top, :bottom, :ragged, :holes, :record,
+            Places = Data.define(:queue, :queue_end, :slots, :count, :column, :top, :bottom, :ragged, :holes,
                                  :memo, :scratch, :state, :generation, :clear, :dirty, :readied_count,
                                  :readied, :area) do
-              def see = record + RECORD_SEE
-              def x = record + RECORD_X
-              def across = record + RECORD_ACROSS
               def area_left = area[0]
               def area_top = area[1]
               def area_right = area[2]
@@ -159,8 +149,8 @@ module VBlank
             STATE_BYTES = STATE.length * 2
 
             # The bytes of each of Places, for ChipCode to keep them.
-            BYTES = { queue: QUEUE_ENTRIES * ENTRY, queue_end: 2, slots: SLOTS * SLOT, mask: 2, column: 2, top: 2,
-                      bottom: 2, ragged: 2, holes: 2, record: RECORD, memo: 10,
+            BYTES = { queue: QUEUE_ENTRIES * ENTRY, queue_end: 2, slots: SLOTS * SLOT, count: 2, column: 2, top: 2,
+                      bottom: 2, ragged: 2, holes: 2, memo: MEMO,
                       scratch: SLOTS * SCRATCH_COLUMN, state: STATE_BYTES }.freeze
 
             # The generations' place as the chip counts it, from the start of its RAM.
@@ -225,7 +215,8 @@ module VBlank
               gsu.iwt(0, places.queue)
               gsu.sm(places.queue_end, 0)
               gsu.ibt(0, 0)
-              [places.mask, places.ragged, places.holes, places.memo, places.memo + 2, places.memo + 4].each { |at| gsu.sm(at, 0) }
+              [places.count, places.ragged, places.holes, places.memo, places.memo + 2, places.memo + 4].each { |at| gsu.sm(at, 0) }
+              SLOTS.times { |slot| gsu.sm(places.slots + (slot * SLOT) + SLOT_ROWS, 0) }
               emit_return(gsu)
             end
 
@@ -234,7 +225,7 @@ module VBlank
               gsu.label(FINISH)
               gsu.sm(state(places, :finish_back), 11)
               emit_call(gsu, PROCESS)
-              gsu.lm(0, places.mask)
+              gsu.lm(0, places.count)
               gsu.moves(0, 0)
               gsu.beq("chip columns finished")
               gsu.nop
@@ -285,8 +276,8 @@ module VBlank
             # what runs once a batch or seldom (+cold+, each a block of code that jumps back) comes
             # after it all.
             #
-            # R10 is the column on the queue throughout. What may change it (painting, a
-            # multiplication) keeps it in the state's +at+ and takes it back after.
+            # R10 is the column on the queue, moved on word by word as the column is read, so that
+            # it is at the next one when this one is done. Painting keeps it in the state's +at+.
             def emit_entries(gsu, places, multiply)
               cold = []
               gsu.label("chip columns next entry")
@@ -297,9 +288,6 @@ module VBlank
               emit_jump(gsu, "chip columns queue done")
               gsu.label("chip columns entry")
               emit_column(gsu, places, multiply, cold)
-              gsu.ibt(0, ENTRY)
-              gsu.with(10).add(0)
-              emit_jump(gsu, "chip columns next entry")
               cold.each(&:call)
               gsu.label("chip columns queue done")
               gsu.iwt(0, places.queue)
@@ -308,129 +296,58 @@ module VBlank
               emit_return(gsu)
             end
 
-            # The column at R10 on the queue, as Lowering::Paint#emit_column_walk works it out: the
-            # step, the picture's height in 65536ths over the column's; the first row inside the
-            # area and the last, the column's own rows held to the area; and where the walk stands at
-            # the first, that row times the step. Then each column of its strip inside the area
-            # across goes into the batch (#emit_strip). Registers: R3:R4 the column's height, R6:R7
-            # the step, R8:R9 its top, R1:R2 the first row of it shown, R12:R13 the last.
+            # The column at R10 on the queue, as Lowering::Paint#emit_column_walk works it out, into
+            # the batch. The words of the queue are in the order they are read here. A strip wider
+            # than one column is its first column done, then the same words on the queue made the
+            # rest of the strip and read again (#emit_rest_of_strip).
+            #
+            # Registers, once read, a number of two registers written high half first: R4:R3 the
+            # column's height, R5 its slot, R7:R6 the step, R9:R8 its top (then R8 its first row on
+            # the screen), R2 the picture's height until R2:R1 is the first row of it shown and then
+            # where the walk stands there, R13:R12 the row just past the last one shown (then R12
+            # how many rows are shown, and after #emit_join the screen row just past the last).
             def emit_column(gsu, places, multiply, cold)
-              memo = places.memo
-              gsu.move(9, 10)
-              gsu.ibt(0, HEIGHT)
-              gsu.with(9).add(0)
-              gsu.to(3).ldw(9)
-              2.times { gsu.inc(9) }
-              gsu.to(4).ldw(9)
-              gsu.ibt(0, PICTURE_HEIGHT - HEIGHT - 2)
-              gsu.with(9).add(0)
-              gsu.to(5).ldw(9)
-              # The step: the last one again, for the same heights.
-              [[memo, 5], [memo + 2, 3], [memo + 4, 4]].each do |at, register|
-                gsu.lm(0, at)
-                gsu.cmp(register)
-                gsu.bne("chip columns divide anew")
-                gsu.nop
+              emit_find_slot(gsu, places, cold)
+              emit_step(gsu, places, cold)
+              emit_work_out_rows(gsu, places)
+              emit_slot_words(gsu, [12, 8])
+              emit_join(gsu, places, cold)
+              emit_walk_start(gsu, places, cold, multiply: multiply)
+              emit_slot_words(gsu, [1, 2, 6, 7])
+              2.times do # where the picture's column is, TEXELS and BANK
+                emit_words_read(gsu, [0])
+                emit_slot_words(gsu, [0])
               end
-              gsu.lm(6, memo + 6)
-              gsu.lm(7, memo + 8)
-              gsu.bra("chip columns stepped")
+              emit_words_read(gsu, [0])
+              gsu.moves(0, 0)
+              gsu.bne("chip columns see-through")
               gsu.nop
-              gsu.label("chip columns divide anew")
-              gsu.sm(memo, 5)
-              gsu.sm(memo + 2, 3)
-              gsu.sm(memo + 4, 4)
-              emit_call(gsu, DIVIDE)
-              gsu.sm(memo + 6, 6)
-              gsu.sm(memo + 8, 7)
-              gsu.label("chip columns stepped")
-              gsu.sm(places.record + SLOT_STEP, 6)
-              gsu.sm(places.record + SLOT_STEP + 2, 7)
-              # The top, and the first row shown: the area's top less it, nought at least.
-              gsu.move(9, 10)
-              unless TOP.zero?
-                gsu.ibt(0, TOP)
-                gsu.with(9).add(0)
-              end
-              gsu.to(8).ldw(9)
-              2.times { gsu.inc(9) }
-              gsu.to(9).ldw(9)
-              gsu.lm(0, places.area_top)
-              gsu.from(0).to(1).sub(8)
-              gsu.ibt(0, 0)
-              gsu.from(0).to(2).sbc(9)
-              gsu.bpl("chip columns first shown")
+              gsu.label("chip columns beside")
+              emit_words_read(gsu, [0])
+              gsu.dec(0)
+              gsu.bne("chip columns next across")
               gsu.nop
-              gsu.ibt(1, 0)
-              gsu.ibt(2, 0)
-              gsu.label("chip columns first shown")
-              # The last: the area's bottom less the top, or the column's height if that is less.
-              gsu.lm(0, places.area_bottom)
-              gsu.from(0).to(12).sub(8)
-              gsu.ibt(0, 0)
-              gsu.from(0).to(13).sbc(9)
-              gsu.from(3).to(0).sub(12)
-              gsu.from(4).to(0).sbc(13)
-              gsu.bge("chip columns last shown")
-              gsu.nop
-              gsu.move(12, 3)
-              gsu.move(13, 4)
-              gsu.label("chip columns last shown")
-              # Nothing to walk unless the first is above the last.
-              gsu.from(1).to(0).sub(12)
-              gsu.from(2).to(0).sbc(13)
-              gsu.blt("chip columns some shown")
-              gsu.nop
-              emit_jump(gsu, "chip columns entry done")
-              gsu.label("chip columns some shown")
-              gsu.from(12).to(0).sub(1)
-              gsu.sm(places.record + SLOT_ROWS, 0)
-              gsu.from(8).to(0).add(1)
-              gsu.sm(places.record + SLOT_Y, 0)
-              # Where the walk stands at the first row: nought for a column whose top is shown.
-              gsu.from(1).to(0).or_(2)
-              gsu.beq("chip columns top shown")
-              gsu.nop
-              emit_jump(gsu, "chip columns walked in")
-              gsu.label("chip columns top shown")
-              gsu.sm(places.record + SLOT_AT, 0)
-              gsu.sm(places.record + SLOT_AT + 2, 0)
-              gsu.label("chip columns at known")
-              cold << lambda do
-                gsu.label("chip columns walked in")
-                gsu.move(ChipSums::RIGHT_LOW, 6)
-                gsu.move(ChipSums::RIGHT_HIGH, 7)
-                gsu.sm(state(places, :at), 10)
-                emit_call(gsu, multiply)
-                gsu.lm(10, state(places, :at))
-                gsu.sm(places.record + SLOT_AT, ChipSums::LOW)
-                gsu.sm(places.record + SLOT_AT + 2, ChipSums::HIGH)
-                emit_jump(gsu, "chip columns at known")
-              end
-              # The rest of it, copied to the record: where the picture's column is, the strip's x
-              # and width, and whether the picture has see-through pixels.
-              gsu.move(9, 10)
-              gsu.ibt(0, TEXELS)
-              gsu.with(9).add(0)
-              gsu.iwt(6, places.record + SLOT_TEXELS)
-              emit_words_copied(gsu, from: 9, to: 6, count: RECORD_COPIED)
-              emit_strip(gsu, places, cold)
-              gsu.label("chip columns entry done")
+              emit_jump(gsu, "chip columns next entry")
+              emit_rest_of_strip(gsu)
+              gsu.label("chip columns see-through")
+              gsu.sm(places.holes, 0)
+              emit_jump(gsu, "chip columns beside")
             end
 
-            # +count+ words copied from where register +from+ points to where +to+ does, in a loop
-            # (R12 and R13), each register left past its last word.
-            def emit_words_copied(gsu, from:, to:, count:)
-              gsu.ibt(12, count)
-              label = "chip columns copy #{from} to #{to} at #{gsu.here}"
-              gsu.iwt(13, label)
-              gsu.label(label)
-              gsu.ldw(from)
-              2.times { gsu.inc(from) }
-              gsu.stw(to)
-              gsu.inc(to)
-              gsu.loop
-              gsu.inc(to)
+            # The next words of the column on the queue into +registers+.
+            def emit_words_read(gsu, registers)
+              registers.each do |register|
+                gsu.to(register).ldw(10)
+                2.times { gsu.inc(10) }
+              end
+            end
+
+            # +registers+ into the next words of the slot at R5.
+            def emit_slot_words(gsu, registers)
+              registers.each do |register|
+                gsu.from(register).stw(5)
+                2.times { gsu.inc(5) }
+              end
             end
 
             # A jump anywhere, for where a branch may not reach.
@@ -439,14 +356,35 @@ module VBlank
               gsu.nop
             end
 
-            # Each column of the strip, x on from the record's, that is inside the area across, into
-            # the batch: painted first when the column is of another tile than the batch's or of a
-            # slot already taken.
-            def emit_strip(gsu, places, cold)
-              gsu.label("chip columns strip")
-              gsu.lm(1, places.x)
-              gsu.lm(2, places.x + 2)
-              gsu.moves(0, 2)
+            # The strip's first column is done and R0 more are left, above nought: the column on the
+            # queue made those, one column further right, and done again.
+            def emit_rest_of_strip(gsu)
+              gsu.label("chip columns next across")
+              2.times { gsu.dec(10) }
+              gsu.stw(10)
+              gsu.ibt(0, ACROSS - X)
+              gsu.with(10).sub(0)
+              gsu.to(1).ldw(10)
+              gsu.inc(1)
+              gsu.from(1).stw(10)
+              gsu.bne("chip columns x on")
+              gsu.nop
+              2.times { gsu.inc(10) }
+              gsu.ldw(10)
+              gsu.inc(0)
+              gsu.stw(10)
+              2.times { gsu.dec(10) }
+              gsu.label("chip columns x on")
+              emit_jump(gsu, "chip columns entry")
+            end
+
+            # The slot in R5 the column's x gives it, when it is inside the area across. The batch
+            # is painted first when the column is of another tile than the batch's or of a slot
+            # already taken, and then the column is begun again. A column with no row inside the
+            # area is dropped instead, with no batch painted for it.
+            def emit_find_slot(gsu, places, cold)
+              emit_words_read(gsu, [1, 0])
+              gsu.moves(0, 0)
               gsu.bne("chip columns outside")
               gsu.nop
               gsu.lm(0, places.area_left)
@@ -458,130 +396,231 @@ module VBlank
               gsu.bcc("chip columns inside")
               gsu.nop
               gsu.label("chip columns outside")
+              gsu.ibt(0, ACROSS - HEIGHT)
+              gsu.with(10).add(0)
               emit_jump(gsu, "chip columns beside")
               gsu.label("chip columns inside")
-              # R3 the tile column, R4 the slot's bit in the mask, R5 the slot.
-              gsu.move(3, 1)
-              3.times { gsu.with(3).lsr }
+              # R3 the tile column.
+              gsu.from(1).to(3).lsr
+              2.times { gsu.with(3).lsr }
               gsu.from(1).to(5).and_(gsu.imm(7))
-              gsu.ibt(4, 1)
-              gsu.moves(0, 5)
-              gsu.beq("chip columns bit found")
-              gsu.nop
-              gsu.move(12, 5)
-              gsu.iwt(13, "chip columns bit")
-              gsu.label("chip columns bit")
-              gsu.with(4).add(4)
-              gsu.loop
-              gsu.nop
-              gsu.label("chip columns bit found")
-              gsu.lm(0, places.mask)
-              gsu.moves(0, 0)
-              gsu.bne("chip columns batch begun")
-              gsu.nop
-              emit_jump(gsu, "chip columns new batch")
-              gsu.label("chip columns batch begun")
+              4.times { gsu.with(5).add(5) }
+              gsu.iwt(0, places.slots)
+              gsu.with(5).add(0)
               gsu.lm(0, places.column)
               gsu.cmp(3)
-              gsu.bne("chip columns another batch")
+              gsu.bne("chip columns another tile")
               gsu.nop
-              gsu.lm(0, places.mask)
-              gsu.and_(4)
-              gsu.beq("chip columns join")
+              gsu.ldw(5)
+              gsu.moves(0, 0)
+              gsu.beq("chip columns slot found")
               gsu.nop
-              gsu.label("chip columns another batch")
               emit_jump(gsu, "chip columns painted first")
+              gsu.label("chip columns another tile")
+              emit_jump(gsu, "chip columns new tile")
+              gsu.label("chip columns slot found")
               cold << lambda do
+                gsu.label("chip columns new tile")
+                gsu.lm(0, places.count)
+                gsu.moves(0, 0)
+                gsu.bne("chip columns painted first")
+                gsu.nop
+                gsu.sm(places.column, 3)
+                emit_jump(gsu, "chip columns slot found")
                 gsu.label("chip columns painted first")
+                # Whether the column shows, asked only here, where painting would be wasted on one
+                # that does not: its words read on to TEXELS, and back to X for painting.
+                emit_words_read(gsu, [3, 4])
+                2.times { gsu.inc(10) } # past the picture's height
+                emit_compare_rows(gsu, places, shown: "chip columns shows")
+                emit_drop_column(gsu)
+                gsu.label("chip columns shows")
+                gsu.with(10).sub(gsu.imm(TEXELS - X))
                 gsu.sm(state(places, :at), 10)
                 emit_call(gsu, PAINT)
                 emit_call(gsu, QUEUE_CACHED)
                 gsu.lm(10, state(places, :at))
-                emit_jump(gsu, "chip columns strip")
-
-                gsu.label("chip columns new batch")
-                gsu.sm(places.column, 3)
-                gsu.lm(0, places.record + SLOT_Y)
-                gsu.sm(places.top, 0)
-                gsu.lm(1, places.record + SLOT_ROWS)
-                gsu.add(1)
-                gsu.sm(places.bottom, 0)
-                emit_jump(gsu, "chip columns slot")
-              end
-
-              # Another column of the batch: one with a top or a bottom of its own makes it ragged,
-              # and the batch's top and bottom take it in.
-              gsu.label("chip columns join")
-              gsu.lm(6, places.record + SLOT_Y)
-              gsu.lm(7, places.record + SLOT_ROWS)
-              gsu.with(7).add(6)
-              gsu.lm(0, places.top)
-              gsu.cmp(6)
-              gsu.bne("chip columns ragged")
-              gsu.nop
-              gsu.lm(0, places.bottom)
-              gsu.cmp(7)
-              gsu.beq("chip columns even")
-              gsu.nop
-              gsu.label("chip columns ragged")
-              gsu.ibt(0, 1)
-              gsu.sm(places.ragged, 0)
-              gsu.lm(0, places.top)
-              gsu.from(6).cmp(0)
-              gsu.bcs("chip columns top kept")
-              gsu.nop
-              gsu.sm(places.top, 6)
-              gsu.label("chip columns top kept")
-              gsu.lm(0, places.bottom)
-              gsu.cmp(7)
-              gsu.bcs("chip columns even")
-              gsu.nop
-              gsu.sm(places.bottom, 7)
-              gsu.label("chip columns even")
-
-              # The record into the slot, and the slot taken.
-              gsu.label("chip columns slot")
-              4.times { gsu.with(5).add(5) }
-              gsu.iwt(0, places.slots)
-              gsu.with(5).add(0)
-              gsu.iwt(6, places.record)
-              emit_words_copied(gsu, from: 6, to: 5, count: SLOT / 2)
-              gsu.lm(0, places.mask)
-              gsu.or_(4)
-              gsu.sm(places.mask, 0)
-              gsu.lm(0, places.see)
-              gsu.lm(1, places.holes)
-              gsu.or_(1)
-              gsu.sm(places.holes, 0)
-
-              # The next column of the strip, if there is one: most strips are one column wide.
-              gsu.label("chip columns beside")
-              gsu.lm(0, places.across)
-              gsu.dec(0)
-              gsu.beq("chip columns strip done")
-              gsu.nop
-              emit_jump(gsu, "chip columns next across")
-              gsu.label("chip columns strip done")
-              cold << lambda do
-                gsu.label("chip columns next across")
-                gsu.sm(places.across, 0)
-                gsu.lm(1, places.x)
-                gsu.lm(2, places.x + 2)
-                gsu.inc(1)
-                gsu.bne("chip columns x on")
-                gsu.nop
-                gsu.inc(2)
-                gsu.label("chip columns x on")
-                gsu.sm(places.x, 1)
-                gsu.sm(places.x + 2, 2)
-                emit_jump(gsu, "chip columns strip")
+                emit_jump(gsu, "chip columns entry")
               end
             end
 
-            # Divide (link): R7:R6 = the picture's height R5 in 65536ths over the column's height R4:R3,
-            # which is above nought: binary long division, a bit of the number at a time from the
-            # top, R9:R8 what is left over. When the column is taller than the picture, the first
-            # sixteen bits of the quotient are all nought, and the division starts past them.
+            # R4:R3 the column's height, and the step in R7:R6, the picture's height in 65536ths
+            # over it: the last one again, for the same heights.
+            def emit_step(gsu, places, cold)
+              memo = places.memo
+              emit_words_read(gsu, [3, 4, 2])
+              [[memo, 2], [memo + 2, 3], [memo + 4, 4]].each do |at, register|
+                gsu.lm(0, at)
+                gsu.cmp(register)
+                gsu.bne("chip columns step unknown")
+                gsu.nop
+              end
+              gsu.lm(6, memo + 6)
+              gsu.lm(7, memo + 8)
+              gsu.bra("chip columns stepped")
+              gsu.nop
+              gsu.label("chip columns step unknown")
+              emit_jump(gsu, "chip columns divide anew")
+              gsu.label("chip columns stepped")
+              cold << lambda do
+                gsu.label("chip columns divide anew")
+                gsu.sm(memo, 2)
+                gsu.sm(memo + 2, 3)
+                gsu.sm(memo + 4, 4)
+                emit_call(gsu, DIVIDE)
+                gsu.sm(memo + 6, 6)
+                gsu.sm(memo + 8, 7)
+                # No first row is known to stand anywhere with this step.
+                gsu.ibt(0, 0)
+                gsu.sm(memo + MEMO_FIRST, 0)
+                gsu.sm(memo + MEMO_FIRST + 2, 0)
+                emit_jump(gsu, "chip columns stepped")
+              end
+            end
+
+            # R2:R1 the first row of the column inside the area, R12 how many rows from there are,
+            # and R8 the first one's row on the screen. A column with none is left there.
+            def emit_work_out_rows(gsu, places)
+              emit_compare_rows(gsu, places, shown: "chip columns some shown")
+              emit_drop_column(gsu)
+              gsu.label("chip columns some shown")
+              gsu.with(12).sub(1)
+              gsu.with(8).add(1)
+            end
+
+            # The column's TOP read, and against the area and its height R4:R3: R2:R1 the first row
+            # of it inside the area, R13:R12 the row just past the last. A branch to +shown+ when
+            # the first is above that.
+            def emit_compare_rows(gsu, places, shown:)
+              emit_words_read(gsu, [8, 9])
+              # The first: the area's top less the column's, nought at least.
+              gsu.lm(1, places.area_top)
+              gsu.with(1).sub(8)
+              gsu.ibt(0, 0)
+              gsu.to(2).sbc(9)
+              gsu.bpl("#{shown}, first")
+              gsu.nop
+              gsu.ibt(1, 0)
+              gsu.ibt(2, 0)
+              gsu.label("#{shown}, first")
+              # The last: the area's bottom less the top, or the column's height if that is less.
+              gsu.lm(12, places.area_bottom)
+              gsu.with(12).sub(8)
+              gsu.ibt(0, 0)
+              gsu.to(13).sbc(9)
+              gsu.from(3).cmp(12)
+              gsu.from(4).to(0).sbc(13)
+              gsu.bge("#{shown}, last")
+              gsu.nop
+              gsu.move(12, 3)
+              gsu.move(13, 4)
+              gsu.label("#{shown}, last")
+              # Nothing to walk unless the first is above the last.
+              gsu.from(1).cmp(12)
+              gsu.from(2).to(0).sbc(13)
+              gsu.blt(shown)
+              gsu.nop
+            end
+
+            # On to the next column on the queue, R10 at this one's TEXELS: the whole strip left
+            # out, its columns having the same rows.
+            def emit_drop_column(gsu)
+              gsu.with(10).add(gsu.imm(ENTRY - TEXELS))
+              emit_jump(gsu, "chip columns next entry")
+            end
+
+            # Another column of the batch, R12 rows from R8: one with a top or a bottom of its own
+            # makes it ragged, and the batch's top and bottom take it in. R12 is left just past its
+            # last.
+            def emit_join(gsu, places, cold)
+              gsu.with(12).add(8)
+              gsu.lm(0, places.count)
+              gsu.inc(0)
+              gsu.sm(places.count, 0)
+              gsu.dec(0)
+              gsu.beq("chip columns unlike")
+              gsu.nop
+              gsu.lm(0, places.top)
+              gsu.cmp(8)
+              gsu.bne("chip columns unlike")
+              gsu.nop
+              gsu.lm(0, places.bottom)
+              gsu.cmp(12)
+              gsu.beq("chip columns even")
+              gsu.nop
+              gsu.label("chip columns unlike")
+              emit_jump(gsu, "chip columns first or ragged")
+              gsu.label("chip columns even")
+              cold << lambda do
+                gsu.label("chip columns first or ragged")
+                gsu.lm(0, places.count)
+                gsu.dec(0)
+                gsu.beq("chip columns top its own")
+                gsu.nop
+                # Any value but nought marks the batch ragged, and R0 is not nought here: it is how
+                # many columns the batch had before this one.
+                gsu.sm(places.ragged, 0)
+                gsu.lm(0, places.bottom)
+                gsu.cmp(12)
+                gsu.bcs("chip columns bottom kept")
+                gsu.nop
+                gsu.sm(places.bottom, 12)
+                gsu.label("chip columns bottom kept")
+                gsu.lm(0, places.top)
+                gsu.from(8).cmp(0)
+                gsu.bcs("chip columns top kept")
+                gsu.nop
+                gsu.sm(places.top, 8)
+                gsu.label("chip columns top kept")
+                emit_jump(gsu, "chip columns even")
+                gsu.label("chip columns top its own")
+                gsu.sm(places.top, 8)
+                gsu.sm(places.bottom, 12)
+                emit_jump(gsu, "chip columns even")
+              end
+            end
+
+            # R2:R1 from the first row shown to where the walk stands at it, that row times the
+            # step: nought for a column whose top is shown, and the last one again for the same row
+            # and step, as the columns of a strip have.
+            def emit_walk_start(gsu, places, cold, multiply:)
+              first = places.memo + MEMO_FIRST
+              gsu.from(1).to(0).or_(2)
+              gsu.beq("chip columns at known")
+              gsu.nop
+              emit_jump(gsu, "chip columns walked in")
+              gsu.label("chip columns at known")
+              cold << lambda do
+                gsu.label("chip columns walked in")
+                [[first, 1], [first + 2, 2]].each do |at, register|
+                  gsu.lm(0, at)
+                  gsu.cmp(register)
+                  gsu.bne("chip columns multiply")
+                  gsu.nop
+                end
+                gsu.lm(1, first + 4)
+                gsu.lm(2, first + 6)
+                emit_jump(gsu, "chip columns at known")
+                gsu.label("chip columns multiply")
+                gsu.sm(first, 1)
+                gsu.sm(first + 2, 2)
+                gsu.move(9, 5) # the slot, in a register the multiplication leaves alone
+                gsu.move(ChipSums::RIGHT_LOW, 6)
+                gsu.move(ChipSums::RIGHT_HIGH, 7)
+                emit_call(gsu, multiply)
+                gsu.move(5, 9)
+                gsu.lm(6, places.memo + 6)
+                gsu.lm(7, places.memo + 8)
+                gsu.sm(first + 4, ChipSums::LOW)
+                gsu.sm(first + 6, ChipSums::HIGH)
+                emit_jump(gsu, "chip columns at known")
+              end
+            end
+
+            # Divide (link): R7:R6 = the picture's height R2 in 65536ths over the column's height
+            # R4:R3, which is above nought: binary long division, a bit of the number at a time from
+            # the top, R9:R8 what is left over. When the column is taller than the picture, the
+            # first sixteen bits of the quotient are all nought, and the division starts past them.
             def emit_divide(gsu)
               gsu.label(DIVIDE)
               gsu.ibt(6, 0)
@@ -589,16 +628,16 @@ module VBlank
               gsu.moves(0, 4)
               gsu.bne("chip columns divide long")
               gsu.nop
-              gsu.from(5).cmp(3)
+              gsu.from(2).cmp(3)
               gsu.bcs("chip columns divide long")
               gsu.nop
-              gsu.move(8, 5)
+              gsu.move(8, 2)
               gsu.ibt(7, 0)
               gsu.ibt(12, 16)
               gsu.bra("chip columns divide go")
               gsu.nop
               gsu.label("chip columns divide long")
-              gsu.move(7, 5)
+              gsu.move(7, 2)
               gsu.ibt(8, 0)
               gsu.ibt(12, 32)
               gsu.label("chip columns divide go")
@@ -637,12 +676,13 @@ module VBlank
               gsu.from(1).to(1).sub(0)
               gsu.sm(state(places, :ready_rows), 1)
               # A batch with a slot empty is ragged too.
-              gsu.lm(0, places.mask)
-              gsu.iwt(1, 0xFF)
-              gsu.cmp(1)
+              gsu.lm(0, places.count)
+              gsu.sub(gsu.imm(SLOTS))
               gsu.beq("chip columns all slots")
               gsu.nop
-              gsu.sm(places.ragged, 1)
+              # Any value but nought marks the batch ragged, and R0 is not nought here: it is how
+              # far the count is short of SLOTS, below nought.
+              gsu.sm(places.ragged, 0)
               gsu.label("chip columns all slots")
               emit_whole_rows(gsu, places)
               emit_call(gsu, READY)
@@ -650,7 +690,7 @@ module VBlank
               emit_call(gsu, WALKS)
               emit_call(gsu, PLOT)
               gsu.ibt(0, 0)
-              gsu.sm(places.mask, 0)
+              gsu.sm(places.count, 0)
               gsu.sm(places.ragged, 0)
               gsu.sm(places.holes, 0)
               gsu.lm(11, state(places, :paint_back))
@@ -705,27 +745,30 @@ module VBlank
               gsu.label("chip columns filled")
             end
 
-            # Walks (link): each taken slot's column walked into its scratch column (#emit_walk). A
-            # loop over the slots, not a copy of the code for each, so that it is small enough to
-            # stay in the quick memory. R10 is the slot, R1 its scratch column and R2 its bit in the
-            # mask, none of which the walk changes.
+            # Walks (link): each taken slot's column walked into its scratch column (#emit_walk),
+            # and the slot free again. A loop over the slots, not a copy of the code for each, so
+            # that it is small enough to stay in the quick memory. R10 is the slot, R1 its scratch
+            # column and R2 how many are left, none of which the walk changes.
             def emit_walks(gsu, places)
               gsu.label(WALKS)
               gsu.iwt(10, places.slots)
               gsu.iwt(1, places.scratch)
-              gsu.ibt(2, 1)
+              gsu.ibt(2, SLOTS)
               gsu.label("chip columns slot walk")
-              gsu.lm(0, places.mask)
-              gsu.and_(2)
+              gsu.ldw(10)
+              gsu.moves(12, 0)
               gsu.beq("chip columns slot walked")
               gsu.nop
+              gsu.ibt(0, 0)
+              gsu.stw(10)
               gsu.move(9, 10)
-              gsu.ldw(9)
               2.times { gsu.inc(9) }
-              gsu.lm(8, places.top)
-              gsu.from(0).to(8).sub(8)
+              gsu.to(8).ldw(9)
+              2.times { gsu.inc(9) }
+              gsu.lm(0, places.top)
+              gsu.with(8).sub(0)
               gsu.with(8).add(1)
-              [12, 4, 5, 6, 7, 3].each do |register|
+              [4, 5, 6, 7, 3].each do |register|
                 gsu.to(register).ldw(9)
                 2.times { gsu.inc(9) }
               end
@@ -737,9 +780,7 @@ module VBlank
               gsu.with(10).add(0)
               gsu.iwt(0, SCRATCH_COLUMN)
               gsu.with(1).add(0)
-              gsu.with(2).add(2)
-              gsu.iwt(0, 1 << SLOTS)
-              gsu.from(2).cmp(0)
+              gsu.dec(2)
               gsu.bne("chip columns slot walk")
               gsu.nop
               emit_return(gsu)

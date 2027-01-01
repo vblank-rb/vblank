@@ -98,6 +98,32 @@ class TestSNESChipColumns < Minitest::Test
     assert_operator run[:step], :>=, 5, "five passes or more were checked"
   end
 
+  # Short columns level with each other, from one row to a few more than a tile's eight, at every
+  # row of a tile: batches that start and end inside one tile, or paint all of it. And strips cut by
+  # the area's top at one row of the screen, each with a step down the picture of its own.
+  def test_short_and_cut_columns_drawn_on_the_chip_look_as_on_the_interpreter
+    game = VBlank.game("CHIP SHORT", consoles: %i[snes], variants: { snes: :superfx }) do
+      screen :bitmap
+      image :wall, width: 64, height: 64, data: WALL
+      step = 0
+      func :short, on_chip: true do
+        repeat(24) { |col| draw_column_at :wall, slice: col, x: col, top: 56 + (step % 9), height: 1 + (step % 11) }
+      end
+      func :cut, on_chip: true do
+        repeat(8) { |col| draw_column_at :wall, slice: col, x: 60 + (col * 3), top: 80, height: 90 + (col * 7) + step, width: 3 }
+      end
+      game_loop do
+        clear_screen :blue
+        step += 1
+        call :short
+        inside(50, 103, 60, 90) { call :cut }
+      end
+    end
+    run = game_player.run(superfx_program(game), frames: 100)
+
+    assert_operator run[:step], :>=, 50, "fifty passes or more were checked"
+  end
+
   # A view with black above and below it has the screen switched off there (Runtime::Letterbox),
   # and what is checked is that nobody can tell: a view 64 high whose top moves every pass, so the
   # lines kept on change with it, cleared to blue on some passes, where no line may go off, and
@@ -378,7 +404,9 @@ class TestSNESChipColumns < Minitest::Test
 
   # +columns+ columns of the striped wall, each +tall+ high, drawn from a routine on the chip.
   # +moves+ for a wall whose stripes move across every pass.
-  private def square_of_walls(columns:, tall:, moves: false, spins: 0)
+  # With +hidden+, each column has a second piece of wall 80 rows high with its top there, drawn
+  # right after it: wholly above the screen or below it, as the step over a doorway can be.
+  private def square_of_walls(columns:, tall:, moves: false, spins: 0, hidden: nil)
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :snes, variant: :superfx))
     b.instance_eval do
       screen :bitmap
@@ -386,7 +414,10 @@ class TestSNESChipColumns < Minitest::Test
       step = 0
       spent = 0
       func :walls, on_chip: true do
-        repeat(columns) { |col| draw_column_at :wall, slice: col + step, x: col, top: 112 - (tall / 2), height: tall }
+        repeat(columns) do |col|
+          draw_column_at :wall, slice: col + step, x: col, top: 112 - (tall / 2), height: tall
+          draw_column_at :wall, slice: col, x: col, top: hidden, height: 80 if hidden
+        end
       end
       game_loop do
         clear_screen :black
@@ -428,6 +459,21 @@ class TestSNESChipColumns < Minitest::Test
 
       assert_operator mean, :<=, most, "#{columns} columns #{tall} high took #{most} frames a pass or fewer"
       assert_operator slowest, :<=, most, "no pass of #{columns} columns #{tall} high took more than #{most} frames"
+    end
+  end
+
+  # The most frames a pass when each column has a second piece that is not on the screen. Such a
+  # piece's place in the batch is its wall's, which is taken, so it must be dropped without the
+  # batch being painted for it.
+  MOST_FRAMES_WITH_HIDDEN_PIECES = { [120, 120] => 4, [40, 40] => 1 }.freeze
+
+  MOST_FRAMES_WITH_HIDDEN_PIECES.each do |(columns, tall), most|
+    { above: -100, below: 240 }.each do |side, top|
+      define_method(:"test_#{columns}_columns_#{tall}_high_with_pieces_#{side}_the_screen_take_#{most}_frames_a_pass") do
+        _mean, slowest = frames_a_pass(square_of_walls(columns: columns, tall: tall, moves: true, hidden: top))
+
+        assert_operator slowest, :<=, most, "a piece #{side} the screen is dropped without painting the batch"
+      end
     end
   end
 end
