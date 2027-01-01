@@ -24,8 +24,11 @@ class TestDOSLevels < Minitest::Test
   # two are more than one segment and either alone is not.
   SIDE = 105
 
-  # A write each 35 ticks of 700 a second: three or four frames apart at the screen's 70 a second.
-  STEADY = Array.new(120) { |n| [0xa0, 0x20 + (n % 64), 35] }.freeze
+  # A note on the chip's first channel, given its loudness, a new pitch and its key again each 35
+  # ticks of 700 a second: three or four frames apart at the screen's 70 a second.
+  STEADY = [*[[0x20, 0x21], [0x23, 0x21], [0x40, 0x10], [0x60, 0xf0], [0x63, 0xf0],
+              [0x80, 0x0f], [0x83, 0x0f]].map { |register, value| [register, value, 0] },
+            *Array.new(120) { |n| [[0x43, 0x00, 0], [0xa0, 0x20 + (n % 64), 0], [0xb0, 0x31, 35]] }.flatten(1)].freeze
 
   BRICK = ("####.###\n" * 3 + "........\n" + "#.######\n" * 3 + "........\n").freeze
   WAVES = ("..##....\n.#..#...\n#....#..\n......##\n" * 2).freeze
@@ -44,7 +47,8 @@ class TestDOSLevels < Minitest::Test
   # The cave's cells are written while it is up, and from the game's own lines while it is down,
   # which changes nothing. Its changes are held for the frame's end, and one is asked for on the
   # pass that leaves it, so it is still waiting as the sea is read.
-  private def levels_game
+  # +song+ plays one of the console's songs, over and over, beside the rest.
+  private def levels_game(song: false)
     VBlank.game("DOSLEVELS", consoles: %i[dos], variants: { dos: :none }) do
       screen :tiled, backdrop: :black
       image(:brick, "#" => :red, "." => :yellow) { BRICK }
@@ -57,6 +61,12 @@ class TestDOSLevels < Minitest::Test
       tune = chip_song :tune, chip: :adlib, writes: STEADY, ticks_per_second: 700
       drone = sample :drone, pcm: ([90] * 8 + [-90] * 8) * 100, rate: 8000
       click = sample :click, pcm: ([60] * 4 + [-60] * 4) * 50, rate: 11_025
+      if song
+        song(:held) do
+          tempo 40
+          voice(:lead) { note :C4, :whole }
+        end
+      end
       pass = 0
       mode = 0
       cave = nil
@@ -72,8 +82,12 @@ class TestDOSLevels < Minitest::Test
       end
       game_loop do
         pass += 1
-        tune.play if pass == 2
-        drone.play(loop: true) if pass == 2
+        if song
+          play_song :held if pass == 2
+        else
+          tune.play if pass == 2
+          drone.play(loop: true) if pass == 2
+        end
         click.play if pass == 10 || pass == 18
         cave.set_tile 50, 30, "l" if pass == 10
         cave.set_tile 60, 35, "l" if pass == 14
@@ -106,23 +120,54 @@ class TestDOSLevels < Minitest::Test
     assert_includes 2..5, apart.min, "writes that came due during a read were made in a bunch: #{apart.inspect}"
     assert_includes 2..5, apart.max, "the song stopped during a read: #{apart.inspect}"
   end
-  # The file is cut short once the first level is in, as a bad disk would leave the next.
-  def test_a_level_that_cannot_be_read_stops_the_game_in_words
+  # The file is cut short once the first level is in, as a bad disk would leave the next. What is
+  # sounding by then stops with the game: a recording that loops and a log of the chip's writes,
+  # or a song the timer plays.
+  def test_a_level_that_cannot_be_read_stops_the_game_and_its_sound_in_words
+    [levels_game, levels_game(song: true)].each do |program|
+      probe_of(build_of(program)) do |probe|
+        probe.step(8)
+        assert_operator loudest(probe), :>, 0, "the sound is on before the level fails"
+        File.truncate(probe.program_file, 4096)
+        probe.step(60)
+        shown = probe.text_screen
+
+        assert_includes shown, "could not read a level from its own file"
+        assert_match(/GAME\.EXE/i, shown)
+        probe.step(60)
+        assert_equal 0, loudest(probe), "the card and the chip are silent"
+      end
+    end
+  end
+
+  # A copy that lost its end reads every level from the wrong place, so the start says so.
+  def test_a_file_copied_short_is_told_before_the_game_starts
     exe = build_of(levels_game)
+    [2, 500, 9000].each do |short|
+      probe_of(exe, short_by: short) do |probe|
+        probe.step(60)
+
+        assert_includes probe.text_screen, "could not read all of its own file", "cut short by #{short}"
+      end
+    end
+  end
+
+  private def probe_of(exe, short_by: 0)
     Dir.mktmpdir("dos-levels-cut") do |dir|
       path = File.join(dir, "GAME.EXE")
       exe.write(path)
+      File.truncate(path, File.size(path) - short_by)
       probe = VBlank::Diagnostics::DOSProbe.new(path)
-      probe.step(5)
-      File.truncate(probe.program_file, 4096)
-      probe.step(60)
-      shown = probe.text_screen
-      probe.close
-
-      assert_includes shown, "could not read a level from its own file"
-      assert_match(/GAME\.EXE/i, shown)
+      begin
+        yield probe
+      ensure
+        probe.close
+      end
     end
   end
+
+  # The loudest sample of the last step.
+  private def loudest(probe) = probe.audio_by_frame.flat_map { |frame| frame.unpack("s<*") }.map(&:abs).max.to_i
 
   private def game_of_a_level_too_big_by_itself
     VBlank.game("DOSHUGE", consoles: %i[dos], variants: { dos: :none }) do

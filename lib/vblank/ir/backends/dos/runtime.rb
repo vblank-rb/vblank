@@ -251,7 +251,8 @@ module VBlank
             end
             if level_art
               LevelReading.emit(asm, memory, level_art, tiles_at: scenery.fetch(:tiles_at).to_i + level_art.tiles_after,
-                                                        tail_bytes: extended_art.bytes)
+                                                        tail_bytes: extended_art.bytes,
+                                                        sound: sound)
             end
             emit_number_routines(asm)
             emit_fraction_divide(asm) if fractions

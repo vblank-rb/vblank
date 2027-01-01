@@ -324,7 +324,13 @@ module VBlank
               def kilobytes = (bytes + 1023) / 1024
               def seek_high = ((-bytes) & 0xFFFF_FFFF) >> 16
               def seek_low = (-bytes) & 0xFFFF
+              def seek_end_high = X86.later(:tail_at_high)
+              def seek_end_low = X86.later(:tail_at_low)
               def code_moved? = false
+
+              # The number known only once the program is written: where in the file what DOS
+              # does not load starts, +tail_at+ bytes in.
+              def numbers(tail_at:, **) = { tail_at_high: tail_at >> 16, tail_at_low: tail_at & 0xFFFF }
             end
 
             # The code and the art both kept above 1 MB, in one block, the code first. How big
@@ -1242,15 +1248,13 @@ module VBlank
               asm.mov(field.call(:edx), art.seek_low)
               call_dos.call
               fail_unless_clear.call("rt_load_art_failed_read")
-              if art.code_moved?
-                # A file cut short would still give as many bytes from its end, and not the
-                # code's. So the place the seek came to must be where the build put what
-                # follows the image.
-                asm.cmp(field.call(:eax, 16), art.seek_end_low)
-                asm.jne("rt_load_art_failed_read")
-                asm.cmp(field.call(:edx, 16), art.seek_end_high)
-                asm.jne("rt_load_art_failed_read")
-              end
+              # A file cut short, or one made longer, would still give as many bytes from its
+              # end, and the wrong ones. So the place the seek came to must be where the build
+              # put what follows the image.
+              asm.cmp(field.call(:eax, 16), art.seek_end_low)
+              asm.jne("rt_load_art_failed_read")
+              asm.cmp(field.call(:edx, 16), art.seek_end_high)
+              asm.jne("rt_load_art_failed_read")
               asm.mov(:ebp, art.bytes)
               asm.xor(:edi, :edi)
               emit_file_read(asm, memory, label: "rt_load_art", failed: "rt_load_art_failed_read")

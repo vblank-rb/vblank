@@ -389,7 +389,7 @@ module VBlank
           end
           levels = lowering.level_art&.bytes || "".b # ahead of the code and art DOS does not load
           numbers = {}
-          if code_moved
+          if extended_art
             header_bytes = Cartridge::DOSEXE.header_size_for(asm.segment_word_count)
             numbers = extended_art.numbers(code_bytes: code_bytes,
                                            tail_at: header_bytes + layout.image_bytes + levels.bytesize)
