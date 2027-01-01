@@ -35,6 +35,7 @@ module VBlank
           @folder = Dir.mktmpdir("vblank-dos-probe")
           program = File.join(@folder, "GAME#{File.extname(path).upcase}")
           FileUtils.cp(path, program)
+          @program_file = program
           given = save_dir && File.join(save_dir, "#{File.basename(path, '.*')}#{SAVE_EXTENSION}")
           FileUtils.cp(given, File.join(@folder, SAVE_NAME)) if given && File.size?(given)
         end
@@ -50,6 +51,10 @@ module VBlank
         FileUtils.rm_rf(@folder) if @folder
         raise
       end
+
+      # The copy of a built program's file that the drive holds, for a test that changes it as the
+      # program runs (test_dos_levels.rb); nil where the program was not built.
+      attr_reader :program_file
 
       SAVE_NAME = "GAME.SAV"
       SAVE_EXTENSION = ".sav"

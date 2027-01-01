@@ -24,6 +24,7 @@ require_relative "dos/runtime/flat"
 require_relative "dos/runtime/mode_x"
 require_relative "dos/runtime/saving"
 require_relative "dos/runtime/reflected_interrupts"
+require_relative "dos/runtime/level_reading"
 require_relative "dos/runtime/clock"
 require_relative "dos/runtime/sound"
 require_relative "dos/runtime/chip_logs"
@@ -49,6 +50,7 @@ require_relative "dos/lowering/lists"
 require_relative "dos/lowering/clock"
 require_relative "dos/lowering/sound"
 require_relative "dos/lowering/scenery"
+require_relative "dos/lowering/levels"
 require_relative "dos/lowering/scene_palettes"
 require_relative "dos/lowering/light_darkness"
 require_relative "dos/lowering/light"
@@ -143,8 +145,10 @@ module VBlank
         # segment, which is where the program starts in memory; +data_segment+ is where the data segment is, in
         # paragraphs from there. A profile names the routine an address is in from the first and finds where
         # DOS put the code from the second (Diagnostics::DOSProfiler).
+        # +levels+ is the scenes whose maps and tiles are read from the file as each starts, in the
+        # order the file keeps them.
         Places = Data.define(:variables, :lists, :runtime, :source_program, :code, :bytes, :routines, :sound_entries,
-                             :own_sound_entries, :labels, :data_segment, :second_picture) do
+                             :own_sound_entries, :labels, :data_segment, :second_picture, :levels) do
           # Where the runtime counts the times the game has waited for the screen.
           def waits_counted_at = runtime.fetch(Runtime::Frame::PASSES)
 
@@ -194,15 +198,40 @@ module VBlank
         # keeps its art above it, and if it still does not fit, its code too (Runtime::Flat).
         #
         # The sprite table has a place for every sprite. Where the game's numbers then do not fit
-        # the data segment, it has a place for each sprite one pass can show instead.
+        # the data segment, it has a place for each sprite one pass can show instead. Maps or
+        # tiles past what the build keeps at once are read a level at a time (Lowering::Levels),
+        # where the game has two scenes or more whose backgrounds can be.
         def build(program, title: "VBLANK", cache: BuildCache.for(DOS, program))
+          build_with_sprite_table(program, title, cache, reads_levels: false)
+        rescue Lowering::ArtPastMemory
+          raise unless scenes_with_a_level(program, cache) > 1
+
+          build_reading_levels(program, title, cache)
+        end
+
+        # How a try is built: +sprite_places+ the sprite table's places, and +reads_levels+ whether
+        # each scene's maps and tiles are read as it starts.
+        Settings = Data.define(:sprite_places, :reads_levels)
+
+        private def build_reading_levels(program, title, cache)
+          build_with_sprite_table(program, title, cache, reads_levels: true)
+        rescue Lowering::ArtPastMemory => still_past
+          raise still_past.counting_one_level
+        end
+
+        private def scenes_with_a_level(program, cache)
+          backgrounds = Lowering::Scenery.backgrounds_in(program)
+          Lowering::Levels.backgrounds_read_with_level(backgrounds, program, cache.plan).map(&:scene).uniq.size
+        end
+
+        private def build_with_sprite_table(program, title, cache, reads_levels:)
           every_sprite = Lowering::Sprites.count_in(program)
-          build_with_sprite_places(program, title, cache, sprite_places: every_sprite)
+          build_with_settings(program, title, cache, settings: Settings.new(sprite_places: every_sprite, reads_levels: reads_levels))
         rescue Memory::Full
           shown = sprite_places_shown_together(program)
           raise unless shown && shown < every_sprite
 
-          build_with_sprite_places(program, title, cache, sprite_places: shown)
+          build_with_settings(program, title, cache, settings: Settings.new(sprite_places: shown, reads_levels: reads_levels))
         end
 
         # Whether the timer's and the card's interrupts are served while DOS works, so that sound
@@ -214,22 +243,22 @@ module VBlank
         # A test of a table with too few places gives one fewer than any pass shows.
         private def sprite_places_shown_together(program) = Lowering::Sprites.most_shown_together(program)
 
-        private def build_with_sprite_places(program, title, cache, sprite_places:)
-          build_keeping_art(program, title, cache, extended_art: nil, sprite_places: sprite_places)
+        private def build_with_settings(program, title, cache, settings:)
+          build_keeping_art(program, title, cache, settings: settings, extended_art: nil)
         rescue ExtendedMemoryNeeded => needed
-          build_with_art_above(program, title, cache, art_bytes: needed.art_bytes, sprite_places: sprite_places)
+          build_with_art_above(program, title, cache, settings: settings, art_bytes: needed.art_bytes)
         end
 
         # What a build writes its code with. A test of a build past 600K of code gives one that
         # pads a small game out to that.
         private def assembler(flat:) = X86.new(flat: flat)
 
-        private def build_with_art_above(program, title, cache, art_bytes:, sprite_places:)
+        private def build_with_art_above(program, title, cache, settings:, art_bytes:)
           art = Runtime::Flat::ExtendedArt.new(bytes: art_bytes)
-          build_keeping_art(program, title, cache, extended_art: art, sprite_places: sprite_places)
+          build_keeping_art(program, title, cache, settings: settings, extended_art: art)
         rescue CodeMoveNeeded
           code_and_art = Runtime::Flat::ExtendedCodeAndArt.new(art_bytes: art_bytes)
-          build_keeping_art(program, title, cache, extended_art: code_and_art, sprite_places: sprite_places)
+          build_keeping_art(program, title, cache, settings: settings, extended_art: code_and_art)
         end
 
         # Raised by a flat build with its art above the first megabyte that still does not fit
@@ -251,13 +280,16 @@ module VBlank
           end
         end
 
-        private def build_keeping_art(program, title, cache, extended_art:, sprite_places:)
+        private def build_keeping_art(program, title, cache, settings:, extended_art:)
+          sprite_places = settings.sprite_places
           memory = Memory.new(Screen.of(program))
+          memory.reads_levels = settings.reads_levels
           code_moved = !extended_art.nil? && extended_art.code_moved?
-          # A flat build goes back to real mode to call DOS for its art above 1 MB and for its save file.
-          real_call = !extended_art.nil? || (memory.screen.flat? && SaveLayout.named_by?(program))
+          # A flat build goes back to real mode to call DOS for its art above 1 MB, its levels and
+          # its save file.
+          real_call = !extended_art.nil? || settings.reads_levels || (memory.screen.flat? && SaveLayout.named_by?(program))
           memory.most_sprites_placed = sprite_places if sprite_places < Lowering::Sprites.count_in(program)
-          if real_call && reflects_interrupts?(program)
+          if real_call && (settings.reads_levels || reflects_interrupts?(program))
             reflected = Runtime::ReflectedInterrupts.new(samples: Lowering::Sound.samples?(program), above_1mb: !extended_art.nil?)
           end
           walks = Lowering.walks_colors?(program)
@@ -284,6 +316,7 @@ module VBlank
           memory.reserve(Runtime::Frame::LAST_PASS, 4) if cache.plan.keeps_last_pass_number?
           Lowering::Sprites.reserve(memory, program, sprite_places: sprite_places)
           Lowering::Scenery.reserve(memory, program)
+          Runtime::LevelReading.reserve(memory) if settings.reads_levels
           lowering = Lowering.new(program, memory: memory, cache: cache)
           flat = memory.screen.flat?
           asm = assembler(flat: flat)
@@ -303,6 +336,9 @@ module VBlank
             asm.jmp("start")
           end
           lowering.emit(asm)
+          # A level is read into art above 1 MB, whatever the art comes to: one way of reading it.
+          raise ExtendedMemoryNeeded, DOS.in_paragraphs(lowering.art).bytesize if settings.reads_levels && !extended_art
+
           Runtime.emit(asm, memory, palette: lowering.palette, starts: lowering.starts, pictures: lowering.pictures?,
                                     saves: lowering.saves?, clock: lowering.clock?, area: lowering.area?,
                                     sprites: sprite_places.positive?, regions: lowering.regions?,
@@ -320,12 +356,13 @@ module VBlank
                                     driver_timer: Lowering::Sound.driver_timer(program),
                                     music_level: Lowering::Sound.follows_level?(program), main_volume: program.main_volume,
                                     music_changes: Lowering::Sound.changes_of(program), samples: lowering.sample_settings,
-                                    extended_art: extended_art, real_call: real_call, reflected: reflected)
+                                    extended_art: extended_art, real_call: real_call, reflected: reflected,
+                                    level_art: lowering.level_art)
           # A flat build's code can pass one segment: every place in it is a 32-bit offset, the tables the code keeps
           # (the sines, the palette fades) are read through wide places, and what is too much for the machine
           # is refused with the memory (refuse_too_much_memory!).
           refuse_too_much_code!(asm.here, memory.screen) unless flat
-          art = lowering.art.ljust((lowering.art.bytesize + 15) / 16 * 16, "\0")
+          art = DOS.in_paragraphs(lowering.art)
           DOS.refuse_too_much_art!(art.bytesize) unless flat
           sized_for = code_moved ? extended_art.art_bytes : extended_art&.bytes
           if sized_for && sized_for != art.bytesize
@@ -350,11 +387,12 @@ module VBlank
                                     art_bytes: art.bytesize, save_bytes: save_bytes,
                                     extended_art: extended_art)
           end
+          levels = lowering.level_art&.bytes || "".b # ahead of the code and art DOS does not load
           numbers = {}
           if code_moved
             header_bytes = Cartridge::DOSEXE.header_size_for(asm.segment_word_count)
             numbers = extended_art.numbers(code_bytes: code_bytes,
-                                           tail_at: header_bytes + layout.image_bytes)
+                                           tail_at: header_bytes + layout.image_bytes + levels.bytesize)
           end
           segments = { code: 0, art: art_segment, sounds: sounds_segment, data: data_segment,
                        back: data_segment + PICTURE_AFTER_DATA, shown: data_segment + shown,
@@ -369,18 +407,22 @@ module VBlank
                               routines: DOS.game_routines(asm.labels, asm.here),
                               sound_entries: lowering.sound_entries, own_sound_entries: lowering.own_sound_entries,
                               labels: asm.labels, data_segment: data_segment,
-                              second_picture: second)
+                              second_picture: second,
+                              levels: lowering.level_art&.blocks.to_a.map(&:scene))
           image = assembled.bytes.byteslice(0, loaded_code).ljust(art_segment * 16, "\0") +
                   (extended_art ? lowering.sound_region : art + lowering.sound_region)
           overlay = if code_moved then assembled.bytes.ljust(code_bytes, "\0") + art
                     elsif extended_art then art
                     else "".b
                     end
-          Cartridge::DOSEXE.new(image, title: title, entry: [0, 0], overlay: overlay,
+          Cartridge::DOSEXE.new(image, title: title, entry: [0, 0], overlay: levels + overlay,
                                 stack: [data_segment, 0xFFFE], relocations: assembled.segment_words.map { |at| [0, at] },
                                 extra_paragraphs: after_pictures + ((save_bytes.to_i + 15) / 16),
                                 built: places)
         end
+
+        # +art+ made a whole number of paragraphs with noughts.
+        def self.in_paragraphs(art) = art.ljust((art.bytesize + 15) / 16 * 16, "\0")
 
         # The code above 1 MB is read from the file as it is, with no relocation done to it by
         # DOS, so a word naming a segment may be only in the part DOS loads.
@@ -449,7 +491,7 @@ module VBlank
         def self.refuse_too_much_near_art!(bytes)
           return if bytes <= MOST_ART_BYTES
 
-          raise Lowering::NotMadeYet.new("This game's maps, backgrounds and music are #{bytes} bytes. The DOS build keeps them " \
+          raise Lowering::ArtPastMemory.new("This game's maps, backgrounds and music are #{bytes} bytes. The DOS build keeps them " \
                                          "in one segment of #{MOST_ART_BYTES}. To fix this, use smaller maps or fewer and " \
                                          "shorter songs.", part: NEAR_ART_PAST_SEGMENT_PART)
         end
@@ -527,7 +569,7 @@ module VBlank
           most = Runtime::Flat::MOST_EXTENDED_BYTES / (1024 * 1024)
           what = code_moved ? "code, pictures and tables" : "pictures and tables"
           megabytes = (bytes + 1024 * 1024 - 1) / (1024 * 1024)
-          raise Lowering::NotMadeYet.new(
+          raise Lowering::ArtPastMemory.new(
             "This game's #{what} are #{megabytes} MB. " \
             "A DOS game can have #{most} MB of them. " \
             "To fix this, use fewer or smaller pictures and tables.",

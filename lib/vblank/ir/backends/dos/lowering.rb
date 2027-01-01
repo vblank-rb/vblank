@@ -30,6 +30,7 @@ module VBlank
           include Lists
           include ListPackBlocks
           include Scenery
+          include Levels
           include ScenePalettes
           include Light
           include Sound
@@ -38,6 +39,16 @@ module VBlank
           # the build that is missing, for a test run to count skips by.
           class NotMadeYet < LoweringError
             include Backends::NotMadeYet
+          end
+
+          # A game whose maps or tiles are more than the build keeps at once. DOS#build then reads
+          # them a level at a time, where the game has levels to read.
+          class ArtPastMemory < NotMadeYet
+            # The same refusal from a build that reads a level at a time.
+            def counting_one_level
+              self.class.new("#{message} The build reads each scene's maps and tiles as the scene starts, so this " \
+                             "figure counts what all the scenes share and the biggest scene's own.", part: part)
+            end
           end
 
           # EVERY KIND THIS LOWERING WRITES, each by a method called by name in #emit_statement and
@@ -445,7 +456,7 @@ module VBlank
             @art << @tile_art
             return if @tile_art.bytesize / Runtime::Scenery::TILE_UNIT < Runtime::Scenery::NO_TILE - 1
 
-            raise NotMadeYet.new("This game's tiles are #{@tile_art.bytesize} bytes. The DOS build can place #{Runtime::Scenery::NO_TILE * Runtime::Scenery::TILE_UNIT / 1024}K of them. " \
+            raise ArtPastMemory.new("This game's tiles are #{@tile_art.bytesize} bytes. The DOS build can place #{Runtime::Scenery::NO_TILE * Runtime::Scenery::TILE_UNIT / 1024}K of them. " \
                                  "To fix this, use fewer or smaller tiles.", part: "tiles past 1 MB")
           end
 

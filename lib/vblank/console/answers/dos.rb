@@ -345,7 +345,10 @@ module VBlank
             It is a 32-bit program for a 486. Its code, pictures and tables can be as large as
             the PC's memory holds. Its recordings, save memory and the pictures on the screen
             stay in the first 640K, and a game that does not fit there is refused when it is
-            built. Its maps, backgrounds and music together are held to 64K.
+            built. Its maps, backgrounds and music together are held to 64K, and its tiles to 1 MB. A
+            game past that has the maps and tiles of each scene's own backgrounds read from its file as
+            the scene starts, as a game reads a level: the read takes a moment, and the sound plays
+            through it. The two figures then count what every scene shows and the biggest scene's own.
             `variants: { dos: :sixteen_bit }`
             makes a 16-bit one, for a 386, or for a machine that a memory manager or Windows already has in
             protected mode. Its code is held to 64K, and its pictures, tables, maps and music together to

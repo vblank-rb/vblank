@@ -343,7 +343,7 @@ module VBlank
               @tile_art = "".b # a flat build's tile pixels, laid after everything else (see #tile_sink)
               @art_places[:no_picture] = @art.bytesize # a picture of nothing, which a sprite that is off shows
               @art << [0, 0].pack("v2")
-              records = scenery_backgrounds.each_with_index.map { |bg, number| scenery_record(bg, number) }
+              records = make_background_records
               @scenery_records = records
               records.each_with_index do |fields, number|
                 @art_places[[:background, number]] = @art.bytesize
@@ -973,6 +973,7 @@ module VBlank
                 @asm.label(down)
               end
               emit_stamps_kept(own)
+              emit_level_read(scene)
               arrival.map_choices.each { |var| @asm.mov(number_at(var), 0) }
               arrival.scenery.each { |bg| emit_put_back(bg) }
               arrival.painted_tiles.each { |run| emit_paint_run(run.name) }
@@ -1083,7 +1084,7 @@ module VBlank
 
             # Reference#exec_set_tile: the tile worked out first, and nothing more where it names none of the
             # background's tiles; then its column and row, and the change made or held.
-            def emit_set_tile(node) = for_background(node) { |number| emit_set_tile_of(node, number) }
+            def emit_set_tile(node) = for_background_change(node) { |number| emit_set_tile_of(node, number) }
 
             def emit_set_tile_of(node, number)
               places = @scenery_tile_places.fetch(number)
@@ -1125,7 +1126,7 @@ module VBlank
             def emit_show_held_tiles(_node) = @asm.call("rt_scenery_show_held")
 
             # Reference#exec_show_map
-            def emit_show_map(node) = for_background(node) { |number| emit_show_map_of(node, number) }
+            def emit_show_map(node) = for_background_change(node) { |number| emit_show_map_of(node, number) }
 
             def emit_show_map_of(node, number)
               emit_value(node.which)

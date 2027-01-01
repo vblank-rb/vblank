@@ -880,8 +880,9 @@ module VBlank
             # Where the program kept the environment's segment (emit_real_call_start), for the save file's name.
             def environment_place(memory) = memory[REAL_REGISTERS] + REAL_FIELDS.fetch(:environment)
 
+            # A register of a call to DOS as a place, which the level reading asks too
+            # (Runtime::LevelReading).
             def real_field(memory, field, size = 32) = X86.mem(nil, memory[REAL_REGISTERS] + REAL_FIELDS.fetch(field), size: size)
-            private_class_method :real_field
 
             # THE CALL BACK TO REAL MODE, the 16-bit half: the code that runs while the processor is out of protected mode,
             # in the first 64K of the image where a 16-bit offset reaches it. See the comment atop this file, "Calling DOS
@@ -1252,21 +1253,43 @@ module VBlank
               end
               asm.mov(:ebp, art.bytes)
               asm.xor(:edi, :edi)
-              asm.label("rt_load_art_next")
+              emit_file_read(asm, memory, label: "rt_load_art", failed: "rt_load_art_failed_read")
+              unless memory.reads_levels # which reads the file again as each level starts
+                asm.mov(field.call(:eax), 0x3E00) # close
+                asm.mov(field.call(:ebx), :ebx)
+                call_dos.call
+                asm.mov(field.call(:file_handle), 0)
+              end
+              asm.pop(:ebx)
+              asm.ret
+              emit_load_art_failure(asm, memory)
+            end
+
+            # +EBP+ bytes of the file whose handle is kept, from where it stands, into the art from
+            # offset EDI, at least one: reads of the buffer's 8K, each copied up. +label+ begins the
+            # names of the loop's places, and +failed+ is where a read that fails or ends short
+            # goes. EBX is the handle, as the calls keep it. Changes EAX, ECX, EDX, ESI, EDI and
+            # EBP.
+            def emit_file_read(asm, memory, label:, failed:)
+              field = ->(name, size = 32) { real_field(memory, name, size) }
+              bounce = memory[REAL_BOUNCE]
+              asm.label("#{label}_next")
               asm.mov(:ecx, REAL_BOUNCE_BYTES)
               asm.cmp(:ebp, :ecx)
-              asm.jae("rt_load_art_whole")
+              asm.jae("#{label}_whole")
               asm.mov(:ecx, :ebp)
-              asm.label("rt_load_art_whole")
+              asm.label("#{label}_whole")
               asm.mov(field.call(:ecx), :ecx)
               asm.mov(field.call(:ebx), :ebx)
               asm.mov(field.call(:eax), 0x3F00) # read
               asm.mov(field.call(:edx), bounce)
-              call_dos.call
-              fail_unless_clear.call("rt_load_art_failed_read")
+              asm.mov(:al, DOS_INTERRUPT)
+              asm.call("rt_real_interrupt")
+              asm.test(field.call(:flags), 1)
+              asm.jne(failed)
               asm.mov(:eax, field.call(:eax))
               asm.and(:eax, 0xFFFF)
-              asm.je("rt_load_art_failed_read") # the file ended before the art did
+              asm.je(failed) # the file ended first
               asm.sub(:ebp, :eax)
               asm.lea(:ecx, X86.mem(:eax, 3))
               asm.shr(:ecx, 2)
@@ -1281,14 +1304,7 @@ module VBlank
               asm.pop(:edi)
               asm.add(:edi, :eax)
               asm.test(:ebp, :ebp)
-              asm.jne("rt_load_art_next")
-              asm.mov(field.call(:eax), 0x3E00) # close
-              asm.mov(field.call(:ebx), :ebx)
-              call_dos.call
-              asm.mov(field.call(:file_handle), 0)
-              asm.pop(:ebx)
-              asm.ret
-              emit_load_art_failure(asm, memory)
+              asm.jne("#{label}_next")
             end
 
             # What a build whose code moves above 1 MB keeps low, written after the tables and

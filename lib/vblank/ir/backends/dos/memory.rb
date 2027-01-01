@@ -33,6 +33,10 @@ module VBlank
           # place.
           attr_accessor :most_sprites_placed
 
+          # Whether the build reads its maps and tiles a level at a time (Lowering::Levels), which
+          # keeps the program's file open after the start.
+          attr_accessor :reads_levels
+
           def initialize(screen)
             @screen = screen
             @top = 0

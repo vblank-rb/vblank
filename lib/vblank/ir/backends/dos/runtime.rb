@@ -213,7 +213,8 @@ module VBlank
           # view, or nil (Sprites.emit).
           def emit(asm, memory, palette:, starts:, pictures:, saves:, clock:, area:, sprites:, regions:, walks:, second:, view: false, light: nil,
                    channel_fades: false, scene_palettes: nil, front_level: nil,
-                   columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, shown_sorts: false, packs: false, overlaps: false, scenery: nil, sound: false, music_table_at: nil, effects: 0, driver_timer: nil, music_level: false, main_volume: nil, music_changes: Music::NO_CHANGES, samples: nil, extended_art: nil, real_call: !extended_art.nil?, reflected: nil)
+                   columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, shown_sorts: false, packs: false, overlaps: false, scenery: nil, sound: false, music_table_at: nil, effects: 0, driver_timer: nil, music_level: false, main_volume: nil, music_changes: Music::NO_CHANGES, samples: nil, extended_art: nil, real_call: !extended_art.nil?, reflected: nil,
+                   level_art: nil)
             starts += whole_screen_area(memory) if area
             starts += [[memory[Frame::CHANGED_TOP], memory.screen.height]]
             starts += Sprites.starts(memory) if sprites
@@ -247,6 +248,10 @@ module VBlank
               Flat.emit_exception_handler(asm, fault_address: real_call) if memory.screen.flat?
               Flat.emit_real_interrupt(asm, memory) if real_call
               Flat.emit_load_art(asm, memory, extended_art) if extended_art
+            end
+            if level_art
+              LevelReading.emit(asm, memory, level_art, tiles_at: scenery.fetch(:tiles_at).to_i + level_art.tiles_after,
+                                                        tail_bytes: extended_art.bytes)
             end
             emit_number_routines(asm)
             emit_fraction_divide(asm) if fractions
