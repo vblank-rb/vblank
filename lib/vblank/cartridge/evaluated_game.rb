@@ -192,7 +192,7 @@ module VBlank
       # tests of its handles played, where +settled+ has any the build answered
       # (RubyCompiler::HandleTrial), and each reading that settles must pass the build's checks:
       # what a test's other side holds was never in the game before. Where that game cannot be had,
-      # +settled+ is kept.
+      # +settled+ is kept, and where the trial did not finish, the game is refused.
       #
       # A game the checks refuse as it settled is not read again: the author's own mistake is told
       # as it is.
@@ -206,6 +206,7 @@ module VBlank
         settled.release_builder
         VBlank.logger.info("reading") { "Read again for nil tests of sprites to play: #{lines.size}" }
         played = played_handle_tests(RubyCompiler::HandleTrial.of(settled, lines), make)
+        without_tests.builder.unmade_handles.refuse_unfinished_tests!(lines) if played == RubyCompiler::HandleTrial::OUT_OF_READINGS
         if played
           without_tests.builder.unmade_handles.refuse_without_tests! if played.answers_handle_tests?
           @without_handle_tests = without_tests
@@ -220,13 +221,15 @@ module VBlank
       end
 
       # Reads the game of +trial+ until a reading settles with nil tests played, and gives that
-      # round. Nil where none did in the readings a trial has.
+      # round. Nil where refusals leave no test to play, and OUT_OF_READINGS where the readings a
+      # trial has ran out.
       private def played_handle_tests(trial, make)
-        trial = trial_after_reading(trial, make) { |played| return played } while trial
+        trial = trial_after_reading(trial, make) { |played| return played } while trial.is_a?(RubyCompiler::HandleTrial)
+        trial
       end
 
-      # Reads the game of +trial+ once, and gives the trial to read after it, or nil where none is
-      # left. Yields the round where the reading settled.
+      # Reads the game of +trial+ once, and gives the trial to read after it, or what
+      # #played_handle_tests gives where there is none. Yields the round where the reading settled.
       private def trial_after_reading(trial, make)
         round = @block = trial.reading
         following = read_round(round, make)
@@ -239,7 +242,7 @@ module VBlank
           yield round
         end
 
-        trial.learning(following || round, asked)
+        trial.learning(following || round, asked) || RubyCompiler::HandleTrial::OUT_OF_READINGS
       rescue StandardError => e
         VBlank.logger.info("handle tests") { "a reading that plays them was refused: #{e.class}: #{e.message.lines.first&.chomp}" }
         trial.finding(round.undecided_handle_tests(@builder)).without_refused(e, @builder.unmade_handles)

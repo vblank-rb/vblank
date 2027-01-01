@@ -334,6 +334,9 @@ module VBlank
       # Would a reading of this block start with all that an earlier one started with?
       def read_already? = inputs_read.include?(reading_inputs)
 
+      # Would a reading of this block start with just what one of +block+ starts with?
+      def starts_as?(block) = reading_inputs == block.reading_inputs
+
       protected def inputs_read = @inputs_read || []
 
       protected def reading_inputs = [settings, known, played_onces, changing_sites, room_classes, watched_locals]

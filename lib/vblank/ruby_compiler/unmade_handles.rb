@@ -208,6 +208,16 @@ module VBlank
 
       def only_built_with_tests? = !@only_with_tests.nil?
 
+      # Refuses a game whose nil tests the readings of a trial did not finish playing (HandleTrial),
+      # naming the first test of the handles that +lines+ make.
+      def refuse_unfinished_tests!(lines)
+        span = lines.flat_map { |line| @asked_in.fetch(line, []) }.first
+        where = "#{span.file}:#{span.lines.begin}: " if span
+        raise Refused, "#{where}VBlank cannot build this test of a sprite or a background for nil. The build cannot work " \
+                       "out the code behind the test. Keep a true or false of your own. Set it to true on the line that " \
+                       "makes the sprite, and test that."
+      end
+
       private
 
       def tested_places = @tested_places ||= @places.tested_handle_lines.grep(HeldPlace).to_h { |held| [held.site, held] }
@@ -272,9 +282,19 @@ module VBlank
     # block to read next.
     #
     # What the settled game was built as is kept meanwhile (Cartridge::EvaluatedGame), so going back
-    # to it costs no reading. The tests take at most READINGS readings, however many handles the
-    # game has, and as many again where a reading is refused. Where that is not enough, or no test
-    # is left, every test keeps the build's answer.
+    # to it costs no reading.
+    #
+    # ### How many readings
+    #
+    # A reading that finds more to know is followed by another, since what the game does behind a
+    # test can take many readings to find. A reading that finds nothing new, or that is refused, is
+    # counted: READINGS of those at most, however many handles the game has, and as many again
+    # where a reading is refused. Where refusals leave no test to play, or no such reading, every
+    # test keeps the build's answer. A trial takes MOST_READINGS readings at most in all.
+    #
+    # A trial that ends with no test left out by a refusal has not finished: the build's answer
+    # would be wrong for the tests it never played, so the game is refused
+    # (UnmadeHandles#refuse_unfinished_tests!).
     #
     # A test inside the other side of another is met only once that side is walked. So a reading
     # here walks both sides of a test it had not met (UnmadeHandles#find_tests!), and one reading
@@ -292,27 +312,34 @@ module VBlank
     # are spent), or with the first other test. That happens once in a trial, so the readings of the
     # whole trial are never more than twice READINGS.
     #
+    # ### The least readings
+    #
     # Where nothing is refused, two readings are the least for a game whose tests have a side left
     # out before. The first walks that side and finds the variables only it writes, and only a
     # reading that starts knowing them plays them from the game's first line. The tests cannot be
     # played in the readings that settle the game: a mistake of the author's would be met there with
     # the tests in the way, and what a refused side taught could not be told from what the game
     # itself did.
-    HandleTrial = Data.define(:settled, :tested, :reading, :readings_left, :renewed) do
-      def self.of(settled, lines, readings_left = self::READINGS, renewed: false)
-        new(settled: settled, tested: lines, reading: reading_of(settled, lines), readings_left: readings_left, renewed: renewed)
+    HandleTrial = Data.define(:settled, :tested, :reading, :readings_left, :renewed, :readings_taken) do
+      def self.of(settled, lines, readings_left = self::READINGS, renewed: false, readings_taken: 1)
+        new(settled: settled, tested: lines, reading: reading_of(settled, lines), readings_left: readings_left, renewed: renewed,
+            readings_taken: readings_taken)
       end
 
       def self.reading_of(block, lines)
         block.rebuilt_with(known: block.known | lines.flat_map { |line| UnmadeHandles.known_to_test(line) }).finding_handle_tests
       end
 
-      # The trial after a reading that found more to know, which +following+ knows, and the tests of
-      # the handles that +lines+ make, which no side walked before asked for. Nil where no reading
-      # is left.
+      # The trial after a reading that did not settle: +following+ is what it knows now, and
+      # +lines+ the handles whose tests no side walked before asked for. Nil where the trial has no
+      # reading left for them.
       def learning(following, lines)
+        return if readings_taken >= self.class::MOST_READINGS
+
         found = finding(lines)
-        return found.with(reading: self.class.reading_of(following, lines), readings_left: readings_left - 1) if readings_left > 1
+        next_reading = self.class.reading_of(following, lines)
+        left = next_reading.starts_as?(reading) ? readings_left - 1 : readings_left
+        return found.with(reading: next_reading, readings_left: left, readings_taken: readings_taken + 1) if left.positive?
 
         found.without_places(found.places_of_lines) if found.places_of_lines.any? && !renewed
       end
@@ -340,17 +367,22 @@ module VBlank
 
       private
 
-      # The trial with the tests of +lines+ left out, or nil where no test or reading is left. The
+      # The trial with the tests of +lines+ left out, or nil where no test or reading is left, and
+      # OUT_OF_READINGS where the trial has taken all the readings it can. The
       # tests left have READINGS readings more where +renewing+, the first time in a trial.
       def without(lines, renewing:)
         left = tested - lines
         renewing &&= !renewed
         readings = readings_left - 1 + (renewing ? self.class::READINGS : 0)
         return if left.empty? || !readings.positive?
+        return self.class::OUT_OF_READINGS if readings_taken >= self.class::MOST_READINGS
 
-        self.class.of(settled.answering_handle_tests(lines), left, readings, renewed: renewed || renewing)
+        self.class.of(settled.answering_handle_tests(lines), left, readings, renewed: renewed || renewing,
+                                                                          readings_taken: readings_taken + 1)
       end
     end
     HandleTrial::READINGS = 3
+    HandleTrial::OUT_OF_READINGS = :out_of_readings
+    HandleTrial::MOST_READINGS = 32 # Every reading of a trial, those that find more to know too
   end
 end

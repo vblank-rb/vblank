@@ -391,6 +391,18 @@ class TestReadingsOfNilTests < Minitest::Test
     assert_equal 2 * MOST_MORE, readings
   end
 
+  # A refusal in the last reading a trial can take leaves the other tests with no reading, which is
+  # told apart from a refusal that leaves no test to play.
+  def test_a_trial_refused_in_its_last_reading_has_run_out_of_readings
+    settled = VBlank::RubyCompiler.game_block(proc {}, VBlank::RubyCompiler::Settings.new)
+    lines = Array.new(2) { |line| [:look, "game.rb", line] }
+    trial = VBlank::RubyCompiler::HandleTrial
+    last = trial.of(settled, lines, readings_taken: trial::MOST_READINGS)
+
+    assert_equal trial::OUT_OF_READINGS, last.without_refused(RuntimeError.new, FirstRefused.new)
+    assert_nil trial.of(settled, lines.take(1), readings_taken: trial::MOST_READINGS).without_refused(RuntimeError.new, FirstRefused.new)
+  end
+
   # Where each reading finds more to know, the few readings go to the places as well, and then as
   # many to the lines alone.
   def test_a_trial_that_learns_each_time_leaves_the_lines_the_few_readings_after_the_places
