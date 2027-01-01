@@ -326,6 +326,7 @@ module VBlank
                 # The read marked due, or left to the timed interrupt in a pass (#emit_auto_read).
                 asm.label("rt_pad_read")
                 asm.lda(at.call(WAITING))
+                asm.ora(at.call(STATE)) # a stopped game's blanks are its last picture's (#emit_stopping)
                 asm.beq(sound_rows ? "rt_pad_read_now" : "rt_pad_read_in_pass")
                 asm.lda(at.call(PAD_DUE))
                 asm.bne("rt_pad_read_now")
@@ -973,6 +974,7 @@ module VBlank
             # as the console's own games are, and takes the read once that is done, where its wait
             # ends (rt_read_buttons): the interrupt only marks it due (PAD_DUE). The copy of the
             # sprite table alone takes longer than the console's read, so the read is there by then.
+            # A stopped game's blank marks the read due too (#emit_stopping).
             # A wait that runs into another blank first takes a read still due as it waits
             # (#emit_due_read_taken).
             #
@@ -1277,11 +1279,13 @@ module VBlank
             # down first (rt_fault, A = what went wrong, the list and the numbers already in FAULT).
             # With +plays_on+ a game that is over goes on to #emit_playing_on instead.
             #
-            # That copy is made while the game is not marked as waiting, so a blank that begins as
-            # it waits would ask for the timed interrupt, which would come in the middle of it. It
-            # is masked here for good (unless the game's sound at screen rows needs it,
-            # #emit_auto_read), and the blank's interrupt then waits for the read itself, before the
-            # copy starts.
+            # That copy is made while the game is not marked as waiting, so the blank's interrupt
+            # looks at STATE as well, as it does while a pass waits: a blank that finds no read due
+            # only marks one, and a blank that finds one already due still takes it. Waiting for the
+            # read and taking it there, with a Super Multitap's last plug read by hand, would hold
+            # the copy back for more lines than the blank can spare (Blank). A timed interrupt asked
+            # for by the pass that stopped would come in the middle of the copy, so it is masked
+            # here for good (unless the game's sound at screen rows needs it, #emit_auto_read).
             def emit_stopping(asm, memory, plays_on, sound_rows:)
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
               asm.label("rt_halt")
