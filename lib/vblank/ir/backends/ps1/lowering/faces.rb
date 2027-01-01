@@ -35,7 +35,11 @@ module VBlank
 
             # Whether the game draws a place, which is what turns the maths chip on for it
             # (PS1::GTE).
-            def draws_places? = @draws_places ||= @program.walk.any? { |node| node.kind == :draw_place }
+            def draws_places?
+              return @draws_places if defined?(@draws_places)
+
+              @draws_places = @program.walk.any? { |node| node.kind == :draw_place }
+            end
 
             # Whether any face of any place is see-through: each picture's record then holds the
             # bits it adds to a face's command (Runtime::Faces::RECORD_COMMAND_OFFSET_BYTES).
