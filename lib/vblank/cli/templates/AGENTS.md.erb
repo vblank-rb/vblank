@@ -106,6 +106,13 @@ In a play:
   person can see.
 - When a check fails, read all of the message. It gives the steps, the buttons, a
   picture of the screen and the command that plays the same buttons again.
+- Never change a check to make a test pass. Do not remove it, skip it, or let it accept
+  more. First take the game to be wrong, and fix the game. If the check is wrong, tell the
+  person why before you change it.
+- When builds get slow or the game has several scenes, play only the part that the test is
+  about. It builds faster and starts where the test starts. Name the parts with `features:`
+  and `slices:`, then write `play GAME.slice(:name)`. Read `.claude/dsl/slices.md` in the
+  installed gem. Keep a few tests that play the whole game.
 
 ### Pictures that a person approves
 
