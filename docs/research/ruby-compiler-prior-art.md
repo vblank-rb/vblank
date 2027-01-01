@@ -184,7 +184,6 @@ are refused, and the tenth grew 324 bytes.
 | `ends_in_order_over_the_run` | One example, 228 bytes and 20 instructions a frame |
 | `place_checks`, `loop_places` | Two or three examples, 36 to 172 bytes |
 | `sizes_in_flow` | Two examples, 88 and 112 bytes |
-| `item_against_variable` | One example, 64 bytes |
 | `copies_left_out` | 28 bytes smaller to 80 bigger; three examples do not build |
 | The eight below | Nothing, in any of them |
 

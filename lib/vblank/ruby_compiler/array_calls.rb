@@ -1159,7 +1159,7 @@ module VBlank
           return note_nil_answer(answer, site)
         end
 
-        at = array_place(node, room, given) { no_item_message(node, room, name) } or return nil
+        at = array_place(node, room, given) { |ends| no_item_message(node, room, name, ends: ends) } or return nil
         at = stepped_place(at) if room.or_nil? || room.mixed? || room.words? || room.handles?
         item = room.read(at)
         return item if room.or_nil? || room.mixed?
@@ -1226,7 +1226,7 @@ module VBlank
       # that nil is only a read past the end, which is not warned of; a nil the game asked for
       # (`fetch(at, nil)`) is.
       def read_or_nil(node, room, given, past_end:)
-        return number_or_nil(node, room, given, past_end: past_end) if number_or_nil?(node, room, given)
+        return number_or_nil(node, room, given, past_end: past_end) if number_or_nil?(room, given)
 
         inside, at = place_in_array(node, room, given)
         return mixed_item_or_nil(room, inside, at) if room.mixed? && room.lists_kinds?
@@ -1236,9 +1236,9 @@ module VBlank
 
       # Is the item of +room+'s Array at +given+ a plain number, with a nil only past the Array's
       # end, which has a first item whatever the game does?
-      def number_or_nil?(node, room, given)
+      def number_or_nil?(room, given)
         given.is_a?(DSL::Value) && room.known_size.to_i.positive? && !room.or_nil? && !room.nil_in_item? && !room.mixed? &&
-          !room.words? && !room.handles? && !(room.kind == :number && held_against(node))
+          !room.words? && !room.handles?
       end
 
       # The item of +room+'s Array at +given+, or nil where there is none (#number_or_nil?). Past
@@ -1321,16 +1321,13 @@ module VBlank
       end
 
       # An item of +room+'s Array where +test+ holds, put by the block in the variables it is handed, and nil
-      # where it does not: the call at +node+ gives it. One held against a known number and nothing else needs no
-      # nil: a number that is not that one answers as nil does.
+      # where it does not: the call at +node+ gives it.
       # +dropped+ says that the Array holds the item no more, as after `shift`.
       def item_where(node, room, test, past_end: false, dropped: false)
         like = room.kind == :fraction ? 0.0 : nil
         value = dropped ? @builder.hidden_variable(:taken, like: like) : @builder.hidden_variable(:read_item, like: like)
-        other = room.kind == :number && !room.or_nil? ? held_against(node) : nil
-        absent = other || room.nil_in_item? ? nil : @builder.hidden_variable(:copy)
+        absent = room.nil_in_item? ? nil : @builder.hidden_variable(:copy)
         if absent then past_end ? @builder.record_past_end_nil(absent) : absent.write_value(1)
-        elsif other then value.write_value(other.is_a?(Integer) ? (other.zero? ? 1 : 0) : other ^ 1)
         else value.write_value(room.nil_number)
         end
         note_state_names(room, value)
@@ -1338,29 +1335,11 @@ module VBlank
         test.open_branch
         yield value, absent, slots
         @builder.close_branch
-        return value if other
 
         return room.words_read(value, with_nil: true, slots: slots) if room.words?
         return room.read_handle_choice_or_nil(value, absent) if room.handles?
 
         Kinds::OrNil.new(room.kind, value, absent: absent)
-      end
-
-      # What the item read at +node+ is held against, a number written out or a variable that holds one, or nil where it is held
-      # against nothing so. Nil is equal to no number, so the read gives a number that is not it where the place is past the end
-      # (ArrayCalls#item_where); a variable's number with its lowest bit turned over (an exclusive or with 1, which the 65816 works out in one half, where a sum carries into the other).
-      def held_against(node)
-        held = @held_against&.fetch(node, nil)
-        return held unless held.is_a?(Prism::LocalVariableReadNode)
-
-        @builder.shortcuts.proved(:item_against_variable) { plain_number_variable(value(held)) }
-      end
-
-      # +given+ where it is a whole number or a variable holding one, which is not nil, else nil.
-      def plain_number_variable(given)
-        return given if given.is_a?(Integer)
-
-        given if given.is_a?(DSL::Value) && given.node.kind == :var_ref && !given.fraction? && !given.boolean?
       end
 
       def refuse_place_kind!(node, given)
@@ -1404,7 +1383,7 @@ module VBlank
         # Ruby counts a negative place from the end; one still outside has no item. A place past the end
         # is past it again with the size added.
         at.write_increase(room.size)
-        stop_where(outside_array(room, at)) { yield }
+        stop_where(outside_array(room, at)) { yield :either_end }
         @builder.close_branch
         at
       end
@@ -1431,22 +1410,33 @@ module VBlank
 
       # The words of the stop at the read of +room+'s Array by +name+ at +node+, where Ruby has nil
       # and the game does not test for it.
-      def no_item_message(node, room, name)
+      # +ends+ is :either_end where the index may be below zero as well as past the end. The fixes
+      # are written so that a line takes them as they stand: `||` binds looser than `==`.
+      def no_item_message(node, room, name, ends: nil)
         return no_item_for_target_message(node, room) if node.type.end_with?("_target_node")
 
         list = array_written(node, room)
         read = read_written(node, list, name)
+        return no_letter_message(node, list, read, ends: ends) if @ruby_compiler_letter_read
+
+        zero = room.kind == :fraction ? "0.0" : "0"
         if @ruby_compiler_key_read
           untested_read_message(node, no_key_words(list, read),
-                                "write a value to use instead (`#{read} || 0`, or `#{list}.fetch(#{key_written(node)}, 0)`), " \
+                                "write a value to use instead (`(#{read} || #{zero})`, or `#{list}.fetch(#{key_written(node)}, #{zero})`), " \
                                 "or test the key first (#{key_test(node, list)}).")
         elsif PLACE_READS.include?(name)
           untested_read_message(node, "`#{list}` has no such item, so `#{read}` gives nil in Ruby.",
-                                "write a value to use instead (`#{read} || 0`), or test the index first (#{index_test(node, list)}).")
+                                "write a value to use instead (`(#{read} || #{zero})`), or test the index first (#{index_test(node, list, ends)}).")
         else
           untested_read_message(node, "`#{list}` is empty, so `#{read}` gives nil in Ruby.",
-                                "write a value to use instead (`#{read} || 0`), or test first (`unless #{list}.empty?`).")
+                                "write a value to use instead (`(#{read} || #{zero})`), or test first (`unless #{list}.empty?`).")
         end
+      end
+
+      # A letter of a String is nil past its end too, and `if` and `||` take every letter as one.
+      def no_letter_message(node, word, read, ends: nil)
+        "#{place(node)}: `#{word}` has no such letter, so `#{read}` gives nil in Ruby. The game stops, because `if` and `||` " \
+          "cannot find nil in place of a letter yet. To fix this, test the index first (#{index_test(node, word, ends)})."
       end
 
       # --- a Hash, asked for a key it lacks (KnownHashes#reading_by_key) ---
@@ -1495,12 +1485,16 @@ module VBlank
       end
 
       # A test of the index the read at +node+ asks +list+ for, as the game can write it before the
-      # read.
-      def index_test(node, list)
+      # read. A number written below zero counts from the end, so it asks for that many items.
+      def index_test(node, list, ends = nil)
         index = !library_walk? && node.respond_to?(:arguments) && node.arguments&.arguments&.first
-        return "test `#{list}.size` first" if !index || index.slice.start_with?("-")
+        return "test `#{list}.size` first" unless index
+        return "`if #{list}.size >= #{-index.value}`" if index.is_a?(Prism::IntegerNode) && index.value.negative?
 
-        "`if #{index.slice} < #{list}.size`"
+        written = [Prism::AndNode, Prism::OrNode, Prism::IfNode].include?(index.class) ? "(#{index.slice})" : index.slice
+        return "`if #{written} < #{list}.size`" unless ends == :either_end
+
+        "`if #{written} >= -#{list}.size && #{written} < #{list}.size`"
       end
 
       # `sum`, `min` or `max` (+name+) of an Array of flags or Symbols: Ruby stops the game there (a TypeError, or an

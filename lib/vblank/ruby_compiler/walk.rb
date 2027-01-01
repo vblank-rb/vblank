@@ -1507,7 +1507,6 @@ module VBlank
         return block_given_here?(node) if node.name == :block_given? && node.receiver.nil? && core_method?(@self, :block_given?, Kernel)
 
         return not_of(node) if node.name == :! && node.receiver
-        note_held_against(node)
         receiver = node.receiver ? receiver_value(node, node.name) : @self
         refuse_reflection!(node) if prepend_of_something && !@builder.made_arrays.array?(settled(receiver, node))
         # A changing word changes the variable, whatever its arguments did to the number.
@@ -1677,20 +1676,6 @@ module VBlank
       end
 
       def changed_by_word?(receiver, name) = (name.end_with?("!") || Calls::WRITE_PATH.include?(name)) && receiver.is_a?(DSL::Value) && receiver.handle?
-
-      # The receiver of the call at +node+ is held against a whole number written out, or a local
-      # that holds a number, and goes nowhere else (ArrayCalls#item_where). Of a local only a read
-      # is noted, as its Prism node, since the local is read where the receiver is.
-      def note_held_against(node)
-        return unless %i[== !=].include?(node.name) && node.arguments && node.arguments.arguments.one?
-
-        against = node.arguments.arguments.first
-        held = case against
-               when Prism::IntegerNode then against.value
-               when Prism::LocalVariableReadNode then against
-               end
-        (@held_against ||= {}.compare_by_identity)[written_in(node.receiver)] = held if held
-      end
 
       # What a String's `each_char` or `each_byte` with no block makes is an Enumerator in Ruby.
       # A call chained on it that an Array answers the same way (`sum`, `map`, `count`) takes
@@ -1896,10 +1881,20 @@ module VBlank
       # The letter of +word+ at +place+ (a number the game works out), as a PlayedLetter.
       def letter_at_played_place(node, word, place)
         refuse_not_built!(node, "`[]` of a word with letters beyond the plain ones, at a place the game works out,") unless word.ascii_only?
-        code = apply(node, word.bytes.freeze, :[], [place], {})
+        code = reading_letter { apply(node, word.bytes.freeze, :[], [place], {}) }
         # Ruby reads the letter whether or not anything asks for it.
         unused_until_asked(code)
         PlayedLetter.new(code: code)
+      end
+
+      # Runs the block, a read of a String's letter as the Array of its codes, so that its stop
+      # names a letter.
+      def reading_letter
+        outer = @ruby_compiler_letter_read
+        @ruby_compiler_letter_read = true
+        yield
+      ensure
+        @ruby_compiler_letter_read = outer
       end
 
       # +name+ asked of +letter+ (a PlayedLetter): its code for `ord`, and a test against a letter written out.
@@ -1912,6 +1907,66 @@ module VBlank
         end
 
         refuse_not_built!(node, "`#{name}` of a letter picked by a number the game works out, used as text,")
+      end
+
+      # The methods of an Array that hold what they are given against its items.
+      ARRAY_COMPARES = %i[count index find_index rindex include? member? delete == != === - & | <=> assoc rassoc].freeze
+
+      # Would Ruby's own +name+ on +receiver+ look at the object that stands for a letter among
+      # +arguments+, and so answer for that object and not for the letter?
+      def compares_letter?(receiver, name, arguments)
+        return false unless arguments.any?(PlayedLetter)
+        return ARRAY_COMPARES.include?(name) if receiver.is_a?(Array)
+
+        [String, Range, Regexp, Symbol, Numeric, Module].any? { |kind| receiver.is_a?(kind) }
+      end
+
+      # `"b" == letter` and `===`: the letter's code is tested. Any other call is refused.
+      def call_given_letter(node, receiver, name, arguments:)
+        equality = receiver.is_a?(String) ? %i[== != ===] : %i[===]
+        unless arguments.one? && equality.include?(name)
+          refuse_not_built!(node, "`#{name}` given a letter picked by a number the game works out, used as text,")
+        end
+
+        test = letter_test(node, arguments.first, receiver)
+        return test unless name == :!=
+
+        test.is_a?(DSL::Condition) ? opposite_test(test) : !test
+      end
+
+      # Ruby's `given === letter`, +letter+ being a PlayedLetter, as a test of its code. A letter is
+      # a String of one letter, or nil where a line of the game asks for that.
+      def letter_test(node, letter, given)
+        code = letter.code
+        case given
+        when PlayedLetter then when_matches(node, code, given.code)
+        when nil then when_matches(node, code, nil)
+        when String then given.size == 1 && given.ascii_only? && when_matches(node, code, given.ord)
+        when Range then letter_range_test(node, code, given)
+        when Module then letter_class_test(node, code, given)
+        when Numeric, Symbol, true, false then false
+        else refuse_not_built!(node, "A letter picked by a number the game works out, compared with #{Kinds::Variable.class_words(given)},")
+        end
+      end
+
+      # `kind === letter`: Ruby's own answer for a String, and for nil where the letter may be that.
+      def letter_class_test(node, code, kind)
+        of_letter = kind === "" # rubocop:disable Style/CaseEquality -- Ruby's own test of a class
+        return of_letter if !or_nil?(code) || of_letter == (kind === nil) # rubocop:disable Style/CaseEquality, Style/NilComparison
+
+        absent = when_matches(node, code, nil)
+        of_letter ? opposite_test(absent) : absent
+      end
+
+      def letter_range_test(node, code, given)
+        ends = [given.begin, given.end]
+        return false if ends.any?(Numeric) || ends.any?(Symbol)
+
+        unless ends.all? { |each_end| each_end.is_a?(String) && each_end.size == 1 && each_end.ascii_only? }
+          refuse_not_built!(node, "A letter picked by a number the game works out, tested against a Range whose ends are not one letter each,")
+        end
+
+        when_matches(node, code, Range.new(given.begin.ord, given.end.ord, given.exclude_end?))
       end
 
       # +name+ of Enumerable asked of +part+, with no block: asked of the Array its `each` yields.
@@ -1931,6 +1986,7 @@ module VBlank
         raise Loops::PlayedColorMix.new(name) if color_mixed_from_played?(receiver, name, arguments)
         return picked_lists_call(node, receiver, name, arguments) if receiver.is_a?(PickedLists::Picked) && keywords.empty?
         return played_letter_call(node, receiver, name, arguments) if receiver.is_a?(PlayedLetter)
+        return call_given_letter(node, receiver, name, arguments: arguments) if compares_letter?(receiver, name, arguments)
         return enumerated_part_call(node, receiver, name, arguments, keywords) if enumerable_of_part?(receiver, name)
         return letter_at_played_place(node, receiver, arguments.first) if letter_at_played_place?(receiver, name, arguments, keywords)
         handle = nil_tested_handle(receiver, name, arguments)
@@ -2820,6 +2876,7 @@ module VBlank
 
       # +given+ is asked what nil answers otherwise than a number (NilAnswers).
       def note_nil_asked(given)
+        given = given.code if given.is_a?(PlayedLetter)
         @builder.nil_answers.note_asked(given) if given.is_a?(DSL::Value) || given.is_a?(Kinds::Made)
       end
 
@@ -3372,12 +3429,15 @@ module VBlank
 
       # Does +statement+, or every statement of the `if` it is, change only variables in +made+,
       # those the working out of a test made for itself (the copies it keeps, the answer of a `||`)?
-      # Such a statement belongs to the test and is made again with it before each round.
+      # Such a statement belongs to the test and is made again with it before each round. So does a
+      # check that stops the game, which changes nothing: a read's check of its place.
       def writes_only?(statement, made)
         if statement.kind == :if
           bodies = statement.statement_bodies
           return !bodies.empty? && bodies.all? { |inner| writes_only?(inner, made) }
         end
+
+        return true if statement.kind == :stop
 
         %i[set add].include?(statement.kind) &&
           (made.include?(statement.var) || statement.var.start_with?(IR::Build::KEPT_VARIABLE_PREFIX))

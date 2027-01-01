@@ -224,8 +224,10 @@ draw_text here.title, :center, 8, :white
 - The game logic runs in one place, `game_loop`, once for each frame.
 - Where the game needs a helper, write a method with `def`, in the game block or
   in a class. Do not write a lambda, and do not call one with `.()`.
-- A read past the end of an Array of numbers or objects stops the game, unless the game tests it for `nil`.
-  So does a key that a Hash does not have. Write `row[x] || 0`, or test first (`if x < row.size`).
+- A read past the end of an Array of numbers stops the game, unless the game tests it for `nil`. Write
+  `(row[x] || 0)`, or test first (`if x < row.size`).
+- For an Array of objects or Structs, only the test first works. A test of the answer stops the game.
+- A key that a Hash does not have stops the game in the same way. A Hash that the game changes gives `nil`.
 - Write one step on each line. Do not chain many steps into one line.
 - When several methods pass the same value to each other, make an object that holds
   the value. Keep a class method (`def self.`) for one that makes the object, or for

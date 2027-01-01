@@ -16,7 +16,7 @@ class TestSizesInFlowCost < Minitest::Test
   def test_an_end_read_after_one_that_was_checked_keeps_no_check_of_its_own
     program = built_program(:compiled, &reads_after_a_check)
 
-    assert_equal 1, checked_stops(program, /no such item/), "one check of the Array being empty, for the first read"
+    assert_equal 1, checked_stops(program, /is empty/), "one check of the Array being empty, for the first read"
   end
 
   def test_the_pushes_cost_less_than_ones_that_keep_each_check

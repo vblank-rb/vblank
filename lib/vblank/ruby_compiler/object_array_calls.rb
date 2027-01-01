@@ -33,7 +33,7 @@ module VBlank
         table = HandleArrayTable.new(@builder, array, written: array_named(node), place: place(node))
         return read_handle_or_nil(node, table, given) unless sure_place?(table, given)
 
-        at = array_place(node, table, given) { no_object_message(node, table, name) } or return nil
+        at = array_place(node, table, given) { |ends| no_object_message(node, table, name, ends: ends) } or return nil
         table.read(at)
       end
 
@@ -101,18 +101,20 @@ module VBlank
       # The object of +room+ at +given+, asked by +name+: the game stops where there is none, since no place keeps nil
       # beside an object here yet.
       def read_object_item(node, room, given, name)
-        at = array_place(node, room, given) { no_object_message(node, room, name) } or return nil
+        at = array_place(node, room, given) { |ends| no_object_message(node, room, name, ends: ends) } or return nil
         room.read(at)
       end
 
-      def no_object_message(node, room, name)
+      def no_object_message(node, room, name, ends: nil)
         list = array_written(node, room)
         read = read_written(node, list, name)
         happened, fix = if @ruby_compiler_key_read
                           [no_key_words(list, read), "test the key first (#{key_test(node, list)})."]
+                        elsif !ArrayCalls::PLACE_READS.include?(name)
+                          ["`#{list}` is empty, so `#{read}` gives nil in Ruby.", "test first (`unless #{list}.empty?`)."]
                         else
                           ["`#{list}` has no such item, so `#{read}` gives nil in Ruby.",
-                           "test the index first (#{index_test(node, list)})."]
+                           "test the index first (#{index_test(node, list, ends)})."]
                         end
         "#{place(node)}: #{happened} The game stops, because it cannot keep nil in place of an object here yet. To fix this, #{fix}"
       end

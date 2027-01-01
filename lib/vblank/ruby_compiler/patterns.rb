@@ -69,11 +69,12 @@ module VBlank
         end
       end
 
-      # Does +pattern+ name nil as something the value may be: `in nil`, `in 1 | nil`, or either
-      # with a guard?
+      # Does +pattern+, of an `in` or a `when`, name nil as something the value may be: `nil`,
+      # `NilClass`, `1 | nil`, or one of these with a guard?
       def names_nil?(pattern)
         case pattern
         when Prism::NilNode then true
+        when Prism::ConstantReadNode then pattern.name == :NilClass
         when Prism::AlternationPatternNode then names_nil?(pattern.left) || names_nil?(pattern.right)
         when Prism::IfNode, Prism::UnlessNode then names_nil?(pattern.statements.body.first)
         when Prism::CapturePatternNode then names_nil?(pattern.value)

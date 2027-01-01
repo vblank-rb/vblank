@@ -238,8 +238,8 @@ class TestArraysCost < Minitest::Test
     assert_operator handed, :<=, added
   end
 
-  # A read held against a number in the code answers as nil does where there is no item: no more than the
-  # check of a read used as a number.
+  # A read compared with a number written in the code costs no more than the check of a read used as
+  # a number.
   def test_a_read_held_against_a_number_costs_no_more_than_its_check
     compared = emitted_size do
       xs = [1, 2, 3, 4]
@@ -325,7 +325,8 @@ class TestArraysCost < Minitest::Test
     assert_operator used_after - used_after_bigger, :<=, COMPARED_AND_USED_BYTES.fetch(:used_after)
   end
 
-  # Held against a number the game works out, it keeps whether there is an item beside it, in place of the stop.
+  # What comparing the last item with a number the game works out may cost over using it as a
+  # number.
   LAST_COMPARED_BYTES = 32
 
   def test_the_last_item_held_against_a_number_worked_out

@@ -54,6 +54,7 @@ module VBlank
         when Kinds::OrNil then or_nil_truth(given)
         when Kinds::Mixed then given.truth
         when Kinds::Words then words_truth(given)
+        when Walk::PlayedLetter then or_nil?(given.code) ? truth(given.code) : true # a letter made nil by a `when nil`
         when DSL::Condition then given
         when DSL::Value
           return Kinds::Variable.new(@builder, given, :flag).read if given.boolean?
@@ -458,11 +459,11 @@ module VBlank
         case_clauses(node, node.conditions, subject, node.else_clause, wanted)
       end
 
-      # A `when nil` handles a read that gives nil wherever it stands among the clauses: a
-      # `when Integer` before it is answered while the game builds, so the walk would else never
-      # come to it.
+      # A `when nil`, or `when NilClass`, handles a read that gives nil wherever it stands among the
+      # clauses: a `when Integer` before it is answered while the game builds, so the walk would
+      # else never come to it.
       def note_nil_clause(node, subject)
-        return unless node.conditions.any? { |clause| clause.conditions.any?(Prism::NilNode) }
+        return unless node.conditions.any? { |clause| clause.conditions.any? { |each| names_nil?(each) } }
 
         note_nil_asked(subject.is_a?(Order::Taken) ? subject.value : subject)
       end
@@ -666,6 +667,9 @@ module VBlank
 
       # Does +given+, a `when`'s at +condition+, match +subject+?
       def when_matches(condition, subject, given)
+        return letter_test(condition, subject, given) if subject.is_a?(Walk::PlayedLetter)
+        return letter_test(condition, given, subject) if given.is_a?(Walk::PlayedLetter)
+
         return nil_test(subject) if (given.nil? || given.equal?(NilClass)) && unmade_place(subject)
         return or_nil_when_test(condition, subject, given) if or_nil?(subject) || or_nil?(given)
 
@@ -836,6 +840,7 @@ module VBlank
       def class_question(node, kind, value)
         made_of =
           case value
+          when Walk::PlayedLetter then return letter_test(node, value, kind)
           when Kinds::OrNil then return or_nil_class_question(node, kind, value)
           when Kinds::Mixed then return value.class_test(kind)
           when Kinds::Words then return words_class_question(kind, value)

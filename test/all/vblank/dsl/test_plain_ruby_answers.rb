@@ -8859,6 +8859,11 @@ class TestPlainRubyAnswers < Minitest::Test
         when Integer then @out += 1
         when nil then @out += 100
         end
+      when :case_with_when_nil_class
+        case @items[@at]
+        when NilClass then @out += 100
+        when 20 then @out += 1
+        end
       when :case_with_in_nil_after_a_class
         case @items[@at]
         in Integer then @out += 1
@@ -9142,7 +9147,8 @@ class TestPlainRubyAnswers < Minitest::Test
 
   def test_a_read_past_the_end_that_the_game_handles_where_it_reads_gives_nil
     %i[or or_later nil_question equal_nil assigned_in_if tested_in_if unless_test not_of_the_read choice
-       and_of_two_reads safe_navigation case_with_when_nil case_with_when_nil_after_a_class case_with_in_nil_after_a_class
+       and_of_two_reads safe_navigation case_with_when_nil case_with_when_nil_after_a_class case_with_when_nil_class
+       case_with_in_nil_after_a_class
        fetch_with_value while_assigned until_nil two_at_once at_or
        slice_or dig_or negative_place given_another_name pop_or shift_while max_or first_where_there_is_one
        table_or].each do |shape|
@@ -9221,7 +9227,18 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # Reads past the end of an Array whose nil the game does not test: the game stops at the read,
   # where Ruby goes on with nil until a line cannot take it.
+  class AnswerTotal
+    def cut(items) = items.pop
+  end
+
   AnswerCar = Data.define(:speed)
+
+  class AnswerFoe
+    attr_reader :hp
+
+    def initialize(hp) = @hp = hp
+    def heal = @hp += 1
+  end
 
   class AnswerNilNotHandled
     TABLE = [10, 20, 30].freeze
@@ -9236,12 +9253,17 @@ class TestPlainRubyAnswers < Minitest::Test
       @prices = { 0 => 10, 1 => 20, 2 => 30 }
       @queue = [5]
       @held = [0, 0]
-      @at = @out = @kept = @copy = 0
+      @halves = [0.5, 1.5]
+      @foes = [AnswerFoe.new(1), AnswerFoe.new(2)]
+      @at = @out = @kept = @copy = @down = 0
     end
 
     def next_place
       @at = (@at + 1) % 6
+      @down -= 1
       @items[0] = 10 + @at
+      @halves[0] = @at * 0.5
+      @foes[0].heal
     end
 
     def play(shape)
@@ -9276,6 +9298,11 @@ class TestPlainRubyAnswers < Minitest::Test
       when :key_compared then key_compared
       when :key_of_a_table then key_of_a_table
       when :key_of_records then key_of_records
+      when :fraction_read then fraction_read
+      when :either_end then either_end
+      when :from_the_end then from_the_end
+      when :tested_letter then tested_letter
+      when :tested_object then tested_object
       end
     end
 
@@ -9411,6 +9438,32 @@ class TestPlainRubyAnswers < Minitest::Test
       @out += 1 if WORD[@at] == "b"
     end
 
+    def fraction_read
+      @out += 1 if @halves[@at] == 0.5
+    end
+
+    def either_end
+      @out += 1 if @items[@down] == 20
+    end
+
+    def from_the_end
+      @queue << @at if @queue.size < 3 && @at == 1
+      @out += 1 if @queue[-4] == 20
+    end
+
+    def tested_letter
+      letter = WORD[@at]
+      return unless letter
+
+      @out += 1
+    end
+
+    def tested_object
+      return unless (foe = @foes[@at])
+
+      @out += foe.hp
+    end
+
     def key_compared
       @out += 1 if @prices[@at] == 20
     end
@@ -9467,7 +9520,7 @@ class TestPlainRubyAnswers < Minitest::Test
 
   def test_the_stop_at_a_key_a_hash_lacks_names_the_key_and_how_to_go_on
     numbers = "`@prices` has no such key, so `@prices[@at]` gives nil in Ruby. The game stops, because it does not " \
-              "test this read for nil. To fix this, write a value to use instead (`@prices[@at] || 0`, or " \
+              "test this read for nil. To fix this, write a value to use instead (`(@prices[@at] || 0)`, or " \
               "`@prices.fetch(@at, 0)`), or test the key first (`if @prices.key?(@at)`)."
     records = "`CARS` has no such key, so `CARS[@at]` gives nil in Ruby. The game stops, because it does not test " \
               "this read for nil. To fix this, test the answer for nil (`if (item = CARS[@at])`), or test the key " \
@@ -9485,10 +9538,388 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # Each fix is written so that the line takes it as it stands, and fits the read: a fraction's
+  # value, both ends of an index that can go below zero, the size a number counted from the end
+  # needs, and the index alone where a test of the answer cannot help.
+  def test_the_stop_suggests_a_fix_that_fits_the_read
+    { fraction_read: "(`(@halves[@at] || 0.0)`), or test the index first (`if @at < @halves.size`).",
+      either_end: "or test the index first (`if @down >= -@items.size && @down < @items.size`).",
+      from_the_end: "or test the index first (`if @queue.size >= 4`).",
+      last_of_none: "write a value to use instead (`(@queue.last || 0)`), or test first (`unless @queue.empty?`).",
+      tested_letter: "`WORD` has no such letter, so `WORD[@at]` gives nil in Ruby. The game stops, because `if` and " \
+                     "`||` cannot find nil in place of a letter yet. To fix this, test the index first " \
+                     "(`if @at < WORD.size`).",
+      tested_object: "cannot keep nil in place of an object here yet. To fix this, test the index first " \
+                     "(`if @at < @foes.size`)." }.each do |shape, words|
+      stops("the fix for #{shape}", Regexp.new(Regexp.escape(words)), passes: 8) do
+        past = AnswerNilNotHandled.new
+        out = 0
+        game_loop do
+          past.next_place
+          past.play(shape)
+          out = past.out
+        end
+      end
+    end
+  end
+
+  # The fixes the stops above suggest, typed as they are written.
+  class AnswerNilFixed
+    TABLE_SIZE = 3
+    WORD = "abc"
+    CARS = { 0 => AnswerCar.new(speed: 1), 1 => AnswerCar.new(speed: 2) }.freeze
+
+    attr_reader :out
+
+    def initialize
+      @items = [10, 20, 30]
+      @prices = { 0 => 10, 1 => 20, 2 => 30 }
+      @queue = [5]
+      @halves = [0.5, 1.5]
+      @foes = [AnswerFoe.new(1), AnswerFoe.new(2)]
+      @at = @out = @down = 0
+      @sum = 0.0
+    end
+
+    def next_place
+      @at = (@at + 1) % 6
+      @down -= 1
+      @down = 2 if @down < -5
+      @items[0] = 10 + @at
+      @halves[0] = @at * 0.5
+      @foes[0].heal
+      @queue << @at if @queue.size < 3 && @at.odd?
+    end
+
+    def play(fix)
+      case fix
+      when :value then @out += 1 if (@items[@at] || 0) == 20
+      when :index then index
+      when :fraction_value then fraction_value
+      when :both_ends then both_ends
+      when :from_the_end then from_the_end
+      when :pop_value then @out += (@queue.pop || 0)
+      when :not_empty then not_empty
+      when :hash_value then @out += (@prices[@at] || 0)
+      when :hash_fetch then @out += @prices.fetch(@at, 0)
+      when :hash_key then hash_key
+      when :record_answer then record_answer
+      when :record_key then record_key
+      when :object_index then object_index
+      when :letter_index then letter_index
+      end
+    end
+
+    private def index
+      if @at < @items.size
+        @out += @items[@at]
+      end
+    end
+
+    private def fraction_value
+      @sum += (@halves[@at] || 0.0)
+      @out = @sum.to_i
+    end
+
+    private def both_ends
+      if @down >= -@items.size && @down < @items.size
+        @out += @items[@down]
+      end
+    end
+
+    private def from_the_end
+      if @queue.size >= 3
+        @out += @queue[-3]
+      end
+    end
+
+    private def not_empty
+      unless @queue.empty?
+        @out += @queue.pop
+      end
+    end
+
+    private def hash_key
+      if @prices.key?(@at)
+        @out += @prices[@at]
+      end
+    end
+
+    private def record_answer
+      if (item = CARS[@at])
+        @out += item.speed
+      end
+    end
+
+    private def record_key
+      if CARS.key?(@at)
+        @out += CARS[@at].speed
+      end
+    end
+
+    private def object_index
+      if @at < @foes.size
+        @out += @foes[@at].hp
+      end
+    end
+
+    private def letter_index
+      if @at < WORD.size
+        @out += WORD[@at].ord
+      end
+    end
+  end
+
+  def test_each_fix_a_stop_suggests_plays_as_ruby_does
+    %i[value index fraction_value both_ends from_the_end pop_value not_empty hash_value hash_fetch hash_key
+       record_answer record_key object_index letter_index].each do |fix|
+      agrees("a suggested fix, #{fix}", reads: %i[out], passes: 12) do
+        fixed = AnswerNilFixed.new
+        out = 0
+        game_loop do
+          fixed.next_place
+          fixed.play(fix)
+          out = fixed.out
+        end
+      end
+    end
+  end
+
+  # A letter of a String picked by a number the game works out, held against a value: Ruby's own
+  # `===` or `==` of a String or a Range would answer for the object that stands for the letter.
+  class AnswerLetters
+    WORD = "abc"
+    FIRST_LETTERS = %w[a b].freeze
+
+    attr_reader :out
+
+    def initialize = @at = @out = 0
+    def next_place = @at = (@at + 1) % 3
+
+    def play(shape)
+      case shape
+      when :when_a_letter then when_a_letter
+      when :when_two then when_two
+      when :when_a_range then when_a_range
+      when :when_a_class then when_a_class
+      when :when_splat then when_splat
+      when :in_a_letter then in_a_letter
+      when :letter_on_the_right then @out += 1 if "b" == WORD[@at]
+      when :unequal_on_the_right then @out += 1 if "b" != WORD[@at]
+      when :class_on_the_left then @out += 1 if String === WORD[@at]
+      when :kept_and_cased then kept_and_cased
+      when :when_past_the_end then when_past_the_end
+      when :in_past_the_end then in_past_the_end
+      end
+    end
+
+    private def when_a_letter
+      case WORD[@at]
+      when "b" then @out += 1
+      when "c" then @out += 10
+      when "bb" then @out += 100
+      end
+    end
+
+    private def when_two
+      case WORD[@at]
+      when "a", "c" then @out += 1
+      else @out += 10
+      end
+    end
+
+    private def when_a_range
+      case WORD[@at]
+      when "a"..."b" then @out += 1
+      when "c".."d" then @out += 100
+      else @out += 10
+      end
+    end
+
+    private def when_a_class
+      case WORD[@at]
+      when Integer then @out += 1
+      when String then @out += 10
+      end
+    end
+
+    private def when_splat
+      case WORD[@at]
+      when *FIRST_LETTERS then @out += 1
+      else @out += 10
+      end
+    end
+
+    private def in_a_letter
+      case WORD[@at]
+      in "b" then @out += 1
+      in "a" | "c" then @out += 10
+      end
+    end
+
+    private def kept_and_cased
+      letter = WORD[@at]
+      case letter
+      when "b" then @out += 1
+      else @out += 10
+      end
+    end
+
+    private def when_past_the_end
+      case WORD[@at + 1]
+      when "b" then @out += 1
+      when nil then @out += 100
+      else @out += 10
+      end
+    end
+
+    private def in_past_the_end
+      case WORD[@at + 1]
+      in "b" then @out += 1
+      in nil then @out += 100
+      in "a" | "c" then @out += 10
+      end
+    end
+  end
+
+  def test_a_letter_picked_by_a_number_is_matched_as_ruby_matches_it
+    %i[when_a_letter when_two when_a_range when_a_class when_splat in_a_letter letter_on_the_right
+       unequal_on_the_right class_on_the_left kept_and_cased when_past_the_end in_past_the_end].each do |shape|
+      agrees("a letter, #{shape}", reads: %i[out], passes: 6) do
+        letters = AnswerLetters.new
+        out = 0
+        game_loop do
+          letters.next_place
+          letters.play(shape)
+          out = letters.out
+        end
+      end
+    end
+  end
+
+  def test_a_letter_given_to_a_method_that_reads_it_as_text_is_refused
+    refused("include? given a letter", /`include\?` given a letter picked by a number/) do
+      word = "abc"
+      at = 0
+      out = 0
+      game_loop do
+        at = (at + 1) % 3
+        out += 1 if %w[a b].include?(word[at])
+      end
+    end
+  end
+
+  # `(0...n)` counts in the loop's own number, as `n.times` does, and goes round nowhere for an
+  # `n` of 0 or below, as Ruby's does.
+  def test_a_range_from_zero_to_a_number_below_zero_goes_round_nowhere
+    agrees("(0...n) for n below, at and above zero", reads: %i[each_seen any_seen mapped indexed], passes: 10) do
+      at = -4
+      each_seen = any_seen = mapped = indexed = 0
+      game_loop do
+        at += 1
+        (0...at).each { |i| each_seen += i + 1 }
+        any_seen += 1 if (0...at).any? { |i| i == 2 }
+        mapped += (0...at).map { |i| i }.size
+        (0...at).each_with_index { |i, n| indexed += i + n }
+      end
+    end
+  end
+
+  # A walk counted by an Array's size reads with no check of the place only while nothing in it can
+  # shorten that Array: not a change made through another name of it, and not a wait, which is when
+  # a `once_a_frame` block runs.
+  def test_a_walk_that_takes_items_out_through_another_name_reads_nil_past_the_end
+    %i[times range repeat shift method].each do |shape|
+      agrees("a walk of one of two Arrays, popped through the other name, #{shape}", reads: %i[seen], passes: 8) do
+        xs = [10, 20, 30, 40]
+        zs = [7, 8, 9]
+        cur = xs
+        at = seen = 0
+        out = AnswerTotal.new
+        game_loop do
+          at = (at + 1) % 4
+          xs[0] = 10 + at
+          xs << 40 while xs.size < 4
+          zs << 9 while zs.size < 3
+          cur = at == 3 ? zs : xs
+          case shape
+          when :times then cur.size.times { |i| xs.pop if i == 1; seen += cur[i] || 100 }
+          when :range then (0...cur.size).each { |i| xs.pop if i == 1; seen += cur[i] || 100 }
+          when :repeat then repeat(cur.size) { |i| xs.pop if i == 1; seen += cur[i] || 100 }
+          when :shift then cur.size.times { |i| xs.shift if i == 1; seen += cur[i] || 100 }
+          when :method then cur.size.times { |i| out.cut(xs) if i == 1; seen += cur[i] || 100 }
+          end
+        end
+      end
+    end
+    %i[times range repeat method].each do |shape|
+      stops("a walk popped through another name, its read not tested, #{shape}", /has no such item/, passes: 4) do
+        xs = [10, 20, 30, 40]
+        zs = [7, 8, 9]
+        cur = xs
+        at = seen = 0
+        out = AnswerTotal.new
+        game_loop do
+          at = (at + 1) % 4
+          xs << 40 while xs.size < 4
+          zs << 9 while zs.size < 3
+          cur = at == 3 ? zs : xs
+          case shape
+          when :times then cur.size.times { |i| xs.pop if i == 1; seen += cur[i] }
+          when :range then (0...cur.size).each { |i| xs.pop if i == 1; seen += cur[i] }
+          when :repeat then repeat(cur.size) { |i| xs.pop if i == 1; seen += cur[i] }
+          when :method then cur.size.times { |i| out.cut(xs) if i == 1; seen += cur[i] }
+          end
+        end
+      end
+    end
+  end
+
+  def test_a_walk_that_waits_while_once_a_frame_takes_items_out_reads_nil_past_the_end
+    %i[times range repeat each each_with_index].each do |shape|
+      agrees("a walk that waits while items are taken out, #{shape}", reads: %i[seen], passes: 12) do
+        xs = [10, 20, 30, 40]
+        done = false
+        seen = 0
+        once_a_frame { xs.pop if xs.size > 1 }
+        game_loop do
+          unless done
+            case shape
+            when :times then xs.size.times { |i| wait_vblank if i == 1; seen += xs[i] || 100 }
+            when :range then (0...xs.size).each { |i| wait_vblank if i == 1; seen += xs[i] || 100 }
+            when :repeat then repeat(xs.size) { |i| wait_vblank if i == 1; seen += xs[i] || 100 }
+            when :each then xs.each { |item| wait_vblank if item == 20; seen += item }
+            when :each_with_index then xs.each_with_index { |item, i| wait_vblank if i == 1; seen += item }
+            end
+            done = true
+          end
+        end
+      end
+    end
+    %i[times range repeat].each do |shape|
+      stops("a walk that waits, its read not tested, #{shape}", /has no such item/, passes: 12) do
+        xs = [10, 20, 30, 40]
+        done = false
+        seen = 0
+        once_a_frame { xs.pop if xs.size > 1 }
+        game_loop do
+          unless done
+            case shape
+            when :times then xs.size.times { |i| wait_vblank if i == 1; seen += xs[i] }
+            when :range then (0...xs.size).each { |i| wait_vblank if i == 1; seen += xs[i] }
+            when :repeat then repeat(xs.size) { |i| wait_vblank if i == 1; seen += xs[i] }
+            end
+            done = true
+          end
+        end
+      end
+    end
+  end
+
   # The stop names the read as the game wrote it, and the two ways to go on past the end.
   def test_the_stop_at_a_read_past_the_end_names_the_read_and_how_to_go_on
     words = "`@items` has no such item, so `@items[@at]` gives nil in Ruby. The game stops, because it does not " \
-            "test this read for nil. To fix this, write a value to use instead (`@items[@at] || 0`), or test the " \
+            "test this read for nil. To fix this, write a value to use instead (`(@items[@at] || 0)`), or test the " \
             "index first (`if @at < @items.size`)."
     stops("a read by index", Regexp.new(Regexp.escape(words)), passes: 8) do
       past = AnswerNilNotHandled.new
@@ -9503,7 +9934,7 @@ class TestPlainRubyAnswers < Minitest::Test
 
   def test_the_stop_at_a_pop_of_an_empty_array_names_the_pop_and_how_to_go_on
     words = "`@queue` is empty, so `@queue.pop` gives nil in Ruby. The game stops, because it does not test this " \
-            "read for nil. To fix this, write a value to use instead (`@queue.pop || 0`), or test first " \
+            "read for nil. To fix this, write a value to use instead (`(@queue.pop || 0)`), or test first " \
             "(`unless @queue.empty?`)."
     stops("a pop", Regexp.new(Regexp.escape(words)), passes: 4) do
       past = AnswerNilNotHandled.new

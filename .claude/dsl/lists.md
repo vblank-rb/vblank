@@ -69,11 +69,12 @@ end
   `trail.shift if trail.size == 4` makes room first, and
   `scores << s if scores.size < 8` skips the new item.
 - **A read past the end stops the game**, naming the line, unless the game handles its `nil`:
-  `scores[i] || 0` (`plain-ruby.md`, "A read that finds nothing").
+  `(scores[i] || 0)` (`plain-ruby.md`, "A read that finds nothing").
 - **Answers about every item:** `sum`, `min`, `max` and `include?` walk the items the list holds as
   the game plays, a loop over them each time, and keep the answer in a hidden variable. `min` and
-  `max` of an empty list are 0. A list of fractions sums to a fraction. `item = trail.shift` keeps
-  the dropped item in a hidden variable too, a word of memory; `trail.shift` alone keeps nothing.
+  `max` of an empty list are nil, as a read past the end is, and `sum` of one is 0. A list of fractions
+  sums to a fraction. `item = trail.shift` keeps the dropped item in a hidden variable too, a word of
+  memory; `trail.shift` alone keeps nothing.
 - **An item is a number.** `answers[i] = pass == 1 ? 1 : 0` keeps the number the test picks on each
   pass, as `x = test ? a : b` does, and so do an `if` with an `else` and a `case` (`plain-ruby.md`).
   nil, `true`, `false` and a test's answer alone (`answers[i] = pass == 1`), written into a slot,

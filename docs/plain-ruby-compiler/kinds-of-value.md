@@ -105,12 +105,12 @@ walk (Loops#slices_walk). `tally` is refused in plain words: the Hash it makes h
   the size, a mask and a remainder of a known number are proven in the Array and need no check
   (PerFrameVerbs#place_below), which is read from the value's tree and no analysis of ranges.
 - **Where Ruby gives nil** (a read past the end, `pop`, `shift`, `first`, `max` of an empty Array) the
-  game goes on with nil as Ruby does, and stops on the line that uses it as a number (NilAnswers). One
-  used on the line that reads it stops there, at the cost of one check. Where a line that is given the
-  answer takes nothing that may be nil yet (the end of a Range, a drawing verb, an Array of numbers),
-  the read itself stops the game on that pass in plain words. A `pop` or `shift` nothing reads the
-  answer of does nothing on an empty Array. A write at the size or past it, which makes an Array longer in Ruby, stops the game
-  too.
+  game goes on with nil as Ruby does where a line handles it (`||`, `nil?`, a test, `&.`, `when nil`),
+  which the next reading is told (NilAnswers). Any other such read stops the game there in plain words, at
+  the cost of one check. Objects other than `Data` keep no nil yet, so a read of one always stops, and an
+  Array of Symbols, of Strings or of true and false gives nil at no cost. A `pop` or `shift` nothing reads
+  the answer of does nothing on an empty Array. A write at the size or past it, which makes an Array longer
+  in Ruby, stops the game too.
 - **A sprite or a background in a place that starts nil** is the thing itself in every body, since a verb
   is handed it while the game is built. A test for nil reads a byte that the line making it clears
   (UnmadeHandles). The tests are played only once the game has settled without them, and one whose

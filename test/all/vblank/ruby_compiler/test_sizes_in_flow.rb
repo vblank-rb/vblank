@@ -10,7 +10,7 @@ require "ruby_answers"
 class TestSizesInFlow < Minitest::Test
   include RubyAnswers
 
-  EMPTY = /no such item/
+  EMPTY = /is empty/
   FULL = /is full/
 
   def test_pushes_to_an_array_made_empty_and_the_ends_read_after_them

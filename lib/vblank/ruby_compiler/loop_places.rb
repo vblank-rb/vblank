@@ -91,23 +91,25 @@ module VBlank
         end
       end
 
-      # Does +node+ write the variables the count reads, take items out of the list it counts, or call a routine?
+      # Does +node+ write the variables the count reads, take items out of the list it counts, call
+      # a routine, or wait? A `once_a_frame` block runs while the game waits, and what it takes out
+      # is not among the loop's statements.
       def breaks_size?(node, count)
-        return true if node.kind == :call
+        return true if node.kind == :call || IR::Backends::LoweringPlan::FRAME_ENDING_KINDS.include?(node.kind)
         return true if node.attrs.key?(:var) && count.walk.to_a.any? { |read| read.kind == :var_ref && read.name == node.attrs[:var] }
 
         list = count.attrs[:name]
         return true if RESHAPING_KINDS.include?(node.kind) && [node.attrs[:name], node.attrs[:into]].include?(list)
 
-        node.kind == :list_set && node.attrs[:name] == list && sets_size_cell?(node.attrs[:index], count)
+        node.kind == :list_set && node.attrs[:name] == list && may_set_size_cell?(node.attrs[:index], count)
       end
 
-      # Is +index+, the place a `list_set` writes, the size cell +count+ reads, or one that may be it?
-      def sets_size_cell?(index, count)
+      # May +index+, the place a `list_set` writes, be the size cell +count+ reads? One Array can go
+      # by two names, so only two places written as numbers that differ are known to be two cells.
+      def may_set_size_cell?(index, count)
         offset = count.attrs[:index] or return false
-        return true if index.same_shape?(offset)
 
-        offset.kind == :binop && offset.rhs.kind == :int && index.kind == :binop && index.rhs.kind == :int && index.rhs.value == offset.rhs.value
+        !(index.kind == :int && offset.kind == :int && index.value != offset.value)
       end
     end
   end

@@ -365,13 +365,6 @@ module VBlank
       # The names of its lists on the console, none for one that holds nothing on every pass.
       def list_names = [@list, @absent, @tag, *@slot_lists].compact.map(&:name)
 
-      # The names of the lists that say which items are nil: the flags and the kinds beside the
-      # items, or the items themselves where nil is one of their numbers.
-      def nil_list_names
-        beside = [@absent, @tag].compact
-        (beside.empty? && or_nil? ? [@list].compact : beside).map(&:name)
-      end
-
       # The Array's size changes as the game plays. The build that finds it is run again knowing it
       # (Places::ArraySizeKey), so what it recorded with the size known is never played.
       def note_sized! = @sized = true

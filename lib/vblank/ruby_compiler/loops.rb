@@ -2002,11 +2002,20 @@ module VBlank
           rounds = endless_span(node, range.low)
           return with_index ? rounds.with(values: ->(at) { [*rounds.values.call(at), at] }) : rounds
         end
-        to = range.exclusive ? apply(node, range.high, :-, [1], {}) : range.high
-        rounds = span(node, range.low, to, 1)
+        rounds = rounds_of_own_number(range)
+        rounds ||= span(node, range.low, range.exclusive ? apply(node, range.high, :-, [1], {}) : range.high, 1)
         return rounds unless with_index
 
         rounds.with(values: ->(at) { [*rounds.values.call(at), at] })
+      end
+
+      # `(0...n)`, where the game works out +n+, is `n.times`: its number is the loop's own, which a
+      # read of an Array at it needs no check of (LoopPlaces). Nil for any other Range.
+      def rounds_of_own_number(range)
+        high = range.high
+        return unless range.exclusive && range.low.is_a?(Integer) && range.low.zero? && high.is_a?(DSL::Value) && !high.fraction? && !high.boolean?
+
+        Rounds.new(count: high, values: ->(at) { [at] })
       end
 
       # The values a round of +rounds+ hands +block+ on round +at+: none where the block takes
@@ -2331,7 +2340,7 @@ module VBlank
         body = without_next(block.body)
         @builder.repeat(rounds.count) do |at|
           yield if block_given?
-          below_rounds(rounds, at) do
+          @builder.with_loop_places(rounds.count, at) do
             in_played_loop(answer, runs_once: known_rounds?(rounds)) do
               gated_round(rounds, at) { in_scope(block_locals(block, round_values(block, rounds, at))) { body && statement(body) } }
             end
@@ -2351,10 +2360,6 @@ module VBlank
         @builder.close_branch
         answer
       end
-
-      # Runs the block, a round of a loop the game runs numbered +at+, knowing the number is below
-      # the count where the build knows the count.
-      def below_rounds(rounds, at, &) = played?(rounds.count) ? yield : @builder.counting_below(at.name, rounds.count, &)
 
       # The rounds of a walk of +room+, an Array the game keeps: one for each item it holds as the
       # game plays, each handed the item.

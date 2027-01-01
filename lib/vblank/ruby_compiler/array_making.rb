@@ -335,7 +335,7 @@ module VBlank
       def fill_by_rounds(node, block, rounds, room)
         promote_written!(node, block)
         @builder.repeat(rounds.count) do |at|
-          below_rounds(rounds, at) do
+          @builder.with_loop_places(rounds.count, at) do
             in_played_loop(runs_once: known_rounds?(rounds)) do
               item = in_scope(block_locals(block, round_values(block, rounds, at))) { block.body && value(block.body) }
               refuse_array_item!(node, item)

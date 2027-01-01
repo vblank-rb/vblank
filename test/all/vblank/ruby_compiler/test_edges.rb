@@ -854,18 +854,14 @@ class TestEdges < Minitest::Test
     end
   end
 
-  def test_reads_past_an_end_held_against_a_number
-    agrees("held against 0", reads: %i[m], passes: 4, on: COMPILER) do
+  # nil equals no number in Ruby, but a comparison does not test for it, so the read stops the game.
+  def test_a_read_past_an_end_compared_with_a_number_stops
+    stops("held against a number", /`xs` has no such item/, passes: 4, on: COMPILER) do
       m = 0
       xs = [1, 0]
       game_loop do
         m += 1
-        xs[0] = m & 1
-        xs.shift if m == 3
-        m += 10 if xs[m] == 0
-        m += 20 if xs[m - 1] == 3
-        m += 40 if xs.last == 0
-        m += 70 if xs.first != 0
+        m += 20 if xs[m] == 3
       end
     end
   end

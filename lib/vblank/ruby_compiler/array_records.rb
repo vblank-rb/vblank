@@ -48,7 +48,7 @@ module VBlank
           end
         end
 
-        at = array_place(node, first, given) { no_record_message(node, name) } or return nil
+        at = array_place(node, first, given) { |ends| no_record_message(node, name, ends) } or return nil
         record_at(array, tables, stepped_place(at)).tap { |record| record.nil_spot = site unless sure_place?(first, given) }
       end
 
@@ -90,13 +90,15 @@ module VBlank
 
       # The words of the stop at the read of a record by +name+ at +node+, past either end, where
       # the game does not test for nil.
-      def no_record_message(node, name)
+      def no_record_message(node, name, ends = nil)
         list = array_named(node)
         read = read_written(node, list, name)
         happened, test = if @ruby_compiler_key_read
                            [no_key_words(list, read), "the key first (#{key_test(node, list)})"]
+                         elsif !ArrayCalls::PLACE_READS.include?(name)
+                           ["`#{list}` is empty, so `#{read}` gives nil in Ruby.", "first (`unless #{list}.empty?`)"]
                          else
-                           ["`#{list}` has no such item, so `#{read}` gives nil in Ruby.", "the index first (#{index_test(node, list)})"]
+                           ["`#{list}` has no such item, so `#{read}` gives nil in Ruby.", "the index first (#{index_test(node, list, ends)})"]
                          end
         untested_read_message(node, happened, "test the answer for nil (`if (item = #{read})`), or test #{test}.")
       end
