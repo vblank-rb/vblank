@@ -9086,6 +9086,32 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # A letter read at a place the game works out, kept in a name and never used.
+  class AnswerUnusedLetter
+    WORD = "abc"
+
+    attr_reader :out
+
+    def initialize = @at = @out = 0
+
+    def step
+      @at = (@at + 1) % 3
+      _letter = WORD[@at]
+      @out += 1
+    end
+  end
+
+  def test_a_letter_read_at_a_worked_out_place_and_never_used
+    agrees("a letter no line uses", reads: %i[out], passes: 4) do
+      word = AnswerUnusedLetter.new
+      out = 0
+      game_loop do
+        word.step
+        out = word.out
+      end
+    end
+  end
+
   # Every object of Ruby has `rand`, as have `Kernel` and `Random`. Each range here has one number,
   # so what is drawn is known.
   class AnswerDraws

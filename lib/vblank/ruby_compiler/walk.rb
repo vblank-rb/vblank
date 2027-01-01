@@ -1989,7 +1989,10 @@ module VBlank
       # The letter of +word+ at +place+ (a number the game works out), as a PlayedLetter.
       def letter_at_played_place(node, word, place)
         refuse_not_built!(node, "`[]` of a word with letters beyond the plain ones, at a place the game works out,") unless word.ascii_only?
-        PlayedLetter.new(code: apply(node, word.bytes.freeze, :[], [place], {}))
+        code = apply(node, word.bytes.freeze, :[], [place], {})
+        # Ruby reads the letter whether or not anything asks for it.
+        unused_until_asked(code)
+        PlayedLetter.new(code: code)
       end
 
       # +name+ asked of +letter+ (a PlayedLetter): its code for `ord`, and a test against a letter written out.
