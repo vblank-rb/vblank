@@ -28,7 +28,17 @@ module VBlank
         # - A recording the game plays (`sample`, `play_sample`) is its own samples, encoded as near as the
         #   chip's filters bring them, once for each way it is played: once through, or round from where it
         #   holds (#recording_samples).
+        #
+        # ### Recordings that go with their level
+        #
+        # Where a game's recordings do not all fit, and its levels are read from the disc, some are
+        # sent to sound memory as their level is read (#move_to_levels), as the console's games sent
+        # a level's own sounds with the level. The loops that stay come first, and each level's are
+        # written after them, over the last level's.
         class SoundMemory
+          # What does not fit in the chip's sound memory.
+          Full = Class.new(LoweringError)
+
           SQUARE_SAMPLES = 56
           WAVE_SAMPLES = Audio::Sound::WAVE_SAMPLES * 7
           SAMPLES_AN_EIGHTH = SQUARE_SAMPLES / 8
@@ -50,6 +60,10 @@ module VBlank
 
           attr_reader :loops
 
+          # The byte of sound memory a level's recordings are written from; nil where none goes with
+          # a level.
+          attr_reader :level_base
+
           # The loops +program+ plays: every square width, each waveform it or its songs name, and the noise
           # when it or a song makes any. A desktop, web or Ruby build that reads a song's notes or waves
           # from its start file hands what the program alone does not show: +waveforms+, the 32 steps of
@@ -57,9 +71,12 @@ module VBlank
           # waves it reads from the file, each given a loop of its own, made of the stand-in steps
           # (IR::StartFile.wave_stand_in) and written again from the file as the game starts
           # (rg_spu_fill_wave). A console's own build reads neither.
-          def initialize(program, waveforms: [], waves_from_file: 0)
+          def initialize(program, waveforms: [], waves_from_file: 0, encoded: {})
             @program = program
+            @encoded = encoded # [a recording's samples, its read-back, its loop's start] -> its blocks
             @loops = {}
+            @level_loops = {} # a level's entry -> the loops written as it is read
+            @moved = {} # each of those loops' names
             @next_free = Console::PS1Hardware::SPU_FIRST_FREE
             @kept_as = {} # a recording's name and read-back -> the loop that holds its samples
             made(program).each { |name, samples| keep(name, ADPCM.encode(samples, loop: true)) }
@@ -80,7 +97,7 @@ module VBlank
               next if laid_out.key?(name)
 
               kept = [:recording, samples, back]
-              keep(kept, ADPCM.encode(samples, loop: back.positive?, loop_from: loop_from)) unless @loops.key?(kept)
+              keep(kept, encode(samples, back, loop_from)) unless @loops.key?(kept)
               @kept_as[self.class.recording(name, back)] = kept
             end
             laid_out.each_value { |node| keep_laid_out(node, ways) }
@@ -157,12 +174,72 @@ module VBlank
             [data[0...from] + lead + body, aligned]
           end
 
-          # Every loop's bytes, one after another, as they go into sound memory from its first free byte.
+          # The bytes of every loop that stays, one after another, as they go into sound memory from
+          # its first free byte.
           def bytes = @loops.values.map(&:bytes).join
 
-          # Where in sound memory the loop +name+ starts, in 8-byte steps.
+          # Where in sound memory the loop +name+ starts, in 8-byte steps. Nought for one that goes
+          # with a level: where it starts is written as the level is read (#level_start).
           def start_of(name)
-            @loops.fetch(@kept_as.fetch(name, name)) { raise LoweringError, "no sound #{name.inspect} is in sound memory" }.start
+            kept = @kept_as.fetch(name, name)
+            return 0 if @moved.key?(kept)
+
+            @loops.fetch(kept) { raise LoweringError, "no sound #{name.inspect} is in sound memory" }.start
+          end
+
+          # The recordings played once through, each loop they are kept as with their names and its
+          # bytes: [the loop's name, the recordings' names, bytes].
+          def once_through_loops
+            names = @kept_as.each_with_object({}) do |((_, name, back), kept), found|
+              (found[kept] ||= []) << name if back.zero?
+            end
+            names.map { |kept, recordings| [kept, recordings, @loops.fetch(kept).bytes.bytesize] }
+          end
+
+          # The recordings the game plays looped, each by its name with the bytes it takes.
+          def looped_recording_bytes
+            looped = @program.walk.filter_map { |node| node.name if node.kind == :play_sample && node.loop }.to_set
+            @kept_as.filter_map do |(_, name, back), kept|
+              [name, @loops.fetch(kept).bytes.bytesize] if back.positive? && looped.include?(name)
+            end
+          end
+
+          # Sends the loops of each level of +levels+ (entry -> the loops' names) with the level,
+          # a copy in each that names it, and packs what stays.
+          def move_to_levels(levels)
+            # One level deep: a loop's name is itself an Array.
+            @moved = levels.values.flat_map { |names| names }.to_h { |name| [name, true] }
+            every = @loops
+            @loops = {}
+            @next_free = Console::PS1Hardware::SPU_FIRST_FREE
+            every.each_value { |loop| keep(loop.name, loop.bytes) unless @moved.key?(loop.name) }
+            @level_base = @next_free
+            @level_loops = levels.transform_values do |names|
+              at = @level_base
+              names.to_h do |name|
+                loop = Loop.new(name: name, start: at / 8, bytes: every.fetch(name).bytes)
+                at += loop.bytes.bytesize
+                [name, loop]
+              end
+            end
+          end
+
+          # Where the loop +name+ starts in sound memory while the level +entry+ is up, in 8-byte
+          # steps; nil where it is not one of that level's.
+          def level_start(entry, name) = @level_loops.fetch(entry, {})[@kept_as.fetch(name, name)]&.start
+
+          # What is written from #level_base as the level +entry+ is read.
+          def level_bytes(entry) = @level_loops.fetch(entry, {}).values.map(&:bytes).join
+
+          # Refuses a game whose loops, with the level that has the most, come to more than the
+          # chip holds.
+          def refuse_overflow!
+            most = @level_loops.keys.map { |entry| level_bytes(entry).bytesize }.max || 0
+            return if @next_free + most <= Console::PS1Hardware::SPU_RAM_BYTES
+
+            raise Full, "This game's sounds and recordings come to more than the PlayStation's sound chip holds " \
+                        "(#{(Console::PS1Hardware::SPU_RAM_BYTES - Console::PS1Hardware::SPU_FIRST_FREE) / 1024} KB). " \
+                        "To fix this, #{smaller_recordings_fix}."
           end
 
           # Where recording +name+, played going +back+ samples at its end, starts, in 8-byte steps; nil
@@ -221,12 +298,13 @@ module VBlank
             VBlank::Audio::TwoOperatorSound.smaller_fix(samples, "make its recordings shorter, or use fewer of them")
           end
 
+          def encode(samples, back, loop_from)
+            @encoded[[samples, back, loop_from]] ||= ADPCM.encode(samples, loop: back.positive?, loop_from: loop_from)
+          end
+
+          # Past what the chip holds too: #refuse_overflow! refuses that, once what goes with each
+          # level is known.
           def keep(name, bytes)
-            if @next_free + bytes.bytesize > Console::PS1Hardware::SPU_RAM_BYTES
-              raise LoweringError, "This game's sounds and recordings come to more than the PlayStation's sound chip holds " \
-                                   "(#{(Console::PS1Hardware::SPU_RAM_BYTES - Console::PS1Hardware::SPU_FIRST_FREE) / 1024} KB). " \
-                                   "To fix this, #{smaller_recordings_fix}."
-            end
             @loops[name] = Loop.new(name: name, start: @next_free / 8, bytes: bytes)
             @next_free += bytes.bytesize
           end

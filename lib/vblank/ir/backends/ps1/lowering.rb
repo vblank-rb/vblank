@@ -191,10 +191,13 @@ module VBlank
           # The console this lowers for (BuildCache).
           CONSOLE = Console::PLAYSTATION
 
-          # What the build works out once for every try (BuildCache#facts). The PlayStation's build makes
-          # one try, so there is nothing of its own to keep.
+          # What the build works out once and keeps for every way it lowers the program
+          # (BuildCache#facts), since a program too big to be whole is lowered again.
           class BuildFacts
-            def initialize(_cache); end
+            # Each recording's blocks (SoundMemory), encoded once for every try of the build.
+            attr_reader :encoded_recordings
+
+            def initialize(_cache) = (@encoded_recordings = {})
           end
 
           # The routine the game names +name+.
@@ -217,18 +220,22 @@ module VBlank
           include Sound
           include ShownSort
           include Levels
+          include LevelRecordings
 
           # +rooms+ is where the game's tables in groups go (TableRooms), placed in +memory+
           # already. +scene_tiles+ keeps each scene's own tiles in video memory only while it is up
           # (Picture). +kept_scenes+ is nil for a program whole in memory, and for one that reads
           # its levels from the disc the scenes that stay in memory (Levels).
           def initialize(program, memory:, cache: BuildCache.for(PS1, program), rooms: TableRooms.new(program, cache.plan),
-                         picture_borders: true, scene_tiles: false, kept_scenes: nil)
+                         picture_borders: true, scene_tiles: false, kept_scenes: nil, levelled: [])
             @program = program
+            @cache = cache
+            @levelled = levelled
             @kept_scenes = kept_scenes
             @arrivals = []
             @placing_routines = {}
             @level_placings = []
+            @recording_sites = {} # a recording's name -> the routines that play it once through
             @table_scenes = {}
             @art_sections = []
             @level_data_sections = []
@@ -321,7 +328,12 @@ module VBlank
             faces = face_sections
             collisions = collision_sections
             @level_data_sections = (faces + collisions).map(&:name)
-            [*code, *pictures, *painted, *color_sections, *faces, *sound_sections, *collisions]
+            # Last: the level reads them after its code, maps and pictures, and which go with a
+            #   level
+            # is set before the sounds that stay are laid out.
+            recordings = level_recording_sections
+            @level_data_sections += recordings.map(&:name)
+            [*code, *pictures, *painted, *color_sections, *faces, *sound_sections, *collisions, *recordings]
           end
 
           private

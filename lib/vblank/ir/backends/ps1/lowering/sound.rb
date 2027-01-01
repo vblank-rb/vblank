@@ -50,7 +50,12 @@ module VBlank
             def recordings_section
               asm = R3000.new("recording plays", holds: PLAYS)
               asm.label("recording_plays")
-              @plays.each { |row, _| asm.data_words(row) }
+              @plays.each do |row, _|
+                name, back = row.first
+                # Where it starts is settled last: sound memory is laid out again where some
+                # recordings go with their level.
+                asm.data_words(@sound_memory.start_of(SoundMemory.recording(name, back)), *row.drop(1))
+              end
               asm.data_words(0) if @plays.empty? # a label has to be somewhere
               if IR::Tunes.recorded_pans?(@program)
                 asm.label("recording_sides")
@@ -117,7 +122,7 @@ module VBlank
               @sound_entries = []
               @sound_entry_numbers = {}
               @defined_sounds = @program.walk.select { |node| node.kind == :define_sound }.to_h { |node| [node.name, node.effect] }
-              @sound_memory = Sound.sounds?(@program) ? SoundMemory.new(@program) : nil
+              @sound_memory = (SoundMemory.new(@program, encoded: @cache.facts.encoded_recordings) if Sound.sounds?(@program))
               @music = PS1::Music.new(@program)
               @samples = @program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
               @plays = [] # each play's row of "recording_plays"
@@ -134,6 +139,7 @@ module VBlank
               back = node.loop ? (info.loop_length.positive? ? info.loop_length : info.length) : 0
               loudness = VBlank::Audio::Sound::MIX_LEVELS.fetch(node.volume, VBlank::Audio::Sound::MIX_LEVELS[:full])
               row = play_row(node.name, frequency, back, loudness, info.envelope, sound_entry_number([:sample, node.name]))
+              note_recording_site(node.name) if back.zero?
               runtime_call("rt_recordings_play_unbroken", [Build.int(row)])
             end
 
@@ -178,7 +184,7 @@ module VBlank
               refuse_unreadable_play!(name, step, back)
               advance = step * clock.samples_a_frame
               shape = envelope unless envelope.nil? || envelope.plain?
-              row = [@sound_memory.start_of(SoundMemory.recording(name, back)), recording_pitch(step), loudness, info.length, back,
+              row = [[name, back], recording_pitch(step), loudness, info.length, back,
                      advance >> VBlank::Audio::Sound::STEP_SHIFT, advance & ((1 << VBlank::Audio::Sound::STEP_SHIFT) - 1),
                      logged, @samples.keys.index(name), shape ? shape.packed : 0]
               play = [row, keeps_side ? Runtime::Recordings::KEPT : VBlank::Audio::Pan.shares_word(pan)]

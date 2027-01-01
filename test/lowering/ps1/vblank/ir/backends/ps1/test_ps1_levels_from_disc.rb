@@ -1016,4 +1016,136 @@ class TestPS1LevelsFromDisc < Minitest::Test
     assert_match(/with its biggest level/, error.message)
     assert_match(/2101\d\d\d bytes/, error.message, "what is in memory at once, not every level")
   end
+
+  # A recording of +kilobytes+ of sound memory: a square wave +period+ samples long, +height+ high.
+  # Its levels are ones the chip's blocks hold exactly, and no two recordings here are alike.
+  def self.square_recording(kilobytes, period:, height:)
+    Array.new(kilobytes * 1024 / 16 * 28) { |at| at % period < period / 2 ? height : -height }
+  end
+
+  # The kilobytes and the shape of the recordings of the game below: more together than the sound
+  # chip's 512K holds, and under it with any one level's.
+  RECORDINGS = {
+    cave: { kilobytes: 130, period: 4, height: 0x70 },
+    sea: { kilobytes: 130, period: 6, height: 0x50 },
+    water: { kilobytes: 200, period: 8, height: 0x30 },
+    sky: { kilobytes: 120, period: 10, height: 0x10 }
+  }.freeze
+
+  # Passes 1 to 3 are the cave, 4 to 7 the sea, 8 to 11 the sky, and from 12 the cave again. Each
+  # change of level comes while the recording the last level started is still sounding. The sea and
+  # the sky both play :water; :cave, :sea and :sky are each one level's.
+  private def recordings_game
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
+    b.instance_eval do
+      cave, sea, water, sky = RECORDINGS.map do |name, shape|
+        sample name, pcm: TestPS1LevelsFromDisc.square_recording(shape[:kilobytes], period: shape[:period], height: shape[:height]),
+                     rate: 44_100
+      end
+      level = 0
+      passes = 0
+      scene(:cave) { cave.play(pitch: :C5) if passes == 1 || passes == 12 }
+      scene(:sea) do
+        water.play(pitch: :C5) if passes == 4
+        sea.play(pitch: :C5) if passes == 5
+      end
+      scene(:sky) do
+        water.play(pitch: :C5) if passes == 8
+        sky.play(pitch: :C5) if passes == 9
+      end
+      game_loop do
+        case level
+        when 0 then call :cave
+        when 1 then call :sea
+        when 2 then call :sky
+        end
+        passes += 1
+        level = 1 if passes == 3
+        level = 2 if passes == 7
+        level = 0 if passes == 11
+        wait_vblank
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  # The chip's sound memory as the recordings it plays were encoded.
+  private def encoded_recordings
+    RECORDINGS.to_h do |name, shape|
+      pcm = self.class.square_recording(shape[:kilobytes], period: shape[:period], height: shape[:height])
+      [name, PS1::ADPCM.encode(pcm.map { |sample| sample << 8 }, loop: false)]
+    end
+  end
+
+  # Whether some recording's voice is set to start where +sound+ lies in sound memory.
+  private def voice_reads?(run, sound)
+    registers = run.spu_registers
+    memory = run.sound_ram
+    PS1::Runtime::Recordings::PLACES.times.any? do |place|
+      voice = PS1::Runtime::Recordings::FIRST_VOICE + place
+      start = registers.fetch(PS1::SPUWrites.register(voice, VBlank::Console::PS1Hardware::SPU_START)) * 8
+      memory.byteslice(start, sound.bytesize) == sound
+    end
+  end
+
+  # The checked run holds which recordings sound, and how loud, to the interpreter after every
+  # pass. Which bytes a voice reads is not in that, so each recording sounding is looked for in the
+  # chip's own memory, where a voice starts.
+  def test_recordings_too_big_for_sound_memory_are_each_read_with_their_level
+    program = recordings_game
+    sounds = encoded_recordings
+    run = PS1::CheckedRun.new
+    rom = run.build(program)
+    heard = []
+    wrong = []
+    run.each_vblank do |_frame|
+      run.active_samples.each do |name|
+        heard << [run[:passes], name]
+        wrong << [run[:passes], name] unless voice_reads?(run, sounds.fetch(name))
+      end
+    end
+
+    run.run(program, frames: 900)
+
+    assert rom.disc, "sound memory cannot hold every recording, so the levels are read from the disc"
+    assert_empty wrong.uniq.first(8), "[pass, recording] sounding from something else in sound memory"
+    assert_operator run[:passes], :>, 14
+    { 2 => :cave, 5 => :water, 6 => :sea, 9 => :water, 10 => :sky, 13 => :cave }.each do |pass, name|
+      assert_includes heard, [pass, name]
+    end
+    # A level's recordings are written over the last level's once those have stopped sounding: 2.6
+    # seconds of :cave, as the sea is read.
+    assert_operator (4..7).sum { |pass| run.frames_took(pass) }, :>=, 150, "the sea waited for :cave to end"
+  end
+
+  def test_looped_recordings_that_do_not_fit_are_refused_by_name
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
+    b.instance_eval do
+      engine = sample :engine, pcm: TestPS1LevelsFromDisc.square_recording(300, period: 4, height: 0x70), rate: 44_100
+      rain = sample :rain, pcm: TestPS1LevelsFromDisc.square_recording(200, period: 6, height: 0x50), rate: 44_100
+      splash = sample :splash, pcm: TestPS1LevelsFromDisc.square_recording(50, period: 8, height: 0x30), rate: 44_100
+      level = 0
+      scene(:cave) do
+        engine.play(loop: true)
+        rain.play(loop: true)
+      end
+      scene(:sea) { splash.play }
+      game_loop do
+        case level
+        when 0 then call :cave
+        when 1 then call :sea
+        end
+        level = 1
+        wait_vblank
+      end
+    end
+    b.finalize_program
+
+    error = assert_raises(PS1::SoundMemory::Full) { PS1::CheckedRun.new.build(b.program) }
+
+    assert_match(/508 KB/, error.message)
+    assert_match(/looped recordings :engine \(300 KB\) and :rain \(200 KB\)/, error.message)
+    refute_match(/:splash/, error.message)
+  end
 end

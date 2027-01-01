@@ -43,12 +43,14 @@ module VBlank
             # memory, or nought for one with none, both in the order of the levels' numbers.
             # +needs+ is each "need level" label the program names with the number of its level, or
             # nil for a scene that stays in memory, and +disc+ whether the program has no
-            # rt_disc_load yet.
-            def emit(asm, level_entries:, entry_words:, uploads:, needs:, disc:)
+            # rt_disc_load yet. +recordings+ is how each level's recordings are sent to sound memory
+            # (LevelRecordings::Plan), or nil where none goes with a level.
+            def emit(asm, level_entries:, entry_words:, uploads:, needs:, disc:, recordings:)
               level_entries.each { |entry| emit_stub(asm, entry) }
               needs.each { |label, level| emit_need_stub(asm, label, level) }
               emit_need(asm)
-              emit_load(asm, uploads)
+              emit_load(asm, uploads, recordings: !recordings.nil?)
+              LevelRecordings.emit(asm, recordings) if recordings
               emit_cache_emptied(asm)
               Disc.emit(asm) if disc
               asm.label(ENTRIES)
@@ -106,7 +108,7 @@ module VBlank
 
             # rt_level_load: a0 the level's number. Reads nothing where that level is in the room
             # already.
-            def emit_load(asm, uploads)
+            def emit_load(asm, uploads, recordings:)
               count = uploads.length
               asm.label("rt_level_load")
               asm.la(:a3, LOADED)
@@ -122,6 +124,7 @@ module VBlank
               asm.jal("rt_disc_load")
               asm.jal("rt_level_cache_empty")
               emit_textures_copied(asm) if uploads.any? { |list| list != 0 }
+              emit_recordings_sent(asm) if recordings
               asm.lw(:ra, 0, :sp)
               asm.addiu(:sp, :sp, 8)
               asm.label("rt_level_loaded")
@@ -139,6 +142,13 @@ module VBlank
               asm.beq(:a0, :zero, "rt_level_textures_copied")
               asm.jal("rt_level_upload")
               asm.label("rt_level_textures_copied")
+            end
+
+            # Last, the level's recordings, which came with it, sent to sound memory
+            # (LevelRecordings), which can wait for the last level's to end.
+            def emit_recordings_sent(asm)
+              asm.lw(:a0, 4, :sp)
+              asm.jal("rt_level_recordings")
             end
 
             # rt_level_cache_empty: the instruction cache emptied, as at power-on

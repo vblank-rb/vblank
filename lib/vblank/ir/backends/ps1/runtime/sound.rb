@@ -357,6 +357,33 @@ module VBlank
               asm.jr(:ra) { asm.addiu(:sp, :sp, 4) }
             end
 
+            # The halfwords from t2 up to t3 written into sound memory through its queue, from where
+            # the transfer address was set, +io+ holding the high half of the chip's address. The
+            # block writes SPUCNT: given true to set the manual write going, and false to stop it.
+            # Labels begin with +name+.
+            def emit_queue_writes(asm, name, io:)
+              h = Console::PS1Hardware
+              asm.label("#{name}_queue")
+              asm.beq(:t2, :t3, "#{name}_written")
+              asm.li(:t4, QUEUE_HALVES)
+              asm.label("#{name}_half")
+              asm.lhu(:t0, 0, :t2)
+              asm.addiu(:t2, :t2, 2)
+              asm.sh(:t0, spu_at(h::SPU_TRANSFER_FIFO), io)
+              asm.addiu(:t4, :t4, -1)
+              asm.beq(:t2, :t3, "#{name}_write")
+              asm.bgtz(:t4, "#{name}_half")
+              asm.label("#{name}_write")
+              yield true
+              asm.label("#{name}_busy")
+              asm.lhu(:t0, spu_at(h::SPU_STATUS), io)
+              asm.andi(:t0, :t0, h::SPU_TRANSFER_BUSY)
+              asm.bne(:t0, :zero, "#{name}_busy")
+              yield false
+              asm.b("#{name}_queue")
+              asm.label("#{name}_written")
+            end
+
             # rt_sound_upload, at power-on: the chip on with its sound held in, the game's loops (the bytes
             # from "sound_memory" to "sound_memory_end") written into sound memory from its first free byte,
             # and each game voice given its envelope.
@@ -376,27 +403,10 @@ module VBlank
               asm.sh(:t0, spu_at(h::SPU_TRANSFER_ADDRESS), :t1)
               asm.la(:t2, "sound_memory")
               asm.la(:t3, "sound_memory_end")
-              asm.label("rt_sound_upload_queue")
-              asm.beq(:t2, :t3, "rt_sound_upload_voices")
-              asm.li(:t4, QUEUE_HALVES)
-              asm.label("rt_sound_upload_half")
-              asm.lhu(:t0, 0, :t2)
-              asm.addiu(:t2, :t2, 2)
-              asm.sh(:t0, spu_at(h::SPU_TRANSFER_FIFO), :t1)
-              asm.addiu(:t4, :t4, -1)
-              asm.beq(:t2, :t3, "rt_sound_upload_write")
-              asm.bgtz(:t4, "rt_sound_upload_half")
-              asm.label("rt_sound_upload_write")
-              asm.li(:t0, h::SPU_ON | h::SPU_MANUAL_WRITE)
-              asm.sh(:t0, spu_at(h::SPU_CONTROL_AT), :t1)
-              asm.label("rt_sound_upload_busy")
-              asm.lhu(:t0, spu_at(h::SPU_STATUS), :t1)
-              asm.andi(:t0, :t0, h::SPU_TRANSFER_BUSY)
-              asm.bne(:t0, :zero, "rt_sound_upload_busy")
-              asm.li(:t0, h::SPU_ON)
-              asm.sh(:t0, spu_at(h::SPU_CONTROL_AT), :t1)
-              asm.b("rt_sound_upload_queue")
-              asm.label("rt_sound_upload_voices")
+              emit_queue_writes(asm, "rt_sound_upload", io: :t1) do |writing|
+                asm.li(:t0, writing ? h::SPU_ON | h::SPU_MANUAL_WRITE : h::SPU_ON)
+                asm.sh(:t0, spu_at(h::SPU_CONTROL_AT), :t1)
+              end
               asm.li(:t0, ADSR_LOW)
               asm.li(:t2, ADSR_HIGH)
               voices.times do |voice|

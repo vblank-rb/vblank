@@ -769,6 +769,7 @@ module VBlank
 
             count = waves_from_start_file.size
             memory = PS1::SoundMemory.new(@program, waveforms: waveforms[0...first_start_file_waveform], waves_from_file: count)
+            memory.refuse_overflow!
             @spu_memory = memory
             laid_out = PS1::SoundMemory.laid_out_at_start(@program).values
             [sound_table("spu_rules", PS1::SPUTables.rules(@program.main_volume)),

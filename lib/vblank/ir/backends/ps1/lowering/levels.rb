@@ -51,8 +51,8 @@ module VBlank
             # Each section that code in memory names but reads only while one level is up, with that
             # level's entry (LevelPieces.split): the arrivals, the tables the placing of a scene's
             # sprites reads, the cells of a scene's maps, which its level is asked for before they
-            # are read (#emit_level_needed), and the lists of a level's textures to copy into video
-            # memory.
+            # are read (#emit_level_needed), the lists of a level's textures to copy into video
+            # memory, and each level's recordings.
             def level_claims
               claims = @arrivals.to_h { |scene| [arrival_label(scene), self.class.routine_label(scene)] }
               @level_placings.each { |label, scene, _| claims[label] = self.class.routine_label(scene) }
@@ -63,7 +63,7 @@ module VBlank
                 end
               end
               @grids.each_value { |label, bg, _| claims[label] = self.class.routine_label(bg.scene) if bg.scene }
-              claims.merge(level_uploads.invert).select { |_, entry| level_entries.include?(entry) }
+              claims.merge(level_uploads.invert, level_recordings.invert).select { |_, entry| level_entries.include?(entry) }
             end
 
             # The list of each level's textures to copy into video memory as it is read, by the

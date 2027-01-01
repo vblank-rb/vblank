@@ -42,6 +42,7 @@ require_relative "ps1/lowering/collision"
 require_relative "ps1/lowering/faces"
 require_relative "ps1/lowering/place_loop"  # Lines the maths chip's loop draws
 require_relative "ps1/lowering/place_turning" # A turned shape's sums in the processor's own loops
+require_relative "ps1/lowering/level_recordings" # the recordings read with their level
 require_relative "ps1/lowering/sound"
 require_relative "ps1/lowering/shown_sort"
 require_relative "ps1/lowering"
@@ -163,7 +164,7 @@ module VBlank
         # built as a disc that reads each level as it starts (#build_by_level).
         def build(program, title: "VBLANK", cache: BuildCache.for(PS1, program))
           build_whole(program, title: title, cache: cache)
-        rescue TextureMemory::Full, Linker::TooBig => e
+        rescue TextureMemory::Full, Linker::TooBig, SoundMemory::Full => e
           build_by_level(program, title: title, cache: cache, refusal: e)
         end
 
@@ -232,7 +233,7 @@ module VBlank
           end
           first.exe
         rescue TextureMemory::Full => e
-          refuse_by_level!(program, cache, refusal.is_a?(Linker::TooBig) ? e : refusal)
+          refuse_by_level!(program, cache, refusal.is_a?(TextureMemory::Full) ? refusal : e)
         rescue Linker::TooBig => e
           refuse_by_level!(program, cache, e)
         end
@@ -258,20 +259,69 @@ module VBlank
         # +program+ read by level, with the scenes +kept+ staying in memory, as a ByLevel, or nil
         # where that leaves fewer than two levels. Each way of building it is tried in turn: each
         # scene's tiles copied in as it starts, which needs one variable to pick the scenes, and
-        # the face pictures' edges kept.
+        # the face pictures' edges kept. Each is tried with every recording staying in memory, and
+        # then, for a way short of sound memory or main memory, with some going with their level.
         def link_levels(program, kept:, title:, cache:)
           borders = PlaceFaces.new(program).bordered_pictures.empty? ? [true] : [true, false]
           failure = nil
+          short_of_room = []
           [true, false].product(borders).each do |scene_tiles, picture_borders|
             lowered = lower(program, cache: cache, scene_tiles: scene_tiles, picture_borders: picture_borders, kept_scenes: kept)
             split = split_into_levels(lowered)
             return nil if split.levels.size < 2
 
             return link_by_level(lowered, split, title: title).tap { log_borders_dropped(title, failure) unless picture_borders }
+          rescue SoundMemory::Full, Linker::TooBig => e
+            failure = e
+            short_of_room << [scene_tiles, picture_borders, lowered, lowered.lowering.recordings_by_level(split)]
           rescue LoweringError => e
             failure = e
           end
-          raise failure
+          short_of_room.each do |scene_tiles, picture_borders, _, recordings|
+            next if recordings.empty?
+
+            built = with_fewest_recordings_by_level(recordings) do |levelled|
+              lowered = lower(program, cache: cache, scene_tiles: scene_tiles, picture_borders: picture_borders,
+                                       kept_scenes: kept, levelled: levelled)
+              link_by_level(lowered, split_into_levels(lowered), title: title)
+            end
+            log_borders_dropped(title, failure) unless picture_borders
+            return built
+          rescue LoweringError => e
+            failure = e
+          end
+          refuse_naming_looped!(failure, short_of_room.last&.fetch(2))
+        end
+
+        # The block's build with as few of +recordings+, taken from the front, going with their
+        # level as give it room. The block is given those, and raises where they are not enough.
+        def with_fewest_recordings_by_level(recordings)
+          built = yield(recordings)
+          fewest = 1
+          enough = recordings.size
+          while fewest < enough
+            count = (fewest + enough) / 2
+            begin
+              built = yield(recordings.first(count))
+              enough = count
+            rescue SoundMemory::Full, Linker::TooBig
+              fewest = count + 1
+            end
+          end
+          built
+        end
+
+        # +error+ raised, naming the looped recordings of +short+, a build short of room, where it
+        # is room that is short: they stay in memory whatever level is up.
+        def refuse_naming_looped!(error, short)
+          looped = short&.lowering&.sound_memory&.looped_recording_bytes
+          raise error if looped.nil? || looped.empty? || !(error.is_a?(SoundMemory::Full) || error.is_a?(Linker::TooBig))
+
+          names = looped.map { |name, bytes| "#{name.inspect} (#{bytes.fdiv(1024).round} KB)" }
+          words = names.size == 1 ? "recording #{names.first} stays" : "recordings #{names[0..-2].join(', ')} and #{names.last} stay"
+          raise error, "#{error.message} The looped #{words} in memory for the whole game. A recording that " \
+                             "plays once can be read from the disc with its scene. To make room, make a looped " \
+                             "recording shorter, or play it without `loop: true`."
         end
 
         def split_into_levels(lowered)
@@ -292,7 +342,7 @@ module VBlank
           end
         end
 
-        def lower(program, cache:, scene_tiles:, picture_borders:, kept_scenes: nil)
+        def lower(program, cache:, scene_tiles:, picture_borders:, kept_scenes: nil, levelled: [])
           memory = Memory.new
           sound = Lowering::Sound.sounds?(program)
           songs = sound && Lowering::Sound.songs?(program)
@@ -331,7 +381,7 @@ module VBlank
           rooms = TableRooms.new(program, cache.plan)
           rooms.place(memory)
           lowering = Lowering.new(program, memory: memory, cache: cache, rooms: rooms, picture_borders: picture_borders,
-                                           scene_tiles: scene_tiles, kept_scenes: kept_scenes)
+                                           scene_tiles: scene_tiles, kept_scenes: kept_scenes, levelled: levelled)
           game = lowering.sections
           runtime = Runtime.sections(memory, main: Lowering::MAIN, frame_begins: lowering.frame_begins,
                                              faces: lowering.fills_faces?, fogged: fogged, gte: lowering.draws_places?,
@@ -359,17 +409,20 @@ module VBlank
         end
 
         def link_whole(lowered, title:)
+          lowered.lowering.sound_memory&.refuse_overflow!
           linked = Linker.new(lowered.sections, memory: lowered.memory).link
           exe(lowered, linked, title: title, disc_data: (lowered.rooms.disc_data if lowered.rooms.any?), levels: [])
         end
 
         def link_by_level(lowered, split, title:)
+          lowered.lowering.sound_memory&.refuse_overflow!
           tables = lowered.rooms.any? ? lowered.rooms.disc_data : "".b
           first_sector = Cartridge::PS1Disc::DATA_AT + Cartridge::PS1Disc.sectors_for(tables.bytesize)
           lowering = lowered.lowering
           overlays = LevelOverlays.new(split, first_sector: first_sector, disc_routine: !lowered.rooms.any?,
                                               gte: lowering.draws_places?, uploads: lowering.level_uploads,
                                               needed: lowering.needed_entries,
+                                              recordings: lowering.level_recordings_plan(split.levels.keys),
                                               entry_sections: split.levels.keys.to_h { |entry| [entry, lowering.level_entry_sections(entry)] })
           linked = Linker.new(overlays.resident, memory: lowered.memory, levels: overlays.levels,
                                                  redirects: overlays.redirects).link

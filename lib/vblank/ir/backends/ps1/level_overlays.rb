@@ -13,9 +13,12 @@ module VBlank
           # rt_disc_load yet, and +gte+ whether its code keeps the maths chip on (R3000).
           # +entry_sections+ is, for each level by its entry, the sections of it the rest of the
           # program calls, +uploads+ the list of each level's textures to copy into video memory as
-          # it is read, and +needed+ the entries the program's "need level" calls can name.
-          def initialize(split, first_sector:, disc_routine:, gte:, entry_sections:, uploads:, needed:)
+          # it is read, +needed+ the entries the program's "need level" calls can name, and
+          # +recordings+ how each level's recordings reach sound memory
+          # (Runtime::LevelRecordings::Plan), or nil.
+          def initialize(split, first_sector:, disc_routine:, gte:, entry_sections:, uploads:, needed:, recordings:)
             @needed = needed
+            @recordings = recordings
             @split = split
             @first_sector = first_sector
             @disc_routine = disc_routine
@@ -56,7 +59,8 @@ module VBlank
             numbers = @split.levels.keys.each_with_index.to_h
             Runtime::Levels.emit(asm, level_entries: called, entry_words: entry_words, disc: @disc_routine,
                                       needs: @needed.map { |entry| ["need level #{entry}", numbers[entry]] },
-                                      uploads: @split.levels.keys.map { |entry| @uploads.fetch(entry, 0) })
+                                      uploads: @split.levels.keys.map { |entry| @uploads.fetch(entry, 0) },
+                                      recordings: @recordings)
             asm.section
           end
 

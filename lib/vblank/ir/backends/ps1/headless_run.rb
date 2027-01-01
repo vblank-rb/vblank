@@ -65,6 +65,12 @@ module VBlank
           # how far a slide has got. Nil where that is not known.
           attr_reader :frames_at_spu_reads
 
+          # The sound chip's registers (RubyPS1Emulator::Core#spu_registers) and its memory, as they
+          # are now. Read while the run plays (#each_vblank), by a test of what a voice reads, which
+          # the sound log does not hold.
+          def spu_registers = @core.spu_registers
+          def sound_ram = @core.sound_ram
+
           # What was heard: the loudest sample in each frame from power-on, left or right, as a number from 0
           # to 32768.
           attr_reader :loudest_each_frame

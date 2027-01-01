@@ -25,6 +25,7 @@ require_relative "runtime/music"
 require_relative "runtime/effects_at_once"
 require_relative "runtime/recordings"
 require_relative "runtime/disc"
+require_relative "runtime/level_recordings"
 require_relative "runtime/levels" # Loading a level from the disc as it is called
 
 module VBlank
