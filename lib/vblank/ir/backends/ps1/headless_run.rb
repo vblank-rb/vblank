@@ -254,6 +254,7 @@ module VBlank
           # A game that reads the third or fourth player is played with a Multitap in the second port, as a
           # person playing it with four would have.
           def power_on
+            @core.watch_program_start! if @rom.disc
             start_sound_clock
             @core.plug_in_multitap if Runtime::Pads.reads_multitap?(@rom.built.source_program)
             @held = on_pads_read(@held)
@@ -715,6 +716,16 @@ module VBlank
             drop_unheard_entries((halted...total).to_a - own)
             drop_entries_of_halting_pass(halted)
             @logged_entries.size
+          end
+
+          # A disc's program is started by the BIOS, which sets the console up and reads the
+          # program first. A program not seen to start in the frames a disc's is given
+          # (Diagnostics::PS1Probe::DISC_START_FRAMES) counts against its first pass after all, so
+          # one that never starts is still stopped.
+          def starting?
+            return false unless @rom.disc && !@core.program_started_on
+
+            @frames_played <= Diagnostics::PS1Probe::DISC_START_FRAMES
           end
 
           def play_frame

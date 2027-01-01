@@ -242,6 +242,51 @@ class TestPS1LevelsFromDisc < Minitest::Test
     assert_equal [1, 1, 1], [4, 5, 6].map { |pass| run.frames_took(pass) }
   end
 
+  # Two levels read from the disc, and a program file of more than 1.3 MB, most of it a table
+  # both read. With +stuck+, the game loop's first turn never ends.
+  private def slow_starting_game(stuck: false)
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
+    b.instance_eval do
+      every = table :every, Array.new(345_000, 7), width: :word
+      maps = Array.new(2) { |level| table :"map#{level}", Array.new(120_000, level + 1), width: :word }
+      mode = 0
+      total = 0
+      2.times { |level| scene(:"level#{level}") { total += maps[level][total % 7] + every[total % 11] } }
+      game_loop do
+        case mode
+        when 0 then call :level0
+        when 1 then call :level1
+        end
+        repeat(2_000_000_000) { total += 1 } if stuck
+        mode = 1
+        wait_vblank
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  # The BIOS reads a disc's program before it starts, which for a long one is more frames than a
+  # pass may take before the game is taken to be stuck. Those frames are no pass's.
+  def test_a_program_that_takes_longer_to_start_than_a_pass_may_take_is_checked
+    program = slow_starting_game
+    run = PS1::CheckedRun.new
+    rom = run.build(program)
+
+    assert rom.disc, "the two levels are read from the disc"
+    assert_operator rom.bytes.bytesize, :>, 1_300_000, "the program file takes the BIOS a while"
+    run.run(program, frames: 4)
+    assert_equal 1, run[:mode]
+  end
+
+  def test_a_disc_program_stuck_once_it_has_started_is_stopped
+    program = slow_starting_game(stuck: true)
+
+    error = assert_raises(VBlank::IR::Backends::RunComparison::StuckPass) { PS1::HeadlessRun.new.run(program, frames: 4) }
+
+    assert_match(/did not end pass 2 in/, error.message)
+  end
+
   # The BIOS runs code of its own from 80030000h before it loads a disc's program (psx-spx, "BIOS
   # Memory Map"), and a program that keeps this much has its first instruction among that code. The
   # checked run must take the program's start from the program's own instructions being there.

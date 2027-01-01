@@ -331,7 +331,7 @@ module VBlank
             play_frame
             write_last_pass(frames)
             note_running_pass_buttons(last_read)
-            waited += 1 unless stopped_mid_frame?
+            waited += 1 unless stopped_mid_frame? || starting?
             refuse_stuck_game!(last_read + 1) if waited > LONGEST_PASS_FRAMES
             # A pass's moment is taken while its picture is shown. One not ready by then (its sound
             # counted only after the next pass is shown: #moment_ready?) is taken once it is, with
@@ -390,6 +390,10 @@ module VBlank
         # Whether the last #play_frame stopped before its frame ended, at the end of a pass (a console
         # that stops its emulator there says so).
         def stopped_mid_frame? = false
+
+        # Whether the console is still starting the program, so that none of the game's code has
+        # run and the frame is no pass's.
+        def starting? = false
 
         # Whether the picture of +pass+, taken at its end, is on the screen now.
         def pass_on_screen?(pass) = shown_pass == pass
