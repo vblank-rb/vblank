@@ -75,7 +75,8 @@ module VBlank
           # then what runs once a batch or seldom), and the painting's (PAINT: the walks and the
           # rows for every pixel, PLOT and READY for every row of tiles, then the batch's own). The
           # queue asks for its stretch back after each batch it paints. Loops are kept as loops,
-          # not written out, so that each stretch fits.
+          # not written out, so that each stretch fits; the walk's alone writes out two rows a turn,
+          # the time it saves being worth its bytes.
           module ChipColumns
             PROCESS = "chip columns process"
             FINISH = "chip columns finish"
@@ -236,21 +237,40 @@ module VBlank
             end
 
             # The walk: R12 rows of the picture's column at R3 (in the bank ROMB has) into the
-            # scratch bytes from R8 on, the walk standing at R5:R4 and stepping R7:R6 a row. Writing
-            # R14 starts the read of the cartridge that GETB takes, five cycles later, which the
-            # step fills. R5 is made the place in the cartridge first, the column's start added in,
-            # so that each row is a move rather than a sum.
+            # scratch bytes from R8 on, the walk standing at R5:R4 and stepping R7:R6 a row.
+            #
+            # R14 is the walk's whole part, with the column's start added in, so that stepping it
+            # starts the read of the cartridge that GETB takes, five cycles later (fullsnes, "SNES
+            # Cart GSU-n Other Caches"), which the store and the next step's fraction fill. That
+            # fraction's carry waits through them for the next row's ADC: none of them changes it.
+            #
+            # Two rows each time round, begun at the second when there is an odd number of them.
             def emit_walk(gsu)
-              gsu.with(5).add(3)
-              gsu.iwt(13, "chip columns walk row")
-              gsu.label("chip columns walk row")
-              gsu.move(14, 5)
+              gsu.from(5).to(14).add(3)
+              gsu.iwt(13, "chip columns walk rows")
+              gsu.with(12).lsr
+              gsu.bcc("chip columns walk even")
+              gsu.nop
+              gsu.inc(12)
               gsu.with(4).add(6)
-              gsu.with(5).adc(7)
-              gsu.getb
-              gsu.stb(8)
+              gsu.bra("chip columns walk row")
+              gsu.nop
+              gsu.label("chip columns walk even")
+              gsu.with(4).add(6)
+              gsu.label("chip columns walk rows")
+              emit_walk_row(gsu)
+              gsu.inc(8)
+              gsu.label("chip columns walk row")
+              emit_walk_row(gsu)
               gsu.loop
               gsu.inc(8)
+            end
+
+            def emit_walk_row(gsu)
+              gsu.getb
+              gsu.with(14).adc(7)
+              gsu.stb(8)
+              gsu.with(4).add(6)
             end
 
             # Rows (link): R12 rows of eight pixels plotted from the scratch columns, at R3 to R10, from
