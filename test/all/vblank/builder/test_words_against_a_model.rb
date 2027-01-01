@@ -29,11 +29,7 @@ module RandomWordsGames
       @shared = [] # the methods that each write a word for two blocks
       @picked = false # has a length the game picks been written?
       @row = 0
-      @dispatch_under_test = false
     end
-
-    # Is the line that runs the scenes under a test?
-    def dispatch_under_test? = @dispatch_under_test
 
     def text
       symbolic = @random.rand(2) == 0
@@ -66,8 +62,6 @@ module RandomWordsGames
 
     private def loop_written(symbolic)
       before = statements(@random.rand(4), 2, 0, @random.rand(2) == 0)
-      # A `next` above the scenes leaves the line that runs them under its test.
-      @dispatch_under_test = true if before.any? { |line| line.include?("next if") }
       dispatch = symbolic ? ["call m"] : ["case m", "when 0, 1 then call :sa", "when 2, 3 then call :sb", "end"]
       dispatch = under_test(dispatch, condition) if @random.rand(4) == 0
       if @pause
@@ -81,10 +75,7 @@ module RandomWordsGames
       lines + statements(@random.rand(4), 2, 0, @random.rand(2) == 0) << "end"
     end
 
-    private def under_test(lines, test)
-      @dispatch_under_test = true
-      ["unless #{test}", *lines.map { |line| "  #{line}" }, "end"]
-    end
+    private def under_test(lines, test) = ["unless #{test}", *lines.map { |line| "  #{line}" }, "end"]
 
     private def pick(choices) = choices[@random.rand(choices.size)]
     private def variable = "v#{@random.rand(4)}"
@@ -265,13 +256,13 @@ module RandomWordsGames
       timed(timer, runs) { yield }
     end
 
-    # The rows after each of +passes+ passes, each { row => text }. The sprites are placed with
-    # the scene number as the console has it then: the Advance has the number the pass ended
-    # with. A console that places before its wait (+lag+ none) has the number the line that runs
-    # the scenes read, or, where that line is under a test (+under_test+), the number the pass
-    # started with. A scene's words are dropped as the number comes to pick it again, after it
-    # picked another: as a scene starts, and as each pass ends.
-    def rows_after_each_pass(passes, lag, under_test:)
+    # The rows after each of +passes+ passes, each { row => text }. The sprites are placed with the
+    # scene number as the console has it then: the Advance has the number the pass ended with. A
+    # console that places before its wait (+lag+ none) has the number the line that runs the scenes
+    # read last, or the one the loop started with before any pass reached that line
+    # (IR::Frames.loop_in_console_order). A scene's words are dropped as the number comes to pick it
+    # again, after it picked another: as a scene starts, and as each pass ends.
+    def rows_after_each_pass(passes, lag)
       @kept = {}
       @watched = nil
       @counts = Hash.new(0)
@@ -284,14 +275,10 @@ module RandomWordsGames
       end
       Array.new(passes) do
         @now = {}
-        at_start = picked.call
+        @last ||= picked.call
         @loop.call
         watch(picked.call)
-        placed = if lag == 1 then picked.call
-                 else
-                   under_test ? at_start : @last
-                 end
-        @now.merge(@kept.fetch(placed, {}))
+        @now.merge(@kept.fetch(lag == 1 ? picked.call : @last, {}))
       end
     end
 
@@ -356,7 +343,7 @@ class TestWordsAgainstAModel < Minitest::Test
     model = RandomWordsGames::Model.new
     model.instance_eval(source)
     lag = framework_drawing_lag
-    wanted = model.rows_after_each_pass(PASSES, lag, under_test: written.dispatch_under_test?)
+    wanted = model.rows_after_each_pass(PASSES, lag)
 
     Dir.mktmpdir do |folder|
       path = File.join(folder, "random_words_#{seed}.rb")
