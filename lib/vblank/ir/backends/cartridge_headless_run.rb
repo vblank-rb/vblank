@@ -486,8 +486,10 @@ module VBlank
 
         # The names of the buttons the runtime holds for the pass it runs, read from the words it
         # keeps them in, a word a player and a bit a button in IR::Buttons's order (#held_words).
-        def buttons_held_now
-          words = held_words
+        def buttons_held_now = buttons_named(held_words)
+
+        # The names of the buttons set in +words+, a word a player.
+        def buttons_named(words)
           @players_held = words.size
           words.each.with_index(1).flat_map do |word, player|
             IR::Buttons::NAMES.each_with_index.filter_map do |name, bit|

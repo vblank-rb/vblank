@@ -31,6 +31,7 @@ require_relative "dos/runtime/samples"
 require_relative "dos/runtime/music"
 require_relative "dos/wake_moments" # each wake held to the machine's own clock, for the checked run
 require_relative "dos/sound_clock" # where the program reached the routines that time its sound, for the checked run
+require_relative "dos/pass_watch" # what the program had at points inside each pass, for the checked run
 require_relative "dos/runtime/effects"
 require_relative "dos/runtime/sprites"
 require_relative "dos/runtime/sprite_blocks"

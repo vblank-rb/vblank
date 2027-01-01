@@ -15,10 +15,21 @@ module VBlank
         # it. So the reader takes the game's own picture the moment the game is found waiting, and that is
         # the pass's picture; what the card shows a frame later is the same (test_dos_drawing.rb holds it to that).
         #
+        # What a frame's end cannot tell is noted inside the pass (PassWatch). The reader looks once
+        # a frame, and the program can then be part way through a pass's last work, or a pass
+        # further on. So the sounds a pass had logged, the song it left on, the buttons it took and
+        # the moment its palette went to the card are noted as the processor reaches them.
+        #
         # THE PICTURE'S COLOURS. The card keeps a number a pixel and a palette of 256 colours of six bits a
         # channel. The reader gives each pixel the 15-bit colour the interpreter paints with: its palette
         # entry's six bits a channel, less the lowest bit (Runtime.dac_of widened each of the five to six).
         class HeadlessRun < CartridgeHeadlessRun
+          # The picture a pass drew, a palette entry a pixel, and the pass that drew it.
+          DrawnPicture = Data.define(:pass, :entries)
+
+          # How many passes' palettes are kept: one is read no later than the send after it.
+          PALETTES_KEPT = 3
+
           # The buttons a game names, as ruby-dos-emulator names the keys they are.
           KEYS = Console::DOSHardware::BUTTON_KEYS
 
@@ -117,13 +128,32 @@ module VBlank
 
           def kit = Console.for(:dos)
 
-          # The song the player is on. The runtime moves the songs on as a pass ends (Runtime::Music.emit_pass_end),
-          # so that is the interpreter's at the boundary: a song that has played to its end is on until the next
-          # step, as the interpreter's is (Reference::Player). The game is marked as waiting before the step, not
-          # after it, so that the reader can take the pass while the step runs: marked after, a step of the
-          # heaviest music holds the next pass back a few frames. The reader looks between frames, and a step
-          # spanning one is the only time it could read the song as it was.
+          # The song the player is on. The runtime moves the songs on as a pass ends
+          # (Runtime::Music.emit_pass_end), so that is the interpreter's at the boundary: a song
+          # that has played to its end is on until the next step, as the interpreter's is
+          # (Reference::Player). The game is marked as waiting before the step, not after it, so
+          # that the reader can take the pass while the step runs: marked after, a step of the
+          # heaviest music holds the next pass back a few frames. A look at a frame's end can then
+          # find the song as it was before the step, so a pass's own song is read where the pass
+          # ended (#song_at_pass_end).
           def next_song_number = music_field(Runtime::Music::PLAYING, 4)
+
+          # The song the player was on as +pass+ ended, its step taken, by its name (PassWatch). A
+          # look at a frame's end can fall part way through that step.
+          def song_at_pass_end(pass)
+            number = @pass_watch.end_of(pass).playing or return nil
+            IR::Tunes.song_numbered(@built_for, number & 0xFFFF)
+          end
+
+          # The buttons each pass took are noted where it ended (#note_buttons_taken) and not as the
+          # reader finds it (CartridgeHeadlessRun#note_buttons_held): by then the retrace can have
+          # written the next pass's over them.
+          def note_buttons_held(_pass) = nil
+          def note_running_pass_buttons(_last_read) = nil
+
+          def note_buttons_taken(pass, ended)
+            @buttons_held[pass] ||= buttons_named([ended.held]) if @pass_presses
+          end
 
           # A field of the player's, a word of the data segment, nil for a game with no player. Its low half
           # is read, which holds a song's number.
@@ -153,6 +183,7 @@ module VBlank
             press_before_first_pass
             write32(runtime_place(Runtime::Frame::READER_HOLDS), 1) # each pass waits to be read (Frame::READER_HOLDS)
             start_sound_clock
+            start_pass_watch
             @core.release_gate
             set_buttons(@pass_presses ? buttons_of_pass(2) : buttons_sent(1))
             @decided = 1
@@ -217,6 +248,7 @@ module VBlank
           # for is one no program for it can read, so it is not pressed.
           def set_buttons(buttons)
             names = buttons.map(&:to_sym)
+            @buttons_down = names
             @core.press(names.filter_map { |button| KEYS[button] || (button if Buttons.key?(button)) })
           end
 
@@ -227,6 +259,13 @@ module VBlank
 
           def end_before_first_picture(variables, lists, sprites, sounds, camera)
             hold_at_last_pass
+            # The pass is found before its last work is done, which the moment is read from.
+            frames = 0
+            until @pass_watch.end_of(last_pass_found)
+              play_frame
+              frames += 1
+              refuse_stuck_game!(last_pass_found) if frames > LONGEST_PASS_FRAMES
+            end
             @sprites = sprites
             width, height = screen_size
             off = Array.new(width * height, Reference::Framebuffer::HELD_OFF)
@@ -248,6 +287,9 @@ module VBlank
             @loudest_each_frame = []
             @pitch_each_frame = []
             @left_before = nil
+            @card_palettes = {}
+            @pass_to_release = nil
+            @buttons_down = []
             @frames_recorded = 0
             @frames_played = 0
             @picture_before = nil
@@ -276,7 +318,13 @@ module VBlank
           # waits, the retrace that ends the wait is too near for it, so the keys sent are those of
           # the pass after. A pass that has ended and is not shown yet is still drawing, which takes
           # it past the next retrace, so the keys of the pass about to start are in time.
-          def pass_to_give = !waiting? && shown_pass < passes ? passes + 1 : passes + 2
+          def pass_to_give
+            running = !waiting? && shown_pass < passes
+            # Marked as waiting before the music's step: a pass not ended yet has its retrace to
+            # come.
+            still_ending = waiting? && @pass_watch.end_of(passes).nil?
+            running || still_ending ? passes + 1 : passes + 2
+          end
 
           def held_words = [read32(runtime_place(Runtime::Frame::HELD))]
 
@@ -295,7 +343,7 @@ module VBlank
 
           # The game's own picture as the game waits at the end of the pass: the picture the pass drew, a
           # palette entry a pixel. Its colours are the card's palette once the pass is shown (#picture_of_pass).
-          def read_picture_drawn = entries_drawn_now
+          def read_picture_drawn = DrawnPicture.new(pass: passes, entries: entries_drawn_now)
 
           # THE CARD IS HELD TO THE GAME'S PICTURE on every pass. What a pass drew is read from the game's own
           # picture, so a row the runtime never sent to the card would otherwise go unseen. By the time a pass
@@ -320,19 +368,28 @@ module VBlank
           # The card showing something other than what the game drew.
           class CardNotSent < StandardError; end
 
-          # THE COLOURS OF A PASS'S PICTURE ARE THE PALETTE AS THE PASS IS SHOWN. A fade or a tint moves the
-          # palette and not the picture, and the program sends the moved palette to the card as the retrace
-          # begins, with the picture. So the entries are taken as the game is found waiting and their colours
-          # once that retrace has come, before the next one sends the next pass's.
-          def picture_of_pass(camera, drawn) = picture_of(drawn, camera)
+          # A pass's picture has the colours of the palette as the pass is shown. A fade or a tint
+          # moves the palette and not the picture, and the program sends the moved palette to the
+          # card as the retrace begins, with the picture. So the entries are taken as the game is
+          # found waiting, and their colours at the first frame's end after the card was sent that
+          # pass's, before the next retrace sends the next's (#read_arrivals): by the time the pass
+          # is read, that retrace can have come.
+          def picture_of_pass(camera, drawn)
+            palette = @card_palettes.fetch(drawn.pass) do
+              raise CardNotSent, "the #{kit.title} program's card does not show the picture the game drew: " \
+                                 "pass #{drawn.pass}'s was never sent to it"
+            end
+            picture_of(drawn.entries, camera, palette: palette)
+          end
 
-          # A pass's picture is on the screen once the card shows it or a later one. The reader looks once a
-          # frame, and a picture whose sending runs past the frame's end, into the lines before the retrace (the
-          # whole screen sent as a scene comes up), is followed at that retrace by the next pass's, sent before
-          # the program is held for the reader (Runtime::Frame::READER_HOLDS holds a pass after its picture is
-          # sent): the reader finds the next shown, never this. Its entries were taken at its end, so only
-          # their colours are the next pass's palette.
-          # A stopped game's last picture is the halt's to read (#finish_after_halt).
+          # A pass's picture is on the screen once the card shows it or a later one. The reader
+          # looks once a frame, and a picture whose sending runs past the frame's end, into the
+          # lines before the retrace (the whole screen sent as a scene comes up), is followed at
+          # that retrace by the next pass's, sent before the program is held for the reader
+          # (Runtime::Frame::READER_HOLDS holds a pass after its picture is sent): the reader finds
+          # the next shown, never this. Its entries were taken at its end, and its colours as the
+          # card was sent them. A stopped game's last picture is the halt's to read
+          # (#finish_after_halt).
           def pass_on_screen?(pass)
             shown = shown_pass
             shown >= pass && shown != Runtime::Frame::END_SHOWN
@@ -367,6 +424,7 @@ module VBlank
             sounds = sounds_at_moment(frame, sounds)
             sounds = log_queued_own_sounds(sounds) if frame == :end && !@stopped && on_timer?
             @music_playing = song_at_slot(frame) if on_timer? && frame != :end
+            @music_playing = song_at_pass_end(pass_of(frame)) unless on_timer? || @stopped
             @sounds = sounds
             @active_samples = read_active_samples
             @vars = variables
@@ -380,6 +438,8 @@ module VBlank
           # The game halted: its last picture is shown by the retrace that marks it, and the moment is the end
           # of the run. A halt places the sprites as the pass it ends would have, so they are read again.
           def finish_after_halt
+            # The halting pass has no end of its own, and its buttons are still held.
+            @buttons_held[passes + 1] ||= buttons_held_now if @pass_presses
             # No pass comes after the last wait to read its frames at: read them here.
             (1..passes).last(Runtime::Frame::STEPS_KEPT).each { |pass| note_frames_took(pass) unless @frames_took.key?(pass) }
             frames = 0
@@ -405,6 +465,20 @@ module VBlank
             decide_buttons unless @frames_played == 1
             @core.run_frame
             record_frame_sound if sound?
+            read_arrivals
+            release_read_pass
+          end
+
+          # Where the processor got to in the frame just played: the places inside each pass
+          # (PassWatch) and the sound's routines (SoundClock). The card's palette is kept for the
+          # latest pass it was sent, as first seen, which is before the next retrace can send
+          # another.
+          def read_arrivals
+            dropped, records = @core.take_arrivals
+            others = @pass_watch.read(dropped, records) { |pass, ended| note_buttons_taken(pass, ended) }
+            @sound_clock&.read(dropped, others)
+            @card_palettes[@pass_watch.sent_pass] ||= @core.palette
+            @card_palettes.shift while @card_palettes.size > PALETTES_KEPT
           end
 
           # A frame played before the game's first pass is over: the program's start-up and the wait for held keys.
@@ -418,7 +492,6 @@ module VBlank
             written = @core.take_opl_writes(timed: true)
             @opl_writes.concat(written.map { |write| write.first(3) })
             @sound_clock&.read_opl_writes(written)
-            @sound_clock&.read(*@core.take_arrivals)
             @sound_clock&.read_raises(*@core.take_raises)
             heard = @core.take_audio
             @loudest_each_frame << (heard.flatten.map(&:abs).max || 0)
@@ -450,6 +523,14 @@ module VBlank
             @sound_clock.read_raises(*@core.take_raises) # what the machine did before it was held at its gate
           end
 
+          # Starts the emulator noting the places inside each pass (PassWatch), as the program waits
+          # at its gate.
+          def start_pass_watch
+            @pass_watch = PassWatch.new(code_at: Diagnostics::DOSMemory.code_at(@core, @places), labels: @places.labels,
+                                        data_at: Diagnostics::DOSMemory.linear(@core, 0), places: @places.runtime)
+            @core.watch_arrivals(@pass_watch.watches)
+          end
+
           # A GAME ON A DRIVER'S TIMER HAS WAKES PLAYING FROM THE TIMER'S INTERRUPT while a pass's
           # last frame goes by, so what the sound log holds when the pass is found waiting is not
           # what the interpreter has at the pass's end. The runtime keeps, as each pass's retrace
@@ -470,14 +551,28 @@ module VBlank
           # the run ends on the count of the last pass that ended with wakes (the wakes after it are
           # the interpreter's no more).
           def sounds_at_moment(frame, found)
-            return found unless on_timer?
+            return found unless sound?
+            # A game that stopped has logged all it will.
+            return found if @stopped && !on_timer?
 
-            count = read32(frame == :end ? runtime_place(Runtime::Music::LOGGED_CLOSED) : slot_of(frame) + Runtime::Music::SLOT_LOGGED)
+            count = logged_by_end_of(frame)
             # The pass can be found before its close has logged what it asked for and the retrace's
             # wake, so the entries counted here may not have been read yet.
             read_sounds if count > @logged_entries.size
             count
           end
+
+          # How many sounds the log had counted for the moment of +frame+: on a driver's timer the
+          # count its retrace kept, and otherwise the count as the pass ended (PassWatch), since the
+          # music's step logs after the program is marked as waiting.
+          def logged_by_end_of(frame)
+            return @pass_watch.end_of(pass_of(frame)).logged unless on_timer?
+
+            read32(frame == :end ? runtime_place(Runtime::Music::LOGGED_CLOSED) : slot_of(frame) + Runtime::Music::SLOT_LOGGED)
+          end
+
+          # The pass whose moment +frame+ is: the last one read, for the moment the run ends on.
+          def pass_of(frame) = frame == :end ? last_pass_found : frame
 
           # The song playing as pass +pass+'s retrace ended, by its name, or nil for none.
           def song_at_slot(pass) = IR::Tunes.song_numbered(@built_for, read32(slot_of(pass) + Runtime::Music::SLOT_PLAYING) & 0xFFFF)
@@ -537,10 +632,11 @@ module VBlank
             @picture_before = drawn
           end
 
-          # +entries+ as 15-bit colours, each through the card's palette as it is now.
-          def picture_of(entries, camera)
+          # +entries+ as 15-bit colours, each through +palette+, the card's as it is now unless
+          # another is given.
+          def picture_of(entries, camera, palette: @core.palette)
             width, height = screen_size
-            colors = @core.palette.map { |red, green, blue| (red >> 1) | ((green >> 1) << 5) | ((blue >> 1) << 10) }
+            colors = palette.map { |red, green, blue| (red >> 1) | ((green >> 1) << 5) | ((blue >> 1) << 10) }
             Picture.new(shown: entries.bytes.map { |entry| colors.fetch(entry) }, width: width, height: height,
                         camera_x: camera[0], camera_y: camera[1])
           end
@@ -559,8 +655,38 @@ module VBlank
           def read32(offset) = Diagnostics::DOSMemory.read32(@core, offset)
           def write32(offset, value) = Diagnostics::DOSMemory.write32(@core, offset, value)
 
-          # The pass the program holds at its end has been read, so it goes on (Runtime::Frame::READER_HOLDS).
-          def pass_taken(pass) = write32(runtime_place(Runtime::Frame::PASS_TAKEN), pass)
+          # The pass the program holds at its end has been read, so it goes on
+          # (Runtime::Frame::READER_HOLDS), now or after a later frame (#keys_in_time?).
+          def pass_taken(pass)
+            @pass_to_release = pass
+            release_read_pass
+          end
+
+          def release_read_pass
+            return unless @pass_to_release && keys_in_time?(@pass_to_release)
+
+            write32(runtime_place(Runtime::Frame::PASS_TAKEN), @pass_to_release)
+            @pass_to_release = nil
+          end
+
+          # Whether the keys of the passes after +pass+ still arrive in time if it goes on now. A
+          # key sent now arrives only after the next retrace.
+          #
+          # - A pass read after its retrace goes on just before the next one, where a short pass takes
+          #   its buttons. Those of the pass after it must be down already.
+          # - A pass read before its music step ended still has its retrace to come, which takes the
+          #   buttons of the next pass: the ones down now. Held, the program cannot be sent the ones
+          #   after them until that retrace, so it goes on only where the two are the same.
+          def keys_in_time?(pass)
+            return true unless @pass_presses
+
+            after_next = buttons_of_pass(pass + 2)
+            return same_buttons?(after_next, @buttons_down) if @pass_watch.sent_pass >= pass
+
+            !@pass_watch.end_of(pass).nil? || same_buttons?(after_next, buttons_of_pass(pass + 1))
+          end
+
+          def same_buttons?(one, other) = one.map(&:to_sym).sort == other.map(&:to_sym).sort
 
           def state = read32(runtime_place(Runtime::Frame::STATE))
           def waiting? = read32(runtime_place(Runtime::Frame::WAITING)) == 1

@@ -628,6 +628,8 @@ module VBlank
             end
             asm.call("rt_save_flush") if saves # what the pass saved, to the disk while there is only waiting to do
             asm.call("rt_walk_work") if walks
+            # The pass's work is done. A reader notes here what the program has (DOS::PassWatch).
+            asm.label("rt_pass_ends")
             # The next pass's frames are counted from this retrace, so the time the picture takes to send, which
             # can run past a retrace, is counted in the pass after it and no frame is lost.
             if timer
