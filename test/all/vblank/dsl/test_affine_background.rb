@@ -6,6 +6,42 @@ require "differential"
 # The maps these tests draw, shared with the Advance cartridge's own tests of a turning background
 # (test/lowering/gba/vblank/dsl/test_affine_background_cartridge.rb).
 module AffineBackgroundGames
+  # The build moves a turn, a scroll and a status bar's place to the frame boundary, and each
+  # write there keeps the line of the game it stands for, so a problem with it names that line.
+  def test_a_write_moved_to_the_frame_boundary_keeps_the_line_the_game_wrote
+    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
+    source = File.readlines(__FILE__, encoding: "UTF-8").map(&:strip)
+    lines = { affine_background: "sun.rotate!(sun.angle + 1)", scroll_background: "sea.scroll_to(1, 0)",
+              place_bar: "bar.move_to(8)" }.transform_values { |written| source.index(written) + 1 }
+    b.instance_eval do
+      screen :tiled
+      image(:wall, "#" => :red) { Minitest::Test::SOLID_TILE }
+      tiles :set, "#" => :wall
+      sun = background :sun, tiles: :set, map: ["####", "####"]
+      sea = background :sea, tiles: :set, map: ["####", "####"]
+      bar = status_bar :score, tiles: :set, map: ["####"], top: 0
+      game_loop do
+        sun.rotate!(sun.angle + 1)
+        sea.scroll_to(1, 0)
+        bar.move_to(8)
+      end
+    end
+    b.finalize_program
+
+    lines.each do |kind, line|
+      sources = b.program.walk.select { |node| node.kind == kind }.map(&:source)
+      assert_equal ["#{__FILE__}:#{line}"], sources.uniq, kind.to_s
+    end
+    said = VBlank::IR::Guardrails::Checks::ConsoleAnswers.new.detect(b.program).map(&:full_message)
+    turned = said.grep(/turns or resizes a background/)
+    assert_equal 1, turned.length, said.inspect
+    assert_match(/\(at \S*test_affine_background\.rb:#{lines[:affine_background]}\)\z/, turned.first)
+
+    # A program handed straight to a lowering is refused in the same words and with the same line.
+    error = assert_raises(VBlank::BuildError) { VBlank::IR::Backends::GBC.new.build(b.program) }
+    assert_equal turned.first, error.message
+  end
+
   # A 32x32 map, blank except the given (col, row) => character marks, so a
   # transform is judged by which mark lands under a fixed screen point rather than
   # by re-deriving the matrix math in the test itself.

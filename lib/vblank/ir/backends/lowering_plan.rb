@@ -647,7 +647,7 @@ module VBlank
           refused = Console.for(@console.name).answers.refusals(Reach.reachable_nodes(@program), @console)
                            .find { |refusal| !parts_refused_by_lowering.include?([refusal.verb, refusal.part]) }
           asked = @program.console == @console.name ? @program : @program.copy.tap { |copy| copy.console = @console.name }
-          refusal = refused&.words || Guardrails::Checks::LayerRefusals.message(asked) ||
+          refusal = (refused && refusal_with_line(refused)) || Guardrails::Checks::LayerRefusals.message(asked) ||
                     Guardrails::Checks::TooManySprites.new.refusal_message(asked) ||
                     Guardrails::Checks::PaintedPictureWithOtherPoses.new.refusal_message(asked) ||
                     Guardrails::Checks::PosesWithDifferentColors.new.refusal_message(asked)
@@ -656,6 +656,14 @@ module VBlank
           @console_lacks_nothing = true
           nil
         end
+
+        # +refused+ (a Console::Answers::Refusal) as the build's check prints it, with its line of
+        # the game where its node has one.
+        def refusal_with_line(refused)
+          Guardrails::Finding.new(check: Guardrails::Checks::ConsoleAnswers::NAME, severity: :error,
+                                  node: refused.node, message: refused.words).full_message
+        end
+        private :refusal_with_line
 
         # A routine's own numbers are kept at fixed places, so a routine that can come round to
         # calling itself again would write over its own numbers while it still needs them. A

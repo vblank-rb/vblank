@@ -3254,6 +3254,9 @@ module VBlank
     def write_between_frames(inline_nodes, things)
       return if things.empty? || @frame_boundaries.empty?
 
+      # The line of the first write each name replaces, for a message about the write that stands
+      # for it.
+      lines = inline_nodes.reverse.to_h { |node| [node.name, node.source] }
       inline_nodes.each { |node| node.parent&.children&.delete(node) }
 
       @frame_boundaries.each do |wait_node|
@@ -3263,6 +3266,7 @@ module VBlank
 
         things.reverse_each do |name, thing|
           node = yield(name, thing)
+          node.default_source!(lines[name]) if lines[name]
           container.children.insert(at + 1, node)
           node.parent = container
         end
