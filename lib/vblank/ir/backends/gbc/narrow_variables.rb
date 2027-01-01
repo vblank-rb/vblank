@@ -41,12 +41,12 @@ module VBlank
           # reads of a scene serve a variable the game picks scenes with by its writes alone.
           #
           # +also_whole+ is variables the lowering writes or reads in four bytes itself, outside
-          # any statement of +program+.
-          def initialize(program, also_whole: [])
+          # any statement of +program+. +masked_lists+ is as NumberRanges takes it.
+          def initialize(program, also_whole: [], masked_lists: [])
             objects = program.walk.select { |node| node.kind == :object }
             places = objects.flat_map { |object| sprite_places(object) }
             colours = objects.flat_map { |object| named_variables([object.recolor]) }
-            ranges = NumberRanges.new(program, also_whole: also_whole + colours)
+            ranges = NumberRanges.new(program, also_whole: also_whole + colours, masked_lists: masked_lists)
             in_a_byte = ranges.variables_within(NumberRanges::BYTE)
             in_two = ranges.variables_within(NumberRanges::HALF) - in_a_byte
             by_role = sprite_role_variables(objects)

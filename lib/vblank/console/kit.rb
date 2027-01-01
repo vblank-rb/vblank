@@ -365,8 +365,10 @@ module VBlank
       # The variables of +program+ this console's build keeps narrower than a word because every
       # number they hold is proven to fit, each with its width (:byte or :half). Asked before the
       # build gives copies that are never alive together one variable (IR::SharedSlots), since a
-      # variable is as wide as the widest number put in it. None here.
-      def proven_widths(_program) = {}
+      # variable is as wide as the widest number put in it. +masked_lists+ is the lists of
+      # `width: :unsigned_half`, whose every number a statement added later cuts to 0..65535. None
+      # here.
+      def proven_widths(_program, masked_lists: []) = {}
 
       # The lists of +program+ that this console's build keeps in narrower slots than declared, each
       # with its slot's width. None here.
@@ -560,8 +562,8 @@ module VBlank
         end
       end
 
-      def proven_widths(program)
-        narrow = IR::Backends::GBC::NarrowVariables.new(program)
+      def proven_widths(program, masked_lists: [])
+        narrow = IR::Backends::GBC::NarrowVariables.new(program, masked_lists: masked_lists)
         narrow.bytes.to_h { |name| [name, :byte] }.merge(narrow.halves.to_h { |name| [name, :half] })
       end
 
@@ -580,10 +582,18 @@ module VBlank
 
       def answers = Answers::SNES
 
-      # A variable proven in 16 bits is kept in two bytes (IR::Backends::SNES::HalfVariables).
-      def proven_widths(program)
-        ranges = IR::Backends::NumberRanges.new(program, readings_whole: true)
-        ranges.variables_within(IR::Backends::NumberRanges::HALF).to_h { |name| [name, :half] }
+      # The numbers a byte holds, read with a sign or without. A copy of one shares a variable only
+      # with other such copies: in one with a copy that fills all 16 bits, a sum worked out from it
+      # is no longer proven to fit them, and is worked in 32.
+      NUMBERS_OF_A_BYTE = (-0x80..0xFF)
+
+      # A variable proven in 16 bits is kept in two bytes (IR::Backends::SNES::HalfVariables), and
+      # one proven in NUMBERS_OF_A_BYTE is answered :byte, a class of its own to share in.
+      def proven_widths(program, masked_lists: [])
+        ranges = IR::Backends::NumberRanges.new(program, readings_whole: true, masked_lists: masked_lists)
+        ranges.variables_within(IR::Backends::NumberRanges::HALF).to_h do |name|
+          [name, IR::Backends::NumberRanges.inside?(ranges.variable(name), NUMBERS_OF_A_BYTE) ? :byte : :half]
+        end
       end
 
       # Its sound program wakes on a timer of the sound unit, so a rate is that timer's counts a

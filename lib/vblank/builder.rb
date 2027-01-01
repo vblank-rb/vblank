@@ -2395,7 +2395,8 @@ module VBlank
 
       outside = IR::UnneededCopies.names_outside_main_flow(@program)
       # A data pack's unpacking runs on the computer that builds the game, which keeps none narrow.
-      proven = unpacking_builder? ? {} : Console.for(@console.name).proven_widths(@program)
+      # The masks of `width: :unsigned_half` lists are added after this (#finalize_unsigned_halves).
+      proven = unpacking_builder? ? {} : Console.for(@console.name).proven_widths(@program, masked_lists: unsigned_half_lists)
       sides_of_calls(kept).each do |side|
         dropped = IR::SharedSlots.share!(@program, side, outside,
                                          across_routines: share_slots_across_routines, narrow: proven.keys.to_set) do |name|
