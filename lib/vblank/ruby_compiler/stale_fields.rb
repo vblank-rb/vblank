@@ -26,7 +26,8 @@ module VBlank
     #
     # Method: our own. Lazy evaluation's thunk, with a refusal where the value would be worked out.
     class StaleFields
-      # A field the console counted: +object+ and its field +name+, +written+ as a message names it,
+      # A field the console counted: +object+ and its field +name+ (nil for the items of an Array or
+      # a Hash), +written+ as a message names it,
       # what Ruby +left+ in it, what it holds +now+ in place of that, the +writer+ line as
       # "path:line", and +counts+, each such line => the statement recorded there.
       Field = Struct.new(:object, :name, :written, :left, :now, :writer, :writers) do
@@ -38,7 +39,17 @@ module VBlank
         @builder = builder
         @places = places
         @fields = {}
+        @routine_written_fields = []
         @walking = false
+      end
+
+      # A routine that the setting up calls writes +object+ on the console, at the line +writer+:
+      # its field +name+, or an item of an Array or a Hash where +name+ is nil. It cannot do that if
+      # a later line freezes the object. Nothing else is known of the write, so there is no
+      # stand-in.
+      def note_write_if_frozen(object, name, written:, writer:)
+        left = name && Places.field_start(object, name)
+        @routine_written_fields << Field.new(object:, name:, written:, left:, writer: with_folder(writer, object), writers: {})
       end
 
       # The statement recorded at +writer+ counts +object+'s field +name+ on the console, and leaves
@@ -99,6 +110,7 @@ module VBlank
       def restore
         replaced.each { |field| field.restore unless field.object.frozen? }
         @fields.clear
+        @routine_written_fields.clear
       end
 
       # Refuses `n = row.x` at +line+ ("game.rb:9"), where +n+ holds a variable and +given+ is what
@@ -165,8 +177,17 @@ module VBlank
 
       # An object frozen since its field was counted holds for good what the field was given.
       def refuse_frozen!
-        frozen = replaced.find { |field| field.object.frozen? } or return
-        refuse_at!(frozen, Lines.new(frozen, @builder.setup_tree).freezes, "is frozen here", object_words: true)
+        field = [*replaced, *@routine_written_fields].find { |each| each.object.frozen? } or return
+        line, = Lines.new(field, @builder.setup_tree).freezes
+        refuse!(field, frozen_words(field, line), Fix.new(field).freeze_words(line))
+      end
+
+      # What happened to the object of +field+, at +line+ where one is found.
+      def frozen_words(field, line)
+        subject = field.name ? "The object of `#{field.written}`" : "The #{Array === field.object ? 'Array' : 'Hash'} `#{field.written}`"
+        return "#{subject} is frozen in setup, after the console changes it." unless line
+
+        "#{File.basename(line.path)}:#{line.number}: #{subject} is frozen here, above the loop, after the console changes it."
       end
 
       def held_still?(field)
@@ -188,17 +209,22 @@ module VBlank
 
       # +lines+ are those that can have used the field. The line that changes it stands in where no
       # line is found, as where a setter of a library's set it. +done+ says what happened there.
-      def refuse_at!(field, lines, done, object_words: false)
-        freeze_line = object_words ? lines.first : nil
+      def refuse_at!(field, lines, done)
         lines = [Lines::Line.new(*Messages::AuthorSource.path_and_line(field.writer))] if lines.empty?
         first = lines.first
         others = lines.drop(1).map { |line| " or on line #{line.number}" }.join
-        named = object_words ? "The object of `#{field.written}`" : "`#{field.written}`"
-        fix = object_words ? Fix.new(field).freeze_words(freeze_line) : Fix.new(field).words
-        raise Refused, "#{File.basename(first.path)}:#{first.number}: #{named} #{done}#{others}, above the loop, " \
-                       "after the console changes it.\n" \
+        happened = "#{File.basename(first.path)}:#{first.number}: `#{field.written}` #{done}#{others}, above the loop, " \
+                   "after the console changes it."
+        refuse!(field, happened, Fix.new(field).words)
+      end
+
+      def refuse!(field, happened, fix)
+        kept = if field.name.nil? then "items"
+               else number?(field.left) ? "number" : "value"
+               end
+        raise Refused, "#{happened}\n" \
                        "The console runs #{Messages::AuthorSource.file_and_line(field.writer)} later. " \
-                       "So Ruby still has the old number of `#{field.written}`.\n" \
+                       "So Ruby still has the old #{kept} of `#{field.written}`.\n" \
                        "To fix this, #{fix}"
       end
     end

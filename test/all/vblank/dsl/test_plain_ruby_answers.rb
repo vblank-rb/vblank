@@ -2503,6 +2503,233 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_an_object_frozen_after_calls_of_a_routine_count_its_field_is_refused_and_its_fix_plays
+    refused_for_its_freeze(AnswerFrozenAfterCalls, AnswerFrozenAfterCallsMended, "@x += 8")
+    refused_for_its_freeze(AnswerFrozenAfterOneCall, AnswerFrozenAfterOneCallMended, "@x += 8")
+    refused_for_its_freeze(AnswerFrozenAfterTestedCount, AnswerFrozenAfterTestedCountMended, "@x += 8")
+  end
+
+  def test_an_object_frozen_after_a_routine_sets_its_field_is_refused_and_its_fix_plays
+    refused_for_its_freeze(AnswerFrozenAfterRoutineSets, AnswerFrozenAfterRoutineSetsMended, "@x = 9")
+  end
+
+  # A game of +kind+ is refused: the message names the `freeze` and the line that holds +counts+.
+  # One of +mended+, the class with that `freeze` taken out, answers as Ruby does.
+  private def refused_for_its_freeze(kind, mended, counts)
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      built_program do
+        row = kind.new(self)
+        seen = 0
+        game_loop { seen = row.x }
+      end
+    end
+    frozen, counted, taken_out = freeze_refusal_lines(error.message, "@x")
+    file, start = Object.const_source_location(kind.name)
+    lines = File.readlines(file)
+    assert_equal ["freeze", frozen], [lines[frozen - 1].strip, taken_out]
+    assert_includes lines[counted - 1], counts
+    left = class_text(kind.name).lines.tap { |text| text.delete_at(taken_out - start) }.join
+    assert_equal class_text(mended.name), left.sub(kind.name, mended.name)
+    agrees("#{mended.name}, the freeze taken out", reads: %i[seen], passes: 2) do
+      row = mended.new(self)
+      seen = 0
+      game_loop { seen = row.x }
+    end
+  end
+
+  # The line of the `freeze`, the line the console runs later, and the line to take the `freeze`
+  # out of, as the refusal +message+ of the object of +field+ gives them.
+  private def freeze_refusal_lines(message, field)
+    found = message.match(/:(\d+): The object of `#{field}` is frozen here.*The console runs .*:(\d+) later.*take out the `freeze` on line (\d+)\./m)
+    assert found, message
+    found.captures.map(&:to_i)
+  end
+
+  def test_an_object_the_game_block_freezes_after_a_routine_counts_its_field_is_refused_and_its_fix_plays
+    line = __LINE__ + 5
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      built_program do
+        row = AnswerFrozenAfterCallsMended.new(self)
+        seen = 0
+        row.freeze
+        game_loop { seen = row.x }
+      end
+    end
+    frozen, _, taken_out = freeze_refusal_lines(error.message, "@x")
+    assert_equal [line, line], [frozen, taken_out]
+    agrees("row.freeze taken out", reads: %i[seen], passes: 2) do
+      row = AnswerFrozenAfterCallsMended.new(self)
+      seen = 0
+      game_loop { seen = row.x }
+    end
+  end
+
+  def test_a_scene_frozen_after_its_routine_counts_its_field_is_refused_and_its_fix_plays
+    line = __LINE__ + 6
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      built_program do
+        play = scene AnswerSceneWithCount
+        seen = 0
+        call :bump
+        play.freeze
+        game_loop do
+          play.update
+          seen = play.x
+        end
+      end
+    end
+    frozen, _, taken_out = freeze_refusal_lines(error.message, "@x")
+    assert_equal [line, line], [frozen, taken_out]
+    agrees("play.freeze taken out", reads: %i[seen], passes: 2) do
+      play = scene AnswerSceneWithCount
+      seen = 0
+      call :bump
+      game_loop do
+        play.update
+        seen = play.x
+      end
+    end
+  end
+
+  def test_an_object_frozen_after_a_routine_of_the_game_block_sets_it_is_refused
+    refused("row.x += 1 in a routine, then row.freeze", /The object of `@x` is frozen here.*take out the `freeze`/m) do
+      row = AnswerFrozenAfterCallsMended.new(self)
+      func(:more) { row.x += 1 }
+      call :more
+      row.freeze
+      game_loop { row.x }
+    end
+    refused("a Struct counted in a routine, then frozen", /The object of `pt\.x` is frozen here.*take out the `freeze`/m) do
+      pt = AnswerPlain.new(1, 2)
+      func(:more) { pt.x += 1 }
+      call :more
+      pt.freeze
+      seen = 0
+      game_loop { seen = pt.x }
+    end
+    refused("a flag set in a routine, then frozen", /The object of `@lit` is frozen here.*the old value of `@lit`.*take out the `freeze`/m) do
+      row = AnswerFrozenAfterLit.new(self)
+      seen = 0
+      game_loop { seen = row.lit ? 1 : 0 }
+    end
+  end
+
+  # Ruby raises at the call, and the game stops there in the same words.
+  def test_an_object_frozen_before_the_call_of_the_routine_that_counts_it_stops_the_game
+    stops("freeze, then a call", /can't modify frozen AnswerFrozenBeforeCall: .*FrozenError/) do
+      row = AnswerFrozenBeforeCall.new(self)
+      seen = 0
+      game_loop { seen = row.x }
+    end
+  end
+
+  # A write that never runs on the console could only run in setup, which the console does not
+  # have at that line: refused, as the game would else stop at power-on.
+  def test_a_struct_frozen_after_a_call_of_a_routine_that_writes_it_is_refused
+    said = /The object of `pt\.x` is frozen here.*take out the `freeze`/m
+    refused("a write, then a freeze", said) do
+      pt = AnswerPlain.new(1, 2)
+      func(:bump) { pt.x += 8 }
+      call :bump
+      pt.freeze
+      game_loop { pt.x }
+    end
+    refused("a write after a wait", said) do
+      pt = AnswerPlain.new(1, 2)
+      func(:bump) do
+        wait_vblank
+        pt.x += 8
+      end
+      call :bump
+      pt.freeze
+      game_loop { pt.x }
+    end
+    refused("a write in a routine that a routine calls, in a repeat", said) do
+      pt = AnswerPlain.new(1, 2)
+      func(:bump) { pt.x += 8 }
+      func(:outer) { call :bump }
+      repeat(5) { call :outer }
+      pt.freeze
+      game_loop { pt.x }
+    end
+    refused("a write under a test that never holds", said) do
+      pt = AnswerPlain.new(1, 2)
+      on = 0
+      func(:tested) { pt.x += 8 if on == 5 }
+      call :tested
+      pt.freeze
+      game_loop do
+        on = (on + 1) % 4
+        pt.x
+      end
+    end
+  end
+
+  def test_a_game_that_writes_a_frozen_object_only_outside_setup_calls_is_built
+    agrees("a routine that setup never calls", reads: %i[seen], passes: 3) do
+      pt = AnswerPlain.new(1, 2)
+      on = 0
+      func(:tested) { pt.x += 8 if on == 5 }
+      pt.freeze
+      seen = 0
+      game_loop do
+        on = (on + 1) % 4
+        call :tested
+        seen = pt.x
+      end
+    end
+  end
+
+  def test_an_array_or_a_hash_frozen_after_a_routine_changes_it_is_refused_and_its_fix_plays
+    numbers = /The Array `list` is frozen here.*old items of `list`.*take out the `freeze` on line \d+\. .*frozen Array/m
+    refused("an item of an Array added to", numbers) do
+      list = [1, 2]
+      func(:bump) { list[0] += 8 }
+      call :bump
+      list.freeze
+      game_loop { list[0] }
+    end
+    refused("an item pushed", /The Array `rows` is frozen here.*frozen Array/m) do
+      rows = [AnswerPlain.new(1, 2)]
+      func(:bump) { rows << rows[0] }
+      call :bump
+      rows.freeze
+      game_loop { rows[0].x }
+    end
+    refused("an object of an Array replaced", /The Array `rows` is frozen here.*frozen Array/m) do
+      rows = [AnswerPlain.new(1, 2), AnswerPlain.new(3, 4)]
+      func(:bump) { rows[1] = rows[0] }
+      call :bump
+      rows.freeze
+      game_loop { rows[0].x }
+    end
+    refused("an item of a Hash added to", /The Hash `h` is frozen here.*old items of `h`.*frozen Hash/m) do
+      h = { x: 1 }
+      func(:bump) { h[:x] += 8 }
+      call :bump
+      h.freeze
+      game_loop { h[:x] }
+    end
+    agrees("the freeze of the Array taken out", reads: %i[seen], passes: 2) do
+      list = [1, 2]
+      func(:bump) { list[0] += 8 }
+      call :bump
+      seen = 0
+      game_loop { seen = list[0] }
+    end
+  end
+
+  def test_an_array_frozen_before_the_call_of_the_routine_that_changes_it_stops_the_game
+    stops("freeze, then a call", /can't modify frozen Array: .*FrozenError/) do
+      list = [1, 2]
+      func(:bump) { list[0] += 8 }
+      list.freeze
+      call :bump
+      seen = 0
+      game_loop { seen = list[0] }
+    end
+  end
+
   def test_a_counted_field_that_only_the_game_reads_is_built
     agrees("a field counted once, twice, and in each of an Array", reads: %i[seen], passes: 2) do
       row = AnswerCountedField.new(self)

@@ -25,12 +25,15 @@ module VBlank
         # The way out where the object was frozen: +line+ is the `freeze`, or nil where none is
         # found.
         def freeze_words(line)
-          times_words || "take out the `freeze`#{" on line #{line.number}" if line}. The console cannot change a frozen object."
+          frozen = @field.name ? "object" : (Array === @field.object ? "Array" : "Hash")
+          times_words || "take out the `freeze`#{" on line #{line.number}" if line}. The console cannot change a frozen #{frozen}."
         end
 
         private
 
         def times_words
+          # A field that a routine writes has no `repeat` to put another word in place of.
+          return if @writers.empty?
           return unless @writers.all? { |call, statement| call && plain?(statement) }
 
           written = @writers.map { |call, _| "`#{with_times(call)}` in place of `#{head_of(call)}`" }

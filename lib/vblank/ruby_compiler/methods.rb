@@ -809,7 +809,7 @@ module VBlank
         member = member_named(method)
         return field(node, receiver, member, receiver: receiver_read?(node)) unless method.original_name.end_with?("=")
 
-        stop_on_frozen!(node, receiver)
+        stop_on_frozen!(node, receiver, member)
         write_field(node, receiver, member, arguments.first)
       end
 
@@ -1276,7 +1276,7 @@ module VBlank
         return write_made_field(node, object, name, given) if object.is_a?(Kinds::Made)
 
         @builder.note_walking_body(self)
-        stop_on_frozen!(node, object)
+        stop_on_frozen!(node, object, name)
         note_second_name(node, name, given, field: true)
         refuse_routine_change_outside!(node, object) if @builder.walking_unpacking_routine? && !object.equal?(@builder)
         @builder.note_routine_use(:ivar, name, place(node), of: object, node: node)
@@ -1337,11 +1337,12 @@ module VBlank
       def forget_known_fields! = @known_fields.forget_all!
 
       # A write to a field of a frozen object stops the game in Ruby's words (FrozenError), as a
-      # write to a frozen Array does.
-      def stop_on_frozen!(node, object)
+      # write to a frozen Array does. +name+ is the field, or nil for an item of a Hash.
+      def stop_on_frozen!(node, object, name = nil)
         return unless object.frozen? && !object.equal?(@builder) && !made?(object)
 
-        @builder.stop_here!("#{place(node)}: can't modify frozen #{object.class}: #{object.inspect} (FrozenError)")
+        words = "#{place(node)}: can't modify frozen #{object.class}: #{object.inspect} (FrozenError)"
+        @builder.stop_at_frozen_write!(words, object, name, place: place(node))
       end
 
       def instance_variable(node) = field(node, @self, node.name, receiver: receiver_read?(node))
@@ -1434,7 +1435,7 @@ module VBlank
       end
 
       def write_builder_note(node, given)
-        stop_on_frozen!(node, @self)
+        stop_on_frozen!(node, @self, node.name)
         # The HolderIndex stays. A note is a number, a name, a flag, a rectangle of numbers or an
         # object VBlank's own code made: no thing of the game's, so no count changes. The game
         # block's fields are read afresh at each question, and no walk goes into a handle's.
@@ -1452,7 +1453,7 @@ module VBlank
         now = taken(narrowed(field(node, @self, node.name)))
         given = operand_value(node, now)
         now = settled(now, node)
-        stop_on_frozen!(node, @self)
+        stop_on_frozen!(node, @self, node.name)
         variable = @self.is_a?(Kinds::Made) ? made_field_variable(@self, node.name) : @places.write_field(@self, node.name, place(node))
         # A field that holds a handle has no number to count up: the write below decides what it may
         # do.

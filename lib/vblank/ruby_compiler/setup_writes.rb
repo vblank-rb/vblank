@@ -134,7 +134,9 @@ module VBlank
           steps = routines[name].children.map { |child| KnownWrites.step(child, written_values) }
           routines[name].walk { |statement| waiting.concat(statement.callees) }
           slots = slots_of(steps)
-          found << Places::SetupRoutineKey.new(routine: name, steps: steps, slots: slots, self_path: self_path_of(name, slots))
+          frozen_writes = frozen_writes_of(name, routines[name])
+          found << Places::SetupRoutineKey.new(routine: name, steps: steps, slots: slots, frozen_writes: frozen_writes,
+                                               self_path: self_path_of(name, slots, frozen_writes))
         end
         CalledRoutines.new(routines: found, frame_uses: frame_uses_reached(routines))
       end
@@ -147,11 +149,39 @@ module VBlank
         (@ruby_compiler_routine_selves ||= {})[name] = receiver unless Places.same?(receiver, self)
       end
 
+      # A write to +object+ that stops the game, as the object is frozen: to its field +name+, or to
+      # an item where +name+ is nil.
+      StoppedWrite = Data.define(:object, :name, :place)
+      private_constant :StoppedWrite
+
+      # The game stops here, at the line +place+, with +words+: it writes +object+, which is frozen
+      # (StoppedWrite). A routine is built after the setting up, which may have called it before it
+      # froze the object, so the write is noted (#frozen_writes_of).
+      def stop_at_frozen_write!(words, object, name, place:)
+        (@ruby_compiler_stopped_writes ||= {}.compare_by_identity)[record_stop(words)] = StoppedWrite.new(object:, name:, place:)
+        raise Stopped
+      end
+
+      # The writes to frozen objects in +routine+, the routine +name+, as the next build finds them.
+      private def frozen_writes_of(name, routine)
+        return [] unless @ruby_compiler_stopped_writes
+
+        routine.walk.filter_map do |statement|
+          write = @ruby_compiler_stopped_writes[statement]
+          next unless write
+
+          path = @ruby_compiler_places.path_of(write.object)
+          next unless path || Places.same?(write.object, @ruby_compiler_routine_selves&.fetch(name, nil))
+
+          Places::FrozenWrite.new(path: path, name: write.name, place: write.place)
+        end
+      end
+
       # The path to the object the routine +name+ was written in, where one of +slots+ is a field of
-      # a part.
-      private def self_path_of(name, slots)
+      # a part, or the routine writes to a frozen object.
+      private def self_path_of(name, slots, frozen_writes)
         object = @ruby_compiler_routine_selves&.fetch(name, nil)
-        return if object.nil? || slots.each_value.none? { |slot| slot.kept.is_a?(Places::FieldKey) }
+        return if object.nil? || (frozen_writes.empty? && slots.each_value.none? { |slot| slot.kept.is_a?(Places::FieldKey) })
 
         @ruby_compiler_places.path_of(object)
       end
@@ -934,6 +964,7 @@ module VBlank
       # runs a number of times the build cannot tell, so no value it leaves is known; it is the
       # line of the block that runs at the wait, which a refusal names as the line that writes.
       def note_written_on_console(node, routines, at_wait: nil)
+        note_writes_frozen_later(routines)
         step = KnownWrites.step(node, written_values)
         slots = routines.values.reduce(slots_of([step])) { |found, noted| noted.slots.merge(found) }
         run = KnownWrites::Run.new(routine: ->(name) { routines[name]&.steps }, start: start_cells(slots))
@@ -957,6 +988,47 @@ module VBlank
         end
       end
 
+      # The setting up calls +routines+, which write to objects that the build before found frozen
+      # once the setting up had ended. One that is not frozen yet is frozen by a later line, where
+      # Ruby has run the routine already and the console has not (StaleFields). That is refused
+      # where the write is under a test too: such a write could only run in the setting up, and on
+      # the console it would stop the game at power-on.
+      def note_writes_frozen_later(routines)
+        return if routines.each_value.all? { |noted| noted.frozen_writes.empty? }
+
+        selves = selves_of(routines)
+        routines.each do |name, noted|
+          noted.frozen_writes.each do |write|
+            object = frozen_object_of(write, name, selves)
+            next if object.nil? || object.frozen?
+
+            @ruby_compiler_places.stale_fields.note_write_if_frozen(object, write.name, written: written_as(object, write), writer: write.place)
+          end
+        end
+      end
+
+      # The object +write+ (a Places::FrozenWrite) of the routine +routine+ names, or nil.
+      def frozen_object_of(write, routine, selves)
+        return @ruby_compiler_routine_selves&.fetch(routine, nil) unless write.path
+
+        @ruby_compiler_places.object_of_key(Places::FieldKey.new(path: write.path, name: write.name), selves)
+      end
+
+      # How a message names what +write+ (a Places::FrozenWrite) changes of +object+: the Array or
+      # Hash, or the field. An `attr_writer` sets the instance variable of its name.
+      def written_as(object, write)
+        return @ruby_compiler_places.written_place(write.path) unless write.name
+        return write.name.to_s if write.name.start_with?("@")
+        return "@#{write.name}" unless object.is_a?(Struct)
+
+        write.path ? @ruby_compiler_places.written_place([*write.path, write.name]) : write.name.to_s
+      end
+
+      # The object each of +routines+ was written in, with the path the build before found to it.
+      def selves_of(routines)
+        routines.filter_map { |name, noted| [@ruby_compiler_routine_selves[name], noted.self_path] if @ruby_compiler_routine_selves&.key?(name) }
+      end
+
       # The console leaves +left+ in the field of +key+, by the statement +node+ of +writer+: no
       # later line of the setting up may use the number Ruby holds (StaleFields).
       def keep_field_from_setup(key, left, node, routines:, writer:)
@@ -967,8 +1039,7 @@ module VBlank
         return unless @ruby_compiler_places.written_last_build?(key)
         return if routine_not_found?(node.walk.flat_map { |each| each.callees.to_a }, routines)
 
-        selves = routines.filter_map { |name, noted| [@ruby_compiler_routine_selves[name], noted.self_path] if @ruby_compiler_routine_selves&.key?(name) }
-        object = @ruby_compiler_places.object_of_key(key, selves)
+        object = @ruby_compiler_places.object_of_key(key, selves_of(routines))
         return if object.nil? || object.frozen? || object.class.name.to_s.start_with?("VBlank::")
 
         written = key.name.start_with?("@") ? key.name.to_s : @ruby_compiler_places.written_place([*key.path, key.name])

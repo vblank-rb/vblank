@@ -67,6 +67,11 @@ value above the loop is refused: setup runs as Ruby, which takes any object as t
 
 A `repeat` above the loop is played later too, in a method of an object as well: `game.repeat(5) { @x += 8 }`. A later line of setup that adds to `@x`, tests it, copies it or sets it again is refused, and the message says what to do: write `5.times { @x += 8 }` where the block needs nothing from the console, or else use `@x` only in the `game_loop`. A field that a `case` or `in` tests against `Integer` or `Float` is not checked, and a line after the `repeat` reads its old number. A number the build knows, as in `game.repeat(5) { @x = 3 }`, stays usable. A local of the game block needs neither: it is read from the console after the `repeat` (`StaleFields`, test: "a number that is no local of the game block" in `test_plain_ruby_answers.rb`).
 
+A `func` that setup calls is played later as well. So do not freeze an object, an Array or a Hash in setup after
+a `repeat`, or a call of a `func`, that changes it. The build is refused, and the message tells you about the
+`freeze` to take out. That is so where the change is under a test too. An object frozen before the call stops the
+game at that change, in Ruby's words (`FrozenError`).
+
 `zip` of Arrays that setup makes and the game never changes is built, since the Array of pairs is known while
 building (`numbers.zip(answers).each { |number, (x, y)| ... }`): the pairs are Ruby's own, a shorter Array gives nil
 for the pairs it has no item for. `zip` of an Array the game changes is refused

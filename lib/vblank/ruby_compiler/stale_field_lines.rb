@@ -169,7 +169,8 @@ module VBlank
 
         def code_of(method)
           file, = method&.source_location
-          return unless file && RubyCompiler.game_code_path?(file) && Source.written_with_def?(method)
+          # `<internal:array>` and the like are Ruby's own, with no file to read.
+          return unless file && !file.start_with?("<") && RubyCompiler.game_code_path?(file) && Source.written_with_def?(method)
           return if method.name == :update && @field.object.is_a?(Scene)
 
           tree = Source.method_tree(method).node

@@ -20,6 +20,35 @@ class TestStaleFieldsCartridge < Minitest::Test
     end
   end
 
+  # An object frozen before the call of the routine that counts its number.
+  class FrozenRow
+    attr_reader :x
+
+    def initialize(game)
+      @x = 1
+      game.func(:bump) { @x += 8 }
+      freeze
+      game.call(:bump)
+    end
+  end
+
+  # Ruby raises at the call, so no pass of the loop runs.
+  def test_a_game_that_counts_a_frozen_object_builds_and_stops_at_the_call
+    rom = VBlank.build("FROZEN", console: :gba, out: StringIO.new, err: StringIO.new) do
+      screen :bitmap
+      passes = 7
+      row = FrozenRow.new(self)
+      game_loop do
+        passes += row.x
+        draw_rect_at row.x, 20, 4, 4, :red
+      end
+    end
+    cartridge = VBlank::Diagnostics::Verifier.new(rom, frames: 10, vars: rom.var_addresses)
+
+    assert_equal 7, cartridge.var(:passes)
+    refute cartridge.pixel_is?(2, 21, :red)
+  end
+
   def test_a_mended_game_draws_what_ruby_counts
     rom = VBlank.build("COUNT", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :bitmap

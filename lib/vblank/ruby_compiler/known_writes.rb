@@ -45,10 +45,13 @@ module VBlank
 
       NOTHING = Cell.plain(nil)
 
-      # The Step of +node+, with the values of +given+, a Hash by node.
+      # The Step of +node+, with the values of +given+, a Hash by node. The words of a `stop` are
+      # left out: they write nothing, and can hold an object's address (`#<Row:0x000...>`), which is
+      # another in each build, so no two would be equal.
       def self.step(node, given)
         operand = IR::Unchanging::VARIABLE_WRITERS[node.kind]
-        attrs = node.attrs.to_h { |name, value| [name, value.is_a?(IR::Node) ? step(value, given) : value] }
+        kept = node.kind == :stop ? node.attrs.except(:message) : node.attrs
+        attrs = kept.to_h { |name, value| [name, value.is_a?(IR::Node) ? step(value, given) : value] }
         Step.new(kind: node.kind, writes: operand && node.operand_named(operand), callees: node.callees.to_a,
                  attrs: attrs, children: node.children.map { |child| step(child, given) },
                  given: given.key?(node) ? [given[node]] : nil)

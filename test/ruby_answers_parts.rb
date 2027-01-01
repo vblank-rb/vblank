@@ -1792,6 +1792,136 @@ class AnswerFrozenAfterWaitsMended
   end
 end
 
+# An object that freezes itself after calls of a routine that counts its number.
+class AnswerFrozenAfterCalls
+  attr_accessor :x
+
+  def initialize(game)
+    @x = 1
+    game.func(:bump) { @x += 8 }
+    5.times { game.call(:bump) }
+    freeze
+  end
+end
+
+# The same as its refusal says to write it.
+class AnswerFrozenAfterCallsMended
+  attr_accessor :x
+
+  def initialize(game)
+    @x = 1
+    game.func(:bump) { @x += 8 }
+    5.times { game.call(:bump) }
+  end
+end
+
+# An object that freezes itself after one call of a routine that counts its number.
+class AnswerFrozenAfterOneCall
+  attr_reader :x
+
+  def initialize(game)
+    @x = 1
+    game.func(:bump) { @x += 8 }
+    game.call(:bump)
+    freeze
+  end
+end
+
+# The same as its refusal says to write it.
+class AnswerFrozenAfterOneCallMended
+  attr_reader :x
+
+  def initialize(game)
+    @x = 1
+    game.func(:bump) { @x += 8 }
+    game.call(:bump)
+  end
+end
+
+# An object that freezes itself after a routine sets its number.
+class AnswerFrozenAfterRoutineSets
+  attr_reader :x
+
+  def initialize(game)
+    @x = 1
+    game.func(:bump) { @x = 9 }
+    game.call(:bump)
+    freeze
+  end
+end
+
+# The same as its refusal says to write it.
+class AnswerFrozenAfterRoutineSetsMended
+  attr_reader :x
+
+  def initialize(game)
+    @x = 1
+    game.func(:bump) { @x = 9 }
+    game.call(:bump)
+  end
+end
+
+# An object that freezes itself after a routine counts its number under a test, called by another.
+class AnswerFrozenAfterTestedCount
+  attr_reader :x
+
+  def initialize(game)
+    @x = 1
+    game.func(:count) { @x += 8 if @x < 20 }
+    game.func(:bump) { game.call(:count) }
+    5.times { game.call(:bump) }
+    freeze
+  end
+end
+
+# The same as its refusal says to write it.
+class AnswerFrozenAfterTestedCountMended
+  attr_reader :x
+
+  def initialize(game)
+    @x = 1
+    game.func(:count) { @x += 8 if @x < 20 }
+    game.func(:bump) { game.call(:count) }
+    5.times { game.call(:bump) }
+  end
+end
+
+# A scene with a routine that counts its number, for the game block to call.
+class AnswerSceneWithCount < VBlank::Scene
+  attr_reader :x
+
+  def initialize
+    @x = 1
+    func(:bump) { @x += 8 }
+  end
+
+  def update = nil
+end
+
+# An object that freezes itself after a routine sets its flag.
+class AnswerFrozenAfterLit
+  attr_reader :lit
+
+  def initialize(game)
+    @lit = false
+    game.func(:light) { @lit = true }
+    game.call(:light)
+    freeze
+  end
+end
+
+# An object that freezes itself and then calls a routine that counts its number.
+class AnswerFrozenBeforeCall
+  attr_reader :x
+
+  def initialize(game)
+    @x = 1
+    game.func(:bump) { @x += 8 }
+    freeze
+    game.call(:bump)
+  end
+end
+
 # An object that tests the class of its number, and of a copy of it, after the console counts it.
 class AnswerTestsItsKind
   attr_reader :x, :y

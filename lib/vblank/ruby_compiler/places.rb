@@ -53,8 +53,13 @@ module VBlank
       # The statements of +routine+, which the setting up calls, and the places its variables keep
       # (KnownWrites::Step and Slot). +self_path+ leads to the object its block was written in,
       # where one of those places is a field: a later build finds the object by it before a local
-      # holds it.
-      SetupRoutineKey = Data.define(:routine, :steps, :slots, :self_path)
+      # holds it. +frozen_writes+ are its writes to objects that are frozen by the time it is built.
+      SetupRoutineKey = Data.define(:routine, :steps, :slots, :self_path, :frozen_writes)
+
+      # A write, at the line +place+, to a frozen object: to its field +name+, or to an item of an
+      # Array or a Hash where +name+ is nil. +path+ leads to the object. It is nil for the
+      # routine's own object where no path does.
+      FrozenWrite = Data.define(:path, :name, :place)
 
       # A verb given +name+ in the setting up wrote it where its local held no whole number.
       SetupNamedWriteKey = Data.define(:name)

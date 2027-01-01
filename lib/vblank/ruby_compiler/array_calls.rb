@@ -1597,7 +1597,10 @@ module VBlank
         rest = @builder.made_arrays.rest_name_of(array)
         refuse_not_built!(node, "`*#{rest}`, a method's rest parameter, which cannot be changed,") if rest
         room = @places.changed_array_room(array, place(node), sized: SIZING.include?(name))
-        @builder.stop_here!("#{place(node)}: can't modify frozen Array: #{array.inspect} (FrozenError)") if array.frozen?
+        if array.frozen?
+          words = "#{place(node)}: can't modify frozen Array: #{array.inspect} (FrozenError)"
+          @builder.stop_at_frozen_write!(words, array, nil, place: place(node))
+        end
 
         room
       end
