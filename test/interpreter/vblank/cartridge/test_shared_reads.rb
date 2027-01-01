@@ -134,7 +134,7 @@ class TestSharedReads < Minitest::Test
       end
     end
 
-    assert_match(/shared_read_games\.rb:\d+: The Array `marks`/, stopped[0])
+    assert_match(/shared_read_games\.rb:\d+: `marks` has no such item/, stopped[0])
     assert_equal stopped[0], stopped[1]
   end
 
