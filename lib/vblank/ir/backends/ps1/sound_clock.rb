@@ -90,8 +90,8 @@ module VBlank
 
           # +code+ is where each label of the program went (Places#code), +place+ the address of a
           # runtime place by its name, and +watched+ the labels watched. +first_instructions+ is the
-          # program's first two as its EXE holds them (Cartridge::PS1EXE#first_instructions), which
-          # say when it has started; with none, every arrival counts.
+          # program's first two, as its EXE holds them, which say when it has started; with none,
+          # every arrival counts.
           def initialize(code, place, watched: WATCHED, first_instructions: nil)
             @watched = watched.filter_map { |label, watch| [code.fetch(label) & 0x1FFF_FFFF, watch] if code.key?(label) }.to_h
             @places = place
@@ -107,6 +107,14 @@ module VBlank
 
           # Every arrival so far, oldest first.
           attr_reader :arrivals
+
+          # Raises where the program was never seen to start (#started?): every arrival was left out
+          # as other code's, so a check of the sound would have nothing to hold it to, and pass.
+          def refuse_unseen_start!
+            return if @started
+
+            raise RunComparison::CannotAnswer, "the program was never seen to start, so nothing of its sound could be checked"
+          end
 
           # How many arrivals of +kind+ there have been.
           def count(kind) = @counts[kind]

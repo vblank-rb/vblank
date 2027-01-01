@@ -60,13 +60,6 @@ module VBlank
 
       def size = @bytes.bytesize
 
-      # The program's first two instructions, as RAM holds them at its entry point once it is
-      # loaded: what tells them from other code that ran at those addresses before.
-      def first_instructions
-        entry, load_at = [ENTRY_AT, LOAD_AT].map { |at| @bytes.byteslice(at, 4).unpack1("V") }
-        @bytes.byteslice(HEADER_SIZE + entry - load_at, 8).unpack("V2")
-      end
-
       # The console a program of this kind is for; whether +bytes+ are one; and its title field.
       def self.console = :ps1
       def self.header?(bytes) = bytes.bytesize >= HEADER_SIZE && bytes.byteslice(0, MAGIC.bytesize) == MAGIC

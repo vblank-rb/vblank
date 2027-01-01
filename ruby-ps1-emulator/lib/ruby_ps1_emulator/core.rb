@@ -631,9 +631,10 @@ module RubyPS1Emulator
     end
 
     # Hands the core the program's path and bytes, and plugs a pad into the first port. Where the
-    # program's code goes in RAM is read from its header: the address at 18h and the length at 1Ch. A
-    # disc image (+exe_path+ a .cue sheet) is started by the BIOS from the disc, as a console starts
-    # one, and its program is the one the disc's SYSTEM.CNF names (DiscProgram).
+    # program's code goes in RAM, and where it starts, are read from its header
+    # (DiscProgram::Program). A disc image (+exe_path+ a .cue sheet) is started by the BIOS from the
+    # disc, as a console starts one, and its program is the one the disc's SYSTEM.CNF names
+    # (DiscProgram).
     def load_program(exe_path)
       bytes = File.binread(exe_path)
       loaded = @frontend.load_game(File.expand_path(exe_path), bytes)
@@ -641,12 +642,7 @@ module RubyPS1Emulator
 
       @frontend.note_native_memory(NATIVE_BYTES)
 
-      @program_code = if Core.disc?(exe_path)
-                        DiscProgram.code_of(exe_path)
-                      else
-                        load_at, length = bytes.byteslice(EXE_TEXT_AT, 8).unpack("VV")
-                        load_at...(load_at + length)
-                      end.freeze
+      @program = Core.disc?(exe_path) ? DiscProgram.program_of(exe_path) : DiscProgram::Program.of(bytes)
       @frontend.set_controller_port_device(0, JOYPAD)
     end
 
@@ -654,10 +650,13 @@ module RubyPS1Emulator
     # program.
     def self.disc?(path) = File.extname(path).casecmp?(".cue")
 
-    # Where a PS-X EXE's header keeps the address its code is loaded at, and the length after it.
-    EXE_TEXT_AT = 0x18
-
-    # Whether the processor is inside the program's code now.
-    def program_running? = @program_code.cover?(registers.fetch(:pc))
+    # Whether the processor is inside the program's code now: at one of its addresses, with the
+    # program's own first instructions at its entry point. The BIOS runs code of its own from
+    # 80030000h before it loads a disc's program (psx-spx, "BIOS Memory Map"), at addresses a long
+    # program covers.
+    def program_running?
+      @program.code.cover?(registers.fetch(:pc)) &&
+        @frontend.memory_read(SYSTEM_RAM, @program.entry & (RAM_SIZE - 1), 8) == @program.first_instructions
+    end
   end
 end

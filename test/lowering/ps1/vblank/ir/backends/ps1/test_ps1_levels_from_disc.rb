@@ -194,6 +194,16 @@ class TestPS1LevelsFromDisc < Minitest::Test
 
     assert_operator rom.built.code.fetch("rt_boot") & 0x1F_FFFF, :>=, 0x3_0000, "the program starts among the BIOS's code"
     run.run(program, frames: 4)
+    assert_operator frames_to_first_pass(rom), :<, 400, "the emulator finds the program's start after the BIOS's seconds"
+  end
+
+  # The frames a reader of +rom+ plays, which count from the program's start, until its first pass
+  # has ended, up to 900.
+  private def frames_to_first_pass(rom)
+    reader = VBlank::Diagnostics::Verifier.new(rom, frames: 1, vars: rom.var_addresses)
+    frames = 1
+    frames += 1 while frames < 900 && reader.step.var(:passes).zero?
+    frames
   end
 
   # Two levels that fit in memory together: nothing of them needs the disc.

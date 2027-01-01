@@ -15,11 +15,18 @@ module VBlank
     class PS1Probe
       # +multitap+ plugs Sony's Multitap into the second port before the first frame
       # (RubyPS1Emulator::Core#plug_in_multitap).
+      #
+      # A +path+ that is a disc's is played up to its program's start (#play_to_program_start).
       def initialize(path, save_dir: nil, multitap: false)
         @core = Emulator.open_ps1(path, save_dir: save_dir)
         @core.plug_in_multitap if multitap
         @last_audio = []
+        @played_to_program_start = RubyPS1Emulator::Core.disc?(path)
+        play_to_program_start if @played_to_program_start
       end
+
+      # Frames within which a disc's program starts, if it ever does: a minute of them.
+      DISC_START_FRAMES = 3600
 
       # The picture is the size the graphics chip shows now, which the program sets: 320 × 240 for every
       # screen VBlank's build makes, and whatever another program chose. Before the first frame the chip
@@ -77,9 +84,14 @@ module VBlank
                              "all the voices together. To fix this, remove `only:` and `without:`."
       end
 
-      # When the program began (RubyPS1Emulator::Core#watch_program_start!, #blanks_before_program).
-      def watch_program_start! = @core.watch_program_start!
-      def blanks_before_program = @core.blanks_before_program
+      # When the program began (RubyPS1Emulator::Core#watch_program_start!, #blanks_before_program),
+      # counted from the first frame stepped here: a disc's program has begun by then, so none of
+      # the screen's blanks came before it.
+      def watch_program_start!
+        @core.watch_program_start! unless @played_to_program_start
+      end
+
+      def blanks_before_program = @played_to_program_start ? 0 : @core.blanks_before_program
 
       # Shut the core, so the next side of a film starts with only its own emulator running.
       def close
@@ -90,6 +102,29 @@ module VBlank
       def closed? = @closed == true
 
       private
+
+      # A console started from a disc runs its BIOS first, which spends seconds reading the disc
+      # and shows screens of its own, at another size (psx-spx, "BIOS Memory Map"). A film and a
+      # playthrough count frames from the program's start, as they do for a program loaded straight
+      # in, so the frames up to the one it starts in are played here, before any is counted
+      # (RubyPS1Emulator::Core#program_started_on).
+      #
+      # The frame it starts in is one of them. A short program loaded straight in starts in the
+      # console's first frame, which holds two of the screen's blanks (Core#blanks_before_program),
+      # and a disc's starts in a frame that holds one. So each one's first frame counted here ends
+      # at the second blank after its start, and the two are the same frame for frame. A longer
+      # program takes the emulator frames to load straight in, which are counted, so there its first
+      # pass comes some frames later than from a disc.
+      def play_to_program_start
+        @core.watch_program_start!
+        DISC_START_FRAMES.times do
+          @core.run_frame
+          @core.take_audio
+          return if @core.program_started_on
+        end
+        raise ArgumentError, "The disc's program did not start in #{DISC_START_FRAMES} frames. Make sure that " \
+                             "the disc is a PlayStation game's."
+      end
 
       def widened(channel) = (channel << 3) | (channel >> 2)
     end

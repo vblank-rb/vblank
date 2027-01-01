@@ -145,6 +145,12 @@ module VBlank
           # interpreter can answer: it has no screen drawing a line at a time.
           def lines_after_blank(pass) = @lines_after_blank.fetch(pass)
 
+          def run(program, max_steps: nil, frames: nil)
+            super
+            (@sound_clock || @frame_clock)&.refuse_unseen_start!
+            self
+          end
+
           private
 
           # The frames a pass took are kept a half each here (Runtime::Frame::STEPS), not a byte.
@@ -377,15 +383,19 @@ module VBlank
             return watch_frame_wakes unless @places.runtime.key?(Runtime::DriverTimer::ON)
 
             @sound_clock = SoundClock.new(@places.code, ->(name) { runtime_place(name) },
-                                          first_instructions: @rom.first_instructions)
+                                          first_instructions: first_instructions)
             @core.watch_arrivals(@sound_clock.watches)
             @core.take_raises # starts the log
             @core.take_spu_writes # starts the log
           end
 
+          # The program's first two instructions, by which the emulator and the clock tell that it
+          # has started (RubyPS1Emulator::DiscProgram::Program).
+          def first_instructions = RubyPS1Emulator::DiscProgram::Program.of(@rom.bytes).first_instructions.unpack("V2")
+
           def watch_frame_wakes
             @frame_clock = SoundClock.new(@places.code, ->(name) { runtime_place(name) }, watched: SoundClock::FRAMES_WATCHED,
-                                                                                          first_instructions: @rom.first_instructions)
+                                                                                          first_instructions: first_instructions)
             @core.watch_arrivals(@frame_clock.watches)
           end
 

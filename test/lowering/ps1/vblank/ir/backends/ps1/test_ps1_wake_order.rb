@@ -340,6 +340,15 @@ class TestPS1WakeOrder < Minitest::Test
     assert_match(/outside every wake/, played_with(Runtime::Boot, :emit_sound_quiet, stray, game({ interrupts_per_second: 120 })))
   end
 
+  def test_a_run_whose_clock_never_sees_the_program_start_cannot_answer
+    unseen = ->(code, place, **kept) { __real_new(code, place, **kept, first_instructions: [0, 0]) }
+    while_swapped(PS1::SoundClock, :new, unseen) do
+      assert_raises(VBlank::IR::Backends::RunComparison::CannotAnswer) do
+        PS1::CheckedRun.new.run(game({ interrupts_per_second: 120 }), frames: 10)
+      end
+    end
+  end
+
   def test_a_cartridge_whose_timer_target_is_a_line_late_is_refused
     late = ->(asm, at, plan) { __real_emit_step(TargetShifted.new(asm, 1), at, plan) }
     assert_match(/raised no interrupt at that line/, played_with(Runtime::DriverTimer, :emit_step, late, game({ interrupts_per_second: 120 })))

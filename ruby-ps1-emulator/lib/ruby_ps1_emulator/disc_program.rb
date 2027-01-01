@@ -16,10 +16,25 @@ module RubyPS1Emulator
 
     class Unreadable < ArgumentError; end
 
+    # What a PS-X EXE's header says of its program (psx-spx, "CDROM File Formats", PS-X EXE): the
+    # range of addresses its code goes in, the one it starts at, and the first two instructions
+    # there.
+    Program = Data.define(:code, :entry, :first_instructions) do
+      # The Program of +exe+, a PS-X EXE's bytes: the entry point at 10h, the load address at 18h
+      # and the length at 1Ch of a header of 800h bytes, the code following it.
+      def self.of(exe)
+        entry, _gp, load_at, length = exe.byteslice(0x10, 16).unpack("V4")
+        new(code: load_at...(load_at + length), entry: entry, first_instructions: exe.byteslice(0x800 + entry - load_at, 8))
+      end
+    end
+
     module_function
 
     # Where the program the disc at +cue_path+ boots puts its code: a range of addresses.
-    def code_of(cue_path)
+    def code_of(cue_path) = program_of(cue_path).code
+
+    # The Program the disc at +cue_path+ boots.
+    def program_of(cue_path)
       image = File.binread(bin_path(cue_path))
       mode = File.read(cue_path)[/TRACK\s+\d+\s+MODE(\d)/i, 1] or raise Unreadable, "#{cue_path} names no data track"
       read = ->(sector) { image.byteslice((sector * RAW) + (mode == "2" ? 24 : 16), SECTOR) || "" }
@@ -27,9 +42,7 @@ module RubyPS1Emulator
       files = directory(read, root.byteslice(2, 4).unpack1("V"), root.byteslice(10, 4).unpack1("V"))
       config = file(read, files.fetch("SYSTEM.CNF") { raise Unreadable, "#{cue_path}: the disc has no SYSTEM.CNF" })
       boot = config[/BOOT\s*=\s*cdrom:\\?([^;\r\n]+)/i, 1] or raise Unreadable, "#{cue_path}: SYSTEM.CNF names no program"
-      header = read.call(files.fetch(boot.upcase) { raise Unreadable, "#{cue_path}: the disc has no #{boot}" }.first)
-      load_at, length = header.byteslice(0x18, 8).unpack("VV")
-      load_at...(load_at + length)
+      Program.of(file(read, files.fetch(boot.upcase) { raise Unreadable, "#{cue_path}: the disc has no #{boot}" }))
     end
 
     # The .bin the cue sheet's FILE line names, beside it.

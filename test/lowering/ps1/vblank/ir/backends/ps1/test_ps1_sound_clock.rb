@@ -58,6 +58,20 @@ class TestPS1SoundClock < Minitest::Test
     assert_equal [[0x188, 2, 450]], clock.spu_writes
   end
 
+  # With nothing seen to be the program's, there is nothing to check its sound by, and a check of
+  # nothing would pass.
+  def test_a_run_that_never_saw_the_program_start_cannot_answer
+    clock = SoundClock.new(CODE.merge("rt_boot" => 0x8001_0000), ->(_name) { 0 },
+                           watched: SoundClock::FRAMES_WATCHED, first_instructions: [7, 8])
+    clock.read(0, [[0x8001_0000, 100, 1, 2]])
+
+    error = assert_raises(VBlank::IR::Backends::RunComparison::CannotAnswer) { clock.refuse_unseen_start! }
+    assert_match(/never seen to start/, error.message)
+
+    clock.read(0, [[0x8001_0000, 200, 7, 8]])
+    clock.refuse_unseen_start!
+  end
+
   def test_the_instruction_after_each_one_watched_is_watched_too
     watches = SoundClock.new(CODE, ->(_name) { 0 }, watched: SoundClock::FRAMES_WATCHED).watches
 
