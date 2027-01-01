@@ -36,16 +36,16 @@ module VBlank
 
             # A routine of a level called from outside it: its +stub+, the label of it +inside+
             # the level, and the level's number.
-            Door = Data.define(:stub, :inside, :level)
+            LevelEntry = Data.define(:stub, :inside, :level)
 
-            # +doors+ is each Door, +entry_words+ what the drive reads each level by
+            # +level_entries+ is each LevelEntry, +entry_words+ what the drive reads each level by
             # (Disc.entry_words), and +uploads+ each level's list of textures to copy into video
             # memory, or nought for one with none, both in the order of the levels' numbers.
             # +needs+ is each "need level" label the program names with the number of its level, or
             # nil for a scene that stays in memory, and +disc+ whether the program has no
             # rt_disc_load yet.
-            def emit(asm, doors:, entry_words:, uploads:, needs:, disc:)
-              doors.each { |door| emit_stub(asm, door) }
+            def emit(asm, level_entries:, entry_words:, uploads:, needs:, disc:)
+              level_entries.each { |entry| emit_stub(asm, entry) }
               needs.each { |label, level| emit_need_stub(asm, label, level) }
               emit_need(asm)
               emit_load(asm, uploads)
@@ -61,16 +61,16 @@ module VBlank
               asm.data_words(0)
             end
 
-            def emit_stub(asm, door)
-              asm.label(door.stub)
+            def emit_stub(asm, entry)
+              asm.label(entry.stub)
               asm.addiu(:sp, :sp, -8)
               asm.sw(:ra, 0, :sp)
-              asm.jal("rt_level_load") { asm.li(:a0, door.level) }
+              asm.jal("rt_level_load") { asm.li(:a0, entry.level) }
               asm.la(:t1, RUNNING)
               asm.lw(:t0, 0, :t1)
-              asm.li(:t2, door.level + 1)
+              asm.li(:t2, entry.level + 1)
               asm.sw(:t0, 4, :sp)
-              asm.jal(door.inside) { asm.sw(:t2, 0, :t1) }
+              asm.jal(entry.inside) { asm.sw(:t2, 0, :t1) }
               asm.la(:t1, RUNNING)
               asm.lw(:t0, 4, :sp)
               asm.lw(:ra, 0, :sp)

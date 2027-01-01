@@ -18,7 +18,7 @@ module VBlank
             def scene_of(entry) = @scenes.keys.find { |scene| self.class.routine_label(scene) == entry }
 
             # The sections of +entry+'s level that the rest of the program calls.
-            def level_doors(entry) = [entry, arrival_label(scene_of(entry))]
+            def level_entry_sections(entry) = [entry, arrival_label(scene_of(entry))]
 
             # The sections a level can keep to itself (Backends::LevelPieces): the game's routines,
             # its tables, its art, what its faces are drawn from and where its sprites' pictures

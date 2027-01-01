@@ -10,17 +10,17 @@ module VBlank
         # whole sectors from +first_sector+ on.
         class LevelOverlays
           # +split+ is a LevelPieces::Split. +disc_routine+ is whether the program has no
-          # rt_disc_load yet, and +gte+ whether its code keeps the maths chip on (R3000). +doors+
-          # is, for each level by its entry, the sections of it the rest of the program calls, and
-          # +uploads+ the list of each level's textures to copy into video memory as it is read, and
-          # +needed+ the entries the program's "need level" calls can name.
-          def initialize(split, first_sector:, disc_routine:, gte:, doors:, uploads:, needed:)
+          # rt_disc_load yet, and +gte+ whether its code keeps the maths chip on (R3000).
+          # +entry_sections+ is, for each level by its entry, the sections of it the rest of the
+          # program calls, +uploads+ the list of each level's textures to copy into video memory as
+          # it is read, and +needed+ the entries the program's "need level" calls can name.
+          def initialize(split, first_sector:, disc_routine:, gte:, entry_sections:, uploads:, needed:)
             @needed = needed
             @split = split
             @first_sector = first_sector
             @disc_routine = disc_routine
             @gte = gte
-            @doors = split.levels.to_h { |entry, sections| [entry, doors.fetch(entry) & sections.map(&:name)] }
+            @entry_sections = split.levels.to_h { |entry, sections| [entry, entry_sections.fetch(entry) & sections.map(&:name)] }
             @uploads = uploads
           end
 
@@ -33,14 +33,14 @@ module VBlank
           def levels
             @split.levels.map do |entry, sections|
               sections.map do |section|
-                next section unless @doors.fetch(entry).include?(section.name)
+                next section unless @entry_sections.fetch(entry).include?(section.name)
 
                 section.with(labels: section.labels.merge(inside(section.name) => 0))
               end
             end
           end
 
-          def redirects = @doors.values.flatten.to_h { |name| [name, stub(name)] }
+          def redirects = @entry_sections.values.flatten.to_h { |name| [name, stub(name)] }
 
           private
 
@@ -50,11 +50,11 @@ module VBlank
 
           def loader
             asm = R3000.new("level loader", gte: @gte)
-            doors = @doors.values.each_with_index.flat_map do |names, number|
-              names.map { |name| Runtime::Levels::Door.new(stub: stub(name), inside: inside(name), level: number) }
+            called = @entry_sections.values.each_with_index.flat_map do |names, number|
+              names.map { |name| Runtime::Levels::LevelEntry.new(stub: stub(name), inside: inside(name), level: number) }
             end
             numbers = @split.levels.keys.each_with_index.to_h
-            Runtime::Levels.emit(asm, doors: doors, entry_words: entry_words, disc: @disc_routine,
+            Runtime::Levels.emit(asm, level_entries: called, entry_words: entry_words, disc: @disc_routine,
                                       needs: @needed.map { |entry| ["need level #{entry}", numbers[entry]] },
                                       uploads: @split.levels.keys.map { |entry| @uploads.fetch(entry, 0) })
             asm.section

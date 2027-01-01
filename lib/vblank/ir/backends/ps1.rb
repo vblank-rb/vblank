@@ -370,7 +370,7 @@ module VBlank
           overlays = LevelOverlays.new(split, first_sector: first_sector, disc_routine: !lowered.rooms.any?,
                                               gte: lowering.draws_places?, uploads: lowering.level_uploads,
                                               needed: lowering.needed_entries,
-                                              doors: split.levels.keys.to_h { |entry| [entry, lowering.level_doors(entry)] })
+                                              entry_sections: split.levels.keys.to_h { |entry| [entry, lowering.level_entry_sections(entry)] })
           linked = Linker.new(overlays.resident, memory: lowered.memory, levels: overlays.levels,
                                                  redirects: overlays.redirects).link
           built = exe(lowered, linked, title: title, disc_data: tables + linked.level_images.join, levels: split.levels.keys)
