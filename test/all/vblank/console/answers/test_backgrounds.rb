@@ -342,6 +342,32 @@ class TestBackgroundAnswers < Minitest::Test
     end
   end
 
+  # Twice the size about the top left corner, red where the tile as drawn is white, and white
+  # where it is red.
+  def test_a_background_that_turns_or_resizes
+    assert_answer :background, limit: :turning_background,
+                              says: { gbc: "it cannot turn or resize a background", snes: "does not use the layer that can turn",
+                                      genesis: "it cannot turn or resize a background",
+                                      ps1: "does not turn or resize a background" },
+                              stops: { gbc: "no writer here for :affine_background",
+                                       snes: "no writer here for :affine_background",
+                                       genesis: "no writer here for :affine_background",
+                                       ps1: "part of sprites and tiled backgrounds" },
+                              shows: { [5, 1] => :red, [9, 1] => :white }, without: striped(resized: false),
+                              &striped(resized: true)
+  end
+
+  private def striped(resized:)
+    proc do
+      screen :tiled, backdrop: :blue
+      halves = Array.new(8, ([:red] * 4) + ([:white] * 4)).flatten
+      image :stripes, width: 8, height: 8, data: halves
+      tiles :ground, "#" => :stripes
+      field = background :field, tiles: :ground, map: ["####", "####"]
+      game_loop { field.turns_around(0, 0, map_point: [0, 0]).scale(2.0) if resized }
+    end
+  end
+
   # A sprite behind a background shows through its see-through places and is hidden by the rest.
   def test_a_sprite_behind_a_background
     assert_answer :background, limit: :sprite_behind, says: "a sprite behind a background",
