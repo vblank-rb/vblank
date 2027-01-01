@@ -487,9 +487,10 @@ module VBlank
             # Where the sprite pictures go. Built with :backgrounds, every sprite picture is one every
             # screen shows, a scene's own included, and stays in video memory for the whole game. The
             # frame a scene takes over on can want a sprite of the scene that went beside the map of the
-            # one that came: a dispatch inside an `if` places the pass's sprites for the scene up as the
-            # pass started (IR::Frames.loop_in_console_order), while the arriving scene's map is up
-            # already. Kept in the room the scenes take turns with, that sprite would be drawn from
+            # one that came: a scene picked after the loop's own wait, once the pass's sprites are
+            # placed (IR::Frames.loop_in_console_order), has its map up beside them. Kept in the
+            #   room
+            # the scenes take turns with, that sprite would be drawn from
             # whatever the arriving scene put there. Built with :sprites, for a game whose sprite
             # pictures do not all fit beside a scene's backgrounds, a scene's own take turns too, and
             # the ways of writing the loop that show such a frame are refused

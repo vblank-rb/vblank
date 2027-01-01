@@ -174,15 +174,14 @@ class TestSceneTilesOnTheGenesis < Minitest::Test
     pass
   end
 
-  # A dispatch inside an `if` notes the scene for the frame's sprites as the pass starts
+  # A dispatch inside an `if` notes the scene for the frame's sprites as it runs
   # (IR::Frames.loop_in_console_order), so the pass a scene takes over on shows the arriving scene's
-  # map with the leaving scene's sprite. Both scenes' tiles are wanted in that frame, and the
-  # leaving scene's sprite is never drawn from the arriving scene's tiles.
-  def test_the_hand_over_frame_of_a_dispatch_inside_a_test_shows_the_leaving_sprite_in_its_own_tiles
+  # map with its own sprite, drawn from its own tiles.
+  def test_the_hand_over_frame_of_a_dispatch_inside_a_test_shows_the_arriving_sprite_in_its_own_tiles
     program = two_scenes(dispatched_inside_test: true)
     x, y = MARK_AT
 
-    assert_equal shown(:yellow), game_player.run(program, frames: SWITCH_AT).screen.pixel(x, y), "the leaving scene's sprite"
+    assert_equal shown(:green), game_player.run(program, frames: SWITCH_AT).screen.pixel(x, y), "the arriving scene's sprite"
     game_player.run(program, frames: SWITCH_AT * 5)
   end
 

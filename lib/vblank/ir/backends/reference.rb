@@ -2474,6 +2474,8 @@ module VBlank
         # dispatch was reached.
         def exec_case(node)
           value = @vars[node.var]
+          note = IR::Frames.note_name_at_dispatch(node, @loops_running)
+          @vars[note] = value if note
           node.clauses.each do |clause_value, target|
             next unless value == clause_value
 

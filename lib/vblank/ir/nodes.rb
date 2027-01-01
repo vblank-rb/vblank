@@ -861,9 +861,18 @@ module VBlank
         category :control
         operands var: :name, clauses: :list
         accesses reads: :var, reads_lists: :lists_painted_from, framework_reads: %i[places_of_scenery amounts_of_see_through],
-                 framework_writes: :numbers_put_back
+                 framework_writes: %i[numbers_put_back scene_number_noted]
 
         def callees = clauses.map(&:last)
+
+        # Where a scene dispatch notes the number it read, for the frame's sprites to be placed
+        # with (IR::Frames.note_name_at_dispatch).
+        def scene_number_noted
+          noted = root.asked_of_program(:numbers_noted_at_dispatch) do
+            root.walk.select { |node| node.kind == :loop }.flat_map { |node| IR::Frames.numbers_noted_at_dispatch(node.children) }
+          end
+          IR::Frames.scene_dispatch?(self) && noted.include?(var) ? [IR::Frames.scene_read_name(var)] : []
+        end
 
         # The scenes this dispatch has an arm for and its variable never holds the name of, or nil.
         # A lowering reads it to tell which scenes can be up together. No part of what the program

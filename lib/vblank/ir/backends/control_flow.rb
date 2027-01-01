@@ -382,6 +382,8 @@ module VBlank
           state = keep_local(:state)
           emit_value(node.var)
           emit_store(state)
+          note = Frames.note_name_at_dispatch(node, game_loops.map { |game_loop| console_loop(game_loop) })
+          emit_copy_variable(state, note) if note
           node.clauses.each do |number, target|
             skip = fresh_label("next_clause")
             jump_unless(Build.binop(:==, Build.var_ref(state), Build.int(number)), skip)

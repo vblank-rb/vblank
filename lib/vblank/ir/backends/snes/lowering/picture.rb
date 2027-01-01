@@ -1378,14 +1378,13 @@ module VBlank
               emit_scene_sprite_tiles_held(scene)
             end
 
-            # A scene picked inside a test, after the game changed the variable that picks it in the
-            # same pass: the frame of that pass shows the scene up as the pass started, with its
-            # sprites, since the loop notes the number for the frame's sprites as the pass starts
-            # (IR::Frames.loop_in_console_order). The arriving scene's tiles would go in under the
-            # leaving scene's sprites, so they are held for one blank (Runtime::Picture's
-            # SCENE_TILES_HELD) and go in after the next pass, the first to show the arriving scene's
-            # sprites. The note and the number differ only then: a dispatch at the top of the loop
-            # is noted as it reads the number. A scene picked by more than one variable is not held.
+            # A scene taking over where the frame's sprites are still to be placed for another one:
+            # the number the loop noted for them (IR::Frames.loop_in_console_order) is then not the
+            # number that picks the scene. The arriving scene's tiles would go in under the leaving
+            # scene's sprites, so they are held for one blank (Runtime::Picture's SCENE_TILES_HELD)
+            # and go in after the next pass, the first to show the arriving scene's sprites. A
+            # dispatch is noted as it reads the number, which leaves the two alike. A scene picked
+            # by more than one variable is not held.
             def emit_scene_sprite_tiles_held(scene)
               vars = scene_dispatch_vars.fetch(scene, [])
               return unless vars.one? && !noted_as_pass_ends?(vars.first)

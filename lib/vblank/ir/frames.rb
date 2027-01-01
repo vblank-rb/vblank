@@ -113,7 +113,10 @@ module VBlank
       #
       # +pass_end+ is what ends each pass before its wait, which a pass that halts runs first too:
       # the game's last picture is placed as any pass's is.
-      ConsoleLoop = Data.define(:before, :each_time, :placed, :variables, :pass_end)
+      #
+      # +numbers_noted_at_dispatch+ are the scene numbers no line of the loop notes: a dispatch on
+      # one notes it itself (#note_name_at_dispatch).
+      ConsoleLoop = Data.define(:before, :each_time, :placed, :variables, :pass_end, :numbers_noted_at_dispatch)
 
       # A game loop's +statements+ in the order +console+ (a Console::Description) runs them (see
       # ConsoleLoop). On a console that sends its sprites and scroll from a copy as the wait ends
@@ -130,8 +133,11 @@ module VBlank
       # shows this one. So each scene dispatch of the loop notes the number it read, and the
       # boundary's writes are placed with the number put back to that for as long as they run.
       #
-      # A scene handed over deeper in the loop, inside an `if`, has its number noted as the pass
-      # starts instead, since nothing can be put in beside it.
+      # A scene handed over deeper in the loop, inside an `if`, has no line of the loop's to put
+      # the note beside, so every dispatch on its number notes it as it runs
+      # (#note_name_at_dispatch), and the number is noted once as the loop starts, for the passes
+      # before the first of them. A pass that skips the dispatch keeps the last note, so it goes
+      # on showing the scene handed over last.
       #
       # The words' check of which scene is picked (Builder::WordLines) goes ahead of that: it asks
       # for the number as the pass left it, so it takes down the words of the scene picked next,
@@ -145,7 +151,8 @@ module VBlank
       # A loop entered from inside another pass (+nested+) places before its first wait, which ends
       # that pass. A loop at the top of the program has nothing before it to place.
       def self.loop_in_console_order(statements, console, nested: false)
-        as_written = ConsoleLoop.new(before: [], each_time: statements, placed: [], variables: [], pass_end: [])
+        as_written = ConsoleLoop.new(before: [], each_time: statements, placed: [], variables: [], pass_end: [],
+                                     numbers_noted_at_dispatch: [])
         return as_written unless console.sprites_placed_before_wait
 
         wait_at = statements.index { |node| node.kind == :wait_vblank }
@@ -157,37 +164,61 @@ module VBlank
 
         ahead = statements.first(wait_at)
         top_level = body.select { |node| scene_dispatch?(node) }
-        deeper = body.flat_map { |node| dispatches_inside(node) }.reject { |node| top_level.any? { |top| top.equal?(node) } }
+        deeper = deeper_dispatches(body)
         scene_numbers = (top_level + deeper).map(&:var).uniq
         read = ->(number) { scene_read_name(number) }
         held = ->(number) { scene_held_name(number) }
         note = ->(number) { Build.set(read.call(number), Build.var_ref(number)) }
-        noted = ->(nodes) { nodes.flat_map { |node| scene_dispatch?(node) ? [note.call(node.var), node] : [node] } }
+        at_dispatch = numbers_noted_at_dispatch(statements)
+        last_run = deeper.map(&:var).uniq - at_dispatch
+        noted = lambda do |nodes|
+          nodes.flat_map do |node|
+            scene_dispatch?(node) && !at_dispatch.include?(node.var) ? [note.call(node.var), node] : [node]
+          end
+        end
         put_back = scene_numbers.flat_map do |number|
           [Build.set(held.call(number), Build.var_ref(number)), Build.set(number, Build.var_ref(read.call(number)))]
         end
         restored = scene_numbers.map { |number| Build.set(number, Build.var_ref(held.call(number))) }
-        deeper_numbers = deeper.map(&:var).uniq
-        last_run, at_start = deeper_numbers.partition { |number| set_only_beside_dispatch?(statements, number) }
         scene_checks, writes = placed.partition { |node| words_scene_check?(node) }
         pass_end = [*last_run.map(&note), *scene_checks, *put_back, *writes, *restored]
         variables = scene_numbers.flat_map { |number| [read.call(number), held.call(number)] }
-        noted_at_start = at_start.map(&note)
+        noted_first = at_dispatch.map(&note)
         if wait_at.zero?
-          first_wait = nested ? [*scene_numbers.map(&note), *pass_end, wait] : [wait]
-          return ConsoleLoop.new(before: first_wait, each_time: [*noted_at_start, *noted.call(body), *pass_end, wait],
-                                 placed: placed, pass_end: pass_end, variables: variables)
+          first_wait = nested ? [*scene_numbers.map(&note), *pass_end, wait] : [*noted_first, wait]
+          return ConsoleLoop.new(before: first_wait, each_time: [*noted.call(body), *pass_end, wait], placed: placed,
+                                 pass_end: pass_end, variables: variables, numbers_noted_at_dispatch: at_dispatch)
         end
 
         written_ahead, written_after = body.partition { |node| ahead.any? { |early| early.equal?(node) } }
-        ConsoleLoop.new(before: [], each_time: [*noted_at_start, *noted.call(written_ahead), *pass_end, wait, *noted.call(written_after)],
-                        placed: placed, pass_end: pass_end, variables: variables)
+        ConsoleLoop.new(before: noted_first, each_time: [*noted.call(written_ahead), *pass_end, wait, *noted.call(written_after)],
+                        placed: placed, pass_end: pass_end, variables: variables, numbers_noted_at_dispatch: at_dispatch)
+      end
+
+      # The scene dispatches written deeper in a loop's +statements+ than its own lines.
+      def self.deeper_dispatches(statements)
+        statements.flat_map { |node| dispatches_inside(node) }.reject { |node| statements.any? { |line| line.equal?(node) } }
+      end
+
+      # The scene numbers of a loop's +statements+ that its dispatches note themselves: those picked
+      # deeper than the loop's own lines that a line can change with no dispatch following it.
+      def self.numbers_noted_at_dispatch(statements)
+        numbers = deeper_dispatches(statements).map(&:var).uniq
+        numbers.reject { |number| set_only_beside_dispatch?(statements, number) }
+      end
+
+      # The variable the `case` +node+ notes its number in as it runs, where one of the game loops
+      # in +orders+ leaves that to it (ConsoleLoop#numbers_noted_at_dispatch), or nil.
+      def self.note_name_at_dispatch(node, orders)
+        return unless scene_dispatch?(node) && orders.any? { |order| order.numbers_noted_at_dispatch.include?(node.var) }
+
+        scene_read_name(node.var)
       end
 
       # The variable a game loop in the console's order notes scene number +number+ in, for the
-      # boundary's writes to be placed with (#loop_in_console_order): read as a dispatch of the loop
-      # reads it, or, for one deeper in the loop, as the pass starts. A lowering compares it with the
-      # number itself to know whether the frame of the pass shows the scene a dispatch takes over.
+      # boundary's writes to be placed with (#loop_in_console_order): read as a dispatch reads it.
+      # A lowering compares it with the number itself to know whether the frame of the pass shows
+      # the scene a dispatch takes over.
       def self.scene_read_name(number) = :"__scene_read_#{number}"
 
       # The variable scene number +number+ is kept in while the boundary's writes are placed with
@@ -228,7 +259,9 @@ module VBlank
         statements.each do |statement|
           statement.walk do |node|
             # A `halt` puts the number back and ends the game, so no later line sees what it wrote.
-            writes += 1 if node.kind != :halt && node.own_variables_written.include?(number)
+            # A `case` writes only what the framework keeps for itself, and asking it here would ask
+            # this again (Nodes::Case#scene_number_noted).
+            writes += 1 if !%i[halt case].include?(node.kind) && node.own_variables_written.include?(number)
             node.children.each_cons(2) do |set, after|
               beside += 1 if set.kind == :set && set.var == number && scene_dispatch?(after) && after.var == number
             end

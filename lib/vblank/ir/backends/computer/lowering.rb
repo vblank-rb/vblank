@@ -780,7 +780,9 @@ module VBlank
             clauses = node.clauses.map do |clause_value, target|
               Statements::If.new(condition: call("rg_eq", state, Statements::Int.new(clause_value)), body: scene_call_statements(target))
             end
-            [Statements::Block.new([Statements::Local.new(name: state, value: variable(node.var)), *clauses])]
+            note = Frames.note_name_at_dispatch(node, @program.walk.select { |each| each.kind == :loop }.map { |each| console_loop(each) })
+            noting = note ? [assign(note, variable(node.var))] : []
+            [Statements::Block.new([*noting, Statements::Local.new(name: state, value: variable(node.var)), *clauses])]
           end
 
           # The statements that run +scene+ for a pass. A scene taking over is remembered, so what

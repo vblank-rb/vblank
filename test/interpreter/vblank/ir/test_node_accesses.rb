@@ -442,7 +442,7 @@ class TestNodeAccesses < Minitest::Test
     match = AccessRecorder.new.play_as_match(seed: 5, players: 1)
     match.run(program(B.set(VBlank::Builder::Randomness::RNG_STATE, 1), B.wait_vblank), frames: 2)
     games = [scene_scenery_game, color_scene_game, color_screen_back_game, scene_bar_game, always_up_scenery_game,
-             halting_game, light_shown_now_game, program(B.sound_clock(false))]
+             halting_game, light_shown_now_game, pick_inside_test_game, program(B.sound_clock(false))]
     [fixture, match, *games.map { |game| AccessRecorder.new.tap { |run| run.run(game, frames: 14) } }, stopped_run]
   end
 
@@ -524,6 +524,29 @@ class TestNodeAccesses < Minitest::Test
           call({ 0 => :play, 1 => :away }, number: state)
         end
         halt if tick == 12
+      end
+    end.program(console: :gbc)
+  end
+
+  # A scene picked inside a test in the Color's order, by a number set apart from the pick, which
+  # the pick notes for the frame's sprites.
+  def pick_inside_test_game
+    VBlank.game("PICKS", consoles: %i[gbc]) do
+      screen :tiled
+      image(:block, "#" => :red) { TILE }
+      tick = 0
+      mode = 0
+      scene(:play) { sprite :box, at: [8, 8], image: :block }
+      scene(:away) { sprite :other, at: [80, 80], image: :block }
+      game_loop do
+        tick += 1
+        mode = 1 if tick == 5
+        if tick < 10
+          case mode
+          when 0 then call :play
+          when 1 then call :away
+          end
+        end
       end
     end.program(console: :gbc)
   end

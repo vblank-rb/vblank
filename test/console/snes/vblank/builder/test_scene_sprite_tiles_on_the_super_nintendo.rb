@@ -57,10 +57,10 @@ class TestSceneSpriteTilesOnTheSuperNintendo < Minitest::Test
     b.program
   end
 
-  # A dispatch inside a test notes the scene number as the pass starts (IR::Frames), so the frame
-  # that hands over shows the arriving scene's background with the leaving scene's sprite, in the
-  # leaving scene's own tiles.
-  def test_a_dispatch_inside_a_test_shows_the_leaving_sprite_in_its_own_tiles
+  # A dispatch inside a test notes the scene number as it runs (IR::Frames), so the frame that
+  # hands over shows the arriving scene's sprite, whose tiles must be in for it. The checked run
+  # holds every pass to the interpreter's picture.
+  def test_a_dispatch_inside_a_test_shows_each_sprite_in_its_own_tiles
     game_player.run(two_scenes(dispatch_inside_test: true), frames: SWITCH_AT * 5)
     pass
   end
