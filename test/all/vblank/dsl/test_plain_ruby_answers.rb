@@ -9227,6 +9227,14 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # Reads past the end of an Array whose nil the game does not test: the game stops at the read,
   # where Ruby goes on with nil until a line cannot take it.
+  AnswerCrate = Struct.new(:hp)
+
+  class AnswerHolderOfFoe
+    attr_accessor :foe
+
+    def initialize(foe) = @foe = foe
+  end
+
   class AnswerTotal
     def cut(items) = items.pop
   end
@@ -9255,6 +9263,7 @@ class TestPlainRubyAnswers < Minitest::Test
       @held = [0, 0]
       @halves = [0.5, 1.5]
       @foes = [AnswerFoe.new(1), AnswerFoe.new(2)]
+      @spare = [AnswerFoe.new(3)]
       @at = @out = @kept = @copy = @down = 0
     end
 
@@ -9302,7 +9311,9 @@ class TestPlainRubyAnswers < Minitest::Test
       when :either_end then either_end
       when :from_the_end then from_the_end
       when :tested_letter then tested_letter
-      when :tested_object then tested_object
+      when :object_not_tested then object_not_tested
+      when :object_deleted then object_deleted
+      when :number_deleted then number_deleted
       end
     end
 
@@ -9458,10 +9469,16 @@ class TestPlainRubyAnswers < Minitest::Test
       @out += 1
     end
 
-    def tested_object
-      return unless (foe = @foes[@at])
+    def object_deleted
+      @out += @spare.delete_at(@at).hp
+    end
 
-      @out += foe.hp
+    def number_deleted
+      @out += @items.delete_at(@at)
+    end
+
+    def object_not_tested
+      @out += @foes[@at].hp
     end
 
     def key_compared
@@ -9549,8 +9566,15 @@ class TestPlainRubyAnswers < Minitest::Test
       tested_letter: "`WORD` has no such letter, so `WORD[@at]` gives nil in Ruby. The game stops, because `if` and " \
                      "`||` cannot find nil in place of a letter yet. To fix this, test the index first " \
                      "(`if @at < WORD.size`).",
-      tested_object: "cannot keep nil in place of an object here yet. To fix this, test the index first " \
-                     "(`if @at < @foes.size`)." }.each do |shape, words|
+      object_not_tested: "`@foes` has no such item, so `@foes[@at]` gives nil in Ruby. The game stops, because it " \
+                         "does not test this read for nil. To fix this, test the answer for nil " \
+                         "(`if (item = @foes[@at])`), or test the index first (`if @at < @foes.size`).",
+      object_deleted: "`@spare` has no item at this place, so `@spare.delete_at(@at)` gives nil in Ruby. The game " \
+                      "stops, because it does not test this read for nil. To fix this, test the answer for nil " \
+                      "(`if (item = @spare.delete_at(@at))`), or compare the place with `@spare.size` before this " \
+                      "line.",
+      number_deleted: "test the answer for nil (`if (item = @items.delete_at(@at))`), or compare the place with " \
+                      "`@items.size` before this line." }.each do |shape, words|
       stops("the fix for #{shape}", Regexp.new(Regexp.escape(words)), passes: 8) do
         past = AnswerNilNotHandled.new
         out = 0
@@ -9606,6 +9630,8 @@ class TestPlainRubyAnswers < Minitest::Test
       when :record_answer then record_answer
       when :record_key then record_key
       when :object_index then object_index
+      when :object_deleted then object_deleted
+      when :number_deleted then number_deleted
       when :letter_index then letter_index
       end
     end
@@ -9663,6 +9689,19 @@ class TestPlainRubyAnswers < Minitest::Test
       end
     end
 
+    private def object_deleted
+      if (item = @foes.delete_at(@at))
+        @out += item.hp
+        @foes << item
+      end
+    end
+
+    private def number_deleted
+      if (item = @queue.delete_at(@at))
+        @out += item
+      end
+    end
+
     private def letter_index
       if @at < WORD.size
         @out += WORD[@at].ord
@@ -9672,7 +9711,7 @@ class TestPlainRubyAnswers < Minitest::Test
 
   def test_each_fix_a_stop_suggests_plays_as_ruby_does
     %i[value index fraction_value both_ends from_the_end pop_value not_empty hash_value hash_fetch hash_key
-       record_answer record_key object_index letter_index].each do |fix|
+       record_answer record_key object_index object_deleted number_deleted letter_index].each do |fix|
       agrees("a suggested fix, #{fix}", reads: %i[out], passes: 12) do
         fixed = AnswerNilFixed.new
         out = 0
@@ -9912,6 +9951,439 @@ class TestPlainRubyAnswers < Minitest::Test
             done = true
           end
         end
+      end
+    end
+  end
+
+  # An object read past the end, or taken from an empty Array, is nil where a line asks it for
+  # nil, through whatever names, fields and Arrays it goes on the way.
+  class AnswerHunt
+    attr_reader :out
+
+    def initialize
+      @foes = [AnswerFoe.new(1), AnswerFoe.new(20)]
+      @crates = [AnswerCrate.new(3), AnswerCrate.new(40)]
+      @stack = [AnswerCrate.new(5), AnswerCrate.new(60)]
+      @queue = [@foes[0], @foes[1]]
+      @waiting = [@foes[0]]
+      @target = nil
+      @holder = AnswerHolderOfFoe.new(@foes[0])
+      @at = @out = 0
+    end
+
+    def next_place
+      @at = (@at + 1) % 3
+      @foes[0].heal
+      @crates[0].hp += 1
+      @queue.push(@foes[@at % 2]) if @at == 1 && @queue.size < 3
+    end
+
+    def play(shape)
+      case shape
+      when :tested_where_read then tested_where_read
+      when :kept_in_a_local then kept_in_a_local
+      when :returned_early then returned_early
+      when :safe_navigation then @out += (@foes[@at]&.hp || 100)
+      when :asked_nil then asked_nil
+      when :another_instead then @out += (@foes[@at] || @foes[0]).hp
+      when :two_names then two_names
+      when :popped then popped
+      when :shifted then shifted
+      when :first_and_last then first_and_last
+      when :popped_to_a_method then hit(@queue.pop)
+      when :while_popped then while_popped
+      when :until_empty then until_empty
+      when :kept_in_a_name then kept_in_a_name
+      when :kept_in_a_field then kept_in_a_field
+      when :field_of_one_taken then field_of_one_taken
+      when :moved_on then moved_on
+      when :returned_by_a_method then returned_by_a_method
+      when :picked_by_a_test then picked_by_a_test
+      when :matched then matched
+      when :given_nil_by_the_game then given_nil_by_the_game
+      when :struct_changed then struct_changed
+      when :struct_popped then struct_popped
+      when :deleted_at then deleted_at
+      when :sampled then sampled
+      end
+    end
+
+    def tested_where_read
+      if (foe = @foes[@at])
+        @out += foe.hp
+      else
+        @out += 100
+      end
+    end
+
+    def kept_in_a_local
+      foe = @foes[@at]
+      foe.heal if foe
+      @out += @foes[1].hp
+    end
+
+    def returned_early
+      return unless (foe = @foes[@at])
+
+      @out += foe.hp
+    end
+
+    def asked_nil
+      if @foes[@at].nil?
+        @out += 100
+      else
+        @out += @foes[@at].hp
+      end
+    end
+
+    def two_names
+      first = @foes[@at]
+      second = first
+      @out += second.hp if second
+      @out += 100 if first.nil?
+    end
+
+    def popped
+      foe = @queue.pop
+      @out += foe.hp if foe
+    end
+
+    def shifted
+      foe = @queue.shift
+      @out += foe.hp if foe
+    end
+
+    def first_and_last
+      oldest = @queue.first
+      newest = @queue.last
+      @queue.pop
+      @out += oldest.hp if oldest
+      @out += newest.hp if newest
+    end
+
+    def hit(foe)
+      return unless foe
+
+      @out += foe.hp
+    end
+
+    def while_popped
+      while (foe = @queue.pop)
+        @out += foe.hp
+      end
+    end
+
+    def until_empty
+      foe = @queue.pop
+      foe&.heal
+      @out += @foes[0].hp
+    end
+
+    def kept_in_a_name
+      @target = @queue.pop if @at == 2
+      @out += @target.hp if @target
+      @target&.heal
+    end
+
+    def kept_in_a_field
+      @holder.foe = @foes[@at]
+      @out += @holder.foe.hp if @holder.foe
+    end
+
+    def field_of_one_taken
+      @holder.foe = @queue.pop
+      @out += @holder.foe&.hp || 100
+    end
+
+    def moved_on
+      foe = @foes[@at]
+      @waiting << foe if foe && @waiting.size < 3
+      last = @waiting.pop
+      @out += last.hp if last
+    end
+
+    def the_foe_at(place) = @foes[place]
+
+    def returned_by_a_method
+      foe = the_foe_at(@at)
+      @out += foe.hp if foe
+    end
+
+    def picked_by_a_test
+      foe = @at > 0 ? @foes[@at] : nil
+      @out += foe.hp if foe
+    end
+
+    def matched
+      case @foes[@at]
+      when nil then @out += 100
+      else @out += 1
+      end
+    end
+
+    # nil because the game gave the name nil, beside nil because the read was past the end.
+    def given_nil_by_the_game
+      foe = @foes[@at]
+      foe = nil if @at == 1
+      @out += foe ? foe.hp : 100
+    end
+
+    def struct_changed
+      crate = @crates[@at]
+      crate.hp += 2 if crate
+      @out += @crates[0].hp + @crates[1].hp
+    end
+
+    def struct_popped
+      crate = @stack.pop
+      @out += crate.hp if crate
+      @stack << AnswerCrate.new(@at) if @at == 0 && @stack.size < 3
+    end
+
+    def deleted_at
+      foe = @queue.delete_at(@at)
+      @out += foe.hp if foe
+    end
+
+    def sampled
+      foe = @queue.sample
+      @out += 1 if foe
+      @queue.pop
+    end
+  end
+
+  def test_an_object_read_past_the_end_is_nil_where_a_line_asks_for_nil
+    %i[tested_where_read kept_in_a_local returned_early safe_navigation asked_nil another_instead two_names popped
+       shifted first_and_last popped_to_a_method while_popped until_empty kept_in_a_name kept_in_a_field
+       field_of_one_taken moved_on returned_by_a_method picked_by_a_test matched given_nil_by_the_game
+       struct_changed struct_popped deleted_at sampled].each do |shape|
+      agrees("an object or nil, #{shape}", reads: %i[out], passes: 7) do
+        hunt = AnswerHunt.new
+        out = 0
+        game_loop do
+          hunt.next_place
+          hunt.play(shape)
+          out = hunt.out
+        end
+      end
+    end
+  end
+
+  # An object read past the end and kept in a field of another object is nil there too, asked
+  # through the field.
+  class AnswerSeeker
+    attr_accessor :hp, :target, :next_one
+
+    def initialize(hp)
+      @hp = hp
+      @target = nil
+      @next_one = nil
+    end
+  end
+
+  AnswerHook = Struct.new(:who, :k)
+
+  class AnswerAim
+    attr_reader :out
+
+    def initialize
+      @seekers = [AnswerSeeker.new(5), AnswerSeeker.new(6), AnswerSeeker.new(7)]
+      @foes = [AnswerFoe.new(50), AnswerFoe.new(60)]
+      @links = [AnswerHook.new(nil, 1), AnswerHook.new(nil, 2)]
+      @queue = [AnswerFoe.new(8), AnswerFoe.new(9)]
+      @at = @out = 0
+    end
+
+    def next_place
+      @at = (@at + 1) % 5
+      @foes[0].heal
+    end
+
+    def play(shape)
+      case shape
+      when :written_at_an_index then written_at_an_index
+      when :next_unless_the_field then next_unless_the_field
+      when :read_back_at_a_picked_place then read_back_at_a_picked_place
+      when :written_through_a_name then written_through_a_name
+      when :of_the_same_class then of_the_same_class
+      when :in_a_record then in_a_record
+      when :in_a_record_made_with_it then in_a_record_made_with_it
+      when :linked then linked
+      when :popped_into_a_field then popped_into_a_field
+      end
+    end
+
+    def written_at_an_index
+      @seekers[@at % 2].target = @foes[@at]
+      @seekers.each { |seeker| @out += seeker.target ? 1 : 100 }
+    end
+
+    def next_unless_the_field
+      @seekers.each { |seeker| seeker.target = @foes[@at] }
+      @seekers.each do |seeker|
+        next unless seeker.target
+
+        @out += seeker.target.hp
+      end
+    end
+
+    def read_back_at_a_picked_place
+      @seekers.each { |seeker| seeker.target = @foes[@at] }
+      found = @seekers[@at % 2].target
+      @out += found ? found.hp : 1000
+    end
+
+    def written_through_a_name
+      seeker = @seekers[@at % 2]
+      seeker.target = @foes[@at]
+      @out += seeker.target ? seeker.target.hp : 1000
+    end
+
+    def of_the_same_class
+      @seekers.each { |seeker| seeker.next_one = @seekers[@at] }
+      @seekers.each { |seeker| @out += seeker.next_one ? seeker.next_one.hp : 1000 }
+    end
+
+    def in_a_record
+      @links[@at % 2].who = @foes[@at]
+      @links.each { |link| @out += link.who ? link.who.hp : 1000 }
+    end
+
+    def in_a_record_made_with_it
+      link = AnswerHook.new(@foes[@at], @at)
+      @out += link.who ? link.who.hp : 1000
+      @links[0] = link
+      @out += @links[0].who&.hp || 7
+    end
+
+    def linked
+      first = @seekers[@at]
+      first.next_one = @seekers[@at + 1] if first
+      seeker = @seekers[0]
+      while seeker
+        @out += seeker.hp
+        seeker = seeker.next_one
+      end
+    end
+
+    def popped_into_a_field
+      @seekers[0].target = @queue.pop
+      @out += @seekers[0].target ? 1 : 1000
+    end
+  end
+
+  def test_an_object_field_given_a_read_past_the_end_is_nil_where_it_is_asked
+    %i[written_at_an_index next_unless_the_field read_back_at_a_picked_place written_through_a_name of_the_same_class
+       in_a_record in_a_record_made_with_it linked popped_into_a_field].each do |shape|
+      agrees("an object field, #{shape}", reads: %i[out], passes: 7) do
+        aim = AnswerAim.new
+        out = 0
+        game_loop do
+          aim.next_place
+          aim.play(shape)
+          out = aim.out
+        end
+      end
+    end
+  end
+
+  # A slot taken out of an Array is given to a new object only when no name holds it: one that
+  # still does reads the object it was given, not the new one.
+  def test_an_object_taken_out_and_still_held_is_not_the_next_one_made
+    agrees("a popped object held while new ones are made", reads: %i[held newest], passes: 12) do
+      queue = [AnswerCrate.new(1)]
+      kept = nil
+      made = 1
+      held = newest = 0
+      game_loop do
+        kept = queue.pop if made % 3 == 1
+        made += 1
+        queue << AnswerCrate.new(made * 10) if queue.size < 2
+        held = kept.hp if kept
+        latest = queue.last
+        newest = latest.hp if latest
+      end
+    end
+  end
+
+  def test_an_object_deleted_and_still_held_is_not_the_next_one_made
+    agrees("delete_at held while new ones are made", reads: %i[held newest], passes: 14) do
+      queue = [AnswerFoe.new(1), AnswerFoe.new(2)]
+      kept = nil
+      made = held = newest = 0
+      game_loop do
+        made += 1
+        kept = queue.delete_at(made % 3) if made % 4 == 1
+        queue << AnswerFoe.new(made * 10) if queue.size < 2
+        held = kept ? kept.hp : -1
+        latest = queue.last
+        newest = latest.hp if latest
+      end
+    end
+  end
+
+  def test_nil_a_game_gives_an_object_field_beside_nil_past_the_end
+    agrees("a field given nil, and a read past the end", reads: %i[out], passes: 9) do
+      foes = [AnswerFoe.new(1), AnswerFoe.new(2)]
+      holder = AnswerHolderOfFoe.new(foes[0])
+      at = out = 0
+      game_loop do
+        at = (at + 1) % 4
+        holder.foe = foes[at]
+        holder.foe = nil if at == 1
+        out += holder.foe ? holder.foe.hp : 100
+      end
+    end
+  end
+
+  def test_two_object_reads_past_the_end_are_equal
+    agrees("two reads past the end compared", reads: %i[out], passes: 6) do
+      foes = [AnswerFoe.new(1), AnswerFoe.new(2)]
+      at = out = 0
+      game_loop do
+        at = (at + 1) % 3
+        one = foes[at + 2]
+        other = foes[at + 3]
+        out += 1 if one == other
+        out += 10 if one.equal?(other)
+        out += 100 if one.nil? && other.nil?
+      end
+    end
+  end
+
+  def test_a_number_taken_out_at_a_place_past_the_end_is_nil_where_a_line_asks_for_nil
+    agrees("delete_at of numbers, tested", reads: %i[out left], passes: 8) do
+      items = [10, 20, 30, 40]
+      at = out = left = 0
+      game_loop do
+        at = (at + 1) % 4
+        taken = items.delete_at(at)
+        out += taken || 1
+        items << 5 if items.size < 2
+        left = items.size
+      end
+    end
+  end
+
+  # An Array of objects holds no nil, and objects of one class, so neither is kept in silence.
+  def test_nil_or_another_class_given_to_an_array_of_objects_is_refused
+    refused("nil pushed onto an Array of objects", /is given a NilClass/) do
+      queue = [AnswerFoe.new(1)]
+      at = 0
+      game_loop do
+        at = (at + 1) % 3
+        queue << nil if at == 1 && queue.size < 3
+        foe = queue[at]
+        at += foe.hp if foe
+      end
+    end
+    refused("two classes in one Array read at a place", /AnswerFoe and AnswerCrate|one class|class/) do
+      things = [AnswerFoe.new(1), AnswerCrate.new(2)]
+      at = out = 0
+      game_loop do
+        at = (at + 1) % 3
+        thing = things[at]
+        out += thing.hp if thing
       end
     end
   end

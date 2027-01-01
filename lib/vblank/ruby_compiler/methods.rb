@@ -722,7 +722,7 @@ module VBlank
       def clamped_thing(node, receiver, arguments)
         arguments = clamp_ends_of_range(node, arguments) if arguments.size == 1 && [Range, Walk::PlayedRange].any? { |kind| arguments.first.is_a?(kind) }
         refuse_argument_count!(node, :clamp, arguments, 2)
-        written = Clamps.written(node)
+        written = Clamps.written(node, asks_min: !made?(arguments[0]), asks_max: !made?(arguments[1]))
         scope = pass_scope(0)
         [*written.starts, written.answer].flat_map { |line| local_writes(line) }.each { |depth, name| scope.delete(name) if depth.zero? && name.start_with?("__walk_") }
         names = [written.thing, written.min, written.max].map(&:to_sym)

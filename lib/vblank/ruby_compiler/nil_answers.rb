@@ -101,7 +101,8 @@ module VBlank
       def spot_of(value)
         case value
         when Kinds::OrNil then spot_of(value.handle)
-        when Kinds::Made then value.nil_spot
+        when Kinds::Made then value.nil_spot || (spot_of(value.index) if value.in_room?)
+        when Order::Taken then spot_of(value.value)
         when Symbol then [:list, value].freeze
         when DSL::Value then @sites[value] || (value.handle? ? [:variable, value.name, @variables_lent.fetch(value.name, 0)].freeze : nil)
         end

@@ -98,11 +98,21 @@ module VBlank
         end
       end
 
-      # The object of +room+ at +given+, asked by +name+: the game stops where there is none, since no place keeps nil
-      # beside an object here yet.
+      # The object of +room+ at +given+, asked by +name+: nil where there is none and a line asks
+      # the object for nil, and else the game stops there.
       def read_object_item(node, room, given, name)
+        site = nil_answer_site(node, name)
+        if @builder.nil_answer_site?(site) && !sure_place?(room, given)
+          inside, at = place_in_array(node, room, given)
+          return object_or_nil(room, at, there: inside, site: site)
+        end
+
         at = array_place(node, room, given) { |ends| no_object_message(node, room, name, ends: ends) } or return nil
-        room.read(at)
+        number = room.read_number(at)
+        # The number of the slot is what goes on to names, fields and Arrays, so it is what a line
+        # asks for nil.
+        @builder.nil_answers.note(number, site) unless !number.is_a?(DSL::Value) || sure_place?(room, given) || inside_place?(room, given)
+        Kinds::Made.in_room(room.object_room, number)
       end
 
       def no_object_message(node, room, name, ends: nil)
@@ -116,7 +126,8 @@ module VBlank
                           ["`#{list}` has no such item, so `#{read}` gives nil in Ruby.",
                            "test the index first (#{index_test(node, list, ends)})."]
                         end
-        "#{place(node)}: #{happened} The game stops, because it cannot keep nil in place of an object here yet. To fix this, #{fix}"
+        "#{place(node)}: #{happened} The game stops, because it does not test this read for nil. To fix this, test the " \
+          "answer for nil (`if (item = #{read})`), or #{fix}"
       end
 
       # +name+, a change, asked of +room+, an Array of objects, given +arguments+.
@@ -156,10 +167,15 @@ module VBlank
           return nil
         end
 
+        site = nil_answer_site(node, name)
+        at = from == :back ? room.size - 1 : 0
+        return object_or_nil(room, at, there: !array_empty(room), site: site) { room.remove_end!(from) } if @builder.nil_answer_site?(site)
+
         stop_where(array_empty(room)) { no_object_message(node, room, name) }
         slot = @builder.hidden_variable(:copy)
-        slot.write_value(room.read_number(from == :back ? room.size - 1 : 0))
+        slot.write_value(room.read_number(at))
         room.remove_end!(from)
+        @builder.nil_answers.note(slot, site)
         Kinds::Made.in_room(room.object_room, slot)
       end
 

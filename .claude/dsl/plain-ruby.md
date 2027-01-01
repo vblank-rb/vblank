@@ -100,7 +100,8 @@ and costs nothing. A symbol is a game state: `call mode` runs the routine or sce
 Ruby gives `nil` for an item past the end of an Array, for `pop` of an empty Array, and for a key that a
 Hash does not have. A game can use that `nil` if it handles it, on the same line or a later one:
 `(list[i] || 0)`, `list[i].nil?`, `if (item = list[i])`, `list[i]&.abs`, or `case list[i]` with `when nil`.
-That is so where the items are numbers or `Data` objects.
+That is so whatever the items are: numbers, `Data` objects, or objects of a class of the game's or a
+`Struct`. So `enemy = queue.pop; spawn(enemy) if enemy` plays as it does in Ruby.
 
 If no line handles it, the game stops at the read. The message names the line and tells how to fix it:
 give a value (`(list[i] || 0)`, `prices.fetch(kind, 0)`), or test first (`if i < list.size`,
@@ -110,8 +111,6 @@ does not stop the game.
 
 Some reads are different:
 
-- Where the items are other objects (of a class of the game's, or a `Struct`), the game stops even where a
-  line tests the answer. Test the index, the key or the size first.
 - A letter of a String picked by a number the game works out (`word[i]`) stops the game too, except in a
   `case` with `when nil`. Test the index first.
 - An Array of Symbols, of Strings, or of true and false gives `nil` as Ruby does.

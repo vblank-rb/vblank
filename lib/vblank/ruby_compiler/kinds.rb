@@ -1392,6 +1392,7 @@ module VBlank
           slot = slot_written(value)
           count_write(value, slot) if @counted && !@room.is_a?(PoolRoom)
           @handle.write_value(slot)
+          note_given(value) unless value.nil?
           self
         end
 

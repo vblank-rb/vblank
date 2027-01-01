@@ -535,7 +535,7 @@ module VBlank
       private def read_unmarked(name, slot)
         kind = @field_kinds.fetch(name) or return nil
         item = @lists.fetch(name)[slot]
-        @builder.nil_answers.note_list_read(item, @lists.fetch(name).name) if %i[number fraction].include?(kind)
+        @builder.nil_answers.note_list_read(item, @lists.fetch(name).name) if %i[number fraction object].include?(kind)
         # A field read and not used is one Ruby reads for nothing too.
         item.discard! if object_field?(name) || or_nil?(name)
         return choice_read(name, item) if kind == :choice
@@ -1104,7 +1104,17 @@ module VBlank
         branch_if_slot(number, value.is_a?(Kinds::OrNil)) { room.hold!(number, by: field_holder(name)) } unless value.nil?
         each_held_slot(name, slot) { |held_in, held| held_in.let_go!(held) } unless new
         @lists.fetch(name)[slot] = number
+        note_object_written(name, value)
       end
+
+      # A line that asks the field +name+ for nil asks the reads +value+ came from, which the number
+      # kept above, read once into a variable of one step, does not tell.
+      def note_object_written(name, value)
+        list = @lists.fetch(name).name
+        @builder.nil_answers.note_asked(list) if or_nil?(name)
+        @builder.nil_answers.flow(value, list) unless value.nil?
+      end
+      private :note_object_written
 
       # +value+, one of several objects or nil, written into the field +name+ of the object in slot +slot+, as
       # #write_object writes one of a class.

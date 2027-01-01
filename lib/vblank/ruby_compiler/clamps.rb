@@ -23,6 +23,9 @@ module VBlank
     # `min`. The three things are handed to the lines as locals of the walk's own, named with
     # `__walk_`, which no game writes, and every line stands where the call stands, so an error
     # names that line.
+    #
+    # An end the build knows to be an object is not asked `nil?`: a test of a read for nil makes
+    # the read give nil past the end of its Array, and that is a test of the game's to write.
     module Clamps
       # The lines of a clamp: the ones run before the answer, and the read of the answer. +thing+,
       # +min+ and +max+ name the locals the three things are handed to.
@@ -30,13 +33,14 @@ module VBlank
 
       module_function
 
-      # The clamp +node+ calls, written out, kept per Ractor by +node+.
-      def written(node)
+      # The clamp +node+ calls, written out, kept per Ractor by +node+. +asks_min+ and +asks_max+
+      # tell whether that end can be nil, so that the lines ask it.
+      def written(node, asks_min:, asks_max:)
         kept = Ractor.current[:vblank_ruby_compiler_clamps] ||= ObjectSpace::WeakMap.new
-        kept[node] ||= write(node)
+        (kept[node] ||= {})[[asks_min, asks_max]] ||= write(node, asks_min: asks_min, asks_max: asks_max)
       end
 
-      def write(node)
+      def write(node, asks_min:, asks_max:)
         suffix = "#{node.location.start_offset}_#{node.location.end_offset}"
         local = ->(role) { "__walk_clamp_#{role}_#{suffix}" }
         thing = local.call(:thing)
@@ -45,16 +49,18 @@ module VBlank
         answer = local.call(:answer)
         below = local.call(:below)
         above = local.call(:above)
+        min_given = asks_min ? "!#{min}.nil? && " : ""
+        max_given = asks_max ? "!#{max}.nil? && " : ""
         text = <<~RUBY
           #{thing} = #{thing}
           #{min} = #{min}
           #{max} = #{max}
           #{answer} = #{thing}
-          if !#{min}.nil? && !#{max}.nil? && (#{min} <=> #{max}) > 0
+          if #{min_given}#{max_given}(#{min} <=> #{max}) > 0
             raise ArgumentError, "min argument must be less than or equal to max argument"
           end
-          #{below} = !#{min}.nil? && (#{thing} <=> #{min}) < 0
-          #{above} = !#{max}.nil? && (#{thing} <=> #{max}) > 0
+          #{below} = #{min_given}(#{thing} <=> #{min}) < 0
+          #{above} = #{max_given}(#{thing} <=> #{max}) > 0
           #{answer} = #{min} if #{below}
           #{answer} = #{max} if !#{below} && #{above}
           #{answer}

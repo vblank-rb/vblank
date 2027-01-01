@@ -456,13 +456,17 @@ module VBlank
         sampled(node, @builder.counting_below(at.name, array.capacity) { apply(node, array, :[], [at], {}) })
       end
 
-      # The object of +room+ at +at+, or nil where +room+ holds none.
-      def object_or_nil(room, at)
+      # The object of +room+ at +at+ where +there+ holds, and nil where it does not. The block,
+      # where there is one, runs where it holds, after the object is read. +site+ is what the read
+      # is known by (NilAnswers).
+      def object_or_nil(room, at, there: !array_empty(room), site: nil)
         number = @builder.hidden_variable(:read_item)
         number.write_value(Kinds::OrNil::NIL_SLOT)
-        (!array_empty(room)).open_branch
+        there.open_branch
         number.write_value(room.read_number(at))
+        yield if block_given?
         @builder.close_branch
+        @builder.nil_answers.note(number, site) if site
         Kinds::OrNil.new(:object, number, room: room.object_room)
       end
 

@@ -57,7 +57,10 @@ module VBlank
           return nil
         end
 
-        stop_where(!inside) { "#{place(node)}: The Array `#{room.written}` has no item at this place, so `delete_at` gives nil in Ruby. #{NIL_ANSWER_FIX}" }
+        site = nil_answer_site(node, :delete_at)
+        return delete_at_or_nil(node, room, at: at, inside: inside, site: site) if @builder.nil_answer_site?(site) && !room.mixed?
+
+        stop_where(!inside) { no_deleted_item_message(node, room) }
         if room.mixed?
           taken_out = copy_mixed_item(room.read(at))
           remove_item(room, at)
@@ -67,7 +70,30 @@ module VBlank
         taken_out = @builder.hidden_variable(:taken, like: room.kind == :fraction ? 0.0 : nil)
         taken_out.write_value(room.read_number(at))
         remove_item(room, at)
+        @builder.nil_answers.note(taken_out, site)
         room.is_a?(ObjectArrayRoom) ? Kinds::Made.in_room(room.object_room, taken_out) : taken_out
+      end
+
+      # `delete_at` for a line that asks what it gives for nil: the item at +at+ taken out where
+      # +inside+ holds, and nil where it does not.
+      def delete_at_or_nil(node, room, at:, inside:, site:)
+        return object_or_nil(room, at, there: inside, site: site) { remove_item(room, at) } if room.is_a?(ObjectArrayRoom)
+
+        taken_item = item_where(node, room, inside, dropped: true) do |value, absent, slots|
+          store_item(room, at, value, absent, slots)
+          remove_item(room, at)
+        end
+        note_nil_answer(taken_item, site)
+      end
+
+      def no_deleted_item_message(node, room)
+        list = array_written(node, room)
+        read = read_written(node, list, :delete_at)
+        happened = "#{place(node)}: `#{list}` has no item at this place, so `#{read}` gives nil in Ruby."
+        return "#{happened} The game cannot keep that nil yet. To fix this, compare the place with `size` before this line." if room.mixed?
+
+        "#{happened} The game stops, because it does not test this read for nil. To fix this, test the answer for nil " \
+          "(`if (item = #{read})`), or compare the place with `#{list}.size` before this line."
       end
 
       # `delete` at +node+ of +room+: every item equal to +wanted+ taken out, as `delete_if` takes items out, from the front. It
@@ -94,8 +120,6 @@ module VBlank
           absent&.write_value(0)
         end
       end
-
-      NIL_ANSWER_FIX = "The game cannot keep that nil yet. To fix this, compare the place with `size` before this line."
 
       # The item of +room+ at +at+, a place it has an item at, taken out: those after it move down one.
       def remove_item(room, at)
