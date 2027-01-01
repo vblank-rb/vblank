@@ -109,7 +109,7 @@ module VBlank
       # its class, and each field with its kind.
       MadeKind = Data.define(:kind_name, :fields) do
         def self.of(made)
-          new(kind_name: made.kind.name, fields: made.fields.keys.map { |name| [name, MadeVariable.plain_kind(made.value_of(name))].freeze }.freeze)
+          new(kind_name: RubyCompiler.class_name(made.kind), fields: made.fields.keys.map { |name| [name, MadeVariable.plain_kind(made.value_of(name))].freeze }.freeze)
         end
 
         def kind = Object.const_get(kind_name)
@@ -356,7 +356,7 @@ module VBlank
             return kind_given(value.made, place) if value.made
 
             value.kind
-          when ObjectRoom then value.kind.name
+          when ObjectRoom then RubyCompiler.class_name(value.kind)
           when PoolRoom then PoolThingKind.new(pool_name: value.pool.name)
           when String then :words
           when Mixed then :number
@@ -366,14 +366,14 @@ module VBlank
             return MadeKind.of(value) if MadeVariable.flaggable?(value)
 
             MadeVariable.move_to_room!(value.kind, @builder, place) unless value.in_room?
-            value.kind.name
+            RubyCompiler.class_name(value.kind)
           else
             # A Hash a literal made is one of a choice too (ChoiceVariable.made_hash_given).
             return :choice if value.instance_of?(Hash) && @builder.hash_made_in_walk?(value)
             return Kinds.of(value) || Variable.refuse_unknown_kind!(value, place) unless MadeVariable.keepable?(value)
 
             # A part setup made is one of a choice, unless its class's room holds it: that is decided when the build ends.
-            @builder.room_class?(value.class) ? value.class.name : :choice
+            @builder.room_class?(value.class) ? RubyCompiler.class_name(value.class) : :choice
           end
         end
 

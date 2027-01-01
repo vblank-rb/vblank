@@ -869,7 +869,7 @@ module VBlank
 
       # What a routine made of a call of +method+ on +receiver+ is named after: `Hud_update`.
       def hoisted_name(receiver, method)
-        owner = receiver.is_a?(Kinds::Made) ? receiver.kind.name : receiver.class.name
+        owner = receiver.is_a?(Kinds::Made) ? RubyCompiler.class_name(receiver.kind) : RubyCompiler.class_name(receiver.class)
         "#{owner}_#{method.original_name}".gsub(/\W+/, "_")
       end
 

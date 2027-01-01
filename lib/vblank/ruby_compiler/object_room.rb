@@ -149,7 +149,7 @@ module VBlank
 
       # The start of the room's lists' names: `roomed_ball_room` for RoomedBall.
       def self.list_base(kind)
-        :"#{RubyCompiler.snake_case(kind.name.gsub('::', '_'))}_room"
+        :"#{RubyCompiler.snake_case(RubyCompiler.class_name(kind).gsub('::', '_'))}_room"
       end
 
       # The bytes of memory the room's lists take: a slot of each field's list, the holders' and
@@ -339,7 +339,7 @@ module VBlank
       # given? Its number is the fraction's raw number then, and the byte beside it is FRACTION. A
       # field that holds whole numbers and was given a fraction holds fractions only
       # (#note_learnt_fractions), until a line asks what kind its numbers are.
-      def mixed_fraction?(name) = @builder.mixed_fraction?(field_site(name)) || @builder.field_kind_matters?(@kind.name, name)
+      def mixed_fraction?(name) = @builder.mixed_fraction?(field_site(name)) || @builder.field_kind_matters?(RubyCompiler.class_name(@kind), name)
 
       # May the field +name+ hold a Symbol beside true or false or a whole number? Its number is
       # the Symbol's number then, and the byte beside it is SYMBOL.
@@ -350,7 +350,7 @@ module VBlank
       def mixed_words?(name) = @builder.mixed_words?(field_site(name))
 
       # What the field +name+ is known by from one build of the game to the next (Places::OrNilPlace).
-      def field_site(name) = [:room_field, @kind.name, name].freeze
+      def field_site(name) = [:room_field, RubyCompiler.class_name(@kind), name].freeze
 
       # Runs the block where +slot+ is a slot: on every path, unless it +may_be_nil+, the number of none.
       def branch_if_slot(slot, may_be_nil)
@@ -777,7 +777,7 @@ module VBlank
       # The fields the builds before found given a fraction after they held whole numbers hold
       # fractions from the start.
       def note_learnt_fractions
-        @promoted_fields = @builder.compiled_places.room_fractions(@kind.name)
+        @promoted_fields = @builder.compiled_places.room_fractions(RubyCompiler.class_name(@kind))
         @promoted_fields.each do |name|
           @field_kinds[name] = :fraction if @field_kinds[name] == :number && !mixed_fraction?(name)
         end
@@ -786,7 +786,7 @@ module VBlank
       # The places a read of the field +name+ is marked as read from (Places#mark_promoted): the
       # field, where it holds fractions that whole numbers were given too, and what feeds it.
       def sources_of(name)
-        own = @promoted_fields.include?(name) && !mixed_fraction?(name) ? [Places::FieldFractionKey.new(kind_name: @kind.name, field: name)] : []
+        own = @promoted_fields.include?(name) && !mixed_fraction?(name) ? [Places::FieldFractionKey.new(kind_name: RubyCompiler.class_name(@kind), field: name)] : []
         own | @builder.fed_sources(field_site(name))
       end
 
@@ -794,7 +794,7 @@ module VBlank
       # beside whole numbers or a whole number beside fractions: from the next build the field is
       # one of fractions, and this build, which is thrown away, goes on.
       def note_fraction_field(name, given_at)
-        key = Places::FieldFractionKey.new(kind_name: @kind.name, field: name)
+        key = Places::FieldFractionKey.new(kind_name: RubyCompiler.class_name(@kind), field: name)
         Messages::BuildStats.current&.note_number_given(key, given_at)
         @builder.compiled_places.note_found(key)
       end
@@ -803,7 +803,7 @@ module VBlank
       # build keeps each number as given, and this build, which is thrown away, goes on.
       def note_mixed_fraction_given(name, given_at)
         if (stats = Messages::BuildStats.current)
-          key = Places::FieldFractionKey.new(kind_name: @kind.name, field: name)
+          key = Places::FieldFractionKey.new(kind_name: RubyCompiler.class_name(@kind), field: name)
           stats.note_number_given(key, given_at, copied: true)
           stats.note_keeps_both(key)
         end
@@ -844,7 +844,7 @@ module VBlank
 
       # Can the room of the class named +kind_name+ be asked for? A build that stopped part way may know a
       # field by a class whose room no build has told of yet.
-      def room_named?(kind_name) = kind_name == @kind.name || @builder.object_room_known?(kind_name)
+      def room_named?(kind_name) = kind_name == RubyCompiler.class_name(@kind) || @builder.object_room_known?(kind_name)
 
       # The field +name+ holds values of +kind+ (Kinds.of), or the objects of the class it names.
       def set_kind(name, kind, place)
@@ -862,7 +862,7 @@ module VBlank
       # object of the game's own: one of a room, as a field of a room's object holds.
       def kind_given(name, value, place)
         refuse_object_outside_room!(value.made.kind, place) if value.is_a?(Kinds::OrNil) && value.made
-        return value.room ? value.room.kind.name : value.kind if value.is_a?(Kinds::OrNil)
+        return value.room ? RubyCompiler.class_name(value.room.kind) : value.kind if value.is_a?(Kinds::OrNil)
         return :number if value.is_a?(Kinds::Mixed)
         return(mixed_words?(name) ? :number : :words) if Kinds::WordsVariable.given?(value)
         return :number if mixed_symbol?(name) && (value.is_a?(Symbol) || value.is_a?(Kinds::State))
@@ -871,7 +871,7 @@ module VBlank
         if value.is_a?(Kinds::Made) || Kinds::MadeVariable.keepable?(value)
           kind = value.is_a?(Kinds::Made) ? value.kind : value.class
           refuse_object_outside_room!(kind, place) unless value.is_a?(Kinds::Made) ? value.in_room? : @builder.room_class?(kind)
-          return kind.name
+          return RubyCompiler.class_name(kind)
         end
         Kinds.of(value) or
           raise Refused.not_built_yet(place, "#{Kinds::Variable.class_words(value).sub(/\Aa/, 'A')} in the field `#{name}` of " \
@@ -1232,7 +1232,7 @@ module VBlank
       # room too: the build starts again with its class in one. A class in a room already has an
       # object outside it only where a `once` made it.
       def refuse_object_outside_room!(kind, place)
-        if kind.name.nil?
+        if RubyCompiler.class_name(kind).nil?
           raise Refused.not_built_yet(place, "An object of a class with no name, kept in a field of #{kind_words},")
         end
         raise Making::NeedsRoom.new(kind, @builder) unless @builder.room_class?(kind)

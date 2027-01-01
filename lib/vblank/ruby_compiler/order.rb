@@ -84,7 +84,7 @@ module VBlank
       # read from may be given another object before the walk uses this one.
       def with_slot_number_taken(made)
         index = made.index.is_a?(Taken) ? made.index : taken(made.slot_number)
-        index.slot_kind ||= made.room.kind.name if index.is_a?(Taken)
+        index.slot_kind ||= RubyCompiler.class_name(made.room.kind) if index.is_a?(Taken)
         made.with_slot_number(index).tap do |held|
           node = @found.node
           held.settle_index = ->(number) { settled(number, node) }

@@ -165,7 +165,7 @@ module VBlank
       def known_of(given)
         case given
         when nil, true, false, Numeric, Symbol, String then given
-        when Kinds::Made then [:made, given.kind.name]
+        when Kinds::Made then [:made, RubyCompiler.class_name(given.kind)]
         when DSL::Value then [:number, given.boolean?, given.fraction?]
         else played?(given) ? given.class : [:object, given.__id__]
         end

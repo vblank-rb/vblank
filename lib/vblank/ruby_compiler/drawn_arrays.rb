@@ -224,8 +224,8 @@ module VBlank
         @place = place
         @classes = [kind]
         @class_asked = nil
-        @fractions = builder.compiled_places.drawn_fractions(kind.name)
-        @mixed = builder.compiled_places.drawn_mixed_fractions(kind.name)
+        @fractions = builder.compiled_places.drawn_fractions(RubyCompiler.class_name(kind))
+        @mixed = builder.compiled_places.drawn_mixed_fractions(RubyCompiler.class_name(kind))
         @holders = []
         @holder_count = 0
         @removed_room = nil
@@ -328,7 +328,7 @@ module VBlank
 
         if given == :fraction && kept == :number
           Messages::BuildStats.current&.note_number_given(both_kinds_key(name), place)
-          @builder.compiled_places.note_found(Places::DrawnFractionKey.new(kind_name: @kind.name, field: name))
+          @builder.compiled_places.note_found(Places::DrawnFractionKey.new(kind_name: RubyCompiler.class_name(@kind), field: name))
           return 0
         end
         if mixing_fraction?(value, given, kept)
@@ -347,7 +347,7 @@ module VBlank
       end
 
       # The field +name+ keeps whole numbers and fractions, each as it is given.
-      private def both_kinds_key(name) = Places::DrawnMixedFractionKey.new(kind_name: @kind.name, field: name)
+      private def both_kinds_key(name) = Places::DrawnMixedFractionKey.new(kind_name: RubyCompiler.class_name(@kind), field: name)
 
       # Is +value+, given to a field of +kept+ numbers, a whole number beside the fractions it
       # holds, or a place that holds a fraction beside a whole number?

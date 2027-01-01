@@ -1631,7 +1631,7 @@ module VBlank
 
         kind = object_kind_of(array, path, place)
         capacity = @builder.compiled_array_settings(array).capacity
-        note_found(ObjectsHeldKey.new(kind_name: kind.name, path: path, capacity: capacity)) if kind && capacity
+        note_found(ObjectsHeldKey.new(kind_name: RubyCompiler.class_name(kind), path: path, capacity: capacity)) if kind && capacity
         room = kind ? ObjectArrayRoom : ArrayRoom
         given = kind ? { object_kind: kind } : {}
         learnt = kind ? nil : array_kind_learnt(path)
@@ -1758,7 +1758,7 @@ module VBlank
         learnt = array_kind_learnt(path)
         kind = learnt.is_a?(String) ? @builder.class_named(learnt) : array.find { |item| Kinds::MadeVariable.keepable?(item) }&.class
         return nil unless kind
-        raise Refused.not_built_yet(place, "An Array of objects of a class with no name, kept on the console,") if kind.name.nil?
+        raise Refused.not_built_yet(place, "An Array of objects of a class with no name, kept on the console,") if RubyCompiler.class_name(kind).nil?
         ObjectArrayRoom.refuse_drawn!(kind, place)
         raise Making::NeedsRoom.new(kind, @builder) unless @builder.room_class?(kind)
 
@@ -2578,7 +2578,7 @@ module VBlank
       # room of many slots (ObjectRoom), where the place holds the object itself. Where the place is found to be one
       # that holds one of several (Choices), it holds the part itself already, so that is decided when the build ends.
       def needs_no_copy!(object, place, site)
-        return @builder.choices.note_room_wanted(site, object.class) if object.class.name && !@builder.room_class?(object.class)
+        return @builder.choices.note_room_wanted(site, object.class) if RubyCompiler.class_name(object.class) && !@builder.room_class?(object.class)
 
         raise Refused.not_built_yet(place, "A change to the fields of #{Kinds::Variable.kind_words(object.class)} that setup made, " \
                                            "where a place the game changes keeps a copy of it,")
@@ -2626,7 +2626,7 @@ module VBlank
         @block_self_objects_cache ||= begin
           counts = Hash.new(0)
           @block_selves.map do |part|
-            name = (part.class.name || "Part").tr(":", "_").to_sym
+            name = (RubyCompiler.class_name(part.class) || "Part").tr(":", "_").to_sym
             [part, [[name, counts[name] += 1]]]
           end
         end
@@ -3263,7 +3263,7 @@ module VBlank
         return nil if Kinds.of(value) || within.any? { |each| Places.same?(each, value) }
         return nil if within.empty? && value.instance_of?(Array) && value.all? { |item| item.nil? || ArrayRoom.kind_of_item(item) }
         return "it is not a number, a name or a part" unless Kinds::MadeVariable.keepable?(value)
-        return "its class has no name" if value.class.name.nil?
+        return "its class has no name" if RubyCompiler.class_name(value.class).nil?
 
         Kinds::MadeVariable.fields_of(value).each do |field, held|
           next if held.nil? && with_nil

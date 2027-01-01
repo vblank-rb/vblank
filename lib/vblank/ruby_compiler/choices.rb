@@ -115,7 +115,7 @@ module VBlank
       def new_choice_of_part?(kind, known)
         @found.any? do |site, held|
           !known.include?(Places::ChoicePlace.new(site: site)) && parts_among(held).any? { |object| object.instance_of?(kind) } &&
-            held.none? { |each| !each.is_a?(APart) && each.kind_name == kind.name }
+            held.none? { |each| !each.is_a?(APart) && each.kind_name == RubyCompiler.class_name(kind) }
         end
       end
 
@@ -213,20 +213,20 @@ module VBlank
           note_given(site, held, place) if held
           note_flow(site, value.source) if value.source
         when Kinds::Choice
-          value.source ? note_flow(site, value.source) : value.members.each { |each| add(site, each.room ? InRoom.new(kind_name: each.kind.name) : known_part(each.object, place)) }
-        when ObjectRoom then add(site, InRoom.new(kind_name: value.kind.name))
+          value.source ? note_flow(site, value.source) : value.members.each { |each| add(site, each.room ? InRoom.new(kind_name: RubyCompiler.class_name(each.kind)) : known_part(each.object, place)) }
+        when ObjectRoom then add(site, InRoom.new(kind_name: RubyCompiler.class_name(value.kind)))
         when PoolRoom
           raise Refused.not_built_yet(place, "#{value.kind_words.sub(/\Aa/, 'A')} of an Array drawn as sprites, kept in a place that " \
                                              "lasts past the pass beside other objects,")
         when Kinds::Made
           note_flow(site, value.source) if value.source
           # One of a class with no name is in no room, and so is in no choice.
-          return if value.kind.name.nil?
+          return if RubyCompiler.class_name(value.kind).nil?
 
-          add(site, value.in_room? ? InRoom.new(kind_name: value.kind.name) : ByValue.new(kind_name: value.kind.name))
+          add(site, value.in_room? ? InRoom.new(kind_name: RubyCompiler.class_name(value.kind)) : ByValue.new(kind_name: RubyCompiler.class_name(value.kind)))
         when nil then nil
         else
-          add(site, held_by_value?(value) ? ByValue.new(kind_name: value.class.name) : known_part_or_room(value, place))
+          add(site, held_by_value?(value) ? ByValue.new(kind_name: RubyCompiler.class_name(value.class)) : known_part_or_room(value, place))
         end
       end
 
@@ -239,11 +239,11 @@ module VBlank
       # that every name for it is the same as a copy of it and the place may keep it as its fields,
       # as it keeps the records read from an Array?
       def held_by_value?(value)
-        Kinds::MadeVariable.record_value?(value) && !@builder.room_class?(value.class) && !value.class.name.nil?
+        Kinds::MadeVariable.record_value?(value) && !@builder.room_class?(value.class) && !RubyCompiler.class_name(value.class).nil?
       end
 
       def known_part_or_room(value, place)
-        @builder.room_class?(value.class) ? InRoom.new(kind_name: value.class.name) : known_part(value, place)
+        @builder.room_class?(value.class) ? InRoom.new(kind_name: RubyCompiler.class_name(value.class)) : known_part(value, place)
       end
 
       # What this build found of every place, for the next: those that are choices, with what each may hold.
@@ -262,7 +262,7 @@ module VBlank
       # value and needs no room.
       def decide_rooms!
         @undecided.each { |site| needs_room(held_at(site)) unless choice?(site) || @found.key?(site) }
-        @rooms_wanted.each { |site, kind| note_room_class(kind.name) unless (choice?(site) || @found.key?(site)) && @found.fetch(site, []).none?(ByValue) }
+        @rooms_wanted.each { |site, kind| note_room_class(RubyCompiler.class_name(kind)) unless (choice?(site) || @found.key?(site)) && @found.fetch(site, []).none?(ByValue) }
       end
 
       # A build that settles has left out nothing: each write it would have left out, each place it would have taken as
@@ -486,7 +486,7 @@ module VBlank
         end
       end
 
-      def needs_room(held) = parts_among(held).each { |object| note_room_class(object.class.name) }
+      def needs_room(held) = parts_among(held).each { |object| note_room_class(RubyCompiler.class_name(object.class)) }
 
       def note_room_class(name)
         @places.note_room_class(name) unless @builder.room_class?(Object.const_get(name))
@@ -623,7 +623,7 @@ module VBlank
         # Is +value+ an object kept by value, or one or nil?
         def by_value?(value)
           made = value.is_a?(OrNil) ? value.made : value
-          made.is_a?(Made) && made.value? && !made.kind.name.nil? && !@builder.room_class?(made.kind)
+          made.is_a?(Made) && made.value? && !RubyCompiler.class_name(made.kind).nil? && !@builder.room_class?(made.kind)
         end
 
         # +value+, an object kept by value, needs a room to have a number. The build that gives it one starts again, so

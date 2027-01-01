@@ -176,12 +176,12 @@ module VBlank
       # +rooms+ as each class's name to its size, refused where it is not a class and a number of
       # objects.
       def self.room_sizes(rooms)
-        unless rooms.is_a?(Hash) && rooms.all? { |kind, size| kind.is_a?(Class) && kind.name && size.is_a?(Integer) && size.positive? }
+        unless rooms.is_a?(Hash) && rooms.all? { |kind, size| kind.is_a?(Class) && RubyCompiler.class_name(kind) && size.is_a?(Integer) && size.positive? }
           raise ArgumentError, "rooms: is #{rooms.inspect}. It must name each class and how many of its objects " \
                                "the game can keep at once, like `rooms: { Ball => 16 }`."
         end
 
-        rooms.to_h { |kind, size| [kind.name.freeze, size] }.freeze
+        rooms.to_h { |kind, size| [RubyCompiler.class_name(kind).freeze, size] }.freeze
       end
     end
 
@@ -554,6 +554,10 @@ module VBlank
     # `Ractor.current[:ruby_compiler_keeping_calls]` to false, to see the refusal.
     def keeping_calls? = Ractor.current[:ruby_compiler_keeping_calls] != false
 
+    # The name +kind+ was given when it was made, which a `def self.name` of the game's own does not
+    # change. It is what a class is known by from one reading of a game to the next.
+    def class_name(kind) = Module.instance_method(:name).bind_call(kind)
+
     # Builds +block+ by yielding, and gives the block to build the game with again from the start
     # where a once was found to be made as the game plays (Once::MadeAsPlayed), a making site's
     # objects to change after they are made (Making::ChangedAfterMade) or a class's to need a room
@@ -625,7 +629,7 @@ module VBlank
       block.rebuilt_with(known: block.known | found_with_rooms(e.builder, block.known),
                         changing_sites: (block.changing_sites | e.sites).freeze)
     rescue Making::NeedsRoom => e
-      name = e.kind.name
+      name = RubyCompiler.class_name(e.kind)
       raise Refused, "An object of a class with no name, made as the game plays and kept past the pass, is not built yet." unless name
       raise IR::InvariantError, "#{name} has a room of many slots already" if block.room_classes.include?(name)
       carried = known_past_unfit_walk(block, e.builder) and return block.rebuilt_with(known: carried)

@@ -61,7 +61,7 @@ module VBlank
                            why: "A read at a place the game works out takes every item from the one room of its class.",
                            fix: "To fix this, keep the items of each class in an Array of their own.")
         end
-        refuse_not_built!(node, "An Array of objects of a class with no name, #{ArrayCalls::READ_AT_PLACE},") if kind.name.nil?
+        refuse_not_built!(node, "An Array of objects of a class with no name, #{ArrayCalls::READ_AT_PLACE},") if RubyCompiler.class_name(kind).nil?
         ObjectArrayRoom.refuse_drawn!(kind, place(node))
         raise Making::NeedsRoom.new(kind, @builder) unless @builder.room_class?(kind)
 
@@ -203,7 +203,7 @@ module VBlank
         refuse_not_built!(node, "One of several objects, or nil, added to an Array,") unless value.is_a?(Kinds::Made) || Kinds::MadeVariable.keepable?(value)
 
         kind = value.is_a?(Kinds::Made) ? value.kind : value.class
-        refuse_not_built!(node, "An object of a class with no name, added to an Array,") if kind.name.nil?
+        refuse_not_built!(node, "An object of a class with no name, added to an Array,") if RubyCompiler.class_name(kind).nil?
         # A Struct drawn as sprites is kept as a pool's thing (DrawnArray), which needs no room.
         drawn = !DSL::StructSettings.drawing_of(kind).empty?
         raise Making::NeedsRoom.new(kind, @builder) unless drawn || @builder.room_class?(kind)
@@ -215,7 +215,7 @@ module VBlank
           refuse_not_built!(node, "An Array that #{held}, then is given #{Kinds::Variable.class_words(value)},")
         end
 
-        @places.note_found(Places::ArrayKindKey.new(path: @places.path_of(room.array), kind: kind.name))
+        @places.note_found(Places::ArrayKindKey.new(path: @places.path_of(room.array), kind: RubyCompiler.class_name(kind)))
         room
       end
 

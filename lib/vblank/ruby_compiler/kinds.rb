@@ -1447,7 +1447,7 @@ module VBlank
           return self if value.equal?(@object)
           return become_or_nil!(place) if value.nil? || value.is_a?(OrNil)
           # Another object: its class needs a room, where each has a number to keep.
-          raise Making::NeedsRoom.new(@object.kind, @builder) if Variable.object?(value) && @object.kind.name
+          raise Making::NeedsRoom.new(@object.kind, @builder) if Variable.object?(value) && RubyCompiler.class_name(@object.kind)
 
           raise Refused.not_built_yet(place, "A place that holds #{Variable.kind_words(@object.kind)} made as the game plays, " \
                                              "then is given #{Variable.class_words(value)} as well,")
@@ -1489,7 +1489,7 @@ module VBlank
         # The build starts again with the objects of +kind+ in a room of many slots, where a place that
         # may hold nil keeps the number of a slot. One a room cannot hold is refused.
         def self.move_to_room!(kind, builder, place)
-          raise Making::NeedsRoom.new(kind, builder) if kind.name && !builder.room_class?(kind)
+          raise Making::NeedsRoom.new(kind, builder) if RubyCompiler.class_name(kind) && !builder.room_class?(kind)
 
           raise Refused.not_built_yet(place, "A place that holds nil or #{Variable.kind_words(kind)} that no room holds")
         end
@@ -1503,7 +1503,7 @@ module VBlank
         # Can a place keep +made+, an object kept by value, or nil in a flag beside its fields? One whose fields hold
         # objects would hold them while it is nil.
         def self.flaggable?(made)
-          return false unless made.value? && made.kind.name && made.fields.size.between?(1, MOST_FIELDS_BESIDE_NIL)
+          return false unless made.value? && RubyCompiler.class_name(made.kind) && made.fields.size.between?(1, MOST_FIELDS_BESIDE_NIL)
 
           made.fields.keys.all? { |name| PLAIN_KINDS.include?(plain_kind(made.value_of(name))) }
         end
@@ -1523,7 +1523,7 @@ module VBlank
 
         # Can the place keep nil in a flag beside its fields?
         def beside_nil?
-          !@made_kind.name.nil? && @fields.size.between?(1, MOST_FIELDS_BESIDE_NIL) && @fields.each_value.all? { |variable| PLAIN_KINDS.include?(variable.kind) }
+          !RubyCompiler.class_name(@made_kind).nil? && @fields.size.between?(1, MOST_FIELDS_BESIDE_NIL) && @fields.each_value.all? { |variable| PLAIN_KINDS.include?(variable.kind) }
         end
 
         # A flag beside the fields, 1 where the place holds nil, starting at +start+.
@@ -1567,7 +1567,7 @@ module VBlank
         def kept_value(names)
           fields = @fields.transform_values { |variable| names.variable_place(variable) }
           shape = names.shape_of(@made_kind)
-          IR::NamedState::ByValue.new(shape: shape, class_name: @made_kind.name, fields: fields,
+          IR::NamedState::ByValue.new(shape: shape, class_name: RubyCompiler.class_name(@made_kind), fields: fields,
                                       absent: @absent&.name)
         end
 
@@ -1711,7 +1711,7 @@ module VBlank
           MadeVariable.refuse_placed!(value, place, @builder) if value.is_a?(Made) && value.placed? && value.kind.equal?(@made_kind)
           MadeVariable.refuse_placed!(value, place) if value.is_a?(Made) && value.placed?
           # Another object setup made, which another name may change: the class needs a room.
-          return want_room(value, place) if value.instance_of?(@made_kind) && MadeVariable.keepable?(value) && @made_kind.name
+          return want_room(value, place) if value.instance_of?(@made_kind) && MadeVariable.keepable?(value) && RubyCompiler.class_name(@made_kind)
           refuse_other_class!(value, place) unless value.is_a?(Made) && value.kind.equal?(@made_kind) && value.fields.keys == @fields.keys
           MadeVariable.refuse_building!(value, place) if value.building?
 
@@ -1772,7 +1772,7 @@ module VBlank
 
         # +value+, an object of another class, makes the place a choice, from the next build on.
         def note_choice(value, place)
-          refuse_other_class!(value, place) if @start.nil? && @made_kind.name.nil?
+          refuse_other_class!(value, place) if @start.nil? && RubyCompiler.class_name(@made_kind).nil?
 
           @builder.choices.note_given(@site, @start || Made.new(@made_kind, {}), place)
           note_left_out(value, place)

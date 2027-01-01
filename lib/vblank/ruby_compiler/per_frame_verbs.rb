@@ -2265,7 +2265,7 @@ module VBlank
 
       # The class named +name+ that an Array was found to hold in a build before: the one this
       # build's setup made under that name (#note_drawn_class), or else the constant.
-      def class_named(name) = @ruby_compiler_drawn_classes&.find { |kind| kind.name == name } || Object.const_get(name)
+      def class_named(name) = @ruby_compiler_drawn_classes&.find { |kind| RubyCompiler.class_name(kind) == name } || Object.const_get(name)
 
       # A name on the console for +array+'s list, +label+ or a free one like it.
       def compiled_array_name(label, array, place, words: label)
@@ -2475,15 +2475,15 @@ module VBlank
 
       # Do the objects of +kind+, a class, live in a room of many slots in this build?
       def room_class?(kind)
-        !kind.name.nil? && !shortcuts.proved?(:parts_by_value) { !@ruby_compiler_room_classes.include?(kind.name) }
+        !RubyCompiler.class_name(kind).nil? && !shortcuts.proved?(:parts_by_value) { !@ruby_compiler_room_classes.include?(RubyCompiler.class_name(kind)) }
       end
 
       # The room of many slots of +kind+, made the first time it is asked for, with the fields of
       # +samples+ (name to a value of the field's kind). +place+ is the line that needs it.
       def object_room_for(kind, samples, place)
         @ruby_compiler_rooms.fetch(kind) do
-          sized = @ruby_compiler_settings.rooms.key?(kind.name)
-          size = sized ? @ruby_compiler_settings.rooms.fetch(kind.name) : guessed_room_size(kind)
+          sized = @ruby_compiler_settings.rooms.key?(RubyCompiler.class_name(kind))
+          size = sized ? @ruby_compiler_settings.rooms.fetch(RubyCompiler.class_name(kind)) : guessed_room_size(kind)
           # The room is handed what setup made of the class only to word the refusal where it is
           # too small (ObjectRoom#pinned_slot).
           setup_objects = -> { @ruby_compiler_places.setup_objects_of(kind) }
@@ -2498,7 +2498,7 @@ module VBlank
       # until a build has found that, it is sized as the other.
       private def guessed_room_size(kind)
         places = @ruby_compiler_places
-        name = kind.name
+        name = RubyCompiler.class_name(kind)
         filled = places.room_count(Places::RoomFilledKey, name)
         found = [places.room_count(Places::RoomTooSmallKey, name), filled].compact.max
         return [found, 1].max if filled && !places.known?(Places::RoomMadeKey.new(kind_name: name))
@@ -2513,7 +2513,7 @@ module VBlank
       # slot. +found+ is the most a build before counted of those setup made.
       private def made_room_size(kind, found: 0)
         places = @ruby_compiler_places
-        usual = ObjectRoom::DEFAULT_SLOTS + (2 * places.objects_held(kind.name))
+        usual = ObjectRoom::DEFAULT_SLOTS + (2 * places.objects_held(RubyCompiler.class_name(kind)))
         made_in_setup = [places.setup_objects_of(kind).size, found].max
         made_in_setup.zero? ? usual : [usual, made_in_setup + ObjectRoom::DEFAULT_SLOTS].max
       end
@@ -2523,8 +2523,8 @@ module VBlank
       # makes objects for one sized so.
       def room_sizes_learnt
         places = @ruby_compiler_places
-        object_rooms.reject { |room| @ruby_compiler_settings.rooms.key?(room.kind.name) }.flat_map do |room|
-          name = room.kind.name
+        object_rooms.reject { |room| @ruby_compiler_settings.rooms.key?(RubyCompiler.class_name(room.kind)) }.flat_map do |room|
+          name = RubyCompiler.class_name(room.kind)
           filled = Places::RoomFilledKey.new(kind_name: name, count: room.pinned_count)
           made = Places::RoomMadeKey.new(kind_name: name)
           keys =
@@ -2560,12 +2560,12 @@ module VBlank
 
       # The room of +kind+, which a field of a room's objects holds one of: made already, or with
       # the fields an earlier build found (#object_room_named).
-      def object_room_of(kind) = @ruby_compiler_rooms.fetch(kind) { object_room_named(kind.name) }
+      def object_room_of(kind) = @ruby_compiler_rooms.fetch(kind) { object_room_named(RubyCompiler.class_name(kind)) }
 
       # The room of the class named +name+, or nil where no line of this build has made it and no
       # earlier build did (Places::RoomFields).
       def object_room_named(name)
-        made = object_rooms.find { |room| room.kind.name == name }
+        made = object_rooms.find { |room| RubyCompiler.class_name(room.kind) == name }
         return made if made
 
         fields = @ruby_compiler_places.room_fields(name) or return nil
@@ -2574,14 +2574,14 @@ module VBlank
       end
 
       # Can #object_room_named give the room of the class named +name+? Asked without making it.
-      def object_room_known?(name) = object_rooms.any? { |room| room.kind.name == name } || !@ruby_compiler_places.room_fields(name).nil?
+      def object_room_known?(name) = object_rooms.any? { |room| RubyCompiler.class_name(room.kind) == name } || !@ruby_compiler_places.room_fields(name).nil?
 
       # What the next build is to know of the rooms of this one, where a place that holds nil first
       # holds objects (Places::RoomFields).
       def room_fields_learnt(known)
         return [] unless @ruby_compiler_places.nil_or_object?(known)
 
-        object_rooms.map { |room| Places::RoomFields.new(kind_name: room.kind.name, fields: room.learnt_fields) }
+        object_rooms.map { |room| Places::RoomFields.new(kind_name: RubyCompiler.class_name(room.kind), fields: room.learnt_fields) }
       end
 
       # Is +name+ a list of a room's, whose slots are never read past its end?
@@ -2983,7 +2983,7 @@ module VBlank
       # holds what setup made needs no size from the game, and nor does one proven big enough
       # (#mark_full_room_stops).
       def guessed_object_rooms
-        object_rooms.reject { |room| @ruby_compiler_settings.rooms.key?(room.kind.name) || !room.makes_objects? || room.proven_big_enough? }
+        object_rooms.reject { |room| @ruby_compiler_settings.rooms.key?(RubyCompiler.class_name(room.kind)) || !room.makes_objects? || room.proven_big_enough? }
       end
 
       # The number of the pass the game is on, which the rooms keep to tell an object made or let

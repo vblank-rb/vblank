@@ -86,7 +86,7 @@ module VBlank
         end
 
         fields = made.fields.transform_values { |variable| variable_place(variable) }
-        NamedState::ByValue.new(shape: shape_of(made.kind), class_name: made.kind.name, fields: fields, absent: nil)
+        NamedState::ByValue.new(shape: shape_of(made.kind), class_name: RubyCompiler.class_name(made.kind), fields: fields, absent: nil)
       end
 
       # The place of +value+, an Array or nil as a read of the variable +variable+ gives it.
@@ -232,7 +232,7 @@ module VBlank
           id = @part_ids[object] = @parts.size
           shape = shape_of(object.class)
           fields = {}
-          @parts << NamedState::Part.new(shape: shape, class_name: (object.class.name unless shape == :hash), fields: fields)
+          @parts << NamedState::Part.new(shape: shape, class_name: (RubyCompiler.class_name(object.class) unless shape == :hash), fields: fields)
           @pending << -> { add_part_fields(fields, object, shape) }
           id
         end
@@ -383,7 +383,7 @@ module VBlank
       # The room of a class's objects (ObjectRoom).
       def object_room(room)
         fields = room.field_kinds.to_h { |name, kind| [name, object_room_field(room, name, kind)] }
-        NamedState::Room.new(shape: shape_of(room.kind), class_name: room.kind.name, capacity: room.capacity, fields: fields)
+        NamedState::Room.new(shape: shape_of(room.kind), class_name: RubyCompiler.class_name(room.kind), capacity: room.capacity, fields: fields)
       end
 
       def object_room_field(room, name, kind)
@@ -411,7 +411,7 @@ module VBlank
                                            removed: room.removed_list_name(name), removed_tags: tag && room.removed_list_name(tag))]
         end
         # Two classes that nothing tells apart share a pool, which keeps no thing's class.
-        NamedState::Room.new(shape: :struct, class_name: (room.kind.name if room.classes.size == 1), capacity: pool.capacity, fields: fields)
+        NamedState::Room.new(shape: :struct, class_name: (RubyCompiler.class_name(room.kind) if room.classes.size == 1), capacity: pool.capacity, fields: fields)
       end
     end
   end

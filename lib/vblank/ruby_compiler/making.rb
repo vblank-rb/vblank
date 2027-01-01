@@ -282,7 +282,7 @@ module VBlank
 
       # The making site of the call at +node+.
       def making_site(node, kind)
-        Site.new(file: @found.file, offset: node.location.start_offset, kind_name: kind.name)
+        Site.new(file: @found.file, offset: node.location.start_offset, kind_name: RubyCompiler.class_name(kind))
       end
 
       # +made+, an object of a site whose objects change after they are made, given a slot of the
@@ -501,7 +501,7 @@ module VBlank
         return made.equal?(other) if made.placed? && (!made?(other) || other.placed?)
         return false if made?(other) && (made.placed? || other.placed?)
         # Objects in a room are one object under every name, so the question has Ruby's answer there.
-        raise NeedsRoom.new(made.kind, @builder) if made.kind.name && !@builder.room_class?(made.kind)
+        raise NeedsRoom.new(made.kind, @builder) if RubyCompiler.class_name(made.kind) && !@builder.room_class?(made.kind)
 
         refuse_identity!(node, made, name)
       end
