@@ -12,7 +12,11 @@ require "dos_frame_cycles"
 # screen, so this is the hot path. The flat build works the place out in 32 bits: it widens the cell, adds the
 # colours' offset, shifts a unit to bytes, and adds the row's offset and where the tiles start. Those are a few
 # instructions a run more than the 16-bit build's, and the second test bounds them. The budgets are
-# ours: each a fifth above what it costs now.
+# ours: each a tenth above what it costs now, which is room enough since DOSBox counts the same
+# every time.
+#
+# What is counted is the work of a pass, not of a frame: a scrolled view here can take more than a
+# frame a pass, and a frame's share of the time then says nothing about a run.
 #
 # DOSBox cannot see the 66h and 67h prefixes the extra instructions carry, or what a 486 spends on the string
 # instructions' wide address, so the budgets below are DOSBox cycles only.
@@ -22,8 +26,8 @@ class TestDOSFlatSceneryRunCost < Minitest::Test
   # The runs a pass draws: 41 across (a tile is 8 pixels, and an offset of the scroll shows part of one more) for 200 rows.
   RUNS_A_PASS = 41 * 200
 
-  SOLID_BOUNDS = { sixteen_bit: 32, flat: 36 }.freeze
-  SEE_THROUGH_BOUNDS = { sixteen_bit: 29, flat: 30 }.freeze
+  SOLID_BOUNDS = { sixteen_bit: 35, flat: 39 }.freeze
+  SEE_THROUGH_BOUNDS = { sixteen_bit: 67, flat: 65 }.freeze
 
   # What the flat run may cost over the 16-bit one, for the instructions that work out the place in
   # 32 bits.
@@ -56,14 +60,15 @@ class TestDOSFlatSceneryRunCost < Minitest::Test
   private
 
   def cycles_a_run(memory, see_through:)
-    (awake_share(memory, see_through, true) - awake_share(memory, see_through, false)) * FRAME_CYCLES / RUNS_A_PASS
+    (cycles_a_pass(memory, see_through, true) - cycles_a_pass(memory, see_through, false)) / RUNS_A_PASS
   end
 
   # +scrolling+ builds the view again every pass; the same game that holds still builds it once.
-  def awake_share(memory, see_through, scrolling)
+  def cycles_a_pass(memory, see_through, scrolling)
     variant = memory == :flat ? VBlank::Console::NO_VARIANT : :sixteen_bit
-    1 - game(see_through, scrolling).build_rom(console: :dos, variant: variant, out: StringIO.new, err: StringIO.new, profile: false)
-                                    .profile(out: StringIO.new, settle: 10, frames: 30).idle_share
+    profile = game(see_through, scrolling).build_rom(console: :dos, variant: variant, out: StringIO.new, err: StringIO.new, profile: false)
+                                          .profile(out: StringIO.new, settle: 10, frames: 30)
+    (1 - profile.idle_share) * profile.frames * FRAME_CYCLES / profile.passes
   end
 
   def game(see_through, scrolling)
