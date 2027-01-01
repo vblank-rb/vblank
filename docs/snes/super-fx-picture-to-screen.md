@@ -175,18 +175,26 @@ off. The view's 16 rows of tiles are lines 49 to 176, so that stretch is 48 line
 the blank's 37 and 49 above it, 134, of which the first, the last and the interrupt's four are not
 counted as room: 128, about 21,000 bytes.
 
+Running the chip's code from its quick memory took its part from the 617 lines above to 463.
+**Since then** (2027-01-01) it has gone from 463 lines to 392, and 120 columns 120 high take three
+frames a pass: a pass is busy for about 765 lines of the 786 that three frames have. The rows below
+add to a little less, 461 and 390: they are these five jobs alone, and the chip's time outside them
+has no row.
+
+| the chip's part, in lines | before | after |
+|---|---|---|
+| walking the picture's columns into bytes, 12 cycles a pixel and now 9.5 | 127 | 101 |
+| plotting the bytes, a row of eight at a time | 140 | 134 |
+| the queue's work for each column | 93 | 66 |
+| making the tiles ready, and the rest of each batch | 61 | 50 |
+| the game's own code for its columns | 40 | 39 |
+
 **Against DOOM**: 31,104 bytes of view in four frames or more, 15 pictures a second at best. A
-view of 15,360 bytes here is at 15 a second, and it is the chip's painting that holds it there now,
-not the copy: the copy would fit a pass of three frames.
+view of 15,360 bytes here is at 20 a second.
 
 ## Not done
 
-- **The chip paints 14,400 pixels in about 463 lines** (measured 2026-11-22, from 617 before its
-  code for each column and each batch was put in its quick memory, `Runtime::ChipColumns`): 120
-  columns 120 high stay at four frames a pass, 104 columns 120 high went from four to three. Of
-  those lines, walking the picture's columns into bytes is about 130 and plotting them about 116;
-  the game's own code for its columns about 47, and making the tiles ready about 40. Three frames a
-  pass for 120 by 120 needs the chip about 50 lines quicker still.
+- **128 columns 120 high take four frames a pass.** They are busy for about 808 lines, 22 too many.
 - **A game that fades to black, changes colours as it runs, or draws text in a picked colour** keeps
   the whole screen on (`Carries#letterboxes?`). The black of the bars would have to follow the
   colours, and the display's brightness is the fade's to set.

@@ -85,7 +85,6 @@ module VBlank
             QUEUE_CACHED = "chip columns queue cached"
             READY = "chip columns ready"
             WALKS = "chip columns walks"
-            ROWS = "chip columns rows"
             PLOT = "chip columns plot"
             DIVIDE = "chip columns divide"
 
@@ -189,7 +188,6 @@ module VBlank
               gsu.cache
               emit_jump(gsu, "chip columns paint batch")
               emit_walks(gsu, places)
-              emit_rows(gsu)
               emit_plot(gsu, places)
               emit_ready(gsu, places)
               emit_paint(gsu, places)
@@ -272,22 +270,20 @@ module VBlank
               gsu.with(4).add(6)
             end
 
-            # Rows (link): R12 rows of eight pixels plotted from the scratch columns, at R3 to R10, from
-            # PLOT's x in R1 and y in R2.
+            # Rows: R12 rows of eight pixels plotted from the scratch columns, at R3 to R10, from
+            # PLOT's x in R11 and y in R2.
             def emit_rows(gsu)
-              gsu.label(ROWS)
               gsu.iwt(13, "chip columns row")
               gsu.label("chip columns row")
+              gsu.move(1, 11)
               (3..10).each do |pointer|
                 gsu.ldb(pointer)
                 gsu.inc(pointer)
                 gsu.color
                 gsu.plot
               end
-              gsu.with(1).sub(gsu.imm(8))
               gsu.loop
               gsu.inc(2)
-              emit_return(gsu)
             end
 
             # The queue worked through from PROCESS's first, a column at a time (#emit_column), and
@@ -808,8 +804,11 @@ module VBlank
               emit_return(gsu)
             end
 
-            # Plot (link): the batch's rows plotted, a band of a tile's rows at a time, and PLOT's last
-            # pixels written out (RPIX does that before it reads).
+            # Plot (link): the batch's rows plotted, a band of a tile's rows at a time, and PLOT's
+            # last pixels written out (RPIX does that before it reads). R11 is PLOT's x for the
+            # band, and R2 its y. At the end of a band R2 has reached the tile's foot, so the next
+            # band's are the same x and eight more in y, until the row's 64 bit or its top bit
+            # changes.
             def emit_plot(gsu, places)
               gsu.label(PLOT)
               gsu.sm(state(places, :plot_back), 11)
@@ -817,9 +816,7 @@ module VBlank
               gsu.cmode
               SLOTS.times { |slot| gsu.iwt(3 + slot, places.scratch + (slot * SCRATCH_COLUMN)) }
               gsu.lm(0, places.top)
-              gsu.sm(state(places, :row), 0)
               gsu.label("chip columns band")
-              gsu.lm(0, state(places, :row))
               # PLOT's y: the row's top bit, its tile row's low three bits a place up, the tile
               # column's fifth bit, and the row in the tile.
               gsu.ibt(12, -128)
@@ -837,7 +834,8 @@ module VBlank
               gsu.from(0).to(1).and_(12)
               gsu.with(1).add(1)
               gsu.lm(12, state(places, :x_base))
-              gsu.with(1).or_(12)
+              gsu.from(1).to(11).or_(12)
+              gsu.label("chip columns band known")
               # The band: to the tile's foot, or the batch's bottom if that is sooner.
               gsu.from(0).to(12).and_(gsu.imm(7))
               gsu.ibt(13, 8)
@@ -851,13 +849,20 @@ module VBlank
               gsu.label("chip columns band size")
               gsu.add(12)
               gsu.sm(state(places, :row), 0)
-              emit_call(gsu, ROWS)
+              emit_rows(gsu)
               gsu.lm(0, state(places, :row))
               gsu.lm(1, places.bottom)
               gsu.cmp(1)
               gsu.bcs("chip columns bands done")
               gsu.nop
+              gsu.ibt(1, 0x3F)
+              gsu.from(0).to(1).and_(1)
+              gsu.bne("chip columns next band")
+              gsu.nop
               emit_jump(gsu, "chip columns band")
+              gsu.label("chip columns next band")
+              gsu.with(2).add(gsu.imm(8))
+              emit_jump(gsu, "chip columns band known")
               gsu.label("chip columns bands done")
               gsu.rpix
               gsu.lm(11, state(places, :plot_back))
