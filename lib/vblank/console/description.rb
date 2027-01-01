@@ -165,6 +165,10 @@ module VBlank
     # +holds_background_above_row+ marks that a background can be kept to the rows above a row (`above_row:`),
     # and +glides_recordings+ that a recorded note can carry on at a new pitch (`glides: true`).
     #
+    # +makes_turning_backgrounds+ marks that the console's build turns and resizes a background.
+    # Where it is false the build refuses the line (Console::Questions), on a console whose
+    # hardware has a turning layer (+turning_backgrounds+) too.
+    #
     # +sets_main_volume+ marks that the console's build writes the main volume a game names
     # (`sound: { main_volume: }`) to its sound chip, which scales everything the chip plays. Where
     # it is false the build refuses such a game (Console::Questions), rather than play it louder.
@@ -221,7 +225,7 @@ module VBlank
                               :glides_recordings, :sets_main_volume, :sprites, :sprite_places,
                               :sprites_a_row, :sprite_pieces_drawn_a_line, :sprite_slivers_drawn_a_line, :text_sprite_width,
                               :sprite_pixels_drawn_a_line, :sprite_piece_shape, :sprite_pieces_drawn_a_screen,
-                              :sprite_table_filled_from, :lowering_warns_of_full_sprite_table, :turning_sprites, :sprite_sizes, :tile_planes, :backgrounds, :turning_backgrounds,
+                              :sprite_table_filled_from, :lowering_warns_of_full_sprite_table, :turning_sprites, :sprite_sizes, :tile_planes, :backgrounds, :turning_backgrounds, :makes_turning_backgrounds,
                               :backgrounds_beside_turning, :bar_is_a_background, :layer_for_held_rows, :bar_shares_display,
                               :changes_cells_while_drawing,
                               :blends, :fades_by_brightness, :mixes_by_half, :subtracts_behind, :list_colors, :color_bits, :painted_pages,
@@ -496,7 +500,7 @@ module VBlank
       def initialize(code_cache_bytes: nil, quick_code_bytes: nil, variable_read_nodes: 1, slot_at_variable_nodes: 1, face_fill_skips_outside_window: false, face_fill_by_row_middles: true,
                      pixel_size: 1, shows_bigger_pixels: false, bigger_pixels_fade_areas: false, bigger_pixels_pixelate: false, bigger_pixels_camera: false, pose_lists: :one, sprites_in_blocks: true,
                      voices_read_sound_memory: false, big_background_tiles: false, shown_rows: nil,
-                     gives_up_rows: false, sprite_pieces_drawn_a_screen: nil, sprite_slivers_drawn_a_line: nil,
+                     gives_up_rows: false, makes_turning_backgrounds: false, sprite_pieces_drawn_a_screen: nil, sprite_slivers_drawn_a_line: nil,
                      sprite_pixels_drawn_a_line: nil, sprite_piece_shape: :small, sprite_table_filled_from: :front, text_sprite_width: nil,
                      lowering_warns_of_full_sprite_table: false,
                      save_memories: ADVANCE_SAVE_MEMORIES, save_memory_by_need: false, layer_for_held_rows: false, cells_in_front: false, sprites_over_cells_in_front: false,
@@ -685,7 +689,7 @@ module VBlank
                               # turns, and the build does not work that out.
                               sprites_a_row: nil, sprite_pieces_drawn_a_line: nil, turning_sprites: true, sprite_sizes: Hardware::OBJ_SIZES.keys, tile_planes: nil,
                               # Four layers that scroll, or two that scroll and one that turns.
-                              backgrounds: 4, turning_backgrounds: 1, backgrounds_beside_turning: 2,
+                              backgrounds: 4, turning_backgrounds: 1, makes_turning_backgrounds: true, backgrounds_beside_turning: 2,
                               # A status bar is one of those layers.
                               bar_is_a_background: true, bar_shares_display: true,
                               changes_cells_while_drawing: true,
@@ -1240,7 +1244,7 @@ module VBlank
                           sprites: 256, sprite_places: 512,
                           sprites_a_row: nil, sprite_pieces_drawn_a_line: nil, turning_sprites: true,
                           sprite_sizes: nil, tile_planes: nil,
-                          backgrounds: 4, turning_backgrounds: 1, backgrounds_beside_turning: 2,
+                          backgrounds: 4, turning_backgrounds: 1, makes_turning_backgrounds: true, backgrounds_beside_turning: 2,
                           bar_is_a_background: false, bar_shares_display: false,
                           # The processor writes the picture's memory whenever it likes.
                           changes_cells_while_drawing: true,

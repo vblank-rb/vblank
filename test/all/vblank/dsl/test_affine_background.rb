@@ -478,8 +478,8 @@ class TestAffineBackground < Minitest::Test
   end
 
   private def console_turns_backgrounds?
-    kit = VBlank::Console.for(VBlank::Testing.console)
-    kit.description.turns_backgrounds? && kit.answers.answer(:background).limit(:turning_background)&.verdict != :refused
+    description = VBlank::Console.for(VBlank::Testing.console).description
+    description.turns_backgrounds? && description.makes_turning_backgrounds
   end
 
   # The screen after a few frames of +program+, or nil where the console refuses it for turning.

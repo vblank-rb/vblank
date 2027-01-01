@@ -49,10 +49,6 @@ module VBlank
       NO_FM_CHIP = "it has no FM chip. Only the Sega Genesis has one. To fix this, give the part a recording, " \
                    "a square wave or the wave voice, or build the game for the Sega Genesis alone."
 
-      # The consoles whose hardware turns a background and whose build does not make it yet. Their
-      # descriptions count the turning layer, and an empty `screen :rotozoom` builds there.
-      TURNING_BACKGROUND_NOT_MADE = %i[ps1].freeze
-
       # A verb written in other verbs leaves no step of its own: a `pulse` is a sprite's size walked
       # every frame, an iris is the game's light closing. The steps alone would have a console
       # answer for the verb underneath, in words about a sprite that resizes or a light, which is
@@ -264,7 +260,7 @@ module VBlank
           end
         when :affine_background
           Question.new(verb: :background, words: "This line turns or resizes a background",
-                       can: console.turns_backgrounds? && !TURNING_BACKGROUND_NOT_MADE.include?(console.name),
+                       can: console.turns_backgrounds? && console.makes_turning_backgrounds,
                        part: :turning_background)
         when :screen
           if node.mode == :rotozoom
