@@ -3001,8 +3001,33 @@ module VBlank
               return true
             end
 
+            return true if emit_low_half_shifted_both_ways(operand, count, depth)
+
             emit_low_half(operand, bits, depth + 1)
             count.times { @asm.asl }
+            true
+          end
+
+          # A = the low half of `(x >> down) << count`, x moved only by the places between the two
+          # counts, and the low +count+ bits, which the shift up leaves nought, cleared by an AND: a
+          # place in pixels made a row of a map, `(y >> 4) << 5`, is `(y & -16) << 1`. Moved up,
+          # that takes nothing but the low half of x, whatever x is; moved down, x has to stay in 16
+          # bits (#emit_low_half_shifted_down). Whether it was done so.
+          def emit_low_half_shifted_both_ways(operand, count, depth)
+            return false unless binop?(operand, :>>)
+
+            down = folded(operand.rhs)
+            return false unless down&.between?(1, 15) && count.positive?
+
+            if count >= down
+              emit_low_half_unflagged(operand.lhs, 16, depth + 1)
+              @asm.and_a((0xFFFF << down) & 0xFFFF)
+              (count - down).times { @asm.asl }
+            else
+              return false unless emit_low_half_shifted_down(operand.lhs, down - count, depth + 1)
+
+              @asm.and_a((0xFFFF << count) & 0xFFFF)
+            end
             true
           end
 
@@ -3024,21 +3049,53 @@ module VBlank
               return true
             end
 
-            emit_low_half(operand, 16, depth + 1)
-            if range.begin >= 0
-              if count >= 8
-                @asm.xba
-                @asm.and_a(0x00FF)
-                count -= 8
-              end
-              count.times { @asm.lsr }
-            else
-              [count, 15].min.times do
+            count = [count, 15].min if range.begin.negative?
+            if range.begin.negative? && count < FEWEST_PLACES_SIGNED_AFTER
+              emit_low_half(operand, 16, depth + 1)
+              count.times do
                 @asm.cmp(0x8000)
                 @asm.ror
               end
+              return true
             end
+
+            emit_low_half_moved_down(operand, count, depth)
+            emit_sign_above(0x8000 >> count) if range.begin.negative?
             true
+          end
+
+          # A shift down of a number that may be below nought by this many places or more is LSRs
+          # and the sign put back after: two cycles a place and eight for the sign, where a CMP and
+          # a ROR are five cycles a place (https://undisbeliever.net/snesdev/65816-opcodes.html).
+          FEWEST_PLACES_SIGNED_AFTER = 3
+
+          # A = the low half of +operand+'s number moved down +count+ places, noughts moved in above
+          # it. By eight or more, a slot of two bytes is read a byte along, which is its high byte
+          # already in the low one and the next byte of memory above it, taken off by the AND.
+          def emit_low_half_moved_down(operand, count, depth)
+            if count >= 8
+              if plain_slot_read?(operand) && list_placed(operand)[2] == 2 && !low_half_operand(operand, 16)
+                emit_slot_of_index_into_x(list_placed(operand)[0], list_slots(operand).stride, operand)
+                @asm.lda(@asm.long_x(list_slots(operand).base, 1))
+              else
+                emit_low_half(operand, 16, depth + 1)
+                @asm.xba
+              end
+              @asm.and_a(0x00FF)
+              count -= 8
+            else
+              emit_low_half(operand, 16, depth + 1)
+            end
+            count.times { @asm.lsr }
+          end
+
+          # A, whose bits above +sign+ are nought, with the bit +sign+ carried into every bit above
+          # it: turned over, a sign that was set is nought, and taking +sign+ away borrows from all
+          # above it; one that was not is taken away again.
+          def emit_sign_above(sign)
+            @asm.eor(sign)
+            @asm.sec
+            @asm.sbc(sign)
           end
 
           # A list put in order, written in place (Reference#exec_list_sort): an insertion sort over
