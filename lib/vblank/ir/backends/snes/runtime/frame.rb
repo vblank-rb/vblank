@@ -634,7 +634,10 @@ module VBlank
               asm.stz(at.call(VBLANK))
               asm.label("rt_sleep_until_vblank_wait")
               emit_due_read_taken(asm, memory, "rt_sleep_until_vblank_read")
-              Sound.emit_idle_step(asm, memory)
+              # It looks again and never sleeps (WAI), as the first blank's wait does: a blank that
+              # begins after the look above would be taken before the sleep, which then lasts to the
+              # blank after, and that one's read writes over the one still due.
+              Sound.emit_idle_step(asm, memory) if memory.reserved?(Sound::QUEUE)
               asm.lda(at.call(VBLANK))
               asm.beq("rt_sleep_until_vblank_wait")
               asm.rts

@@ -20,9 +20,9 @@ class TestSNESSuperFXBoard < Minitest::Test
   # because another board exists; a change to the SNES lowering that is meant to change plain
   # cartridges records new digests here, in the same commit.
   PLAIN_DIGESTS = {
-    Tiles => "e7bcf3982b29b899f7f4eb13ae70bc523c44497fe9ff77e474a4370b07365eab",
-    BufferedBounce => "d77ef7dee65c2e92a375b184427214c283cf89ea42aab524490f3a6f4f94017f",
-    PaintedSparks => "614ccb53e3036904a27991f4cb3a54988e891068987ce805622bd43dc8c6cdce"
+    Tiles => "c5319bd2a19209db11e3f2c520aa15949573c04889a6c989230f927ead229a00",
+    BufferedBounce => "03c86341e00f0fa239faa25c5c2d8d9ec0014272cfedac90c160bf48b3994567",
+    PaintedSparks => "56a6562d4c5899001a374956edb9b485b0c7e7926826d1a5fc55642688cfda22"
   }.freeze
 
   def test_a_plain_cartridge_is_byte_for_byte_what_it_was
