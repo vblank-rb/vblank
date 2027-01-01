@@ -401,7 +401,7 @@ class TestBuildStats < Minitest::Test
     Places::HashPresent Places::SetupMakeOnce Places::FieldUse Places::RoutineRead Places::RoutineCall
     Places::UnreachedRead Places::OncePart Places::OncePartAsked Places::OwningRoot Places::OwnedIndex
     Places::HashFieldName Places::FieldHolding Places::Reached Places::Played UnmadeHandles::HeldPlace
-    UnmadeHandles::Span UnmadeHandles::HandleTrial KeptItems::ItemName
+    UnmadeHandles::Span UnmadeHandles::HandleTrial KeptItems::ItemName Places::FrozenWrite
   ].freeze
 
   # A new kind of fact gets words, or is added above.
