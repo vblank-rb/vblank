@@ -160,7 +160,7 @@ module VBlank
       # priority bit in each sprite as it does in each cell. Returns a Sprite or a HardwareSprite.
       #++
       def sprite(name, image: nil, in_front: false, fixed: false, draw_with: nil, **settings)
-        stop_walk_declaring_sprites
+        signal_loop_write_out
         DSL::Condition.refuse_as_option!(:sprite, :in_front, in_front)
         DSL::Condition.refuse_as_option!(:sprite, :fixed, fixed)
         refuse_image_beside_poses!(name, settings) if image
@@ -281,7 +281,7 @@ module VBlank
 
       # Where a walk in plain Ruby game code that the game runs declares a sprite, the compiler
       # stops the walk here (RubyCompiler::PerFrameVerbs).
-      private def stop_walk_declaring_sprites(words: false, given: nil) = nil
+      private def signal_loop_write_out(words: false, given: nil) = nil
 
       # The sprite itself, painted on a bitmap screen or the console's own on a tiled one (#sprite).
       #

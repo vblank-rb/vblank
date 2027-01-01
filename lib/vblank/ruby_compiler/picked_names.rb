@@ -308,11 +308,15 @@ module VBlank
       # The line of +name+ once for each name its first picked argument can be, each in a test on
       # the pick's number. The next picked argument is met as each of those is applied.
       def picked_value_call(node, receiver, name, arguments, keywords)
+        # A name made from a loop's round is new each round, so a walk that declares by it is
+        # written out, as a line that declares a sprite by a written name has it written out.
+        @builder.signal_loop_write_out if receiver.equal?(@builder) && PickedNames::NAME_DECLARING_VERBS.include?(name)
         at = arguments.index { |each| picked_value?(each) } || keywords.find { |_, each| picked_value?(each) }.first
         pick = at.is_a?(Integer) ? arguments[at] : keywords[at]
         read = name_pick(at, nil, pick)
         line = PickedNames::Line.new(verb: name, receiver: receiver, handle: read.handle,
                                      site: [@found.file, node.location.start_offset, at].freeze, place: place(node))
+        line.in_loop = @builder.recording_in_repeat?
         forget_known_fields! unless verb_keeps_known_fields?(receiver, name)
         names = @builder.picked_names(line.site, read.handle, pick.handle.node)
         names += [nil] if read.nilable
@@ -554,6 +558,8 @@ module VBlank
         # The names the verb refused that the line has no stop for, as no line read before it
         # could put one there (PickedNameCalls#picked_value_call).
         attr_accessor :unstopped
+        # Is the line inside a loop the game runs?
+        attr_accessor :in_loop
 
         # +value+ of the pick as a game writes it: a flag's 1 and 0 are true and false.
         def written(value)
@@ -615,6 +621,38 @@ module VBlank
 
       # The most lines one line of the game is built as, one for each mix of what is picked on it.
       MOST_LINES = 64
+
+      # The verbs that make a thing as the game is built, under a name the build must read.
+      NAME_DECLARING_VERBS = %i[sprite background status_bar canvas image tiles colors sample instrument song font timer
+                                define_sound sprite_tiles viewer save_var place shading].freeze
+
+      # The refusal of a line of +verb+, which makes a thing, where the game picks the name it is
+      # given at +at+, an argument's index or a keyword, and the build cannot know it.
+      def self.unknown_name_refusal(place, verb, at:, in_loop:)
+        case at
+        when 0
+          what = "`#{verb}` given a name the game picks as it plays"
+          why = "`#{verb}` makes its thing as the game is built. The build must know the name then."
+          fix = in_loop ? loop_name_fix(verb) : "To fix this, write the name on the line. Or make the things in a loop of " \
+                                                "a fixed count, and make each name from the number of the round."
+        when :image
+          what = "`#{verb}` given `image:` a name that is no picture of the game"
+          why = "The game picks this name as it plays, and no `image` of the game has a name it can be."
+          fix = "To fix this, give the game an `image` of that name, or write the name of one it has."
+        else
+          what = "`#{verb}` given `#{at}:` a name the game picks as it plays"
+          why = "`#{verb}` uses that name as the game is built. The build must know it then."
+          fix = "To fix this, write the name on the line."
+        end
+        Refused.at(place, what, why: why, fix: fix)
+      end
+
+      def self.loop_name_fix(verb)
+        "To fix this, give the loop a fixed count, and make each name from the number of the round. Do not leave the " \
+          "loop with `break`, `next` or `return` on a number the game changes. To make only some of the things, put " \
+          "the test on the line, as in `#{verb} ... if i < level`."
+      end
+      private_class_method :loop_name_fix
 
       # Refuses the line at +place+ where the +counts+ of what is picked on it make more than
       # MOST_LINES lines. One thing picked alone is no mix: the names or numbers it can be bound
@@ -752,6 +790,8 @@ module VBlank
           next late.each { |name| @ruby_compiler_places.note_picked_name(line.site, name) } unless late.empty?
           next if built_again? # the next reading knows more of what is held, and judges the line
 
+          refuse_declaration_with_unknown_name!(line, held) if line.receiver.equal?(self) && NAME_DECLARING_VERBS.include?(line.verb)
+
           # A verb that takes none of the names says why, as of a line with the name written out.
           # Where the names the pick can be are not known, each name it refused only stops the game.
           raise line.refused_names.values.first if line.taken.empty? && !line.refused_names.empty?
@@ -768,6 +808,21 @@ module VBlank
       def names_verbs_cannot_take = @ruby_compiler_names_not_taken ||= [] # :nodoc:
 
       private
+
+      # Refuses +line+, which makes a thing, where no name it can be given (+held+) makes one: the
+      # line would do nothing at all. That is a Symbol made from a number the game works out, with
+      # nothing in the game of its shape, which holds no name at all. Where the names it holds were
+      # tried and refused, the refusal says why instead.
+      def refuse_declaration_with_unknown_name!(line, held)
+        return if line.value_refusal # a picked number or flag, not a name
+
+        unless held&.empty?
+          made = held ? line.taken.keys & held : line.taken.keys
+          return if made.compact.any? || line.refused_names.any? || (held&.any? && held.all?(&:nil?))
+        end
+
+        raise PickedNames.unknown_name_refusal(line.place, line.verb, at: line.site.last, in_loop: line.in_loop)
+      end
 
       # Learns the names +read+ holds that +line+ was not built with.
       def note_names_read(line, read, flow)

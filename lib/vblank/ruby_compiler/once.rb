@@ -405,8 +405,10 @@ module VBlank
             @builder.noting_verb_error do
               code = once_code(node)
               below = heredocs_below(code)
-              @builder.keeping_array_settings do
-                watch.run(code, binding, @found.file, line, methods: list.methods_that_can_run) { |text| "#{yield text}#{below}" }
+              @builder.keeping_declared_names do
+                @builder.keeping_array_settings do
+                  watch.run(code, binding, @found.file, line, methods: list.methods_that_can_run) { |text| "#{yield text}#{below}" }
+                end
               end
             end
           rescue ReachesPlayed => e
@@ -750,7 +752,7 @@ module VBlank
         now = Places.field_start(@self, name)
         return now unless now.nil?
 
-        made = value(node.value)
+        made = @builder.keeping_declared_names { value(node.value) }
         # A verb adds to the list or Hash it keeps for the build, but a walked literal is frozen.
         made = made.dup if (made.is_a?(Array) || made.is_a?(Hash)) && made.frozen?
         Places.set_field(@self, name, made)

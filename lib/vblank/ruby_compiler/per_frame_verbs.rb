@@ -1770,7 +1770,7 @@ module VBlank
       # Runs the block, a walk that is taken back and written out where a line in it needs its
       # round's number while building (Loops#write_out_where_needed).
       def catching_write_out_signals
-        # How deep the outermost such walk records, so #stop_walk_declaring_sprites can tell a
+        # How deep the outermost such walk records, so #signal_loop_write_out can tell a
         # loop the game runs inside it from one around it.
         @ruby_compiler_write_out_from = @container_stack.size unless catches_write_out_signals?
         @ruby_compiler_write_out_catchers += 1
@@ -1855,11 +1855,13 @@ module VBlank
         end
       end
 
-      # A sprite is declared where its line is written, so a loop the game runs cannot hold the
-      # line: the walk is stopped here and written out (Loops#write_out_where_needed). +words+ is
-      # true for a line of words or a number, and +given+ is then what the line was handed. Words
-      # that are the same every round are one set of sprites, and their walk stays the loop.
-      private def stop_walk_declaring_sprites(words: false, given: nil)
+      # A line that makes a thing under a name as the game is built (a sprite, a line of words, a
+      # sound) cannot be in a loop the game runs, which would make one thing for every round. Where
+      # the walk is in one it may write out, this raises the signal that takes the walk back and
+      # writes the loop out round by round (Loops#write_out_where_needed). +words+ is true for a
+      # line of words or a number, and +given+ is then what the line was handed. Words that are the
+      # same every round are one set of sprites, and their walk stays the loop.
+      def signal_loop_write_out(words: false, given: nil)
         return unless catches_write_out_signals?
         inside = @container_stack.drop(@ruby_compiler_write_out_from)
         loops = inside.select { |open| open.kind == :repeat }
@@ -3146,7 +3148,7 @@ module VBlank
       # Where the build stands, for #undo_to: what is recorded, the expressions and tests made, what
       # is known not to be nil, and how many errors of lines left out are kept.
       UndoMark = Data.define(:statements, :expressions, :conditions, :present, :kept_errors, :hoisted, :recorded,
-                             :starts, :free_locals, :call_locals, :sprites, :rehearsed)
+                             :starts, :free_locals, :call_locals, :sprites, :rehearsed, :named)
 
       # How many tests from one line can wait unused before the build stops. Setup is Ruby, which
       # takes a test on a game number as true, so a `while` on one never ends and builds one a turn.
@@ -3163,7 +3165,7 @@ module VBlank
                                    @ruby_compiler_statements_recorded, @boot_inits.size,
                                    @ruby_compiler_free_locals.transform_values(&:dup),
                                    @ruby_compiler_call_locals.map(&:size), @declared_sprites&.size.to_i,
-                                   @ruby_compiler_rehearsal&.step_count.to_i)
+                                   @ruby_compiler_rehearsal&.step_count.to_i, single_name_tables.map(&:size))
 
       # Takes back what was recorded and made since +mark+: a known loop the walk went round that
       # turned out to be one the game runs (Loops#known_loop), or a test worked out again.
@@ -3192,7 +3194,33 @@ module VBlank
         @pending_conditions.replace(mark.conditions)
         forget_present_since(mark)
         @ruby_compiler_rehearsal&.rewind(mark.rehearsed)
+        forget_names_declared_since(mark)
       end
+
+      # The tables of the things that refuse a second declaration of their name. A line taken back
+      # declares its name again when it is walked again.
+      private def single_name_tables = [@color_lists, @sprite_tile_sets, @viewers ||= {}, @shadings ||= {}, @places ||= {}]
+
+      private def forget_names_declared_since(mark)
+        single_name_tables.zip(mark.named).each do |table, size|
+          kept = @ruby_compiler_kept_names&.[](table)
+          table.keys.drop(size).each { table.delete(_1) unless kept&.include?(_1) }
+        end
+      end
+
+      # Runs the block, setup code whose answer the build keeps (a `once`, a `||=`). It does not run
+      # again where the walk is taken back, so the names it declares stay declared.
+      def keeping_declared_names
+        sizes = single_name_tables.map(&:size)
+        answer = yield
+        kept = (@ruby_compiler_kept_names ||= {}.compare_by_identity)
+        single_name_tables.zip(sizes).each { |table, size| (kept[table] ||= Set.new).merge(table.keys.drop(size)) }
+        answer
+      end
+
+      # Is the walk recording inside a loop the game runs? A loop of one round made so that a `next`
+      # or a `return` can leave a block part way is none.
+      def recording_in_repeat? = @container_stack.any? { |open| open.kind == :repeat && !@leaving_blocks&.include?(open) }
 
       # Forgets each wait among +nodes+, which were taken back: what the end of the build puts at
       # each wait has no place there.

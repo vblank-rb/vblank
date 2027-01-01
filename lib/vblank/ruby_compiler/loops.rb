@@ -1264,6 +1264,7 @@ module VBlank
       # build works out, and it must record nothing for the game to play.
       def image_with_block(node, receiver, block)
         arguments, keywords = arguments(node)
+        refuse_picked_image_name!(node, arguments.first)
         art = nil
         art_block = WalkedBlock.new do
           mark = @builder.statement_mark
@@ -1272,6 +1273,15 @@ module VBlank
           art
         end
         @builder.noting_verb_error { Calls.apply(receiver, :image, arguments, keywords, &art_block) }
+      end
+
+      # An image with a block is made as the walk meets it, so a name the game picks is refused
+      # here. A name made from the round of a long loop is not picked once the loop is written out.
+      private def refuse_picked_image_name!(node, name)
+        return unless name.is_a?(Kinds::State)
+
+        @builder.signal_loop_write_out
+        raise PickedNames.unknown_name_refusal(place(node), :image, at: 0, in_loop: @builder.recording_in_repeat?)
       end
 
       def refuse_art_played!(node)

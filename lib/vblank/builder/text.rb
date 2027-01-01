@@ -215,7 +215,7 @@ module VBlank
       def draw_text(text, x, y, color = nil, font: :default, within: nil, showing: nil, from: nil, length: nil,
                     digits: DEFAULT_DIGITS)
         if TILE_HARDWARE_MODES.include?(@screen_mode)
-          stop_walk_declaring_sprites(words: true, given: [text, x, y, color, within, showing, from, length])
+          signal_loop_write_out(words: true, given: [text, x, y, color, within, showing, from, length])
         end
         recording_word_line do
           draw_one_text(text, x, y, color, font: font, within: within, showing: showing, from: from, length: length,
@@ -311,7 +311,7 @@ module VBlank
       #   reads 07.
       def draw_number(value, x, y, color = nil, digits: DEFAULT_DIGITS, font: :default, within: nil, leading_zeros: false)
         if TILE_HARDWARE_MODES.include?(@screen_mode)
-          stop_walk_declaring_sprites(words: true, given: [value, x, y, color, within])
+          signal_loop_write_out(words: true, given: [value, x, y, color, within])
         end
         recording_word_line do
           draw_one_number(value, x, y, color, digits: digits, font: font, within: within, leading_zeros: leading_zeros)
