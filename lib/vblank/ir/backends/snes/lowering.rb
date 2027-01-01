@@ -2750,20 +2750,40 @@ module VBlank
             end
             return emit_low_half_with_slot_last(node, depth) if slot_read_last?(node, bits)
 
-            # The left side kept on the stack while the right is worked out; a subtraction is then
-            # the left plus the right turned round, plus one.
+            # A left side read where it is, in a sum whose sides can be taken in either order, is
+            # added to the right in A, with nothing kept on the stack: a place stepped by a table.
+            if SIDES_EITHER_WAY.include?(node.op) && (left = low_half_operand(node.lhs, bits)) && unchanging?(node.rhs)
+              emit_low_half(node.rhs, bits, depth + 1)
+              emit_carry_for(node.op)
+              return emit_half_sum(node.op, left)
+            end
+
+            # The left side kept while the right is worked out, in R0 where working the right out
+            # writes no memory and on the stack where it does; a subtraction is then the left plus
+            # the right turned round, plus one. A store and a sum of the direct page are 8 cycles,
+            # where a PHA, a sum of the stack and a PLY are 14
+            # (https://undisbeliever.net/snesdev/65816-opcodes.html).
+            in_r0 = assembler_after_low_half(node.rhs, bits, depth + 1)&.memory_changes&.zero?
             emit_low_half(node.lhs, bits, depth + 1)
-            @asm.pha
+            in_r0 ? @asm.sta(@asm.direct(R0)) : @asm.pha
+            left = in_r0 ? @asm.direct(R0) : @asm.stack(1)
             emit_low_half(node.rhs, bits, depth + 1)
             if node.op == :-
               @asm.eor(0xFFFF)
               @asm.sec
-              @asm.adc(@asm.stack(1))
+              @asm.adc(left)
             else
               emit_carry_for(node.op)
-              emit_half_sum(node.op, @asm.stack(1))
+              emit_half_sum(node.op, left)
             end
-            @asm.ply # the left side off the stack, A kept
+            @asm.ply unless in_r0 # the left side off the stack, A kept
+          end
+
+          # #emit_low_half for what follows it setting the flags itself, which need not load a
+          # variable that A holds already (#emit_low_half_load).
+          def emit_low_half_unflagged(node, bits, depth)
+            place = low_half_operand(node, bits)
+            variable_operand?(place) ? emit_low_half_load(place) : emit_low_half(node, bits, depth)
           end
 
           # The sums whose two sides can be taken in either order.
@@ -2814,15 +2834,19 @@ module VBlank
             emit_half_sum(node.op, @asm.long_x(list_slots(left).base))
           end
 
-          # Whether working out +node+'s low half, written into an assembler of its own on copies of
-          # the lowering's state as #count_stays_in_y? writes statements, leaves Y as it was.
-          def y_kept_working_out?(node, depth)
+          # Whether working out +node+'s low half leaves Y as it was.
+          def y_kept_working_out?(node, depth) = assembler_after_low_half(node, 16, depth)&.y_changes&.zero? || false
+
+          # An assembler of its own that +node+'s low half was worked out in, on copies of the
+          # lowering's state as #count_stays_in_y? writes statements, to ask what that changes; or
+          # nil where it went on in another.
+          def assembler_after_low_half(node, bits, depth)
             LOWERING_STATE.on_copies(self) do
               measuring = @asm = measuring_assembler
               @routine = "measuring"
               @labels = 0
-              emit_low_half(node, 16, depth)
-              @asm.equal?(measuring) && measuring.y_changes.zero?
+              emit_low_half(node, bits, depth)
+              measuring if @asm.equal?(measuring)
             end
           end
 
@@ -2916,7 +2940,9 @@ module VBlank
             bytes, signed = table_keeping(table)
             return false if bytes == 4 || split?(table)
 
-            emit_low_half(LoweringPlan.index_kept_in_range(node.index, table.values.length), 16, depth + 1)
+            last = table.values.length - 1
+            index = proven_within?(node.index, 0..last) ? node.index : LoweringPlan.index_kept_in_range(node.index, last + 1)
+            emit_low_half_unflagged(index, 16, depth + 1)
             @asm.asl if bytes == 2
             @asm.tax
             @asm.lda(@asm.long_x(table_label(table.name)))
@@ -4345,7 +4371,9 @@ module VBlank
               operand = @asm.direct(R0)
             end
             if %i[== !=].include?(op)
-              @asm.cmp(operand)
+              # The sum or load that made A has compared it with nought already
+              # (W65816#flags_of_a?).
+              @asm.cmp(operand) unless folded(right)&.zero? && @asm.flags_of_a?
               return op == :== ? :bne : :beq
             end
             if ranges.all? { |range| range.begin >= 0 }

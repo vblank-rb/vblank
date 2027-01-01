@@ -187,6 +187,11 @@ module VBlank
           # two agree.
           attr_reader :y_changes
 
+          # How many instructions written so far can change memory other than the stack
+          # (WRITES_MEMORY, CALLS), counted as #y_changes is: a number kept in a working number over
+          # a run of code that adds none is still there after it.
+          attr_reader :memory_changes
+
           def initialize(name, home: :any, holds: nil)
             @name = name
             @home = home
@@ -199,6 +204,7 @@ module VBlank
             @wide_x = true
             @held = NOTHING_HELD
             @y_changes = 0
+            @memory_changes = 0
             @held_at_branches = Hash.new { |states, label| states[label] = [] }
             @joins = {}
             @flags_of_a = false
@@ -532,6 +538,7 @@ module VBlank
             @flags_of_a = false
             @held = NOTHING_HELD
             @y_changes += 1
+            @memory_changes += 1
             return emit(opcode, to_bank, from_bank) unless from_bank.is_a?(String)
 
             emit(opcode, to_bank)
@@ -543,6 +550,7 @@ module VBlank
           # before the instruction, which does not change what that instruction does.
           def forget_held_for(name, operand)
             @y_changes += 1 if WRITES_Y.include?(name) || CALLS.include?(name) || ENDS.include?(name)
+            @memory_changes += 1 if CALLS.include?(name) || (WRITES_MEMORY.include?(name) && operand != :a)
             return @held = GONE if ENDS.include?(name)
             return @held = NOTHING_HELD if CALLS.include?(name) || MOVES_DIRECT_PAGE.include?(name)
             return if @held == GONE
