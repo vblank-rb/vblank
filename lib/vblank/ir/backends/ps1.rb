@@ -254,8 +254,8 @@ module VBlank
 
         # A build by level that had no room with every recording in memory: its +scene_tiles+ and
         # +picture_borders+, the program it +lowered+, the recordings that can go with their level,
-        # and the names and bytes of those the game loop keeps (#recordings_held_by_loop).
-        ShortOfRoom = Data.define(:scene_tiles, :picture_borders, :lowered, :recordings, :held_by_loop)
+        # and those that stay for where they are played from (#recordings_held).
+        ShortOfRoom = Data.define(:scene_tiles, :picture_borders, :lowered, :recordings, :held)
 
         # A program read by level: its EXE, how it was split, the lowering that did it, and the
         # bytes of memory it leaves free.
@@ -281,7 +281,7 @@ module VBlank
             lowering = lowered.lowering
             short_of_room << ShortOfRoom.new(scene_tiles: scene_tiles, picture_borders: picture_borders, lowered: lowered,
                                              recordings: lowering.recordings_by_level(split),
-                                             held_by_loop: lowering.recordings_held_by_loop(split))
+                                             held: lowering.recordings_held(split))
           rescue LoweringError => e
             failure = e
           end
@@ -320,25 +320,37 @@ module VBlank
         end
 
         # +error+ raised, with what of +short+'s recordings would make room, where it is room that
-        # is short: those the game loop keeps in memory, and the looped ones where they come to
-        # what is short.
+        # is short: those kept in memory for where they are played from, and the looped ones where
+        # they come to what is short.
         def refuse_naming_recordings!(error, short)
           raise error unless short && (error.is_a?(SoundMemory::Full) || error.is_a?(Linker::TooBig))
 
-          advice = [held_by_loop_advice(short.held_by_loop), looped_advice(error, short.lowered)].compact
+          advice = [held_advice(short.held), looped_advice(error, short.lowered)].compact
           raise error if advice.empty?
 
           raise error, [error.message, *advice].join(" ")
         end
 
-        def held_by_loop_advice(held)
+        # Where a recording that stays in memory is played from (LevelRecordings::Held#cause), as
+        # the refusal says it.
+        HELD_CAUSE_SENTENCES = {
+          before_loop: "The game plays %s before the game loop.",
+          game_loop: "The game loop plays %s.",
+          timer: "A timer plays %s.",
+          called_scene: "A scene that another scene calls plays %s.",
+          every_scene: "A routine that every scene calls plays %s."
+        }.freeze
+
+        def held_advice(held)
           return if held.empty?
 
-          names = recording_list(held)
-          one = held.size == 1
-          "The #{one ? 'recording' : 'recordings'} #{names} #{one ? 'plays' : 'play'} from the game loop, or before it, " \
-            "so #{one ? 'it stays' : 'they stay'} in memory for the whole game. A recording that only scenes play, " \
-            "once the game loop runs, can be read from the disc with its scene."
+          sentences = held.group_by(&:cause).map do |cause, found|
+            words = found.size == 1 ? "the recording" : "the recordings"
+            format(HELD_CAUSE_SENTENCES.fetch(cause), "#{words} #{recording_list(found.map { [_1.recording, _1.bytes] })}")
+          end
+          "#{sentences.join(' ')} So #{held.size == 1 ? 'it stays' : 'they stay'} in memory for the whole game. " \
+            "A recording that only some of the scenes play, once the game loop runs, can be read from the disc " \
+            "with its scene."
         end
 
         # Nil where the looped recordings are less than main memory is short by: to move them would

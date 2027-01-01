@@ -29,6 +29,9 @@ module VBlank
 
             SOURCES = "level recording sources"
             ENDS = "level recording ends"
+            # A word that is one while a level's read waits for a recording to end, for a reader of
+            # the running program (PS1::HeadlessRun#waiting_for_recording?).
+            WAITING = "level recordings waiting"
 
             module_function
 
@@ -51,6 +54,8 @@ module VBlank
               asm.data_words(*plan.sources)
               asm.label(ENDS)
               asm.data_words(*plan.ends.flatten, 0, 0) # no recording starts at nought
+              asm.label(WAITING)
+              asm.data_words(0)
             end
 
             # Until no voice reads a level's recording from bytes about to be written: one whose
@@ -67,11 +72,19 @@ module VBlank
               asm.beq(:t0, :zero, "rt_level_recordings_waited")
               asm.lw(:t3, 0, :t9)
               asm.lw(:t4, 4, :t9)
+              emit_waiting_noted(asm, 1)
               asm.label("rt_level_recordings_wait")
               Runtime::Recordings::PLACES.times do |place|
                 emit_voice_wait(asm, plan, place)
               end
+              emit_waiting_noted(asm, 0)
               asm.label("rt_level_recordings_waited")
+            end
+
+            def emit_waiting_noted(asm, waiting)
+              asm.li(:t0, waiting)
+              asm.la(:t1, WAITING)
+              asm.sw(:t0, 0, :t1)
             end
 
             def emit_voice_wait(asm, plan, place)

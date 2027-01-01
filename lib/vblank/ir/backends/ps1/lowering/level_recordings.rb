@@ -18,6 +18,11 @@ module VBlank
             # the names it is declared under, its bytes, and the routines that play it (+sites+).
             Played = Data.define(:loop_name, :recordings, :bytes, :sites)
 
+            # A recording that stays in memory for where it is played from: its name, its +bytes+,
+            # and the +cause+: :before_loop, :game_loop, :timer, :called_scene (a scene another
+            # scene calls) or :every_scene (a routine that every scene calls).
+            Held = Data.define(:recording, :bytes, :cause)
+
             # The recordings that can go with their level, as +split+ (Backends::LevelPieces) has
             # the code that plays them, in the order a build takes them. One can go where it is
             # played once through, only by levels' code, not by every level, and by no scene that
@@ -42,15 +47,17 @@ module VBlank
               apart_first(found.each_with_index.sort_by { |recording, at| [-recording.bytes, at] }.map(&:first))
             end
 
-            # The names and bytes of the recordings that would go with their level but for the
-            # game loop, or a scene that can run before it, playing them.
-            def recordings_held_by_loop(split)
+            # The recordings that would go with their level but for where they are played from, as
+            # Held.
+            def recordings_held(split)
               return [] unless sound?
 
               levels_of = levels_of_sections(split)
               early = routines_before_loop
-              once_through_played.reject { |played| only_in_levels?(played, levels_of, early) }
-                                 .map { |played| [played.recordings.first, played.bytes] }
+              once_through_played.reject { |played| only_in_levels?(played, levels_of, early) }.map do |played|
+                sites = played.sites.reject { |site| levels_of.key?(site) && !early.include?(site) }
+                Held.new(recording: played.recordings.first, bytes: played.bytes, cause: held_cause(played, sites, early))
+              end
             end
 
             # The section of each level's recordings, by the level's entry, for each level with
@@ -91,6 +98,34 @@ module VBlank
             # known, and by none of the routines that can run before the game loop (+early+).
             def only_in_levels?(played, levels_of, early)
               played.sites.all? { |site| levels_of.key?(site) && !early.include?(site) }
+            end
+
+            # Why +played+ stays, played from +sites+ that no level can take it from: the first of
+            # these that holds.
+            def held_cause(played, sites, early)
+              lines = @program.children.reject { |node| node.kind == :func }
+              above = lines.take_while { |node| node.kind != :loop }
+              below = lines.drop(above.size)
+              if sites.intersect?(routines_of_timers) then :timer
+              elsif sites.any? { |site| early.include?(site) } || plays_any?(above, played) then :before_loop
+              elsif plays_any?(below, played) || sites.intersect?(routines_of_game_loop(below)) then :game_loop
+              elsif sites.intersect?(@scenes.keys.map { |scene| self.class.routine_label(scene) }) then :called_scene
+              else :every_scene
+              end
+            end
+
+            def plays_any?(lines, played)
+              lines.any? { |line| line.walk.any? { |node| node.kind == :play_sample && played.recordings.include?(node.name) } }
+            end
+
+            def routines_of_timers
+              funcs = Reach.routines_called_from(@program, @tick_handlers.values)
+              @timers.keys.map { |name| timer_label(name) } + funcs.map { |name| self.class.routine_label(name) }
+            end
+
+            # The routines the game loop's own lines call, not through a scene.
+            def routines_of_game_loop(lines)
+              Reach.routines_called_from(@program, lines, without: @scenes.keys).map { |name| self.class.routine_label(name) }
             end
 
             def levels_of_sections(split)

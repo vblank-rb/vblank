@@ -45,6 +45,11 @@ module VBlank
         # How many frames a pass may take before the game is taken to be stuck.
         LONGEST_PASS_FRAMES = 600
 
+        # How many frames of one pass may be spent waiting for a sound to end
+        # (#waiting_for_recording?), which are not counted with the rest: longer than a recording
+        # lasts in any console's sound memory.
+        LONGEST_SOUND_WAIT_FRAMES = 6000
+
         # The picture at one moment of a run, read the way the interpreter's screen is: #pixel gives
         # the colour at (x, y), nil off the screen, #shown every pixel row by row. #camera_x and
         # #camera_y are where the view sits over a painted picture (nought on a tiled screen, as the
@@ -327,12 +332,17 @@ module VBlank
           held_picture = nil # pending's picture as last shown, while its moment was not ready
           last_read = 0
           waited = 0
+          waited_for_sound = 0
           loop do
             play_frame
             write_last_pass(frames)
             note_running_pass_buttons(last_read)
-            waited += 1 unless stopped_mid_frame? || starting?
-            refuse_stuck_game!(last_read + 1) if waited > LONGEST_PASS_FRAMES
+            if waiting_for_recording?
+              waited_for_sound += 1
+            elsif !stopped_mid_frame? && !starting?
+              waited += 1
+            end
+            refuse_stuck_game!(last_read + 1) if waited > LONGEST_PASS_FRAMES || waited_for_sound > LONGEST_SOUND_WAIT_FRAMES
             # A pass's moment is taken while its picture is shown. One not ready by then (its sound
             # counted only after the next pass is shown: #moment_ready?) is taken once it is, with
             # the picture as last shown, and noted (#record_moment_read_late). The picture is the
@@ -377,7 +387,7 @@ module VBlank
             [*missed, passes - 1].uniq.last(runtime::Frame::STEPS_KEPT).each { |pass| note_frames_took(pass) if pass.positive? }
             mark_last_pass_taken if passes == frames
             hold_at_last_pass if passes > frames
-            waited = 0
+            waited = waited_for_sound = 0
             @deciding = passes <= frames
             first_pass_ended if passes == 1
           end
@@ -394,6 +404,10 @@ module VBlank
         # Whether the console is still starting the program, so that none of the game's code has
         # run and the frame is no pass's.
         def starting? = false
+
+        # Whether the program is waiting for a sound to end before it goes on, which takes as long
+        # as the sound does. No console's program here waits so, unless its run says how to tell.
+        def waiting_for_recording? = false
 
         # Whether the picture of +pass+, taken at its end, is on the screen now.
         def pass_on_screen?(pass) = shown_pass == pass

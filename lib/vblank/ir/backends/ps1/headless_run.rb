@@ -734,6 +734,13 @@ module VBlank
             @frames_played <= Diagnostics::PS1Probe::DISC_START_FRAMES
           end
 
+          # A level's read waits for a recording it is about to write over to end
+          # (Runtime::LevelRecordings).
+          def waiting_for_recording?
+            at = @places.code[Runtime::LevelRecordings::WAITING]
+            !at.nil? && read32(at) == 1
+          end
+
           def play_frame
             @frames_played += 1
             unless @frames_played == 1

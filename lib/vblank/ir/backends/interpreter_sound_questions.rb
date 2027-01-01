@@ -19,6 +19,7 @@ module VBlank
           recording_calls_heard_at_wake: "for a recording to start at the wake that hears its call",
           start_recordings_late: "to start some of its recordings frames late",
           sound_timeline: "where each blank and sound wake of the game falls",
+          sound_rounds: "which entries of the sound log a looped sound made coming round",
           sound_wake_moments: "for the moment of each sound wake",
           row_request_stamps: "for the moments its requests sent at a row are stamped at",
           heard_effects: "which sound effects each wake took in",

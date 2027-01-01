@@ -452,9 +452,9 @@ class TestPS1LevelsFromDisc < Minitest::Test
     assert_equal passes, run[:n]
   end
 
-  # A pass places the sprites of the scene its number picked as the pass began, which need not be
-  # the scene it ran: the number can change before the case that reads it, and a pass can run no
-  # scene. The sea's first sprite has two pictures, so the two levels' tables differ in shape.
+  # A pass places the sprites of the scene the last `case` to run picked, whatever the number is
+  # by the end of the pass, and a pass can run no scene. The sea's first sprite has two pictures,
+  # so the two levels' tables differ in shape.
   def test_sprites_are_placed_with_their_own_level_read_whatever_the_pass_ran
     program = two_level_game(:tiled) do
       n = 0
@@ -573,6 +573,38 @@ class TestPS1LevelsFromDisc < Minitest::Test
         wait_vblank
       end
     end
+    assert_one_read_a_change(program)
+  end
+
+  # The same where the `case` is inside an `if`.
+  def test_a_change_of_level_picked_inside_an_if_reads_once
+    program = two_level_game(:tiled) do
+      n = 0
+      mode = 0
+      scene(:cave) do
+        PICTURES_PER_SIDE.times { |k| sprite :"cave#{k}", at: [k * 20, k * 15], image: :"art0_#{k}" }
+        mode = 1 if n == 7
+      end
+      scene(:sea) { PICTURES_PER_SIDE.times { |k| sprite :"sea#{k}", at: [200 - (k * 20), k * 15], image: :"art1_#{k}" } }
+      game_loop do
+        n += 1
+        mode = 1 if n == 3
+        if n > 0
+          case mode
+          when 0 then call :cave
+          when 1 then call :sea
+          end
+        end
+        mode = 0 if n == 5
+        wait_vblank
+      end
+    end
+
+    assert_one_read_a_change(program)
+  end
+
+  # Plays +program+, which goes to the sea, back to the cave and to the sea again.
+  private def assert_one_read_a_change(program)
     run = PS1::CheckedRun.new
     run.build(program)
     run.run(program, frames: 10)
@@ -1296,7 +1328,7 @@ class TestPS1LevelsFromDisc < Minitest::Test
         wait_vblank
       end
     end
-    assert_match(/The recordings :one \(300 KB\) and :two \(250 KB\) play from the game loop/, played_by_loop.message)
+    assert_match(/The game loop plays the recordings :one \(300 KB\) and :two \(250 KB\)\./, played_by_loop.message)
 
     too_big_anyway = refused_game do
       hum = sample :hum, pcm: TestPS1LevelsFromDisc.square_recording(8, period: 4, height: 0x70), rate: 44_100
@@ -1318,11 +1350,74 @@ class TestPS1LevelsFromDisc < Minitest::Test
     refute_match(/looped/, too_big_anyway.message)
   end
 
+  # Where the sound is played from is what keeps it in memory, so the refusal names that place.
+  def test_a_refusal_names_the_timer_or_shared_routine_that_keeps_a_recording
+    refusal = refused_game do
+      one = sample :one, pcm: TestPS1LevelsFromDisc.square_recording(300, period: 4, height: 0x70), rate: 44_100
+      two = sample :two, pcm: TestPS1LevelsFromDisc.square_recording(250, period: 6, height: 0x50), rate: 44_100
+      level = 0
+      beat = timer :beat, per_second: 2
+      beat.on_tick { one.play }
+      func(:splash) { two.play }
+      scene(:cave) { call :splash }
+      scene(:sea) { call :splash }
+      game_loop do
+        case level
+        when 0 then call :cave
+        when 1 then call :sea
+        end
+        wait_vblank
+      end
+    end
+
+    assert_match(/A timer plays the recording :one \(300 KB\)\./, refusal.message)
+    assert_match(/A routine that every scene calls plays the recording :two \(250 KB\)\./, refusal.message)
+    refute_match(/game loop plays/, refusal.message)
+  end
+
   private def refused_game(&game)
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
     b.instance_eval(&game)
     b.finalize_program
     assert_raises(PS1::LoweringError) { PS1::CheckedRun.new.build(b.program) }
+  end
+
+  # :long lasts longer than a pass may take, and the sea's recordings are written where it lies,
+  # so the read of the sea waits for it to end.
+  private def long_sound_game
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
+    b.instance_eval do
+      long = sample :long, pcm: Array.new(32_000 * 11) { |i| i % 16 < 8 ? 90 : -90 }, rate: 32_000
+      deep = sample :deep, pcm: TestPS1LevelsFromDisc.square_recording(200, period: 4, height: 0x70), rate: 44_100
+      high = sample :high, pcm: TestPS1LevelsFromDisc.square_recording(150, period: 6, height: 0x50), rate: 44_100
+      level = 0
+      passes = 0
+      scene(:cave) { long.play(pitch: :C4) if passes == 1 }
+      scene(:sea) do
+        deep.play if passes == 6
+        high.play if passes == 7
+      end
+      game_loop do
+        case level
+        when 0 then call :cave
+        when 1 then call :sea
+        end
+        passes += 1
+        level = 1 if passes == 3
+        wait_vblank
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  # The wait is the sound's own length, so the run does not take it for a stuck pass.
+  def test_a_level_read_that_waits_for_a_long_sound_is_not_taken_for_a_stuck_game
+    run = PS1::CheckedRun.new
+    run.run(long_sound_game, frames: 12)
+
+    assert run.rom.disc
+    assert_operator (1..12).map { |pass| run.frames_took(pass) }.max, :>, PS1::CheckedRun::LONGEST_PASS_FRAMES
   end
 
   # A checked run whose sound memory reads as all nought, as one written over would.
@@ -1340,9 +1435,10 @@ class TestPS1LevelsFromDisc < Minitest::Test
   # :deep and :high are too big for sound memory together, so each is read with its level, and
   # neither is played. :pip is played by the sea on pass +pip_at+ of the game: its third is the
   # pass that reads the sea.
-  private def arrival_game(pip_at)
+  private def arrival_game(pip_at, looped_from: nil, beeps: [])
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
     b.instance_eval do
+      hum = sample :hum, pcm: TestPS1LevelsFromDisc.square_recording(6, period: 18, height: 0x40), rate: 44_100
       deep = sample :deep, pcm: TestPS1LevelsFromDisc.square_recording(300, period: 4, height: 0x70), rate: 44_100
       high = sample :high, pcm: TestPS1LevelsFromDisc.square_recording(250, period: 6, height: 0x50), rate: 44_100
       pip = sample :pip, pcm: TestPS1LevelsFromDisc.square_recording(8, period: 8, height: 0x30), rate: 44_100
@@ -1351,9 +1447,11 @@ class TestPS1LevelsFromDisc < Minitest::Test
       scene(:cave) { deep.play if passes == 100 }
       scene(:sea) do
         pip.play if passes == pip_at
+        beeps.each { |hertz| beep hertz if passes == pip_at }
         high.play if passes == 100
       end
       game_loop do
+        hum.play(loop: true) if passes == looped_from
         case level
         when 0 then call :cave
         when 1 then call :sea
@@ -1377,9 +1475,31 @@ class TestPS1LevelsFromDisc < Minitest::Test
     assert_operator run.frames_took(5), :>, 20, "the read takes longer than :pip lasts"
   end
 
-  def test_the_check_fails_that_sound_a_pass_late
-    run = PS1::CheckedRun.new.use_program_for_interpreter(arrival_game(3))
+  # A looped sound comes round as the frames go by, so its entries reach the log while the level
+  # is read, ahead of the sound the pass asks for after.
+  def test_a_sound_after_a_level_read_that_a_looped_sound_came_round_in_agrees
+    run = PS1::CheckedRun.new
+    run.run(arrival_game(3, looped_from: 1), frames: 120)
 
-    assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) { run.run(arrival_game(4), frames: 120) }
+    assert run.rom.disc
+    assert_operator run.frames_took(5), :>, 20, "the looped sound comes round during the read"
+  end
+
+  # In the pass that reads a level the check lets a sound that came round be logged on either
+  # side of the sounds the game asked for, and nothing else: those stay in their order.
+  def test_the_check_fails_two_sounds_of_that_pass_in_the_other_order
+    run = PS1::CheckedRun.new
+    run.use_program_for_interpreter(arrival_game(3, looped_from: 1, beeps: [880, 440]))
+
+    error = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      run.run(arrival_game(3, looped_from: 1, beeps: [440, 880]), frames: 120)
+    end
+    assert_match(/of the sound log/, error.message)
+  end
+
+  def test_the_check_fails_that_sound_a_pass_late
+    run = PS1::CheckedRun.new.use_program_for_interpreter(arrival_game(3, looped_from: 1))
+
+    assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) { run.run(arrival_game(4, looped_from: 1), frames: 120) }
   end
 end

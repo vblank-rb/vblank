@@ -111,11 +111,50 @@ module VBlank
 
           def play_on_interpreter(program, ...) = super(@interpreter_program || program, ...)
 
+          def after_interpreter_run(interpreter)
+            @interpreter_rounds = interpreter.sound_rounds
+            super
+          end
+
+          # The two logs of sounds as they are held to each other. In a pass that reads a level,
+          # the blanks of the read go by before the pass asks for the sounds after it, so a looped
+          # sound that comes round in them is logged ahead of those; the interpreter runs the
+          # whole pass before its frames, and logs it behind them. In such a pass alone the entries
+          # of sounds that came round are put first on both sides, as many of each as the
+          # interpreter's came round; the sounds the game asked for stay in their order.
+          def logs_compared
+            want = @interpreter_sounds.dup
+            got = audio_played.dup
+            @passes_reading_levels.each_key do |pass|
+              start = pass > 1 ? moments[pass - 2]&.sounds : 0
+              finish = moments[pass - 1]&.sounds
+              next unless start && finish
+
+              came_round = @interpreter_rounds.select { |at| at >= start && at < finish }
+                                              .map { |at| @interpreter_sounds[at] }.tally
+              [want, got].each { |log| put_rounds_first(log, start...finish, came_round) }
+            end
+            [want, got]
+          end
+
+          # In +range+ of +log+, the first of each entry as many as +came_round+ counts, moved to
+          # the front of the range. Entries alike cannot be told apart, and need not be.
+          def put_rounds_first(log, range, came_round)
+            left = came_round.dup
+            rounds, asked = log[range].to_a.partition do |entry|
+              next false unless left.fetch(entry, 0).positive?
+
+              left[entry] -= 1
+              true
+            end
+            log[range] = rounds + asked unless rounds.empty?
+          end
+
           def start_run(program)
             super
             @level_loaded = 0
             @passes_reading_levels = {} # each pass that read a level
-            @logged_at_blanks = {} # a pass -> the log's count at each blank it ran on through
+            @started_at_blanks = {} # a pass -> the sounds started by each blank it ran on through
             @voices_reading_other_bytes = {} # a place -> [the frame, the recording] it was first seen at
             @other_bytes_difference = nil
           end
@@ -128,11 +167,15 @@ module VBlank
             note_voices_reading_other_bytes
           end
 
-          # What the pass running had logged by this blank, and whether it has read a level, which
-          # the runtime names as the read starts (Runtime::Levels). A pass's first blank here is
-          # the one that ended the wait before it.
+          # How many of its own sounds the game had started by this blank of the pass running, and
+          # whether the pass has read a level, which the runtime names as the read starts
+          # (Runtime::Levels). A pass's first blank here is the one that ended the wait before it.
+          # The sound log's count would not do: a looped sound coming round during a read is
+          # logged too.
           def note_sounds_by_blank
-            (@logged_at_blanks[passes + 1] ||= []) << read32(runtime_place(Runtime::Sound::LOGGED)) if sound?
+            if @places.runtime.key?(Runtime::Recordings::TICKETS)
+              (@started_at_blanks[passes + 1] ||= []) << read32(runtime_place(Runtime::Recordings::TICKETS))
+            end
             loaded = read32(@places.code.fetch(Runtime::Levels::LOADED))
             return if loaded == @level_loaded
 
@@ -208,14 +251,14 @@ module VBlank
 
           # In a pass that reads a level, a recording asked for after the read starts frames into
           # the pass, on the console. The interpreter runs the pass before its frames, so it is told
-          # to start it as many blanks late as had gone by before the program logged it.
+          # to start it as many blanks late as had gone by before the program started it.
           def start_recordings_late_after_reads(interpreter)
             return if @passes_reading_levels.empty?
 
-            interpreter.start_recordings_late do |pass, logged|
+            interpreter.start_recordings_late do |pass, sound|
               next unless @passes_reading_levels.key?(pass)
 
-              [@logged_at_blanks.fetch(pass, []).drop(1).count { |before| before < logged }, frames_took(pass) - 1].min
+              [@started_at_blanks.fetch(pass, []).drop(1).count { |started| started < sound }, frames_took(pass) - 1].min
             end
           end
 
@@ -281,7 +324,7 @@ module VBlank
             return @other_bytes_difference if @other_bytes_difference
 
             unless @stopped_pass_frames
-              return self.class.sounds_difference(@interpreter_sounds, audio_played) || unended_pass_difference ||
+              return self.class.sounds_difference(*logs_compared) || unended_pass_difference ||
                      wake_moments_difference || spu_difference || @unstamped_calls
             end
 

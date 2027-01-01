@@ -152,6 +152,7 @@ module VBlank
             @tickets = 0    # how many sounds the game has started, for the next ticket
             @peak = 0
             @places_by_entry = {} # log index -> the place that entry starts a recording on
+            @rounds = [] # the log indexes of the entries a sound made coming round
             @drops = 0      # plays and notes that found every voice busy and were dropped
             @drops_music = 0 # ...and the most voices songs and effects held at one of those moments
             @slices = []
@@ -210,6 +211,9 @@ module VBlank
           # the interpreter's.
           def places_by_entry = @places_by_entry.dup
 
+          # The log index of each entry a sound of the game's made coming round.
+          def rounds = @rounds.dup
+
           # The names of the samples sounding right now — one entry per voice, so the same
           # sample played twice shows up twice. Lets a test see that several sounds really
           # overlap in the mix instead of cutting each other off. In the order of the voices,
@@ -254,7 +258,8 @@ module VBlank
           def start(node)
             info = sample_info(node.name)
             @log << [:sample, node.name]
-            blanks = @frames_late&.call(@log.size)
+            # Which of the game's own sounds this one will be, those not yet started counted.
+            blanks = @frames_late&.call(@tickets + @late.size + 1)
             return start_voice(node, info, @log.size - 1) unless blanks&.positive?
 
             @late << LateStart.new(node: node, info: info, entry: @log.size - 1, blanks: blanks)
@@ -333,18 +338,9 @@ module VBlank
             @log << [:stop_sample]
           end
 
-          # One frame's slice of sound (see the class's own note for what each step is): every
-          # sounding voice read for a frame's worth of samples, summed, and each sum held to a
-          # byte. A voice that reaches the end of its recording with nowhere to read back to
-          # gives its voice back there; a game's sound that reads back logs it, so a loop shows
-          # up in the audio log each time round.
-          #
-          # In a program mixed at sixteen bits too, each voice adds its sample at sixteen bits into
-          # a second running total as it goes, by the same arithmetic, and each of those totals is
-          # held to -32768 to 32767 (#full_depth_slices).
           # A recording asked for from now on takes a voice only once as many blanks have gone by as
-          # the block gives, nil or nought for none, told the count of the log with the play's own
-          # entry in it (Reference#start_recordings_late).
+          # the block gives, nil or nought for none, told which of the game's own sounds it is: one
+          # for the first the game started (Reference#start_recordings_late).
           def start_late(&frames) = @frames_late = frames
 
           # One blank fewer for each recording not yet started, and each with none left started.
@@ -356,6 +352,15 @@ module VBlank
             due.each { |late| start_voice(late.node, late.info, late.entry) }
           end
 
+          # One frame's slice of sound (see the class's own note for what each step is): every
+          # sounding voice read for a frame's worth of samples, summed, and each sum held to a
+          # byte. A voice that reaches the end of its recording with nowhere to read back to
+          # gives its voice back there; a game's sound that reads back logs it, so a loop shows
+          # up in the audio log each time round.
+          #
+          # In a program mixed at sixteen bits too, each voice adds its sample at sixteen bits into
+          # a second running total as it goes, by the same arithmetic, and each of those totals is
+          # held to -32768 to 32767 (#full_depth_slices).
           def mix
             return unless @clock
 
@@ -393,7 +398,10 @@ module VBlank
               # does. Once is all a step ever needs unless it is longer than the stretch a
               # recording holds over — a short hold, read high.
               voice.position -= voice.back while voice.position >= data.length
-              @log << [:sample, voice.name] if voice.owner == GAME
+              if voice.owner == GAME
+                @rounds << @log.size
+                @log << [:sample, voice.name]
+              end
             end
             voice.gain = gain
             true
