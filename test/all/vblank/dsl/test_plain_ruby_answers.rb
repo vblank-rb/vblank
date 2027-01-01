@@ -2503,6 +2503,32 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_a_refusal_of_a_freeze_names_the_line_that_froze_the_object_and_no_other_freeze
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      built_program do
+        row = AnswerFreezesItsNamesToo.new(self)
+        seen = 0
+        game_loop { seen = row.x }
+      end
+    end
+    file, = Object.const_source_location("AnswerFreezesItsNamesToo")
+    assert_equal "freeze", File.readlines(file)[freeze_refusal_lines(error.message, "@x").last - 1].strip
+
+    line = __LINE__ + 7
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      built_program do
+        other = AnswerFrozenAfterWaitsMended.new(self)
+        row = AnswerFrozenAfterWaitsMended.new(self)
+        plain = AnswerPlain.new(1, 2)
+        plain.freeze
+        row.freeze
+        seen = 0
+        game_loop { seen = row.x + other.x + plain.x }
+      end
+    end
+    assert_equal line, freeze_refusal_lines(error.message, "@x").last
+  end
+
   def test_an_object_frozen_after_calls_of_a_routine_count_its_field_is_refused_and_its_fix_plays
     refused_for_its_freeze(AnswerFrozenAfterCalls, AnswerFrozenAfterCallsMended, "@x += 8")
     refused_for_its_freeze(AnswerFrozenAfterOneCall, AnswerFrozenAfterOneCallMended, "@x += 8")
@@ -2727,6 +2753,56 @@ class TestPlainRubyAnswers < Minitest::Test
       call :bump
       seen = 0
       game_loop { seen = list[0] }
+    end
+  end
+
+  def test_a_refusal_of_a_freeze_passes_over_a_method_that_nothing_calls
+    line = __LINE__ + 4
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      built_program do
+        row = AnswerWithLockNeverCalled.new(self)
+        row.freeze
+        game_loop { row.x }
+      end
+    end
+    assert_equal line, freeze_refusal_lines(error.message, "@x").last
+  end
+
+  def test_a_refusal_of_a_freeze_lists_each_line_that_can_have_frozen_the_object
+    first = __LINE__ + 5
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      built_program do
+        names = %w[a b].map(&:dup)
+        row = AnswerFrozenAfterCallsMended.new(self)
+        names[0].freeze
+        rows = [row]
+        rows[0].freeze
+        game_loop { row.x }
+      end
+    end
+    assert_match(/It is frozen on one of these lines: #{first} and #{first + 2}\./, error.message)
+    assert_match(/take out the `freeze` that freezes it\./, error.message)
+  end
+
+  def test_a_refusal_of_a_freeze_by_each_says_that_the_line_can_be_the_one
+    line = __LINE__ + 5
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      built_program do
+        row = AnswerFrozenAfterCallsMended.new(self)
+        rows = [row]
+        rows.each(&:freeze)
+        game_loop { row.x }
+      end
+    end
+    assert_match(/:#{line}: The object of `@x` is frozen in setup.*This line can be the one/, error.message)
+    refute_match(/is frozen here/, error.message)
+  end
+
+  def test_a_refusal_of_a_freeze_that_no_line_shows_names_no_line
+    refused("make_shareable", /\AThe object of `@x` is frozen in setup, after.*take out the `freeze` that freezes it\./m) do
+      row = AnswerFrozenAfterCallsMended.new(self)
+      Ractor.make_shareable(row)
+      game_loop { row.x }
     end
   end
 

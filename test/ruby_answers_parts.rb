@@ -1792,6 +1792,34 @@ class AnswerFrozenAfterWaitsMended
   end
 end
 
+# An object with a method that freezes it, which nothing calls.
+class AnswerWithLockNeverCalled
+  attr_reader :x
+
+  def initialize(game)
+    @x = 1
+    game.func(:bump) { @x += 8 }
+    game.call(:bump)
+  end
+
+  def lock
+    freeze
+  end
+end
+
+# An object that freezes an Array of its own, and then itself after the console counts its number.
+class AnswerFreezesItsNamesToo
+  attr_reader :x
+
+  def initialize(game)
+    @names = %w[a b]
+    @names.freeze
+    @x = 1
+    game.repeat(5) { @x += 8; game.wait_vblank }
+    freeze
+  end
+end
+
 # An object that freezes itself after calls of a routine that counts its number.
 class AnswerFrozenAfterCalls
   attr_accessor :x

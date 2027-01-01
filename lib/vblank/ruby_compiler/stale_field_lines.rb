@@ -15,6 +15,28 @@ module VBlank
         READS = [Prism::InstanceVariableReadNode].freeze
         private_constant :WRITES, :READS
 
+        # The `freeze` lines that can have frozen the object: +lines+, and +certain+ where there is
+        # one `freeze` alone and it names the object itself.
+        FreezeLines = Data.define(:lines, :certain)
+
+        # What a `freeze` freezes, as far as the build can tell.
+        FIELD_OBJECT = :field_object
+        ANOTHER_OBJECT = :another_object
+        UNKNOWN_OBJECT = :unknown_object
+        private_constant :FIELD_OBJECT, :ANOTHER_OBJECT, :UNKNOWN_OBJECT
+
+        # A `freeze` call of some code: +blocks+ is the number of blocks around it there, and
+        # +tested+ says that a test decides if it runs.
+        FreezeCall = Data.define(:node, :blocks, :tested)
+        private_constant :FreezeCall
+
+        # The nodes that run what is in them only for some values.
+        TESTS = [Prism::IfNode, Prism::UnlessNode, Prism::AndNode, Prism::OrNode, Prism::CaseNode, Prism::CaseMatchNode,
+                 Prism::WhileNode, Prism::UntilNode, Prism::ForNode, Prism::RescueNode].freeze
+        # Receivers written out, which are a new object each.
+        LITERALS = [Prism::ArrayNode, Prism::HashNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::RangeNode].freeze
+        private_constant :TESTS, :LITERALS
+
         # The classes a test tells a number of the game from its stand-in by.
         NUMBER_KINDS = %i[Integer Float].freeze
         # Calls that test each item against a class they are given.
@@ -34,11 +56,17 @@ module VBlank
         # The lines that can have set the field: one where the tree tells which, else each.
         def writes = lines(WRITES, :"#{@field.name.to_s.delete_prefix('@')}=")
 
-        # The lines that can have frozen the object: a `freeze` on itself or on a name.
-        def freezes
-          [*own_methods, @setup].flat_map do |code|
-            code.nodes.grep(Prism::CallNode).select { |node| node.name == :freeze && frozen_name?(node.receiver) }.map { |node| line_of(code, node) }
-          end.uniq.first(1)
+        # The lines that can have frozen the object, where +binding+ is the game block's. A method
+        # that nothing calls is passed over.
+        def freeze_lines(binding)
+          found = [@setup, *called_methods].flat_map do |code|
+            freeze_calls(code).filter_map do |call|
+              target = freeze_target(code, call, binding)
+              [line_of(code, call.node), target] unless target == ANOTHER_OBJECT
+            end
+          end
+          lines = found.map(&:first).uniq.sort_by { |line| [line.path, line.number] }
+          FreezeLines.new(lines: lines, certain: found.size == 1 && found.first.last == FIELD_OBJECT)
         end
 
         # Can a line test the class of the field with no question to the value, as `case @x` with
@@ -126,11 +154,97 @@ module VBlank
           end
         end
 
-        def frozen_name?(receiver)
-          case receiver
-          when nil, Prism::SelfNode, Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::CallNode then true
-          else false
+        # The methods of the object that `new`, the game block or one of these calls, by name. A
+        # `super` calls the next one of its name.
+        def called_methods
+          by_name = own_methods.group_by(&:name)
+          waiting = [:initialize, *names_called(@setup)]
+          found = []
+          while (name = waiting.shift)
+            by_name.fetch(name, []).each do |code|
+              next if found.include?(code)
+
+              found << code
+              waiting.concat(names_called(code))
+              break unless Lines.nodes_under(code.tree).any? { |node| node.is_a?(Prism::SuperNode) || node.is_a?(Prism::ForwardingSuperNode) }
+            end
           end
+          found
+        end
+
+        # The methods +code+ calls, `&:name` too.
+        def names_called(code)
+          code.nodes.grep(Prism::CallNode).flat_map { |call| [call.name, block_symbol(call)] }.compact
+        end
+
+        # The name in `&:name`, given to +call+, or nil.
+        def block_symbol(call)
+          given = call.block
+          return unless given.is_a?(Prism::BlockArgumentNode) && given.expression.is_a?(Prism::SymbolNode)
+
+          given.expression.unescaped.to_sym
+        end
+
+        # Each `freeze` of +code+ that runs while the game builds: a call of it, or `&:freeze`.
+        def freeze_calls(code)
+          waiting = [FreezeCall.new(node: code.tree, blocks: 0, tested: false)]
+          found = []
+          while (each = waiting.shift)
+            node = each.node
+            found << each if node.is_a?(Prism::CallNode) && (node.name == :freeze || block_symbol(node) == :freeze)
+            inner = node.compact_child_nodes
+            inner = inner.reject { |child| child.is_a?(Prism::BlockNode) } if node.is_a?(Prism::CallNode) && StaleReads::WALKED_BLOCK_VERBS.include?(node.name)
+            deeper = (node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)) && !node.equal?(code.tree) ? 1 : 0
+            tested = each.tested || TESTS.any? { |kind| node.is_a?(kind) }
+            waiting.concat(inner.map { |child| FreezeCall.new(node: child, blocks: each.blocks + deeper, tested: tested) })
+          end
+          found
+        end
+
+        # What the `freeze` of +call+, in +code+, freezes: FIELD_OBJECT, the field's;
+        # ANOTHER_OBJECT; or UNKNOWN_OBJECT.
+        def freeze_target(code, call, binding)
+          return UNKNOWN_OBJECT unless call.node.name == :freeze
+
+          surely = call.blocks.zero? && !call.tested
+          receiver = call.node.receiver
+          case receiver
+          when nil, Prism::SelfNode then own_freeze_target(code, call, surely)
+          when Prism::InstanceVariableReadNode
+            holder = code.equal?(@setup) ? binding&.receiver : @field.object
+            return UNKNOWN_OBJECT unless holder && written_once?(code, receiver.name)
+
+            named_target(Places.field_start(holder, receiver.name), surely)
+          when Prism::LocalVariableReadNode
+            # A local of the game block, and not a parameter or a local of a block in it.
+            return UNKNOWN_OBJECT unless code.equal?(@setup) && receiver.depth == call.blocks &&
+                                         binding&.local_variable_defined?(receiver.name) && written_once?(code, receiver.name)
+
+            named_target(binding.local_variable_get(receiver.name), surely)
+          else LITERALS.any? { |kind| receiver.is_a?(kind) } ? ANOTHER_OBJECT : UNKNOWN_OBJECT
+          end
+        end
+
+        # A `freeze` of `self`. In the game block that is no object of the game's. Every object
+        # runs its `initialize`.
+        def own_freeze_target(code, call, surely)
+          return call.blocks.zero? ? ANOTHER_OBJECT : UNKNOWN_OBJECT if code.equal?(@setup)
+
+          surely && code.name == :initialize ? FIELD_OBJECT : UNKNOWN_OBJECT
+        end
+
+        def named_target(held, surely)
+          return ANOTHER_OBJECT unless Places.same?(held, @field.object)
+
+          surely ? FIELD_OBJECT : UNKNOWN_OBJECT
+        end
+
+        # Is the local or instance variable +name+ given a value on one line of +code+ at most?
+        def written_once?(code, name)
+          writes = Lines.nodes_under(code.tree).count do |node|
+            node.class.name.match?(/VariableW|VariableOperatorW|VariableOrW|VariableAndW|VariableTarget/) && node.name == name
+          end
+          writes <= 1
         end
 
         def lines(kinds, accessor)

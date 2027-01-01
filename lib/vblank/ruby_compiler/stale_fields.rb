@@ -178,16 +178,29 @@ module VBlank
       # An object frozen since its field was counted holds for good what the field was given.
       def refuse_frozen!
         field = [*replaced, *@routine_written_fields].find { |each| each.object.frozen? } or return
-        line, = Lines.new(field, @builder.setup_tree).freezes
-        refuse!(field, frozen_words(field, line), Fix.new(field).freeze_words(line))
+        found = Lines.new(field, @builder.setup_tree).freeze_lines(@builder.setup_binding)
+        refuse!(field, frozen_words(field, found), Fix.new(field).freeze_words(found))
       end
 
-      # What happened to the object of +field+, at +line+ where one is found.
-      def frozen_words(field, line)
+      # What happened to the object of +field+, and the lines that can have frozen it (+found+,
+      # a Lines::FreezeLines).
+      def frozen_words(field, found)
         subject = field.name ? "The object of `#{field.written}`" : "The #{Array === field.object ? 'Array' : 'Hash'} `#{field.written}`"
-        return "#{subject} is frozen in setup, after the console changes it." unless line
+        first = found.lines.first
+        return "#{subject} is frozen in setup, after the console changes it." unless first
 
-        "#{File.basename(line.path)}:#{line.number}: #{subject} is frozen here, above the loop, after the console changes it."
+        at = "#{File.basename(first.path)}:#{first.number}: #{subject}"
+        return "#{at} is frozen here, above the loop, after the console changes it." if found.certain
+        return "#{at} is frozen in setup, after the console changes it. This line can be the one that freezes it." if found.lines.one?
+
+        "#{at} is frozen in setup, after the console changes it. It is frozen on one of these lines: #{listed(found.lines)}."
+      end
+
+      # "4 and 9", or each with its file where they are not all in one file.
+      def listed(lines)
+        one_file = lines.map(&:path).uniq.one?
+        named = lines.map { |line| one_file ? line.number.to_s : "#{File.basename(line.path)}:#{line.number}" }
+        "#{named[0...-1].join(', ')} and #{named.last}"
       end
 
       def held_still?(field)

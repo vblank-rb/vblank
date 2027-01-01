@@ -22,11 +22,12 @@ module VBlank
                          "as in `5.times { ... }`, where the block needs nothing from the console."
         end
 
-        # The way out where the object was frozen: +line+ is the `freeze`, or nil where none is
-        # found.
-        def freeze_words(line)
+        # The way out where the object was frozen: +found+ are the lines of the `freeze`
+        # (Lines::FreezeLines).
+        def freeze_words(found)
           frozen = @field.name ? "object" : (Array === @field.object ? "Array" : "Hash")
-          times_words || "take out the `freeze`#{" on line #{line.number}" if line}. The console cannot change a frozen #{frozen}."
+          which = found.certain ? "the `freeze` on line #{found.lines.first.number}" : "the `freeze` that freezes it"
+          times_words || "take out #{which}. The console cannot change a frozen #{frozen}."
         end
 
         private
