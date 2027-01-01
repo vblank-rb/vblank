@@ -225,13 +225,12 @@ module VBlank
 
           room = [first.spare, MOST_KEPT_SCENE_BYTES].min
           staying = first.split.small_levels(room).map { |entry| first.lowering.scene_of(entry) }
-          staying.length.downto(1) do |count|
-            kept = link_levels(program, kept: staying.first(count), title: title, cache: cache)
-            return kept.exe if kept
+          kept = LevelScenes.build_keeping_most(staying) do |scenes|
+            link_levels(program, kept: scenes, title: title, cache: cache)
           rescue LoweringError
-            next # they do not all fit in video memory or memory, so fewer stay
+            nil # they do not all fit in video memory or memory, so fewer stay
           end
-          first.exe
+          (kept || first).exe
         rescue TextureMemory::Full => e
           refuse_by_level!(program, cache, refusal.is_a?(TextureMemory::Full) ? refusal : e)
         rescue Linker::TooBig => e

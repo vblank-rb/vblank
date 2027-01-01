@@ -8,11 +8,12 @@ module VBlank
           # What a program that reads its levels from the disc (PS1::LevelOverlays) lowers its own
           # way: each scene's arrival is a routine of its own, which is read with the level, and the
           # tables and pictures only one level draws are said to be that level's
-          # (Backends::LevelPieces). A program whole in memory is lowered as it always was.
+          # (Backends::LevelScenes, Backends::LevelPieces). A program whole in memory is lowered as
+          # it always was.
           module Levels
             # The sections of the scenes' routines, where a level starts: every scene's but those
             # kept in memory.
-            def level_entries = (@scenes.keys - @kept_scenes.to_a).map { |scene| self.class.routine_label(scene) }
+            def level_entries = level_scenes.levels.map { |scene| self.class.routine_label(scene) }
 
             # The scene whose routine is the section +entry+.
             def scene_of(entry) = @scenes.keys.find { |scene| self.class.routine_label(scene) == entry }
@@ -42,11 +43,7 @@ module VBlank
             # Whether the copy of +bg+'s map that the game changes can take turns with the copies of
             # other levels' maps (Lowering::BigMaps): its scene is a level's, which puts it up as it
             # takes over, and never while another scene's lines run.
-            def copy_takes_turns?(bg)
-              by_level? && !bg.scene.nil? && level_entries.include?(self.class.routine_label(bg.scene)) &&
-                @handover.arrival(bg.scene).scenery.any? { |own| own.equal?(bg) } &&
-                !@handover.picked_from_other_scenes?(bg.scene)
-            end
+            def copy_takes_turns?(bg) = by_level? && level_scenes.own_background?(bg)
 
             # Each section that code in memory names but reads only while one level is up, with that
             # level's entry (LevelPieces.split): the arrivals, the tables the placing of a scene's
@@ -54,16 +51,14 @@ module VBlank
             # are read (#emit_level_needed), the lists of a level's textures to copy into video
             # memory, and each level's recordings.
             def level_claims
-              claims = @arrivals.to_h { |scene| [arrival_label(scene), self.class.routine_label(scene)] }
-              @level_placings.each { |label, scene, _| claims[label] = self.class.routine_label(scene) }
-              if sprites_by_level?
-                @table_scenes.each do |label, scenes|
-                  scene, another = scenes.keys
-                  claims[label] = self.class.routine_label(scene) if another.nil? && @scenes.key?(scene)
-                end
-              end
-              @grids.each_value { |label, bg, _| claims[label] = self.class.routine_label(bg.scene) if bg.scene }
-              claims.merge(level_uploads.invert, level_recordings.invert).select { |_, entry| level_entries.include?(entry) }
+              named = @arrivals.map { |scene| [arrival_label(scene), scene] } +
+                      @level_placings.map { |label, scene, _| [label, scene] } +
+                      (by_level? ? level_scenes.own_sprite_tables(@table_scenes) : []) +
+                      @grids.each_value.filter_map { |label, bg, _| [label, bg.scene] if bg.scene }
+              entries = level_entries
+              level_scenes.claims(named).transform_values { |scene| self.class.routine_label(scene) }
+                          .merge(level_uploads.invert, level_recordings.invert)
+                          .select { |_, entry| entries.include?(entry) }
             end
 
             # The list of each level's textures to copy into video memory as it is read, by the
@@ -74,15 +69,11 @@ module VBlank
 
             def by_level? = !@kept_scenes.nil?
 
-            # Whether the tables naming each scene's sprites, and so their pictures, are read with
-            # the scene's level. Not where the game waits part way through a pass: such a wait can
-            # come before the pass places the sprites of the level it just read, and draws those of
-            # the level before, as the interpreter shows them. Their pictures must still be there.
-            def sprites_by_level?
-              return @sprites_by_level if defined?(@sprites_by_level)
-
-              @sprites_by_level = by_level? && !@handover.first_wait_within_pass
+            def level_scenes
+              @level_scenes ||= LevelScenes.new(scenes: @scenes.keys, kept: @kept_scenes, handover: @handover)
             end
+
+            def sprites_by_level? = by_level? && level_scenes.sprites_with_level?
 
             def need_label(entry) = "need level #{entry}"
 
@@ -91,7 +82,7 @@ module VBlank
             # which can name one whose routine has not been called yet. Where another level's code
             # is running, which the read would write over, the block's sprite is not placed.
             def emit_level_needed(scene, skip)
-              return unless by_level? && scene && level_entries.include?(self.class.routine_label(scene))
+              return unless by_level? && level_scenes.level?(scene)
 
               call_routine(need_label(self.class.routine_label(scene)))
               @asm.beq(:v0, :zero, skip)
@@ -114,10 +105,9 @@ module VBlank
             # The scene whose level holds everything +run+ of sprites reads, where they are all one
             # scene's and that scene is read from the disc; nil otherwise.
             def level_of_sprites(run)
-              return unless sprites_by_level? && !@placing_in_level
+              return unless by_level? && !@placing_in_level
 
-              scene, another = sprites_in(run).map(&:scene).uniq
-              scene if another.nil? && scene && level_entries.include?(self.class.routine_label(scene))
+              level_scenes.level_of_sprites(sprites_in(run).map(&:scene))
             end
 
             # The placing of a level's sprites is a routine read with the level, so that memory
