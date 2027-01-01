@@ -18,14 +18,16 @@ module RunningChild
 
   # Runs the Ruby +code+ in a process of its own, with this checkout's library, and hands back what
   # it printed. One still running after +seconds+ is stopped and the test fails: a lock that is
-  # never got blocks its own process where a time limit inside it cannot reach.
+  # never got blocks its own process where a time limit inside it cannot reach. It does not take
+  # over how this run plays its tests: MT_CPU=1, set where the tests go over processes, refuses
+  # --ractor.
   private def ruby_within(seconds, code, *args, env: {})
     Dir.mktmpdir do |dir|
       printed = File.join(dir, "printed")
       File.write(printed, "")
       script = File.join(dir, "child.rb")
       File.write(script, code)
-      child = Process.spawn(env, RUBY_EXECUTABLE, "-I", LIBRARY_FOLDER, "-e", RUN_CODE_FILE, printed, script, *args)
+      child = Process.spawn({ "MT_CPU" => nil, "MT_RACTOR" => nil, **env }, RUBY_EXECUTABLE, "-I", LIBRARY_FOLDER, "-e", RUN_CODE_FILE, printed, script, *args)
       status = status_within(child, seconds)
       flunk "still running after #{seconds} seconds:\n#{File.read(printed)}" unless status
 
