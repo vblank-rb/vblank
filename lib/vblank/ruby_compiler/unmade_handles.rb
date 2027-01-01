@@ -194,11 +194,8 @@ module VBlank
       end
 
       # A line was built that is right for sure only where every nil test of the game's sprites is
-      # played. +refusal+ is what the line is refused with where one is not: here, in a reading that
-      # only tries what a read past an Array's end gives, since the game has a build without it.
+      # played. +refusal+ is what the line is refused with where one is not.
       def note_only_built_with_tests(refusal)
-        raise refusal if @places.untested_handle_lines? && @places.trying_nils?
-
         @only_with_tests ||= refusal
       end
 
@@ -277,9 +274,7 @@ module VBlank
     # What the settled game was built as is kept meanwhile (Cartridge::EvaluatedGame), so going back
     # to it costs no reading. The tests take at most READINGS readings, however many handles the
     # game has, and as many again where a reading is refused. Where that is not enough, or no test
-    # is left, every test keeps the build's answer. A read past an Array's end that the tests' other
-    # sides hold, tried as nil after them as any such read is (Cartridge::EvaluatedGame), can take a
-    # reading on top.
+    # is left, every test keeps the build's answer.
     #
     # A test inside the other side of another is met only once that side is walked. So a reading
     # here walks both sides of a test it had not met (UnmadeHandles#find_tests!), and one reading

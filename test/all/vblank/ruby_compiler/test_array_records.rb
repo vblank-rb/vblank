@@ -208,7 +208,7 @@ class TestArrayRecords < Minitest::Test
   end
 
   def test_a_place_past_the_end_stops_the_game
-    stops("STATES[n] past the end", /The Array `STATES` has no such item, so `\[\]` gives nil in Ruby/, passes: 4, on: COMPILER) do
+    stops("STATES[n] past the end", /has no such item, so `STATES\[n\]` gives nil in Ruby/, passes: 4, on: COMPILER) do
       n = 0
       a = 0
       game_loop do

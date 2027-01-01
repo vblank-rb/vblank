@@ -451,10 +451,20 @@ module VBlank
       # `case` at +node+: its subject worked out once, as it is then (Order), then each `when` in turn.
       def case_of(node, wanted:)
         subject = node.predicate ? taken(value(node.predicate)) : NO_SUBJECT
+        note_nil_clause(node, subject)
         return nil if !wanted && dispatch_scenes_picked(node, subject)
 
         refuse_scene_case!(node, subject, wanted) if calls_scene?(node)
         case_clauses(node, node.conditions, subject, node.else_clause, wanted)
+      end
+
+      # A `when nil` handles a read that gives nil wherever it stands among the clauses: a
+      # `when Integer` before it is answered while the game builds, so the walk would else never
+      # come to it.
+      def note_nil_clause(node, subject)
+        return unless node.conditions.any? { |clause| clause.conditions.any?(Prism::NilNode) }
+
+        note_nil_asked(subject.is_a?(Order::Taken) ? subject.value : subject)
       end
 
       # Records the `case` at +node+ as the one dispatch that runs scenes, where it picks them by

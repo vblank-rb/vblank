@@ -65,6 +65,9 @@ small games exactly (a body is one list of lines the compiler walked). `rake gam
 
 ### Figures
 
+The figures of this section and of the next two are from a compiler that tried each read past an
+Array's end as nil once the build had settled. It no longer does ("Tried and set aside", below).
+
 Fresh builds, from nothing, on an Apple computer with Ruby 4.1.0 and `VBLANK_PARALLEL=0`.
 "Before" is commit feeb5e1692, where this work began. "Now" is main at 5a77684deb. Instructions are in
 thousands of millions, memory (maximum resident set size) in MB.
@@ -118,9 +121,8 @@ and what was done about it:
 | A line changes a name, a field or an Array that the reading took as fixed | Needed: the code was built as if it never changes. |
 | A place is found to hold one of several objects, or a class to need a room for objects made in play | Needed, for the same reason. |
 | A number is proved to stay below a size | Needed for the smaller code: the proof takes tests out of it. |
-| The settled game stops at a read past an Array's end, where Ruby gives nil | Needed: a reading that tries nil there, only once the game has settled. |
-| The tried nil reaches more places | Needed, until a reading finds nothing new. |
-| A line refuses a tried nil | Needed: that read stops the game again. The build goes back to the settled reading, so it learns a second time what it learnt since. |
+| A line tests for nil a read past an Array's end, which the reading built to stop the game | Needed: the next reading builds the read to give nil. |
+| That nil reaches more places | Needed, until a reading finds nothing new. |
 | A game asks a sprite for nil | Needed: the test is played on the settled game, in at most three readings. |
 | A `once` must be made as the game plays, an object changes after it is made, or a line of setup must be watched | Needed: the reading before built it the other way. |
 | The game is unchanged since its last build | Skipped, by the kept reading (`KnownSeed`): one reading, checked against what was kept. |
@@ -181,7 +183,7 @@ says it was not built.
 | On a refused early try, go back only to before the first one and keep what was learnt since | It made another cartridge for the board game, and took 18 readings and 1,026 billion instructions. |
 | Read again only what a new fact touched, from a graph of what each part of the walk read: a worklist fixed point ([data-flow analysis](https://en.wikipedia.org/wiki/Data-flow_analysis), Kildall's method), kept as incremental compilers keep it ([Salsa](https://salsa-rs.github.io/salsa/), [rustc's red-green marking](https://rustc-dev-guide.rust-lang.org/queries/incremental-compilation.html)) | Built and measured on six games. It helped one: a small board game on the Advance went from 1,050 billion instructions to 850, where trying reads as nil early, without a graph, gave 742. Four large games built in the same instructions as before, within one in a hundred. Its proofs that a read stays inside its Array also stopped games that Ruby plays on. Places written, handed to the second reading, is the one fact it could still give: at best one game would go from 4 readings to 2. |
 | Settle, inside one reading, every place where a whole number meets a fraction, in place of one step of it a reading | Not built. A large game's second reading was started with all 98 such facts already known, and the build took 6 readings either way: the same readings also learn which loop counts need a test, and which routines setup calls. |
-| Try no read as nil | The board game took 5 readings and 376 billion instructions, but games that Ruby plays on stopped. |
+| Try each read past an Array's end as nil once the build has settled, so that a game that reads past an end plays on as Ruby does | The compiler did this. On three larger games, a build without it took 18% and 42% fewer instructions for the Advance and 22% fewer for the Color, and none of them changed a line. So a read past an end now stops the game unless the game handles its nil, and the message names the line and how to fix it. Some forms that Ruby plays on now stop: a comparison, a `case` with no `when nil`, `include?`. |
 | Go on reading after a class is found to need a room, in place of stopping there | It saved one reading at most. |
 | Follow "may be nil" along the writes a reading recorded, in place of one step of it a reading | Not built. It saves one reading of the board game's ten, and it can mark a place the walk would not, which changes cartridges. |
 | After a read is stopped, drop only the facts that came from it, in place of all of them | Not built. One reading at most, and a fact kept after it stops holding is the fault that sank the early tries. |

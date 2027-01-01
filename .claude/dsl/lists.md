@@ -68,6 +68,8 @@ end
 - **A push onto a full list stops the game**, naming the list, where Ruby would grow the Array.
   `trail.shift if trail.size == 4` makes room first, and
   `scores << s if scores.size < 8` skips the new item.
+- **A read past the end stops the game**, naming the line, unless the game handles its `nil`:
+  `scores[i] || 0` (`plain-ruby.md`, "A read that finds nothing").
 - **Answers about every item:** `sum`, `min`, `max` and `include?` walk the items the list holds as
   the game plays, a loop over them each time, and keep the answer in a hidden variable. `min` and
   `max` of an empty list are 0. A list of fractions sums to a fraction. `item = trail.shift` keeps

@@ -459,8 +459,8 @@ class TestReadingsOfNilTests < Minitest::Test
     refute_match(/nil test/, @said.string)
   end
 
-  # A read past an Array's end stops the game until a last reading tries to give nil there. The nil
-  # tests are played before that, on the game that stops.
+  # A read past an Array's end that the game does not test stops it, and its nil tests of sprites
+  # are played all the same.
   def test_a_nil_test_is_played_in_a_game_that_also_reads_past_the_end_of_an_array
     game = VBlank.game("TESTS", consoles: %i[gba]) do
       screen :tiled

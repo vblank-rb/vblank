@@ -19,8 +19,7 @@ module VBlank
       # the order given. A class no word of VBlank's own fits is OTHER_FACTS, so no class's name
       # reaches the record.
       FACT_WORDS = {
-        Places::NilAnswerSite => "reads past an Array's end to try as nil",
-        Places::NilStopSite => "reads past an Array's end that stop the game, as a line refused their nil",
+        Places::NilAnswerSite => "reads past an Array's end that give nil",
         Places::FieldKey => "fields of objects the game changes",
         Places::ArrayKey => "Arrays whose items the game changes",
         Places::ArraySizeKey => "Arrays whose length the game changes",
@@ -65,7 +64,7 @@ module VBlank
       }.freeze
 
       # Facts that only go with another, or only say that a try was made: no reason of their own.
-      BOOKKEEPING = [Places::NilsTried, Places::SharedNilsTried, *Places::REFUSAL_WORDS].freeze
+      BOOKKEEPING = [*Places::REFUSAL_WORDS].freeze
 
       # One reason: +words+, VBlank's own, how many it covers, and +listed+, the game's names
       # among them where the log gives those in place of the count, else nil.

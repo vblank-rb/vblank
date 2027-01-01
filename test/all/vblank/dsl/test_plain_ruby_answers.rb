@@ -3204,23 +3204,6 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  # A nil from a read put in an Array: Ruby keeps it there and goes on, and the game stops at the
-  # read, since no Array is made to hold nil for a read that nothing asks about.
-  def test_a_read_past_the_end_put_in_an_array_goes_on_as_nil
-    known_gap("a read past the end, put in an Array", gap: "nil kept in an Array from a read nothing asks about",
-                                                      reads: %i[at], passes: 6) do
-      items = [1, 2, 3]
-      held = [0]
-      at = ready = 0
-      game_loop do
-        at += 1
-        value = items[at]
-        held[0] = value if ready == 1
-        ready = 1
-      end
-    end
-  end
-
   # A number a scene's or an object's initialize counts is not read back.
   def test_a_number_an_initialize_counts_is_read_after_it
     known_gap("@x counted in initialize", gap: "a number an initialize counts", reads: %i[seen]) do
@@ -8767,7 +8750,8 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  # The read is only compared, so it gives nil, and every name that takes the answer may hold it.
+  # The read is compared and then used as a number. It is always inside its Array, so the stop at a
+  # read past the end never runs.
   def test_a_read_that_is_compared_then_used_as_a_number
     agrees("a compared read, used as a number", reads: %i[cursor hits], passes: 4) do
       steps = [1, 2, 3, 0]
@@ -8782,8 +8766,8 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_a_read_past_the_end_kept_in_names_stops_where_it_is_used
-    stops("a read past the end, used two names on", /'\+' for nil/, passes: 4) do
+  def test_a_read_past_the_end_kept_in_names_stops_at_the_read
+    stops("a read past the end, used two names on", /`table` has no such item/, passes: 4) do
       table = [4, 5, 6]
       at = 0
       x = 0
@@ -8797,237 +8781,795 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  # Reads past the end of an Array, whose nil Ruby goes on with until a line uses it.
-  class AnswerPastEnd
-    attr_reader :found, :kept, :copy
+  # Reads past the end of an Array whose nil the game handles: it gives a value for it, or tests
+  # it, on the line that reads or later. Each one gives nil, as in Ruby. An instance variable, a
+  # method's answer, a parameter, an Array, a Hash and an object's field carry it to the test.
+  class AnswerNilHolder
+    attr_reader :held
+
+    def initialize(at)
+      @at = at
+      @held = nil
+    end
+
+    def take(items, place)
+      @held = items[place + @at]
+    end
+
+    def give
+      return 100 unless @held
+
+      @held
+    end
+  end
+
+  class AnswerNilHandled
+    TABLE = [10, 20, 30].freeze
+
+    attr_reader :out, :reader
 
     def initialize
-      @items = Array.new(3) { |i| i + 5 }
-      @at = @found = @kept = @copy = 0
+      @items = [10, 20, 30]
+      @queue = [5, 6, 7]
+      @pair = [0, 0]
+      @table = { 0 => 10, 1 => 20, 2 => 30 }
+      @parts = [AnswerNilHolder.new(0), AnswerNilHolder.new(1)]
+      @at = @out = 0
+      @kept = @reader = nil
     end
 
-    def next_place = @at = (@at + 1) % 6
+    def next_place
+      @at = (@at + 1) % 6
+      @items[0] = 10 + @at
+      @table[0] = 10 + @at
+    end
 
-    def ignore(_given) = @found += 1
+    # Plays the form named +shape+, which is known while the game builds.
+    def play(shape)
+      case shape
+      when :or then @out += @items[@at] || 7
+      when :or_later
+        value = @items[@at]
+        @out += value || 7
+      when :nil_question then @out += 1 if @items[@at].nil?
+      when :equal_nil then @out += 1 if @items[@at] == nil # rubocop:disable Style/NilComparison -- the form
+      when :assigned_in_if
+        if (value = @items[@at])
+          @out += value
+        end
+      when :tested_in_if
+        value = @items[@at]
+        if value
+          @out += value
+        end
+      when :unless_test
+        value = @items[@at]
+        @out += 1 unless value
+      when :not_of_the_read then @out += 1 if !@items[@at] # rubocop:disable Style/NegatedIf -- the form
+      when :choice then @out += @items[@at] ? 1 : 100
+      when :and_of_two_reads then @out += 1 if @items[@at] && @items[@at] > 0
+      when :safe_navigation then @out += @items[@at]&.abs || 7
+      when :case_with_when_nil
+        case @items[@at]
+        when nil then @out += 100
+        when 20 then @out += 1
+        end
+      when :case_with_when_nil_after_a_class
+        case @items[@at]
+        when Integer then @out += 1
+        when nil then @out += 100
+        end
+      when :case_with_in_nil_after_a_class
+        case @items[@at]
+        in Integer then @out += 1
+        in nil then @out += 100
+        end
+      when :fetch_with_value then @out += @items.fetch(@at, 7)
+      when :while_assigned
+        place = 0
+        while (value = @items[place])
+          @out += value
+          place += 1
+        end
+      when :until_nil
+        place = 0
+        place += 1 until @items[place].nil?
+        @out += place
+      when :two_at_once
+        first, second = @items[@at], @items[@at + 1]
+        @out += (first || 0) + (second || 0)
+      when :at_or then @out += @items.at(@at) || 7
+      when :slice_or then @out += @items.slice(@at) || 7
+      when :dig_or then @out += @items.dig(@at) || 7
+      when :negative_place then @out += @items[-@at - 1] || 7
+      when :given_another_name
+        value = @items[@at]
+        other = value
+        @out += other || 7
+      when :pop_or
+        value = @queue.pop
+        @out += value || 7
+      when :shift_while
+        while (value = @queue.shift)
+          @out += value
+        end
+        @out += 1
+      when :max_or
+        @queue.pop
+        @out += @queue.max || 7
+      when :first_where_there_is_one
+        @queue.pop
+        @out += @queue.first unless @queue.empty?
+      when :table_or then @out += TABLE[@at] || 7
+      end
+    end
 
-    def item = @items[@at]
+    # Plays a form that keeps the read and tests it after.
+    def play_kept(shape)
+      case shape
+      when :return_unless then return_unless
+      when :return_if_nil then return_if_nil
+      when :and_test
+        value = @items[@at]
+        @out += 1 if value && value > 15
+      when :next_if_nil then next_if_nil
+      when :next_unless then next_unless
+      when :break_unless then break_unless
+      when :pop_then_if
+        value = @queue.pop
+        add(value) if value
+      when :shift_then_return then shift_then_return
+      when :first_then_return then first_then_return
+      when :max_then_if
+        @queue.pop
+        most = @queue.max
+        @out += most if most
+      when :case_later
+        value = @items[@at]
+        case value
+        when nil then @out += 100
+        else @out += value
+        end
+      when :compare_after_guard then compare_after_guard
+      when :compare_after_and
+        value = @items[@at]
+        @out += 1 if value && value == 20
+      when :safe_navigation_later
+        value = @items[@at]
+        @out += value&.abs || 7
+      when :unused_then_guard then unused_then_guard
+      when :read_again_after_a_test
+        value = @items[@at]
+        value = @items[@at + 1] if value
+        @out += value if value
+      when :changed_after_guard then changed_after_guard
+      when :one_name_of_two_reads
+        value = @at > 1 ? @items[@at] : @items[@at + 1]
+        @out += value if value
+      end
+    end
 
-    def add_where_it_is_there
+    # Plays a form that keeps the read somewhere else before it is tested.
+    def play_elsewhere(shape)
+      case shape
+      when :ivar_tested_in_another_method
+        @kept = @items[@at]
+        use_kept
+      when :ivar_returns_if_nil
+        @kept = @items[@at]
+        use_kept_or_return
+      when :ivar_or
+        @kept = @items[@at]
+        @out += @kept || 7
+      when :ivar_same_method
+        @kept = @items[@at]
+        @out += @kept if @kept
+      when :ivar_on_the_next_pass
+        use_kept
+        @kept = @items[@at]
+      when :answer_tested
+        value = pick
+        @out += value if value
+      when :answer_or then @out += pick || 7
+      when :answer_returns_unless then answer_returns_unless
+      when :answer_of_a_return
+        value = pick_or_one
+        @out += value if value
+      when :answer_two_methods_deep
+        value = pick_through
+        @out += value if value
+      when :answer_of_a_choice
+        value = pick_by_choice
+        @out += value if value
+      when :parameter_tested then add_if(@items[@at])
+      when :parameter_kept_tested
+        value = @items[@at]
+        add_if(value)
+      when :in_an_array_made_there
+        both = [@items[@at], 1]
+        value = both[0]
+        @out += value if value
+      when :in_an_array_of_the_object
+        @pair[0] = @items[@at]
+        value = @pair[0]
+        @out += value if value
+      when :in_fields_of_objects
+        @parts.each { |part| part.take(@items, @at) }
+        @parts.each { |part| @out += part.give }
+      when :field_asked_for_nil
+        @parts.each { |part| part.take(@items, @at) }
+        @parts.each { |part| @out += 1 if part.held.nil? }
+      when :in_a_hash
+        seen = { a: @items[@at] }
+        value = seen[:a]
+        @out += value if value
+      when :read_for_another
+        @reader = @items[@at]
+      end
+    end
+
+    # Plays a read of a Hash the game changes, which gives nil for a key it lacks.
+    def play_hash(shape)
+      case shape
+      when :hash_or then @out += @table[@at] || 7
+      when :hash_kept
+        value = @table[@at]
+        @out += 1
+      when :hash_equal then @out += 1 if @table[@at] == 20
+      when :hash_nil then @out += 1 if @table[@at].nil?
+      when :hash_fetch then @out += @table.fetch(@at, 7)
+      when :hash_dig then @out += @table.dig(@at) || 7
+      when :hash_key then @out += @table[@at] if @table.key?(@at)
+      end
+    end
+
+    private def add(number) = @out += number
+
+    private def add_if(value)
+      return unless value
+
+      @out += value
+    end
+
+    private def return_unless
       value = @items[@at]
-      @found += value if @at < 3
+      return unless value
+
+      @out += value
     end
 
-    def read_into_a_local_no_line_reads
-      _unread = @items[@at]
-      @found += 1
+    private def return_if_nil
+      value = @items[@at]
+      return if value.nil?
+
+      @out += value
     end
 
-    def hand_to_a_method_that_ignores_it = ignore(@items[@at])
+    private def next_if_nil
+      2.times do |step|
+        value = @items[@at + step]
+        next if value.nil?
 
-    def drop_the_answer_of_a_method
-      item
-      @found += 1
+        @out += value
+      end
     end
 
-    def copy_a_field_on
+    private def next_unless
+      2.times do |step|
+        value = @items[@at + step]
+        next unless value
+
+        @out += value
+      end
+    end
+
+    private def break_unless
+      5.times do |step|
+        value = @items[@at + step]
+        break unless value
+
+        @out += value
+      end
+    end
+
+    private def shift_then_return
+      value = @queue.shift
+      return unless value
+
+      @out += value
+    end
+
+    private def first_then_return
+      @queue.pop
+      value = @queue.first
+      return unless value
+
+      @out += value
+    end
+
+    private def compare_after_guard
+      value = @items[@at]
+      return unless value
+
+      @out += 1 if value == 20
+    end
+
+    private def unused_then_guard
+      value = @items[@at]
+      @out += 1
+      return unless value
+
+      @out += value
+    end
+
+    private def changed_after_guard
+      value = @items[@at]
+      return unless value
+
+      value += 1
+      @out += value
+    end
+
+    private def use_kept
+      @out += @kept if @kept
+    end
+
+    private def use_kept_or_return
+      return if @kept.nil?
+
+      @out += @kept
+    end
+
+    private def pick = @items[@at]
+
+    private def pick_or_one
+      return @items[@at] if @at > 0
+
+      1
+    end
+
+    private def pick_through = pick
+
+    private def pick_by_choice = @at > 0 ? @items[@at] : 1
+
+    private def answer_returns_unless
+      value = pick
+      return unless value
+
+      @out += value
+    end
+  end
+
+  def test_a_read_past_the_end_that_the_game_handles_where_it_reads_gives_nil
+    %i[or or_later nil_question equal_nil assigned_in_if tested_in_if unless_test not_of_the_read choice
+       and_of_two_reads safe_navigation case_with_when_nil case_with_when_nil_after_a_class case_with_in_nil_after_a_class
+       fetch_with_value while_assigned until_nil two_at_once at_or
+       slice_or dig_or negative_place given_another_name pop_or shift_while max_or first_where_there_is_one
+       table_or].each do |shape|
+      agrees("a read past the end, #{shape}", reads: %i[out], passes: 8) do
+        past = AnswerNilHandled.new
+        out = 0
+        game_loop do
+          past.next_place
+          past.play(shape)
+          out = past.out
+        end
+      end
+    end
+  end
+
+  def test_a_read_past_the_end_kept_and_tested_later_gives_nil
+    %i[return_unless return_if_nil and_test next_if_nil next_unless break_unless pop_then_if shift_then_return
+       first_then_return max_then_if case_later compare_after_guard compare_after_and safe_navigation_later
+       unused_then_guard read_again_after_a_test changed_after_guard one_name_of_two_reads].each do |shape|
+      agrees("a read past the end, #{shape}", reads: %i[out], passes: 8) do
+        past = AnswerNilHandled.new
+        out = 0
+        game_loop do
+          past.next_place
+          past.play_kept(shape)
+          out = past.out
+        end
+      end
+    end
+  end
+
+  def test_a_read_past_the_end_carried_to_its_test_gives_nil
+    %i[ivar_tested_in_another_method ivar_returns_if_nil ivar_or ivar_same_method ivar_on_the_next_pass
+       answer_tested answer_or answer_returns_unless answer_of_a_return answer_two_methods_deep answer_of_a_choice
+       parameter_tested parameter_kept_tested in_an_array_made_there in_an_array_of_the_object in_fields_of_objects
+       field_asked_for_nil in_a_hash].each do |shape|
+      agrees("a read past the end, #{shape}", reads: %i[out], passes: 8) do
+        past = AnswerNilHandled.new
+        out = 0
+        game_loop do
+          past.next_place
+          past.play_elsewhere(shape)
+          out = past.out
+        end
+      end
+    end
+  end
+
+  def test_a_read_past_the_end_given_by_an_attribute_and_tested_by_the_caller_gives_nil
+    agrees("an attr_reader's answer, tested by the caller", reads: %i[out], passes: 8) do
+      past = AnswerNilHandled.new
+      out = 0
+      game_loop do
+        past.next_place
+        past.play_elsewhere(:read_for_another)
+        out += past.reader || 7
+      end
+    end
+  end
+
+  # A Hash the game changes keeps whether each key is there, so a key it lacks gives nil at no cost,
+  # and the game goes on with it as in Ruby.
+  def test_a_read_of_a_changed_hash_for_a_key_it_lacks_gives_nil
+    %i[hash_or hash_kept hash_equal hash_nil hash_fetch hash_dig hash_key].each do |shape|
+      agrees("a Hash read, #{shape}", reads: %i[out], passes: 8) do
+        past = AnswerNilHandled.new
+        out = 0
+        game_loop do
+          past.next_place
+          past.play_hash(shape)
+          out = past.out
+        end
+      end
+    end
+  end
+
+  # Reads past the end of an Array whose nil the game does not test: the game stops at the read,
+  # where Ruby goes on with nil until a line cannot take it.
+  AnswerCar = Data.define(:speed)
+
+  class AnswerNilNotHandled
+    TABLE = [10, 20, 30].freeze
+    WORD = "abc"
+    PRICES = { 0 => 10, 1 => 20, 2 => 30 }.freeze
+    CARS = { 0 => AnswerCar.new(speed: 1), 1 => AnswerCar.new(speed: 2) }.freeze
+
+    attr_reader :out
+
+    def initialize
+      @items = [10, 20, 30]
+      @prices = { 0 => 10, 1 => 20, 2 => 30 }
+      @queue = [5]
+      @held = [0, 0]
+      @at = @out = @kept = @copy = 0
+    end
+
+    def next_place
+      @at = (@at + 1) % 6
+      @items[0] = 10 + @at
+    end
+
+    def play(shape)
+      case shape
+      when :compared_with_a_number then compared_with_a_number
+      when :compared_unequal then compared_unequal
+      when :compared_on_a_later_line then compared_on_a_later_line
+      when :compared_with_a_variable then compared_with_a_variable
+      when :case_without_when_nil then case_without_when_nil
+      when :asked_of_include then asked_of_include
+      when :kept_and_not_used then kept_and_not_used
+      when :used_where_there_is_one then used_where_there_is_one
+      when :used_after_a_test_of_the_place then used_after_a_test_of_the_place
+      when :used_on_a_later_line then used_on_a_later_line
+      when :on_the_right_of_a_test then on_the_right_of_a_test
+      when :put_in_an_array then put_in_an_array
+      when :written_back then written_back
+      when :turned_to_a_number then turned_to_a_number
+      when :given_to_a_method_that_ignores_it then given_to_a_method_that_ignores_it
+      when :answer_of_a_method_dropped then answer_of_a_method_dropped
+      when :field_copied_on then field_copied_on
+      when :read_by_at then read_by_at
+      when :popped then popped
+      when :shifted then shifted
+      when :first_of_none then first_of_none
+      when :last_of_none then last_of_none
+      when :greatest_of_none then greatest_of_none
+      when :sample_of_none then sample_of_none
+      when :item_of_a_table then item_of_a_table
+      when :letter_of_a_string then letter_of_a_string
+      when :letter_compared then letter_compared
+      when :key_compared then key_compared
+      when :key_of_a_table then key_of_a_table
+      when :key_of_records then key_of_records
+      end
+    end
+
+    def compared_with_a_number
+      @out += 1 if @items[@at] == 20
+    end
+
+    def compared_unequal
+      @out += 1 if @items[@at] != 20
+    end
+
+    def compared_on_a_later_line
+      value = @items[@at]
+      @out += 1 if value == 20
+    end
+
+    def compared_with_a_variable
+      wanted = 20
+      @out += 1 if @items[@at] == wanted
+    end
+
+    def case_without_when_nil
+      case @items[@at]
+      when 20 then @out += 1
+      end
+    end
+
+    def asked_of_include
+      @out += 1 if [20, 30].include?(@items[@at])
+    end
+
+    def kept_and_not_used
+      _value = @items[@at]
+      @out += 1
+    end
+
+    def used_where_there_is_one
+      value = @items[@at]
+      @out += value if @at < 3
+    end
+
+    def used_after_a_test_of_the_place
+      value = @items[@at]
+      @out += 1 if @at < 3 && value > 0
+    end
+
+    def used_on_a_later_line
+      value = @items[@at]
+      @out += 1
+      @kept = value + 1
+    end
+
+    def on_the_right_of_a_test
+      value = @items[@at]
+      @out += 1 if @at.positive? && value > 5
+    end
+
+    def put_in_an_array
+      value = @items[@at]
+      @held[0] = value
+    end
+
+    def written_back
+      value = @items[@at]
+      @items[1] = value
+    end
+
+    def turned_to_a_number
+      @out += @items[@at].to_i
+    end
+
+    def given_to_a_method_that_ignores_it
+      ignore(@items[@at])
+    end
+
+    def answer_of_a_method_dropped
+      pick
+      @out += 1
+    end
+
+    def field_copied_on
       @kept = @items[@at]
       @copy = @kept
     end
 
-    def use_it_on_a_later_line
-      value = @items[@at]
-      @found += 1
-      @kept = value + 1
+    def read_by_at
+      _value = @items.at(@at)
+      @out += 1
+    end
+
+    def popped
+      _value = @queue.pop
+      @out += 1
+    end
+
+    def shifted
+      _value = @queue.shift
+      @out += 1
+    end
+
+    def first_of_none
+      @queue.pop
+      _value = @queue.first
+    end
+
+    def last_of_none
+      @queue.pop
+      value = @queue.last
+      @out += value if @at < 2
+    end
+
+    def greatest_of_none
+      @queue.pop
+      _value = @queue.max
+    end
+
+    def sample_of_none
+      @queue.pop
+      _value = @queue.sample
+    end
+
+    def item_of_a_table
+      value = TABLE[@at]
+      @out += value if @at < 3
+    end
+
+    def letter_of_a_string
+      _letter = WORD[@at]
+      @out += 1
+    end
+
+    def letter_compared
+      @out += 1 if WORD[@at] == "b"
+    end
+
+    def key_compared
+      @out += 1 if @prices[@at] == 20
+    end
+
+    def key_of_a_table
+      value = PRICES[@at]
+      @out += value if @at < 3
+    end
+
+    def key_of_records
+      @out += CARS[@at].speed
+    end
+
+    private def ignore(_given) = @out += 1
+
+    private def pick = @items[@at]
+  end
+
+  def test_a_read_past_the_end_that_the_game_does_not_test_stops_at_the_read
+    # Each form, with how many lines under its `def` the read is.
+    { compared_with_a_number: 1, compared_unequal: 1, compared_on_a_later_line: 1, compared_with_a_variable: 2,
+      case_without_when_nil: 1, asked_of_include: 1, kept_and_not_used: 1, used_where_there_is_one: 1,
+      used_after_a_test_of_the_place: 1, used_on_a_later_line: 1, on_the_right_of_a_test: 1, put_in_an_array: 1,
+      written_back: 1, turned_to_a_number: 1, given_to_a_method_that_ignores_it: 1, field_copied_on: 1,
+      read_by_at: 1, popped: 1, shifted: 1, first_of_none: 2, last_of_none: 2, greatest_of_none: 2,
+      sample_of_none: 2, item_of_a_table: 1, letter_of_a_string: 1, letter_compared: 1, key_compared: 1,
+      key_of_a_table: 1, key_of_records: 1 }.each do |shape, under|
+      line = AnswerNilNotHandled.instance_method(shape).source_location[1] + under
+      stops("a read past the end, #{shape}", /:#{line}: .*gives nil in Ruby\. The game stops/, passes: 8) do
+        past = AnswerNilNotHandled.new
+        out = 0
+        game_loop do
+          past.next_place
+          past.play(shape)
+          out = past.out
+        end
+      end
     end
   end
 
-  def test_an_item_past_the_end_used_only_where_there_is_one
-    agrees("a read past the end, used only in the Array", reads: %i[found], passes: 14) do
-      past = AnswerPastEnd.new
-      found = 0
+  # The read is in the method, so the stop names its line, not the line that drops the answer.
+  def test_a_method_answer_past_the_end_that_the_caller_drops_stops_at_the_read
+    line = AnswerNilNotHandled.instance_method(:pick).source_location[1]
+    stops("a method's answer past the end, dropped", /:#{line}: .*gives nil in Ruby/, passes: 8) do
+      past = AnswerNilNotHandled.new
+      out = 0
       game_loop do
         past.next_place
-        past.add_where_it_is_there
-        found = past.found
+        past.play(:answer_of_a_method_dropped)
+        out = past.out
       end
     end
   end
 
-  def test_an_item_past_the_end_that_no_line_uses
-    agrees("a read past the end in a local no line reads", reads: %i[found], passes: 8) do
-      past = AnswerPastEnd.new
-      found = 0
-      game_loop do
-        past.next_place
-        past.read_into_a_local_no_line_reads
-        found = past.found
-      end
-    end
-    agrees("a read past the end given to a method that ignores it", reads: %i[found], passes: 8) do
-      past = AnswerPastEnd.new
-      found = 0
-      game_loop do
-        past.next_place
-        past.hand_to_a_method_that_ignores_it
-        found = past.found
-      end
-    end
-    agrees("a method's answer past the end, dropped", reads: %i[found], passes: 8) do
-      past = AnswerPastEnd.new
-      found = 0
-      game_loop do
-        past.next_place
-        past.drop_the_answer_of_a_method
-        found = past.found
-      end
-    end
-    agrees("a field past the end, only copied on", reads: %i[found], passes: 8) do
-      past = AnswerPastEnd.new
-      found = 0
-      game_loop do
-        past.next_place
-        past.copy_a_field_on
-        past.copy_a_field_on
-        found += 1
+  def test_the_stop_at_a_key_a_hash_lacks_names_the_key_and_how_to_go_on
+    numbers = "`@prices` has no such key, so `@prices[@at]` gives nil in Ruby. The game stops, because it does not " \
+              "test this read for nil. To fix this, write a value to use instead (`@prices[@at] || 0`, or " \
+              "`@prices.fetch(@at, 0)`), or test the key first (`if @prices.key?(@at)`)."
+    records = "`CARS` has no such key, so `CARS[@at]` gives nil in Ruby. The game stops, because it does not test " \
+              "this read for nil. To fix this, test the answer for nil (`if (item = CARS[@at])`), or test the key " \
+              "first (`if CARS.key?(@at)`)."
+    { key_compared: numbers, key_of_records: records }.each do |shape, words|
+      stops("a key a Hash lacks, #{shape}", Regexp.new(Regexp.escape(words)), passes: 8) do
+        past = AnswerNilNotHandled.new
+        out = 0
+        game_loop do
+          past.next_place
+          past.play(shape)
+          out = past.out
+        end
       end
     end
   end
 
-  # The game shows what the lines between the read and the use do, and stops where Ruby does.
-  def test_an_item_past_the_end_used_on_a_later_line_stops_there
-    line = AnswerPastEnd.instance_method(:use_it_on_a_later_line).source_location[1] + 3
-    stops("a read past the end, used two lines on", /:#{line}: undefined method '\+' for nil/, passes: 8) do
-      past = AnswerPastEnd.new
-      found = 0
+  # The stop names the read as the game wrote it, and the two ways to go on past the end.
+  def test_the_stop_at_a_read_past_the_end_names_the_read_and_how_to_go_on
+    words = "`@items` has no such item, so `@items[@at]` gives nil in Ruby. The game stops, because it does not " \
+            "test this read for nil. To fix this, write a value to use instead (`@items[@at] || 0`), or test the " \
+            "index first (`if @at < @items.size`)."
+    stops("a read by index", Regexp.new(Regexp.escape(words)), passes: 8) do
+      past = AnswerNilNotHandled.new
+      out = 0
       game_loop do
         past.next_place
-        past.use_it_on_a_later_line
-        found = past.found
+        past.play(:kept_and_not_used)
+        out = past.out
       end
     end
   end
 
-  # Reads past the end of an Array used where Ruby reaches the use only on some passes: the right
-  # of `&&` and `||`, a `when`'s second test, a side of `?:`.
-  class AnswerPastEndGuarded
-    attr_reader :count
+  def test_the_stop_at_a_pop_of_an_empty_array_names_the_pop_and_how_to_go_on
+    words = "`@queue` is empty, so `@queue.pop` gives nil in Ruby. The game stops, because it does not test this " \
+            "read for nil. To fix this, write a value to use instead (`@queue.pop || 0`), or test first " \
+            "(`unless @queue.empty?`)."
+    stops("a pop", Regexp.new(Regexp.escape(words)), passes: 4) do
+      past = AnswerNilNotHandled.new
+      out = 0
+      game_loop do
+        past.next_place
+        past.play(:popped)
+        out = past.out
+      end
+    end
+  end
+
+  # Handing a read to a block, or looping while a read kept in a name is there, is refused while
+  # the game builds, as it was before.
+  class AnswerNilRefused
+    attr_reader :out
 
     def initialize
-      @items = Array.new(3) { |i| i + 5 }
-      @at = @count = 0
+      @items = [10, 20, 30]
+      @at = @out = 0
     end
 
-    def next_place = @at = (@at + 1) % 6
+    def next_place
+      @at = (@at + 1) % 6
+      @items[0] = 10 + @at
+    end
 
-    # Runs the test named +shape+, which is known while the game builds.
-    def play(shape)
-      case shape
-      when :equal_then_more then equal_then_more
-      when :guarded_either then guarded_either
-      when :either_then_both then either_then_both
-      when :guarded_both then guarded_both
-      when :second_test_of_a_when then second_test_of_a_when
-      when :side_of_a_choice then side_of_a_choice
-      when :or_write then or_write
-      when :and_write then and_write
-      when :safe_call_argument then safe_call_argument
-      when :reached_past_the_end then reached_past_the_end
-      when :reached_after_not_equal then reached_after_not_equal
+    def handed_to_a_block
+      with(@items[@at]) { |value| @out += value if value }
+    end
+
+    def looped_while_there
+      place = 0
+      value = @items[place]
+      while value
+        @out += value
+        place += 1
+        value = @items[place]
       end
     end
 
-    def equal_then_more
-      value = @items[@at]
-      @count += 1 if value == 5 && value > 4
-    end
-
-    def guarded_either
-      value = @items[@at]
-      @count += 1 if @at < 3 && (value == 6 || value > 6)
-    end
-
-    def either_then_both
-      value = @items[@at]
-      @count += 1 if value == 5 || (@at < 3 && value < 7)
-    end
-
-    def guarded_both
-      value = @items[@at]
-      @count += 1 if @at < 3 && value > 5
-    end
-
-    def second_test_of_a_when
-      value = @items[@at]
-      case
-      when @at > 2, value > 5 then @count += 1
-      else @count += 10
-      end
-    end
-
-    def side_of_a_choice
-      value = @items[@at]
-      @count += (@at < 3 ? value + 1 : 100)
-    end
-
-    def or_write
-      value = @items[@at]
-      on = @at >= 3
-      on ||= value > 6
-      @count += 1 if on
-    end
-
-    def and_write
-      value = @items[@at]
-      on = @at < 3
-      on &&= value > 5
-      @count += 1 if on
-    end
-
-    def add(number) = @count += number
-
-    def safe_call_argument
-      value = @items[@at]
-      to = @at < 3 ? self : nil
-      to&.add(value + 1)
-    end
-
-    def reached_past_the_end
-      value = @items[@at]
-      @count += 1 if @at.positive? && value > 5
-    end
-
-    def reached_after_not_equal
-      value = @items[@at]
-      @count += 1 if value == 5 || value > 5
+    private def with(value)
+      yield value
     end
   end
 
-  def test_an_item_past_the_end_on_the_right_of_a_test_ruby_does_not_reach
-    %i[equal_then_more guarded_either either_then_both guarded_both second_test_of_a_when side_of_a_choice
-       or_write and_write safe_call_argument].each do |shape|
-      agrees("a read past the end, #{shape}", reads: %i[count], passes: 14) do
-        past = AnswerPastEndGuarded.new
-        count = 0
-        game_loop do
-          past.next_place
-          past.play(shape)
-          count = past.count
-        end
+  def test_a_read_handed_to_a_block_is_refused
+    refused("a read given to a block", /A value of this kind given to a block/) do
+      past = AnswerNilRefused.new
+      out = 0
+      game_loop do
+        past.next_place
+        past.handed_to_a_block
+        out = past.out
       end
     end
   end
 
-  def test_an_item_past_the_end_on_the_right_of_a_test_ruby_reaches_stops_there
-    %i[reached_past_the_end reached_after_not_equal].each do |shape|
-      line = AnswerPastEndGuarded.instance_method(shape).source_location[1] + 2
-      stops("a read past the end, #{shape}", /:#{line}: .*nil/, passes: 8) do
-        past = AnswerPastEndGuarded.new
-        count = 0
-        game_loop do
-          past.next_place
-          past.play(shape)
-          count = past.count
-        end
+  def test_a_loop_while_a_read_kept_in_a_name_is_there_is_refused
+    refused("while value", /A loop on a number with no comparison/) do
+      past = AnswerNilRefused.new
+      out = 0
+      game_loop do
+        past.next_place
+        past.looped_while_there
+        out = past.out
       end
     end
   end
@@ -9063,25 +9605,6 @@ class TestPlainRubyAnswers < Minitest::Test
         out += 1 if one.held.nil?
         two.fill(ends[turn])
         (0..two.held).each { |n| out += n }
-      end
-    end
-    agrees("the other put in an Array", reads: %i[out], passes: 12) do
-      one = AnswerHeldNumber.new
-      two = AnswerHeldNumber.new
-      items = [1, 2, 3]
-      ends = [2, 1, 2]
-      kept = [0, 0]
-      at = turn = out = 0
-      game_loop do
-        at = (at + 1) % 5
-        turn = turn == 2 ? 0 : turn + 1
-        items[0] = at
-        ends[0] = at & 1
-        one.fill(items[at])
-        out += 1
-        two.fill(ends[turn])
-        kept[turn & 1] = two.held
-        out += kept[0]
       end
     end
   end
@@ -10973,9 +11496,10 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  # A short way out whose missing item is used as a number stops the game on the line that uses it.
+  # A short way out whose missing item is used with no test stops the game on the line that takes it
+  # apart.
   def test_a_short_way_out_used_as_a_number_stops
-    stops("x, y = a short Array, y used as a number", /nil can't be coerced into Integer/, passes: 6) do
+    stops("x, y = a short Array, y used as a number", /has no item for `y`, so `y` is nil in Ruby/, passes: 6) do
       z = AnswerPassesOn.new
       n = a = 0
       game_loop do
@@ -15156,7 +15680,7 @@ class TestPlainRubyAnswers < Minitest::Test
     end
     agrees("a key that may be nil asked of a Hash given a key", reads: %i[a], passes: 6) do
       t = { 0 => 1 }
-      keys = [0, 1].freeze
+      keys = [0, 1, nil].freeze
       n = a = 0
       game_loop do
         n += 1

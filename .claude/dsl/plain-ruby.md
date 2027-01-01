@@ -95,6 +95,20 @@ or `false`, a symbol, `nil`, or a sum of constants. A name nothing in game code 
 and costs nothing. A symbol is a game state: `call mode` runs the routine or scene of that name.
 `game_variables` names an instance variable's number, or keeps it out of a save (`saved: false`).
 
+## A read that finds nothing
+
+Ruby gives `nil` for an item past the end of an Array, for `pop` of an empty Array, and for a key that a
+Hash does not have. A game can use that `nil` if it handles it, on the same line or a later one:
+`list[i] || 0`, `list[i].nil?`, `if (item = list[i])`, `list[i]&.abs`, or `case list[i]` with `when nil`.
+
+If no line handles it, the game stops at the read. The message names the line and tells how to fix it:
+give a value (`list[i] || 0`, `prices.fetch(kind, 0)`), or test first (`if i < list.size`,
+`if prices.key?(kind)`). A comparison such as `list[i] == 3`, a `case` with no `when nil`, `is_a?` and
+`include?` do not handle it. A `pop` or `shift` with an answer that nothing uses does not stop the game.
+
+An Array of Symbols, of Strings, or of true and false gives `nil` as Ruby does, and so does a Hash that
+the game changes.
+
 ## Settings of the compiler
 
 `VBlank.game` takes `division:` (`:floor`, Ruby's, or `:toward_zero`) and `rooms:` (how many objects of a

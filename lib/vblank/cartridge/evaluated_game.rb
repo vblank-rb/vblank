@@ -96,9 +96,6 @@ module VBlank
         readings_before = @readings
         block.note_outside
         start = rebuilt_from(block, settled.start)
-        if settled.stops_kept
-          start.trying(rebuilt_from(block, settled.stops_kept), settled.tried.to_set)
-        end
         @block = start
         again = RubyCompiler.build_onces_known(start) { run_block(start, make) }
         return reject_seed(start, :kept_reading_needs_rounds, "a once or a changing object needed another round") if again
@@ -152,11 +149,11 @@ module VBlank
           began = RubyCompiler::KnownSeed.cpu_seconds
           block = read_round(round, make)
           reading_seconds = RubyCompiler::KnownSeed.cpu_seconds - began
-          if round_settled?(round, block)
+          if block.nil?
             settled = round
-            round, block = with_handle_tests_played(settled, block, make)
+            round = with_handle_tests_played(settled, make)
             earlier_seconds += RubyCompiler::KnownSeed.cpu_seconds - began - reading_seconds unless round.equal?(settled)
-            yield round, earlier_seconds if block.nil?
+            yield round, earlier_seconds
           end
           earlier_seconds += reading_seconds
           round.release_builder if round.is_a?(RubyCompiler::GameBlock)
@@ -186,42 +183,31 @@ module VBlank
         Messages::BuildStats.report_reading(@readings, seconds, reasons, &)
       end
 
-      # Did +round+ find nothing new, where +following+ is the block to read after it?
-      private def round_settled?(round, following) = following.nil? || first_try?(following, round)
-
-      # Is +following+ the first reading to try as nil what stopped the game in +round+, which
-      # settled?
-      private def first_try?(following, round)
-        following.is_a?(RubyCompiler::GameBlock) && following.stops_kept.equal?(round)
-      end
-
       # The game as it settled with every nil test of a handle answered by the build: the +block+,
-      # its +builder+, which holds what it was built as, and the +following+ block to read, or nil.
-      SettledWithoutTests = Data.define(:block, :builder, :following)
+      # and its +builder+, which holds what it was built as.
+      SettledWithoutTests = Data.define(:block, :builder)
       private_constant :SettledWithoutTests
 
-      # The round to keep of the game that settled as +settled+, and the block to read after it, or
-      # nil. The game is read again with the nil tests of its handles played, where +settled+ has
-      # any the build answered (RubyCompiler::HandleTrial), and each reading that settles must pass
-      # the build's checks: what a test's other side holds was never in the game before. Where that
-      # game cannot be had, +settled+ is kept, and +following+, as they are.
+      # The round to keep of the game that settled as +settled+. The game is read again with the nil
+      # tests of its handles played, where +settled+ has any the build answered
+      # (RubyCompiler::HandleTrial), and each reading that settles must pass the build's checks:
+      # what a test's other side holds was never in the game before. Where that game cannot be had,
+      # +settled+ is kept.
       #
       # A game the checks refuse as it settled is not read again: the author's own mistake is told
       # as it is.
-      private def with_handle_tests_played(settled, following, make)
-        return [settled, following] unless settled.is_a?(RubyCompiler::GameBlock) && !@builder.debug_halted?
+      private def with_handle_tests_played(settled, make)
+        return settled unless settled.is_a?(RubyCompiler::GameBlock) && !@builder.debug_halted?
 
         lines = settled.undecided_handle_tests(@builder)
-        return [settled, following] if lines.empty? || !passes_checks?
+        return settled if lines.empty? || !passes_checks?
 
-        # Told of the answers too: a line may want the tests played (#refuse_without_tests!).
-        following = following&.answering_handle_tests(lines)
-        without_tests = SettledWithoutTests.new(block: settled.answering_handle_tests(lines), builder: @builder, following: following)
+        without_tests = SettledWithoutTests.new(block: settled.answering_handle_tests(lines), builder: @builder)
         settled.release_builder
         VBlank.logger.info("reading") { "Read again for nil tests of sprites to play: #{lines.size}" }
         played = played_handle_tests(RubyCompiler::HandleTrial.of(settled, lines), make)
         if played
-          without_tests.builder.unmade_handles.refuse_without_tests! if played.first.answers_handle_tests?
+          without_tests.builder.unmade_handles.refuse_without_tests! if played.answers_handle_tests?
           @without_handle_tests = without_tests
           return played
         end
@@ -230,17 +216,17 @@ module VBlank
         @builder = without_tests.builder
         @block = without_tests.block
         @builder.unmade_handles.refuse_without_tests!
-        [@block, following]
+        @block
       end
 
       # Reads the game of +trial+ until a reading settles with nil tests played, and gives that
-      # round and the block to read after it. Nil where none did in the readings a trial has.
+      # round. Nil where none did in the readings a trial has.
       private def played_handle_tests(trial, make)
-        trial = trial_after_reading(trial, make) { |*played| return played } while trial
+        trial = trial_after_reading(trial, make) { |played| return played } while trial
       end
 
       # Reads the game of +trial+ once, and gives the trial to read after it, or nil where none is
-      # left. Yields the round and the block to read after it where the reading settled.
+      # left. Yields the round where the reading settled.
       private def trial_after_reading(trial, make)
         round = @block = trial.reading
         following = read_round(round, make)
@@ -248,9 +234,9 @@ module VBlank
         # wait for that: the test around it keeps the build's answer.
         refused = @builder.kept_error and raise(refused)
         asked = round.undecided_handle_tests(@builder)
-        if round_settled?(round, following) && asked.empty? && !@builder.unmade_handles.found_tests?
+        if following.nil? && asked.empty? && !@builder.unmade_handles.found_tests?
           refuse_failed_checks!
-          yield round, following
+          yield round
         end
 
         trial.learning(following || round, asked)
@@ -298,18 +284,14 @@ module VBlank
       end
 
       # The game built to keep less in work memory, or nil where nothing is left to give up. This
-      # block knows what the game writes, so one round builds each.
+      # block knows what the game writes, so one round builds it.
       #
-      # - One routine for several copies of a method's (IR::CopiedRoutines) keeps the numbers it is
-      #   handed, so first each copy is kept apart.
-      # - A local given an item that may be nil keeps whether it is, so then every read past the end
-      #   of an Array stops the game, but one the game asks about.
+      # One routine for several copies of a method's (IR::CopiedRoutines) keeps the numbers it is
+      # handed, so each copy is kept apart.
       def with_less_in_work_memory
-        if @builder.copied_routines_merged?
-          @read_again.call(@block.without_shortcut(:copied_routines_merged)).kept_smaller_by("the copies of each routine kept apart")
-        elsif @block.is_a?(RubyCompiler::GameBlock) && @block.tried_nil_answers?
-          @read_again.call(@block.stopping_again([])).kept_smaller_by("each read past the end of an Array stopping the game")
-        end
+        return unless @builder.copied_routines_merged?
+
+        @read_again.call(@block.without_shortcut(:copied_routines_merged)).kept_smaller_by("the copies of each routine kept apart")
       end
 
       # The game as it would be with every nil test of a handle answered while it is built, or nil
@@ -322,10 +304,7 @@ module VBlank
         return unless @block.is_a?(RubyCompiler::GameBlock) && @block.plays_handle_tests?
 
         before = @without_handle_tests
-        without = if before.nil? then @read_again.call(@block.from_nothing_without_handle_tests)
-                  elsif before.following then @read_again.call(before.following)
-                  else dup.back_to(before)
-                  end
+        without = before.nil? ? @read_again.call(@block.from_nothing_without_handle_tests) : dup.back_to(before)
         return if without.wants_handle_tests?
 
         without.keep_as_last_round(@seed, saving: @reading_seconds.to_f + without.reading_seconds.to_f)

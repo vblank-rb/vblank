@@ -154,22 +154,22 @@ class TestKnownHashes < Minitest::Test
     "nil among numbers" => proc { h = { 0 => 4, 1 => nil }; k = m = 0; game_loop { k += 1; m = (m * 3) + (h[k % 3] || 9) } },
     "fractions as values" => proc { h = { 0 => 0.5, 2 => 1.25 }; k = m = 0; s = 0.0; game_loop { k += 1; s += h.fetch(k % 3, 2.0); m = (s * 4).to_i } },
     "a fallback beside nil" => proc { h = { 0 => nil, 1 => 4 }; k = m = 0; game_loop { k += 1; m = (m * 3) + (h.fetch(k % 3, 9) || 20) } },
-    "fetch with a fallback at a key that may be nil" => proc { h = { 1 => 10, 2 => 20 }; at = [1, 2]; k = m = 0; game_loop { k += 1; m = (m * 3) + h.fetch(at[k % 3], 28) } },
-    "[] at a key that may be nil" => proc { h = { 1 => 10, 2 => 20 }; at = [1, 2]; k = m = 0; game_loop { k += 1; m = (m * 3) + (h[at[k % 3]] || 7) } },
-    "a default at a key that may be nil" => proc { h = Hash.new(5); h[1] = 10; h[2] = 20; at = [1, 2]; k = m = 0; game_loop { k += 1; m = (m * 3) + h[at[k % 3]] } },
-    "key? of a key that may be nil" => proc { h = { 0 => 10, 1 => 20 }; at = [0, 1]; k = m = 0; game_loop { k += 1; m = (m * 3) + (h.key?(at[k % 3]) ? 1 : 2) } },
-    "fetch with a fallback at a key off a list of runs apart" => proc { h = { 1 => 10, 5 => 20 }; at = [1, 5]; k = m = 0; game_loop { k += 1; m = (m * 3) + h.fetch(at[k % 3], 28) } },
-    "a Symbol key that may be nil" => proc { h = { a: 10, b: 20 }; at = %i[a b]; k = m = 0; game_loop { k += 1; m = (m * 3) + h.fetch(at[k % 3], 28) } },
-    "a searched table at a key that may be nil" => proc { h = { 1 => 10, 5 => 20, 9 => 1, 13 => 2, 17 => 3, 21 => 4, 25 => 5, 29 => 6, 33 => 7, 37 => 8, 41 => 9, 45 => 11, 49 => 12, 53 => 13, 57 => 14, 61 => 15, 65 => 16 }; at = [1, 65]; k = m = 0; game_loop { k += 1; m = (m * 3) + h.fetch(at[k % 3], 28) } },
-    "a written Hash at a key that may be nil" => proc { h = { 1 => 10, 2 => 20 }; at = [1, 2]; k = m = 0; game_loop { k += 1; h[1] = k; m = (m * 3) + h.fetch(at[k % 3], 28) } },
-    "fetch with a fallback in a method, at a key that may be nil" => proc { at = [1, 2]; k = m = 0; game_loop { k += 1; m = (m * 3) + KnownHashReads.or_fallback(at[k % 3]) } },
-    "[] in a method, at a key that may be nil" => proc { at = [1, 2]; k = m = 0; game_loop { k += 1; m = (m * 3) + KnownHashReads.item(at[k % 3]) } },
-    "key? before fetch in a method, at a key that may be nil" => proc { at = [1, 2]; k = m = 0; game_loop { k += 1; m = (m * 3) + KnownHashReads.held(at[k % 3]) } },
-    "a method that passes on a key that may be nil" => proc { at = [1, 2]; k = m = 0; game_loop { k += 1; m = (m * 3) + KnownHashReads.passed_on(at[k % 3]) } },
-    "a method that copies a key that may be nil" => proc { at = [1, 2]; k = m = 0; game_loop { k += 1; m = (m * 3) + KnownHashReads.copied(at[k % 3]) } },
-    "a method of a class, at a key that may be nil" => proc { at = [1, 2]; k = m = 0; game_loop { k += 1; m = (m * 3) + KnownHashReads::OfAClass.or_fallback(at[k % 3]) } },
-    "a method of an object, at a key that may be nil" => proc { at = [1, 2]; part = KnownHashReads::OfAClass.new; k = m = 0; game_loop { k += 1; m = (m * 3) + part.or_fallback(at[k % 3]) } },
-    "fetch behind key? at a key that may be nil" => proc { h = { 1 => 10, 2 => 20 }; at = [1, 2]; k = m = 0; game_loop { k += 1; j = at[k % 3]; m = (m * 3) + ((h.key?(j) && h.fetch(j)) || 50) } },
+    "fetch with a fallback at a key that may be nil" => proc { h = { 1 => 10, 2 => 20 }; at = [1, 2, nil]; k = m = 0; game_loop { k += 1; m = (m * 3) + h.fetch(at[k % 3], 28) } },
+    "[] at a key that may be nil" => proc { h = { 1 => 10, 2 => 20 }; at = [1, 2, nil]; k = m = 0; game_loop { k += 1; m = (m * 3) + (h[at[k % 3]] || 7) } },
+    "a default at a key that may be nil" => proc { h = Hash.new(5); h[1] = 10; h[2] = 20; at = [1, 2, nil]; k = m = 0; game_loop { k += 1; m = (m * 3) + h[at[k % 3]] } },
+    "key? of a key that may be nil" => proc { h = { 0 => 10, 1 => 20 }; at = [0, 1, nil]; k = m = 0; game_loop { k += 1; m = (m * 3) + (h.key?(at[k % 3]) ? 1 : 2) } },
+    "fetch with a fallback at a key off a list of runs apart" => proc { h = { 1 => 10, 5 => 20 }; at = [1, 5, nil]; k = m = 0; game_loop { k += 1; m = (m * 3) + h.fetch(at[k % 3], 28) } },
+    "a Symbol key that may be nil" => proc { h = { a: 10, b: 20 }; at = [:a, :b, nil]; k = m = 0; game_loop { k += 1; m = (m * 3) + h.fetch(at[k % 3], 28) } },
+    "a searched table at a key that may be nil" => proc { h = { 1 => 10, 5 => 20, 9 => 1, 13 => 2, 17 => 3, 21 => 4, 25 => 5, 29 => 6, 33 => 7, 37 => 8, 41 => 9, 45 => 11, 49 => 12, 53 => 13, 57 => 14, 61 => 15, 65 => 16 }; at = [1, 65, nil]; k = m = 0; game_loop { k += 1; m = (m * 3) + h.fetch(at[k % 3], 28) } },
+    "a written Hash at a key that may be nil" => proc { h = { 1 => 10, 2 => 20 }; at = [1, 2, nil]; k = m = 0; game_loop { k += 1; h[1] = k; m = (m * 3) + h.fetch(at[k % 3], 28) } },
+    "fetch with a fallback in a method, at a key that may be nil" => proc { at = [1, 2, nil]; k = m = 0; game_loop { k += 1; m = (m * 3) + KnownHashReads.or_fallback(at[k % 3]) } },
+    "[] in a method, at a key that may be nil" => proc { at = [1, 2, nil]; k = m = 0; game_loop { k += 1; m = (m * 3) + KnownHashReads.item(at[k % 3]) } },
+    "key? before fetch in a method, at a key that may be nil" => proc { at = [1, 2, nil]; k = m = 0; game_loop { k += 1; m = (m * 3) + KnownHashReads.held(at[k % 3]) } },
+    "a method that passes on a key that may be nil" => proc { at = [1, 2, nil]; k = m = 0; game_loop { k += 1; m = (m * 3) + KnownHashReads.passed_on(at[k % 3]) } },
+    "a method that copies a key that may be nil" => proc { at = [1, 2, nil]; k = m = 0; game_loop { k += 1; m = (m * 3) + KnownHashReads.copied(at[k % 3]) } },
+    "a method of a class, at a key that may be nil" => proc { at = [1, 2, nil]; k = m = 0; game_loop { k += 1; m = (m * 3) + KnownHashReads::OfAClass.or_fallback(at[k % 3]) } },
+    "a method of an object, at a key that may be nil" => proc { at = [1, 2, nil]; part = KnownHashReads::OfAClass.new; k = m = 0; game_loop { k += 1; m = (m * 3) + part.or_fallback(at[k % 3]) } },
+    "fetch behind key? at a key that may be nil" => proc { h = { 1 => 10, 2 => 20 }; at = [1, 2, nil]; k = m = 0; game_loop { k += 1; j = at[k % 3]; m = (m * 3) + ((h.key?(j) && h.fetch(j)) || 50) } },
     "keys of two kinds" => proc { h = { 1 => 3, a: 5, 2 => 6 }; names = %i[a b]; k = m = 0; game_loop { k += 1; m = (m * 3) + (h[k % 3] || 7) + (h[names[k % 2]] || 1) } },
     "a Symbol key among number keys" => proc { h = { 1 => 3 }; names = %i[a b]; k = m = 0; game_loop { k += 1; m = (m * 3) + (h[names[k % 2]] || 4) } },
     "key? of a kind it holds none of" => proc { h = { a: 3 }; k = m = 0; game_loop { k += 1; m = (m * 3) + (h.key?(k) ? 1 : 2) } },
@@ -191,7 +191,7 @@ class TestKnownHashes < Minitest::Test
   end
 
   def test_a_fetch_at_a_key_that_is_nil_stops_as_ruby_does
-    stops("fetch", /key not found.*\(KeyError\)/, passes: 4, on: COMPILER) { h = { 1 => 3, 2 => 4 }; at = [1, 2]; k = m = 0; game_loop { k += 1; m += h.fetch(at[k % 3]) } }
+    stops("fetch", /key not found.*\(KeyError\)/, passes: 4, on: COMPILER) { h = { 1 => 3, 2 => 4 }; at = [1, 2, nil]; k = m = 0; game_loop { k += 1; m += h.fetch(at[k % 3]) } }
   end
 
   def test_a_worked_out_key_of_a_kind_it_holds_none_of_stops_as_ruby_does

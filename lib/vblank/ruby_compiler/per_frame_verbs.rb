@@ -716,7 +716,6 @@ module VBlank
         @array_pools = ArrayPools.new(self, @ruby_compiler_places)
         @nil_answers = NilAnswers.new
         @unmade_handles = UnmadeHandles.new(self, @ruby_compiler_places)
-        @nil_slice = NilSlice.new
         @ruby_compiler_past_end_sets = {}.compare_by_identity
         @ruby_compiler_nil_stops = []
         @choices = Choices.new(self, @ruby_compiler_places)
@@ -1694,7 +1693,6 @@ module VBlank
         raise unless e.is_a?(Refused) || verb_error?(e)
         raise if e.is_a?(Refused::EndsWalk) || (passing && e.is_a?(passing))
 
-        @nil_slice.note_error_kept(e)
         e = rewriting.call(e) if rewriting
         # A keeper of a whole routine: what follows the refused call in it was not walked.
         e = e.cut_short_routine if rewriting.nil? && e.is_a?(Refused)
@@ -2434,9 +2432,6 @@ module VBlank
       # The handles a nil test of the game's may meet before their line has run (UnmadeHandles).
       attr_reader :unmade_handles
 
-      # Which of them can give the nil a refused line was handed (NilSlice).
-      attr_reader :nil_slice
-
       # The places that hold one of several objects (Choices).
       attr_reader :choices
 
@@ -2448,12 +2443,7 @@ module VBlank
 
       # Has the build found a read that surely gives nil, and that it took as a number? It is noted
       # for the next.
-      #
-      # Not asked once the settled build tries reads: what the game asks was all found by then. A
-      # place that holds a tried nil keeps whether it is one, which counts as asking, and would make
-      # the reads of every Array it is given an item of give nil too. A read tried before the build
-      # settles can do that, and those reads give nil, as they do in Ruby.
-      def nil_answers_found? = !@ruby_compiler_places.trying_nils? && @ruby_compiler_places.note_nil_answer_sites(@nil_answers.sites_told)
+      def nil_answers_found? = @ruby_compiler_places.note_nil_answer_sites(@nil_answers.sites_told)
 
       # May +value+ be what a read gives that this build takes as a number, and that the next gives
       # nil?
@@ -3228,11 +3218,11 @@ module VBlank
       # had every pass. An error that a pass left out would raise comes from a later build.
       def built_again? = @ruby_compiler_places.found_new?
 
-      # Has this build refused a line, which stops it (RubyCompiler.build_onces_known), or are
-      # there reads that the next build tries as nil (RubyCompiler.settle)?
-      def thrown_away_expected?
-        !@ruby_compiler_kept_errors.empty? || !@ruby_compiler_places.nil_answers_to_try(nil_answers.unproven).empty?
-      end
+      # A big game is read several times, and a reading that found nothing new can still be thrown
+      # away: a line was refused, or a scene's room is a new size. So every reading waits, and the
+      # one that is kept is asked again once it is shaped
+      # (RubyCompiler.next_block_shaping_kept_program).
+      def shaped_only_if_kept? = true
 
       # Takes out the start of each variable of the build's own that was declared in a walk taken
       # back (#undo_to), where nothing the game does names the variable: the walk in its place made

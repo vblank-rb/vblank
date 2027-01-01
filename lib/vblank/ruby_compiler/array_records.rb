@@ -43,15 +43,12 @@ module VBlank
         first = tables.values.first
         site = nil_answer_site(node, name)
         if @builder.nil_answer_site?(site) && !sure_place?(first, given)
-          @builder.nil_slice.note_given(site)
           return read_record_or_nil(node, array, tables, given).tap do |record|
-            @builder.nil_slice.note_read(site, record)
             record.nil_spot ||= site if record.is_a?(Kinds::Made)
           end
         end
 
         at = array_place(node, first, given) { no_record_message(node, name) } or return nil
-        note_unproven_read(node, site) unless sure_place?(first, given)
         record_at(array, tables, stepped_place(at)).tap { |record| record.nil_spot = site unless sure_place?(first, given) }
       end
 
@@ -91,11 +88,17 @@ module VBlank
         Kinds::Made.new(array.first.class, fields).tap(&:read_from_records!)
       end
 
-      # Ruby gives nil past either end, which no place that holds a record can hold yet: the game stops, whether or not
-      # it tests the answer for nil.
+      # The words of the stop at the read of a record by +name+ at +node+, past either end, where
+      # the game does not test for nil.
       def no_record_message(node, name)
-        "#{place(node)}: The Array `#{array_named(node)}` has no such item, so `#{name}` gives nil in Ruby. The game " \
-          "stops there. To fix this, compare the place with `size` before this line, or test the answer for nil."
+        list = array_named(node)
+        read = read_written(node, list, name)
+        happened, test = if @ruby_compiler_key_read
+                           [no_key_words(list, read), "the key first (#{key_test(node, list)})"]
+                         else
+                           ["`#{list}` has no such item, so `#{read}` gives nil in Ruby.", "the index first (#{index_test(node, list)})"]
+                         end
+        untested_read_message(node, happened, "test the answer for nil (`if (item = #{read})`), or test #{test}.")
       end
 
       # A field read where the record is and used, or never: nothing is pending until a line uses it.

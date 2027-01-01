@@ -461,7 +461,7 @@ module VBlank
       # the call is a method of the game's, which takes it as it is.
       def or_nil_argument_call(node, receiver, name, arguments, keywords)
         other = arguments.first
-        case nil_argument_rule(node, receiver, name, arguments, keywords) { |given| or_nil?(given) }
+        case nil_argument_rule(node, receiver, name, arguments: arguments, keywords: keywords)
         when :as_it_is then ArrayCalls::NOT_ANSWERED
         when :compared then compared_with_or_nil(node, receiver, name, other)
         when :equal_made_array then where_present(node, other, false) { apply(node, receiver, name, [taken_held(other)], {}) }
@@ -478,9 +478,7 @@ module VBlank
       end
 
       # How a call of +name+ takes the arguments that may be nil, or :refused where it takes none.
-      # The block answers which of them may be: those that are (#or_nil_argument_call), or those
-      # that would be if a read were tried as nil (#note_reads_refused_as_nil).
-      def nil_argument_rule(node, receiver, name, arguments, keywords, &may_be_nil)
+      def nil_argument_rule(node, receiver, name, arguments:, keywords:)
         other = arguments.first
         one_argument = arguments.size == 1 && keywords.empty?
         return :as_it_is if class_question?(receiver, name, arguments) || takes_nil?(receiver, name)
@@ -488,11 +486,11 @@ module VBlank
         return :equal_made_array if one_argument && name == :equal? && @builder.made_arrays.array?(receiver)
         return :order if one_argument && name == :<=> && (receiver.is_a?(Numeric) || receiver.is_a?(DSL::Value))
         return :number_operand if one_argument && nil_operand_message(node, receiver, name)
-        return :stops if stops_given_nil?(receiver, name, arguments, keywords, &may_be_nil)
-        return :as_it_is if array?(receiver) && takes_nil_item?(name, arguments, &may_be_nil)
+        return :stops if stops_given_nil?(receiver, name, arguments, keywords)
+        return :as_it_is if array?(receiver) && takes_nil_item?(name, arguments)
         return :as_it_is if keywords.empty? && reads_by_key?(receiver, name, arguments)
-        return :as_it_is if hash_given_nilable_item?(receiver, name, arguments, &may_be_nil)
-        return :item_at_place if array?(receiver) && ITEM_AT_PLACE.include?(name) && yield(other)
+        return :as_it_is if hash_given_nilable_item?(receiver, name, arguments)
+        return :item_at_place if array?(receiver) && ITEM_AT_PLACE.include?(name) && or_nil?(other)
         return :included if one_argument && %i[include? member?].include?(name) && array?(receiver)
         return :stops if one_argument && overlap_test?(receiver, name) && or_nil?(other) && other.kind == :choice
 
@@ -504,74 +502,7 @@ module VBlank
       def hash_given_nilable_item?(receiver, name, arguments)
         return false unless receiver.instance_of?(Hash)
 
-        (name == :merge && arguments.empty?) || (name == :[]= && arguments.size == 2 && !yield(arguments.first))
-      end
-
-      # A read of an Array written straight into a call that refuses a value that may be nil is
-      # never tried as nil: the try would be refused, and the read would stop the game, as it does
-      # untried. Only the read itself counts. A name that holds its answer can be tested first, and
-      # a test of it changes what the call is given.
-      def note_reads_refused_as_nil(node, receiver, name, arguments, keywords)
-        written = node.respond_to?(:arguments) && node.arguments or return
-        return note_reads_into_drawn_fields(written.arguments, name, arguments) if receiver.is_a?(DrawnArray)
-
-        positional = written.arguments.reject { |given| given.type == :keyword_hash_node }
-        return unless positional.size == arguments.size
-
-        reads = positional.zip(arguments).filter_map do |written_as, given|
-          site = @unproven_reads[written_as] or next
-          [site, given] if given.is_a?(DSL::Value) && !given.boolean?
-        end
-        return if reads.empty?
-
-        may_be_nil = ->(given) { reads.any? { |_, read| read.equal?(given) } }
-        return unless nil_argument_rule(node, receiver, name, arguments, keywords, &may_be_nil) == :refused
-
-        reads.each { |site, _| @builder.nil_answers.note_refused_as_nil(site) }
-      end
-
-      # The calls that add a thing to an Array drawn as sprites.
-      DRAWN_ADDS = %i[<< push append].freeze
-
-      # A field of a thing drawn as a sprite takes no nil either, so a read written straight into
-      # one, where the thing is made on the line that adds it, is not tried as nil.
-      def note_reads_into_drawn_fields(written, name, arguments)
-        return unless DRAWN_ADDS.include?(name) && written.size == 1 && arguments.size == 1
-
-        making = written.first
-        return unless making.is_a?(Prism::CallNode) && made_by_struct_new?(arguments.first, making)
-
-        making.arguments&.arguments.to_a.flat_map { |field| values_passed_on(field) }.each do |value|
-          site = @unproven_reads[value] and @builder.nil_answers.note_refused_as_nil(site)
-        end
-      end
-
-      # Did the walk answer +node+ with a Struct's own `new`, what it is given going into the
-      # fields of +thing+? The thing keeps where it was made (Making#make_object), so one that a
-      # `new` of the game's own returns is made elsewhere.
-      def made_by_struct_new?(thing, node)
-        node.name == :new && thing.is_a?(Kinds::Made) && thing.kind < Struct && thing.sites.to_a.include?(making_site(node, thing.kind))
-      end
-
-      # The expressions +written+ can take its value from as it is: each keyword's, either side of
-      # an `if` or a `? :`, what brackets hold, or else itself.
-      def values_passed_on(written)
-        case written
-        when Prism::KeywordHashNode then keywords_kept(written).flat_map { |value| values_passed_on(value) }
-        when Prism::IfNode then values_passed_on(written.statements) + values_passed_on(written.subsequent)
-        when Prism::ElseNode then values_passed_on(written.statements)
-        when Prism::ParenthesesNode then values_passed_on(written.body)
-        when Prism::StatementsNode then values_passed_on(written.body.last)
-        when nil then []
-        else [written]
-        end
-      end
-
-      # The value of each keyword of +hash+ that nothing written after it can replace: Ruby keeps
-      # the last of a keyword written twice, and a `**` after one may hold it again.
-      def keywords_kept(hash)
-        pairs = hash.elements.reverse.take_while { |element| element.is_a?(Prism::AssocNode) }
-        pairs.uniq { |pair| pair.key.is_a?(Prism::SymbolNode) ? pair.key.unescaped : pair.key.slice }.map(&:value)
+        (name == :merge && arguments.empty?) || (name == :[]= && arguments.size == 2 && !or_nil?(arguments.first))
       end
 
       # The calls of an Array whose first argument is a place in it.
@@ -582,7 +513,7 @@ module VBlank
       def takes_nil_item?(name, arguments)
         return arguments.size == 1 if %i[<< push append].include?(name)
 
-        %i[[]= fetch].include?(name) && arguments.size == 2 && !yield(arguments.first)
+        %i[[]= fetch].include?(name) && arguments.size == 2 && !or_nil?(arguments.first)
       end
 
       # Does +name+ ask a sprite whether it overlaps another?
@@ -596,8 +527,7 @@ module VBlank
         return false if played?(receiver) || !Calls.verb?(receiver, name)
 
         kinds = name == :call ? %i[number fraction state] : %i[number fraction]
-        # One that would be nil only if tried is a read's number (#note_reads_refused_as_nil).
-        [*arguments, *keywords.values].all? { |given| !yield(given) || !or_nil?(given) || kinds.include?(given.kind) }
+        [*arguments, *keywords.values].all? { |given| !or_nil?(given) || kinds.include?(given.kind) }
       end
 
       # +given+, handed to the verb +name+ at +node+, as the plain number: the game stops where it is nil.

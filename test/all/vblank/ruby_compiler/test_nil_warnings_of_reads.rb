@@ -183,7 +183,7 @@ class TestNilWarningsOfReads < Minitest::Test
           n += 1
           held.clear if n == 2
           v = read == :first ? held.first : held.last
-          x += 1 if v == 3
+          x += 1 if v && v == 3
           x = v + 1
         end
       end
@@ -207,7 +207,7 @@ class TestNilWarningsOfReads < Minitest::Test
           n += 1
           h[1] += 1 if changed
           v = h[n]
-          x += 1 if v == 5
+          x += 1 if v && v == 5
           x = v + 1
         end
       end
@@ -230,7 +230,7 @@ class TestNilWarningsOfReads < Minitest::Test
         held.clear if n == 2
         v = table[n]
         v = held.first if n.odd?
-        x += 1 if v == 5
+        x += 1 if v && v == 5
         x = v + 1
       end
     end

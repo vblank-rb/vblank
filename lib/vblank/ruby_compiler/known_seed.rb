@@ -37,13 +37,13 @@ module VBlank
     # program it made, and one that makes another program is thrown away: the game is built as an
     # edited one.
     #
-    # What the digest does not cover is such an input that only takes away the reason a read stops
-    # the game. A read past an Array's end stops the game where a line refuses nil from it. Where
-    # that line is built only under something unseen (`range = 0...u if debug`, debug being
-    # what a command printed) and builds no statement, the next build finds the same program with
-    # the read still stopping the game, and a build from nothing gives nil there. The game then
-    # stops, saying so, where it need not. No value is wrong: a read that stops the game gives
-    # none. Seeing this would take following each read's value through a round that does not try it.
+    # What the digest does not cover is such an input that only takes away the one line that asks a
+    # read for nil. A read past an Array's end gives nil where some line tests it for nil, and stops
+    # the game where none does. Where that line is built only under something unseen
+    # (`none = u.nil? if debug`, debug being what a command printed) and builds no statement, the
+    # next build finds the same program with the read still giving nil, and a build from nothing
+    # stops the game there. No value is wrong: the nil is Ruby's own answer. Seeing this would take
+    # following each read's value through a round that is not told of it.
     #
     # The warnings need no digest: they are worked out from the reading just made.
     #
@@ -66,13 +66,12 @@ module VBlank
       # What one round of a build started with (GameBlock#rebuilt_with).
       RoundStart = Data.define(:known, :room_classes, :watched_locals)
 
-      # The last round of a build, kept for the build of the same game unchanged. +stops_kept+ is
-      # the start of the round before reads were tried as nil, or nil where none were, and +tried+
-      # the reads tried (GameBlock#trying). +unneeded+ is what +start+ knew and the round did not
-      # write (::unfound_in): found in an early round, it stays known for good. +library+ is the
-      # VBlank that built it (#library_state) and +inputs+ what the build read (Live::BuildInputs,
-      # as plain values), and +program_digest+ the digest of the program the round made.
-      Settled = Data.define(:start, :stops_kept, :tried, :unneeded, :library, :inputs, :program_digest)
+      # The last round of a build, kept for the build of the same game unchanged. +unneeded+ is
+      # what +start+ knew and the round did not write (::unfound_in): found in an early round, it
+      # stays known for good. +library+ is the VBlank that built it (#library_state) and +inputs+
+      # what the build read (Live::BuildInputs, as plain values), and +program_digest+ the digest of
+      # the program the round made.
+      Settled = Data.define(:start, :unneeded, :library, :inputs, :program_digest)
 
       # A last round is kept where the readings it saves the next build took more than this many
       # times as long as keeping it. The next build spends about as long again checking it, so twice
@@ -136,9 +135,7 @@ module VBlank
         recorder.note_loaded_features
         return unless recorder.paths.key?(File.expand_path(@block.setup.source_location.first))
 
-        stops = block.stops_kept
-        settled = Settled.new(start: round_start(block), stops_kept: stops && round_start(stops),
-                              tried: block.tried&.to_a, unneeded: unneeded.to_a, library: library_state,
+        settled = Settled.new(start: round_start(block), unneeded: unneeded.to_a, library: library_state,
                               inputs: recorder.to_plain, program_digest: program_digest(program))
         cost_seconds = KnownSeed.cpu_seconds - began
         worth = Ractor.current[:vblank_known_seed_forced] || KnownSeed.worth_keeping?(saved_seconds, cost_seconds)

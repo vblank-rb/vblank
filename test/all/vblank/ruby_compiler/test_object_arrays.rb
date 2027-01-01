@@ -327,7 +327,7 @@ class TestObjectArrays < Minitest::Test
   end
 
   def test_a_place_past_the_end_stops_the_game
-    stops("foes[n]", /The Array `foes` has no such item, so `\[\]` gives nil in Ruby/, passes: 4, on: COMPILER) do
+    stops("foes[n]", /has no such item, so `foes\[n\]` gives nil in Ruby/, passes: 4, on: COMPILER) do
       foes = [ArrayFoe.new(1, 1), ArrayFoe.new(2, 2)]
       n = 0
       a = 0

@@ -43,6 +43,9 @@ module VBlank
         refuse_not_built!(node, "`case` with no value to match") unless node.predicate
 
         subject = settled_unless_live(taken(value(node.predicate)), node.predicate, true)
+        # An `in nil` handles a read that gives nil wherever it stands, as a `when nil` does
+        # (Branches#note_nil_clause).
+        note_nil_asked(subject) if node.conditions.any? { |clause| names_nil?(clause.pattern) }
         in_clauses(node, node.conditions, subject, node.else_clause, wanted)
       end
 
@@ -63,6 +66,18 @@ module VBlank
 
         played_branch(node, test, [clause, *rest, otherwise], wanted: wanted, of_game: true) do |yes|
           yes ? side_binding(clause, binds, wanted) : in_clauses(node, rest, subject, otherwise, wanted)
+        end
+      end
+
+      # Does +pattern+ name nil as something the value may be: `in nil`, `in 1 | nil`, or either
+      # with a guard?
+      def names_nil?(pattern)
+        case pattern
+        when Prism::NilNode then true
+        when Prism::AlternationPatternNode then names_nil?(pattern.left) || names_nil?(pattern.right)
+        when Prism::IfNode, Prism::UnlessNode then names_nil?(pattern.statements.body.first)
+        when Prism::CapturePatternNode then names_nil?(pattern.value)
+        else false
         end
       end
 

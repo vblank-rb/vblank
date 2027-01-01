@@ -2,7 +2,6 @@
 
 require "test_helper"
 require "ruby_answers"
-require "nil_try_games"
 
 # A part that reads an Array for the game.
 class NilAnswerKeeper
@@ -27,23 +26,10 @@ end
 # The nil an Array gives for an item past its end, and for pop, shift, first, last, max and min of nothing:
 # the game has it as Ruby does wherever it can tell it from a number (VBlank::RubyCompiler::NilAnswers).
 class TestNilAnswers < Minitest::Test
-  # Stands in for a check of the finished build that refuses a nil no line was walked for, which
-  # refuses every build that tries one, counting them.
-  module RefuseWhileSettling
-    def settle(block, builder)
-      if Ractor.current[:nil_answers_refusals] && block.tried_nil_answers?
-        Ractor.current[:nil_answers_refusals] += 1
-        raise VBlank::RubyCompiler::Refused, "refused while settling"
-      end
-      super
-    end
-  end
-  VBlank::RubyCompiler.singleton_class.prepend(RefuseWhileSettling)
-
   include RubyAnswers
 
   def test_an_item_past_either_end_is_nil
-    agrees("xs[k].nil?, xs[k] || 50, xs[k] == 2, if x", reads: %i[m e t], passes: 12, on: COMPILER) do
+    agrees("xs[k].nil?, xs[k] || 50, if x, case with when nil", reads: %i[m e t], passes: 12, on: COMPILER) do
       xs = [1, 2, 3]
       k = -6
       m = e = t = 0
@@ -52,22 +38,19 @@ class TestNilAnswers < Minitest::Test
         xs[0] = k
         m += xs[k].nil? ? 10 : 1
         m += xs[k] || 50
-        m += 100 if xs[k] == 2
-        m += 200 if xs[k] != 3
-        m += 400 if 3 == xs[k] # rubocop:disable Style/YodaCondition -- the case
         e += 1 if xs[k] && xs[k] > 1
         e += 10 if k > 0 && xs[k]
         e += (xs[k] && xs[k] + 1) || 3
         x = xs[k]
         e += x ? x + 1 : 7
         t = xs[k]
-        e += 1000 if t == 2
+        e += 1000 if t && t == 2
         e += 2000 unless t
         e += t || 5
         t = 0
         e += case xs[k] when nil then 5 when 2 then 6 else 7 end
-        e += case xs[k] when 0..2 then 100 else 200 end
-        e += case xs[k] when Integer then 1000 else 2000 end
+        e += case xs[k] when 0..2 then 100 when nil then 200 else 200 end
+        e += case xs[k] when Integer then 1000 when nil then 2000 else 2000 end
       end
     end
   end
@@ -178,17 +161,17 @@ class TestNilAnswers < Minitest::Test
 
   def test_questions_of_a_read_that_may_be_nil
     agrees("xs[k].is_a?(Integer), xs.include?(xs[k]), xs[k] <=> 2", reads: %i[m], passes: 8, on: COMPILER) do
-      xs = [1, 2]
+      xs = [1, 2, nil]
       q = [5]
       r = [4]
       k = m = 0
       game_loop do
         k += 1
         xs[0] = k
-        m += 1 if xs[k].is_a?(Integer)
-        m += 10 if xs.include?(xs[k])
-        m += 100 if (xs[k - 1] <=> 2) == 0
-        m += (xs[k] <=> 2) ? 1000 : 2000
+        m += 1 if xs[k % 3].is_a?(Integer)
+        m += 10 if xs.include?(xs[k % 3])
+        m += 100 if (xs[(k - 1) % 3] <=> 2) == 0
+        m += (xs[k % 3] <=> 2) ? 1000 : 2000
         # Kept in an Array, and asked of there.
         r << q.pop
         m += r.last || 70
@@ -285,10 +268,9 @@ class TestNilAnswers < Minitest::Test
     end
   end
 
-  # An end of a Range takes nothing that may be nil yet, so the read keeps its stop and the game
-  # builds.
+  # An end of a Range takes nothing that may be nil, and the read does not test for it.
   def test_an_item_past_the_end_that_a_line_cannot_take_stops_at_the_read
-    stops("a read past the end, the end of a Range", /has no such item, so `\[\]` gives nil in Ruby/, passes: 6, on: COMPILER) do
+    stops("a read past the end, the end of a Range", /has no such item, so `items\[at\]` gives nil in Ruby/, passes: 6, on: COMPILER) do
       items = [1, 2, 3]
       at = sum = 0
       game_loop do
@@ -299,43 +281,9 @@ class TestNilAnswers < Minitest::Test
     end
   end
 
-  # Only the read whose nil a line cannot take keeps its stop: another beside it still gives nil.
-  def test_one_read_keeps_its_stop_and_another_past_the_end_gives_nil
-    agrees("a read for the end of a Range beside one no line uses", reads: %i[sum], passes: 8, on: COMPILER) do
-      items = [1, 2, 3]
-      at = sum = place = 0
-      game_loop do
-        at += 1
-        place = at > 2 ? 0 : at
-        last = items[place]
-        (0..last).each { |n| sum += n }
-        _unread = items[at]
-      end
-    end
-  end
-
-  # A refusal that names no line gives every read its stop back, so no game is refused for a try.
-  def test_a_tried_build_refused_while_it_settles_is_built_with_every_read_stopping
-    Ractor.current[:nil_answers_refusals] = 0
-    stops("a read nothing uses, in a build refused while it settles", /has no such item/, passes: 6, on: COMPILER) do
-      items = [1, 2, 3]
-      at = seen = 0
-      game_loop do
-        at += 1
-        _unread = items[at]
-        seen += 1
-      end
-    end
-
-    # The one build that tried the read, once the build had settled.
-    assert_equal 1, Ractor.current[:nil_answers_refusals] / COMPILER.size
-  ensure
-    Ractor.current[:nil_answers_refusals] = nil
-  end
-
-  # The line between the read and its use is played, as Ruby plays it, before the game stops.
-  def test_an_item_past_the_end_used_after_a_line_that_shows_stops_where_it_is_used
-    stops("a read past the end, used after a line that shows", /undefined method '\+' for nil/, passes: 6, on: COMPILER) do
+  # A read that the game does not test stops where it is, before the lines under it.
+  def test_an_item_past_the_end_used_on_a_later_line_stops_at_the_read
+    stops("a read past the end, used on a later line", /has no such item, so `items\[at\]` gives nil in Ruby/, passes: 6, on: COMPILER) do
       items = [1, 2, 3]
       at = seen = sum = 0
       game_loop do
@@ -386,25 +334,6 @@ class TestNilAnswers < Minitest::Test
     assert_equal [2, 2], [in_a_row, nested]
   end
 
-  # A read written straight into a call that refuses a value that may be nil is not tried: the try
-  # would be refused, and everything learnt since it was made would be read again.
-  def test_a_read_written_into_a_call_that_takes_no_nil_is_not_tried
-    builds = built_times do
-      image :dot, "r" => :red do
-        (["rrrrrrrr"] * 8).join("\n")
-      end
-      flying = sprite :dot, at: [0, 0]
-      places = [10, 20, 30]
-      at = 0
-      game_loop do
-        at += 1
-        flying.move_to places[at % 4], 8
-      end
-    end
-
-    assert_equal 2, builds
-  end
-
   def test_a_read_written_into_a_call_that_takes_no_nil_stops_past_the_end
     stops("a sprite moved to an item that is not there", /has no such item/, passes: 6, on: COMPILER) do
       image :dot, "r" => :red do
@@ -420,7 +349,7 @@ class TestNilAnswers < Minitest::Test
     end
   end
 
-  # A name that holds the answer can be tested before the call, so the read is still tried.
+  # A name that holds the answer can be tested before the call.
   def test_a_read_kept_in_a_name_and_tested_before_such_a_call_gives_nil
     agrees("a sprite moved only where there is an item", reads: %i[at moved], passes: 6) do
       image :dot, "r" => :red do
@@ -438,85 +367,6 @@ class TestNilAnswers < Minitest::Test
         end
       end
     end
-  end
-
-  # A place that keeps a tried nil is asked whether it is one, so what else is put there is read as
-  # Ruby reads it, also where that read's answer goes into an Array too.
-  def test_a_read_that_shares_a_place_with_a_tried_one_gives_nil_too
-    agrees("an item read put where a tried nil is, and in an Array", reads: %i[at], passes: 6) do
-      items = [1, 2, 3]
-      queue = [4, 5]
-      held = [0]
-      box = Struct.new(:last).new(0)
-      at = 0
-      game_loop do
-        at += 1
-        box.last = items[at]
-        value = queue[at]
-        held[0] = value
-        box.last = value
-      end
-    end
-  end
-
-  # So the sharing is followed to its end: a read that shares a place only with a read picked for
-  # that is picked too.
-  def test_a_read_two_places_from_a_tried_one_gives_nil_too
-    agrees("an item read put where one that shares with a tried nil is", reads: %i[at a b], passes: 6) do
-      xs = [1, 2, 3]
-      at = a = b = 0
-      p = [0]
-      q = [0]
-      game_loop do
-        at += 1
-        a = xs[at]
-        v = xs[at + 1]
-        p[0] = v
-        a = v
-        b = v
-        w = xs[at + 2]
-        q[0] = w
-        b = w
-      end
-    end
-  end
-
-  def test_a_refused_try_gives_no_other_read_a_stop
-    agrees("a read beside a refused one", reads: %i[sum at], passes: 8, on: COMPILER, &NilTryGames.refused_read_beside_one_that_is_popped)
-  end
-
-  # A read tried as nil that then has to stop the game leaves nothing behind it: what the build
-  # learnt while it was tried goes too (NilTryGames).
-  def test_a_refused_try_kept_in_a_local_stops_at_the_read
-    stops("a refused try kept in a local", /has no such item/, passes: 6, on: COMPILER, &NilTryGames.kept_in_a_local)
-  end
-
-  def test_a_refused_try_kept_in_a_member_stops_at_the_read
-    stops("a refused try kept in a member", /has no such item/, passes: 6, on: COMPILER, &NilTryGames.kept_in_a_member)
-  end
-
-  def test_a_try_refused_by_a_line_a_later_build_walks_is_taken_back
-    stops("a try refused on a line walked later", /has no such item/, passes: 6, on: COMPILER,
-          &NilTryGames.refused_on_a_line_walked_later)
-  end
-
-  def test_a_try_put_in_an_array_by_a_line_a_later_build_walks_is_taken_back
-    stops("a try put in an Array on a line walked later", /has no such item/, passes: 6, on: COMPILER,
-          &NilTryGames.put_in_an_array_on_a_line_walked_later)
-  end
-
-  # A build that must keep less in work memory stops every read past an end but one the game asks
-  # about (EvaluatedGame#with_less_in_work_memory), and it may find that one only as it settles.
-  def test_a_build_that_keeps_less_still_finds_a_read_asked_about_late
-    options = answer_options(console: :gba)
-    block = game_block_for(:compiled, NilTryGames.asked_about_late)
-    settled = VBlank::Cartridge::EvaluatedGame.new(block, options: options).settled_block
-    assert_predicate settled, :tried_nil_answers?, "the game tries no read, so it says nothing here"
-
-    player = VBlank::IR::Backends::Reference.new
-    player.run(VBlank::Cartridge::EvaluatedGame.new(settled.stopping_again([]), options: options).program, frames: 8)
-
-    assert_equal [8, 18], [player[:k], player[:s]]
   end
 
   # How many times the game is built: its setup notes each.
@@ -586,7 +436,7 @@ class TestNilAnswers < Minitest::Test
         q << k if k == 3
       end
     end
-    stops("m += q.pop", /has no such item, so `pop` gives nil in Ruby/, passes: 5, on: COMPILER) do
+    stops("m += q.pop", /is empty, so `q\.pop` gives nil in Ruby/, passes: 5, on: COMPILER) do
       q = [1, 2, 0]
       m = 0
       game_loop { m += q.pop }
@@ -621,13 +471,13 @@ class TestNilAnswers < Minitest::Test
       to = @tos[@turn]
       side = @sides[@turn]
       @froms[0] = @overs[1] = @tos[2] = @calls & 7
-      @over = over if side == 5
-      @from = from if side == 8
-      @to = to if side == 3
+      @over = over if over && side == 5
+      @from = from if from && side == 8
+      @to = to if to && side == 3
       @mixed += side.nil? ? 1 : side
-      @mixed = (@mixed ^ from) & 0xFF if side == 3
-      @mixed = (@mixed ^ over) & 0xFF if side == 5
-      @mixed = (@mixed ^ to) & 0xFF if side == 8
+      @mixed = (@mixed ^ from) & 0xFF if from && side == 3
+      @mixed = (@mixed ^ over) & 0xFF if over && side == 5
+      @mixed = (@mixed ^ to) & 0xFF if to && side == 8
       nil
     end
   end

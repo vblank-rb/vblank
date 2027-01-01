@@ -678,7 +678,7 @@ class TestCompiledArrays < Minitest::Test
   # --- what stops the game ---
 
   def test_a_read_past_the_end_stops_the_game
-    stops("xs[a]", /The Array `xs` has no such item, so `\[\]` gives nil in Ruby/, passes: 4, on: COMPILER) do
+    stops("xs[a]", /has no such item, so `xs\[a\]` gives nil in Ruby/, passes: 4, on: COMPILER) do
       xs = [1, 2, 3]
       a = 0
       b = 0
@@ -715,7 +715,7 @@ class TestCompiledArrays < Minitest::Test
   end
 
   def test_pop_of_an_empty_array_whose_answer_is_used_stops_the_game
-    stops("a = q.pop", /has no such item, so `pop` gives nil in Ruby/, on: COMPILER) do
+    stops("a = q.pop", /is empty, so `q\.pop` gives nil in Ruby/, on: COMPILER) do
       q = [1]
       a = 0
       game_loop { a = q.pop + 1 }
@@ -723,7 +723,7 @@ class TestCompiledArrays < Minitest::Test
   end
 
   def test_max_of_an_empty_array_stops_the_game
-    stops("q.max", /so `max` gives nil in Ruby/, on: COMPILER) do
+    stops("q.max", /is empty, so `q\.max` gives nil in Ruby/, on: COMPILER) do
       q = [1]
       a = 0
       game_loop do

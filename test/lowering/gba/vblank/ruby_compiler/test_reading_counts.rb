@@ -100,7 +100,7 @@ class TestReadingCounts < Minitest::Test
     end
   end
 
-  # A game that reads past an Array's end, where one read must stop and the other can give nil.
+  # A game that reads past an Array's end, where one read is tested for nil and the other is not.
   private def game_reading_past_the_end
     VBlank.game("NILS", consoles: %i[gba]) do
       screen :tiled
@@ -161,11 +161,11 @@ class TestReadingCounts < Minitest::Test
     assert_equal 678, few.last
   end
 
-  def test_reads_past_an_arrays_end_are_tried_as_nil_once_the_game_has_settled
-    assert_equal([4, 19], counts(game_reading_past_the_end))
+  def test_a_read_tested_for_nil_costs_one_reading_more
+    assert_equal([2, 10], counts(game_reading_past_the_end))
   end
 
-  def test_a_read_written_into_a_drawn_field_is_not_tried_as_nil
+  def test_a_read_written_into_a_drawn_field_costs_no_reading_of_its_own
     assert_equal([2, 29], counts(game_putting_reads_into_drawn_fields))
   end
 

@@ -24,7 +24,6 @@ require_relative "ruby_compiler/given_lines"      # The lines that give a place 
 require_relative "ruby_compiler/choices"          # The places that hold one of several objects
 require_relative "ruby_compiler/loop_rounds"      # What the walk notes of the loops it is inside
 require_relative "ruby_compiler/nil_answers"      # The reads of an Array whose nil the game can tell
-require_relative "ruby_compiler/nil_slice"        # Which reads tried as nil give the nil a line refused
 require_relative "ruby_compiler/nil_sources"      # Whether a number's nil is only ever a read past the end
 require_relative "ruby_compiler/state_names"      # The Symbols each variable of a Symbol may hold
 require_relative "ruby_compiler/state_flow"       # The same followed through the finished program, Arrays too
@@ -290,45 +289,11 @@ module VBlank
         rooms = known.grep(Places::RoomClass).to_set(&:kind_name)
         watched = (watched_locals | (builder&.part_locals_to_watch || [])).freeze
         GameBlock.made(@setup, @settings, known.freeze, played_onces, changing_sites, (room_classes | rooms).freeze, watched, outside: outside)
-                 .trying(@stops_kept, @tried)
       end
-
-      # This game, settled, built again with the reads of +sites+ (Places::NilAnswerSite) giving nil
-      # past an Array's end, where they stopped the game. Where a line refuses such a nil,
-      # #stopping_again goes back to this one.
-      def trying_nil_answers(sites, marks = [])
-        rebuilt_with(known: @known | sites | marks | [Places::NilsTried.new]).trying(stops_kept || self, sites | (tried || Set.new))
-      end
-
-      # The settled game again, with the reads of +stops+ (Places::NilStopSite) stopping it past the
-      # end and the others it tried giving nil. With no +stops+, all of them stop it.
-      def stopping_again(stops)
-        stops = [Places::NilStopSite.new(site: nil)] if stops.empty?
-        stops = @known.grep(Places::NilStopSite).to_set | stops
-        base = stops_kept || self
-        kept = base.known | stops | @known.grep(Places::SharedNilsTried)
-        every = kept.grep(Places::NilStopSite).any? { |stop| stop.site.nil? }
-        stopping = kept.grep(Places::NilStopSite).to_set(&:site)
-        again = every ? Set.new : tried.reject { |site| stopping.include?(site.site) }.to_set
-        base.rebuilt_with(known: kept | again | [Places::NilsTried.new]).trying(base, again)
-      end
-
-      def trying(stops_kept, tried)
-        @stops_kept = stops_kept
-        @tried = tried
-        self
-      end
-
-      # The settled game whose reads past an end all stop it, which this one tries to better, or
-      # nil; and the reads it has tried.
-      attr_reader :stops_kept, :tried
 
       # The lines of game code whose handles the reading on +builder+ asked for nil, and that this
-      # block does not know to be played or not (UnmadeHandles). None once reads past an Array's end
-      # are tried: those come last, on the game that the tests settled.
+      # block does not know to be played or not (UnmadeHandles).
       def undecided_handle_tests(builder)
-        return [] if stops_kept
-
         builder.unmade_handles.lines_asked.reject do |line|
           known.include?(UnmadeHandles::Tested.new(line: line)) || known.include?(UnmadeHandles::Untested.new(line: line))
         end
@@ -359,23 +324,6 @@ module VBlank
         GameBlock.made(@setup, @settings, Set.new.freeze, outside: outside).answering_handle_tests(lines)
       end
 
-      # For each variable and list, the reads tried as nil whose nil an earlier reading brought to
-      # it (NilSlice#noted_after).
-      def nil_notes = @nil_notes || {}
-
-      def noting(nil_notes)
-        @nil_notes = nil_notes
-        self
-      end
-
-      # The refusal of the reading before, which this one was asked for after, or nil.
-      attr_reader :refusal
-
-      def after_refusal(error)
-        @refusal = error
-        self
-      end
-
       # Takes on what the reading of +block+, and every reading of the build before it, started
       # with, as this one is asked for after them.
       def after_reading_of(block)
@@ -388,17 +336,13 @@ module VBlank
 
       protected def inputs_read = @inputs_read || []
 
-      protected def reading_inputs = [settings, known, played_onces, changing_sites, room_classes, watched_locals, stops_kept, tried]
+      protected def reading_inputs = [settings, known, played_onces, changing_sites, room_classes, watched_locals]
 
       # This game, knowing all it knows, with the shortcut +name+ off (Shortcuts).
       def without_shortcut(name)
         settings = @settings.with(shortcuts: Shortcuts.without(*@settings.shortcuts.off, name))
         GameBlock.made(@setup, settings, @known, @played_onces, @changing_sites, @room_classes, @watched_locals, outside: outside)
-                 .trying(@stops_kept&.without_shortcut(name), @tried)
       end
-
-      # Does a read past an Array's end give nil in this build only because it was tried?
-      def tried_nil_answers? = !@tried.nil? && @tried.any?
     end
 
     # The block that starts the builder of a game's data pack unpacking on the compiler (UnpackingBlock.made): the
@@ -528,42 +472,17 @@ module VBlank
       return nil unless block.is_a?(GameBlock) && compiling?(builder)
 
       next_block_shaping_kept_program(block, builder)
-    rescue Refused => e
-      raise unless block.stops_kept
-
-      stop_again(block, builder, e)
-    end
-
-    # The build after +block+'s, which gave nil from reads past an Array's end and was refused with
-    # +error+: the reads that the refused lines were given stop the game again, or every read where
-    # no line names one.
-    def stop_again(block, builder, error)
-      behind = builder.nil_slice.behind(error, builder.program, tried: tried_sites(block), noted: block.nil_notes)
-      stops = behind.map { |site| Places::NilStopSite.new(site: site) }.to_set
-      block.stopping_again(stops - block.known).after_refusal(builder.kept_error || error)
     end
 
     # The block to read the game again with after the reading of +block+, for which
     # #build_onces_known gave +again+, or nil where that reading is kept. A reading that starts with
     # all an earlier one started with can only give what that one gave, and lead back here for ever,
-    # so the build stops there, with the refusal that asked for it.
+    # so the build stops there.
     def next_reading(block, builder, again)
       following = again || next_build(block, builder) or return
-      note_nil_sources(block, builder, following)
       return following unless following.after_reading_of(block).read_already?
 
-      raise following.refusal || IR::InvariantError.new("the game would be read again as it was read before")
-    end
-
-    def tried_sites(block) = (block.tried || []).to_set(&:site)
-
-    # Carries on to +following+ what the reading of +block+ on +builder+, and those before it,
-    # noted of where each tried read sent its nil (NilSlice#noted_after).
-    def note_nil_sources(block, builder, following)
-      return unless following.is_a?(GameBlock) && block.is_a?(GameBlock)
-
-      tried = tried_sites(block)
-      following.noting(tried.empty? || !compiling?(builder) ? block.nil_notes : builder.nil_slice.noted_after(builder.program, tried, block.nil_notes))
+      raise IR::InvariantError, "the game would be read again as it was read before"
     end
 
     # #settle, for a build whose program may still be unshaped (Builder#shaping_put_off?). Where
@@ -621,22 +540,10 @@ module VBlank
         builder.var_copies.refuse_two_names!(builder.compiled_places)
         builder.refuse_changed_tables!
         builder.unmade_handles.refuse_tests_of_several!
-        to_try = builder.compiled_places.nil_answers_to_try(builder.nil_answers.unproven)
-        return to_try.empty? ? next_block_trying_shared_nils(block, builder) : block.trying_nil_answers(to_try)
+        return nil
       end
 
       block.rebuilt_with(known: block.known | written)
-    end
-
-    # The settled block to read again trying the reads left untried only because their answer also
-    # goes into an Array, where it also goes into a place that a tried read's does, or one of
-    # theirs does (NilAnswers#sharing_places_of). Nil where there is none. Asked once.
-    def next_block_trying_shared_nils(block, builder)
-      places = builder.compiled_places
-      return if block.tried.nil? || places.shared_nils_tried?
-
-      shared = places.nil_answers_to_try(builder.nil_answers.sharing_places_of(block.tried.map(&:site)))
-      block.trying_nil_answers(shared, [Places::SharedNilsTried.new]) unless shared.empty?
     end
 
     # Does the build work out a call that is the same on every pass once, in Ruby, instead of
@@ -687,11 +594,7 @@ module VBlank
 
       builder.nil_answers_found?
       written = found_with_rooms(builder, block.known)
-      if Places.nothing_new?(written, block.known) && builder.part_locals_to_watch.empty?
-        raise error unless block.stops_kept
-
-        return stop_again(block, builder, e)
-      end
+      raise error if Places.nothing_new?(written, block.known) && builder.part_locals_to_watch.empty?
 
       block.rebuilt_with(known: block.known | written)
     rescue Loops::ReadAgain => e

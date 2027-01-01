@@ -31,18 +31,4 @@ class TestBuildErrorsAreDropped < Minitest::Test
     refute_empty refusals
     assert_operator refusals.map { |error| error.backtrace_locations.to_a.size }.max, :<=, 1
   end
-
-  def test_an_error_nothing_else_holds_is_not_held_for_what_its_line_was_given
-    slice = VBlank::RubyCompiler::NilSlice.new
-    100.times do
-      slice.walking_line { raise ArgumentError, "dropped where it was caught" }
-    rescue ArgumentError
-      nil
-    end
-    GC.start
-
-    left = ObjectSpace.each_object(ArgumentError).count { |error| error.message == "dropped where it was caught" }
-
-    assert_operator left, :<, 10 # Ruby may still see the last few on its own stack
-  end
 end

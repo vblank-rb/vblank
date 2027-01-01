@@ -962,13 +962,13 @@ module VBlank
       return if built_again? # what follows shapes the finished program, and this one is thrown away
 
       read_setup_call_routines
-      @shaping_put_off = @unshaped_program_allowed && thrown_away_expected?
+      @shaping_put_off = @unshaped_program_allowed && shaped_only_if_kept?
       shape_program unless shaping_put_off?
     end
 
     # For a caller that hands this build of a game to RubyCompiler.next_build: #finalize_program
-    # may then leave a build likely to be thrown away unshaped (#shape_program), and next_build
-    # shapes it should it be kept.
+    # may then leave a build unshaped (#shape_program), and next_build shapes it should it be
+    # kept.
     def allow_unshaped_program! = @unshaped_program_allowed = true
 
     # The last steps of #finalize_program, which shape the finished program: they leave out what it
@@ -1007,9 +1007,9 @@ module VBlank
       @program.given_setting_kinds = @given_setting_kinds.transform_values { |kinds| kinds.to_a.freeze }.freeze
     end
 
-    # Is this build of a game likely to be thrown away, though it found nothing new? The plain
-    # Ruby compiler says.
-    def thrown_away_expected? = false
+    # May a build of a game be left unshaped until it is kept? One of the plain Ruby compiler's
+    # may.
+    def shaped_only_if_kept? = false
 
     # Is the finished program still to be shaped (#shape_program)?
     def shaping_put_off? = @shaping_put_off == true

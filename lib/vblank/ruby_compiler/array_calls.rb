@@ -14,10 +14,11 @@ module VBlank
     #
     # ### Where Ruby gives nil
     #
-    # Ruby gives nil for an item past the end, and for `pop` of an empty Array. Where the game can tell that
-    # nil from a number, so does the read (#read_or_nil); where the answer is only ever used as a number the
-    # game stops there in plain words, as Ruby's error would stop it, and goes on with a number on every
-    # other pass (NilAnswers). `pop` and `shift` of an empty Array whose answer nothing uses do nothing, as in Ruby.
+    # Ruby gives nil for an item past the end, and for `pop` of an empty Array. Where the game
+    # handles that nil (it gives a value for it, or tests it), so does the read (#read_or_nil);
+    # where it does not, the game stops there in plain words, and goes on with a number on every
+    # other pass (NilAnswers). `pop` and `shift` of an empty Array whose answer nothing uses do
+    # nothing, as in Ruby.
     #
     # ### An item's place
     #
@@ -1164,7 +1165,6 @@ module VBlank
         return item if room.or_nil? || room.mixed?
 
         sure = (room.known_size && (given.is_a?(Integer) || at.equal?(given))) || inside_place?(room, given)
-        note_unproven_read(node, site) unless sure
         note_array_answer(room, item, site) unless sure || room.words? || room.handles?
         item
       end
@@ -1175,20 +1175,8 @@ module VBlank
         @builder.nil_answers.flow_from_array(room.array, site)
       end
 
-      # The read at +node+, known by +site+, stops the game where Ruby has nil. Used at once as a
-      # number, that nil stops Ruby on the same line. Any other use may be on another line, or none
-      # (NilAnswers).
-      def note_unproven_read(node, site)
-        return if used_at_once?(node)
-
-        @builder.nil_answers.note_unproven(site)
-        @unproven_reads[node] = site
-      end
-
       # +answer+, which may be nil, is what the read known by +site+ gives.
       def note_nil_answer(answer, site)
-        @builder.nil_slice.note_given(site)
-        @builder.nil_slice.note_read(site, answer)
         @builder.nil_answers.note(answer.handle, site) if answer.is_a?(Kinds::OrNil) && answer.handle.is_a?(DSL::Value)
         answer
       end
@@ -1441,19 +1429,78 @@ module VBlank
         @builder.close_branch
       end
 
+      # The words of the stop at the read of +room+'s Array by +name+ at +node+, where Ruby has nil
+      # and the game does not test for it.
       def no_item_message(node, room, name)
         return no_item_for_target_message(node, room) if node.type.end_with?("_target_node")
 
-        "#{place(node)}: The Array `#{room.written}` has no such item, so `#{name}` gives nil in Ruby, and the game uses it as a number. " \
-          "To fix this, test the answer for nil before you use it, or compare the place with `size` before this line."
+        list = array_written(node, room)
+        read = read_written(node, list, name)
+        if @ruby_compiler_key_read
+          untested_read_message(node, no_key_words(list, read),
+                                "write a value to use instead (`#{read} || 0`, or `#{list}.fetch(#{key_written(node)}, 0)`), " \
+                                "or test the key first (#{key_test(node, list)}).")
+        elsif PLACE_READS.include?(name)
+          untested_read_message(node, "`#{list}` has no such item, so `#{read}` gives nil in Ruby.",
+                                "write a value to use instead (`#{read} || 0`), or test the index first (#{index_test(node, list)}).")
+        else
+          untested_read_message(node, "`#{list}` is empty, so `#{read}` gives nil in Ruby.",
+                                "write a value to use instead (`#{read} || 0`), or test first (`unless #{list}.empty?`).")
+        end
+      end
+
+      # --- a Hash, asked for a key it lacks (KnownHashes#reading_by_key) ---
+
+      def no_key_words(hash, read) = "`#{hash}` has no such key, so `#{read}` gives nil in Ruby."
+
+      # The key the read at +node+ asks for, as the game wrote it.
+      def key_written(node)
+        key = !library_walk? && node.respond_to?(:arguments) && node.arguments&.arguments&.first
+        key ? key.slice : "key"
+      end
+
+      # A test of the key the read at +node+ asks +hash+ for, as the game can write it before the
+      # read.
+      def key_test(node, hash) = "`if #{hash}.key?(#{key_written(node)})`"
+
+      # +happened+ at +node+, why that stops the game, and the +fix+.
+      def untested_read_message(node, happened, fix)
+        "#{place(node)}: #{happened} The game stops, because it does not test this read for nil. To fix this, #{fix}"
       end
 
       # The same of a multiple assignment, whose line writes no read: +node+ is the target that
       # gets nil.
       def no_item_for_target_message(node, room)
         target = node.slice
-        "#{place(node)}: The Array `#{room.written}` has no item for `#{target}`, so `#{target}` is nil in Ruby, and " \
-          "the game uses it as a number. To fix this, test `#{target}` for nil before you use it."
+        "#{place(node)}: `#{room.written}` has no item for `#{target}`, so `#{target}` is nil in Ruby. The game stops, " \
+          "because it does not test `#{target}` for nil. To fix this, test `#{target}` for nil before you use it."
+      end
+
+      # The Array the line at +node+ reads, as the line writes it, or by the name the game knows it
+      # by where the line is in a method of the library's, or writes no receiver.
+      def array_written(node, room)
+        return room.written if library_walk? || !(node.respond_to?(:receiver) && node.receiver)
+
+        node.receiver.slice
+      end
+
+      # The read at +node+ of the Array +list+ by +name+, as the game wrote it: `xs[k]`,
+      # `queue.pop`.
+      def read_written(node, list, name)
+        own = !library_walk? && node.is_a?(Prism::CallNode) && !node.block && !node.slice.include?("\n")
+        return node.slice if own
+        return "#{list}[#{node.arguments.slice}]" if !library_walk? && node.respond_to?(:arguments) && node.arguments
+
+        "#{list}.#{name}"
+      end
+
+      # A test of the index the read at +node+ asks +list+ for, as the game can write it before the
+      # read.
+      def index_test(node, list)
+        index = !library_walk? && node.respond_to?(:arguments) && node.arguments&.arguments&.first
+        return "test `#{list}.size` first" if !index || index.slice.start_with?("-")
+
+        "`if #{index.slice} < #{list}.size`"
       end
 
       # `sum`, `min` or `max` (+name+) of an Array of flags or Symbols: Ruby stops the game there (a TypeError, or an
@@ -1476,7 +1523,6 @@ module VBlank
         return note_nil_answer(extreme_or_nil(node, room, name, !array_empty(room)), site) if @builder.nil_answer_site?(site)
 
         stop_where(array_empty(room)) { no_item_message(node, room, name) }
-        note_unproven_read(node, site)
         room.extreme(name).tap { |answer| note_array_answer(room, answer, site) }
       end
 
@@ -2086,7 +2132,6 @@ module VBlank
         receiver = taken(receiver_value(node, :[]))
         given = taken(value(node.arguments.arguments.first))
         unless receiver.is_a?(ArrayRoom) || receiver.instance_of?(Array)
-          note_used_at_once(node) unless nil_answers?(node.binary_operator)
           now = taken(apply(node, settled(receiver, node), :[], [settled(given, node)], {}))
           sum = taken(change_of_item(node, now))
           apply(node, settled(receiver, node), :[]=, [settled(given, node), settled(sum, node)], {})
@@ -2140,7 +2185,7 @@ module VBlank
 
       # The right side of `array[at] += value`, and the operator with +now+, the item Ruby took.
       def change_of_item(node, now)
-        given = operand_value(node, now)
+        given = value(node.value)
         apply(node, settled(now, node), node.binary_operator, [given], {})
       end
 

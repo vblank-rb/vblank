@@ -405,7 +405,7 @@ class TestHashMadeEachPass < Minitest::Test
   # `numbers[pass]` is nil from the fourth pass on, and the Hash could keep that. The test of `foe`
   # keeps the build's answer, so the read stops the game there as it does where nothing keeps nil.
   def test_a_read_past_an_arrays_end_put_in_a_hash_beside_a_nil_test_the_build_answers_stops_the_game
-    stops("{ n: numbers[pass] }, a test of foe with File.read", /The Array `numbers` has no such item/, passes: 6) do
+    stops("{ n: numbers[pass] }, a test of foe with File.read", /`numbers` has no such item/, passes: 6) do
       screen :tiled
       image(:dot, "#" => :white) { "########\n" * 8 }
       hero = sprite :dot, at: [40, 20]

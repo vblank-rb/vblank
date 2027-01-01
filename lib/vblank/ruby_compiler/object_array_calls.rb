@@ -106,8 +106,15 @@ module VBlank
       end
 
       def no_object_message(node, room, name)
-        "#{place(node)}: The Array `#{room.written}` has no such item, so `#{name}` gives nil in Ruby. The game cannot keep nil " \
-          "in place of an object here yet. To fix this, compare the place with `size` before this line."
+        list = array_written(node, room)
+        read = read_written(node, list, name)
+        happened, fix = if @ruby_compiler_key_read
+                          [no_key_words(list, read), "test the key first (#{key_test(node, list)})."]
+                        else
+                          ["`#{list}` has no such item, so `#{read}` gives nil in Ruby.",
+                           "test the index first (#{index_test(node, list)})."]
+                        end
+        "#{place(node)}: #{happened} The game stops, because it cannot keep nil in place of an object here yet. To fix this, #{fix}"
       end
 
       # +name+, a change, asked of +room+, an Array of objects, given +arguments+.

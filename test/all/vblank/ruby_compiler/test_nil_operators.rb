@@ -759,12 +759,12 @@ class TestNilOperators < Minitest::Test
   # a place only one side shows may still be nil under it, and stops the game in Ruby's words.
   def test_a_place_both_sides_of_or_show_is_not_nil_is_a_number_under_the_test
     agrees("either of two numbers asked of one item", reads: %i[at total], passes: 8) do
-      cells = [1, 2, 3, 4, 5]
+      cells = [1, 2, 3, 4, 5, nil]
       way_of = [7, 6, 5, 4, 3, 2]
       at = total = 0
       game_loop do
         at += 1
-        piece = cells[at]
+        piece = cells[at % 6]
         total += way_of[piece] if piece == 1 || piece == 2 || piece == 4
         cells[0] = at
       end
@@ -773,12 +773,12 @@ class TestNilOperators < Minitest::Test
 
   def test_a_place_one_side_of_or_shows_is_not_nil_may_still_be_nil
     stops("either of two places asked", /no implicit conversion from nil/, passes: 8, on: COMPILER) do
-      cells = [1, 2, 3, 4, 5]
+      cells = [1, 2, 3, 4, 5, nil]
       way_of = [7, 6, 5, 4, 3, 2]
       at = total = 0
       game_loop do
         at += 1
-        piece = cells[at]
+        piece = cells[at % 6]
         total += way_of[piece] if piece == 2 || at > 4
         cells[1] = at
       end

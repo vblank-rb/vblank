@@ -150,7 +150,7 @@ class TestArrayTables < Minitest::Test
       game_loop do
         a += 1
         b = (b * 3) + (xs[a] || 7)
-        c = (c * 3) + (xs[a].nil? ? 1 : 2) + (xs[a] == 20 ? 4 : 8)
+        c = (c * 3) + (xs[a].nil? ? 1 : 2) + ((xs[a] || 0) == 20 ? 4 : 8)
         d = (d * 3) + (flags[a] ? 1 : 2) + (flags[a].nil? ? 5 : 6) + (flags[a] == false ? 10 : 20)
         e = (e * 3) + (kinds[a] == :ice ? 1 : 2) + (kinds[a].nil? ? 5 : 6) + (slopes[a].nil? ? 10 : 20)
         e += case kinds[a] when nil then 7 when :fire then 8 else 9 end
@@ -185,7 +185,7 @@ class TestArrayTables < Minitest::Test
   end
 
   def test_a_read_past_the_end_used_as_a_number_stops_the_game
-    stops("xs[a] + 1", /The Array `xs` has no such item, so `\[\]` gives nil in Ruby/, passes: 4, on: COMPILER) do
+    stops("xs[a] + 1", /has no such item, so `xs\[a\]` gives nil in Ruby/, passes: 4, on: COMPILER) do
       xs = [1, 2, 3]
       a = 0
       b = 0

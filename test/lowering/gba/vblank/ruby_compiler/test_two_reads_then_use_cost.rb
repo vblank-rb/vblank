@@ -4,14 +4,13 @@ require "test_helper"
 
 # What two reads of an Array cost where the game uses both a line later, on the Advance, in the
 # bytes of ARM the GBA lowering emits. Between the first read and its use there is only the second
-# read, which shows nothing: the check of its place, the wrap of one below zero and its stop. So
-# the first read stops the game past the end, where Ruby stops a line later, and is not tried as
-# nil (NilAnswers#close_read). Tried, it kept a flag beside its answer and asked for it at each
-# use: in a small board game's loop that was an eighth of the cartridge.
+# read, which shows nothing: the check of its place, the wrap of one below zero and its stop. The
+# game does not test the first read for nil, so the read stops the game past the end and keeps no
+# flag beside its answer, which each use would ask for.
 class TestTwoReadsThenUseCost < Minitest::Test
   def test_two_reads_used_a_line_later_cost_no_more_than_each_used_at_once
     assert_operator used_after_both, :<=, used_at_once,
-                    "the first of two reads is tried as nil though the game stops there as Ruby does"
+                    "a read the game does not test for nil keeps a flag beside its answer"
   end
 
   private

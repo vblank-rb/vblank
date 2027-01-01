@@ -39,7 +39,7 @@ class TestReadingReasons < Minitest::Test
     assert_empty rest
   end
 
-  def test_a_read_past_the_end_of_an_array_tried_as_nil_is_given_as_the_reason
+  def test_a_read_past_the_end_of_an_array_tested_for_nil_is_given_as_the_reason
     game = VBlank.game("REASONS", consoles: %i[gba]) do
       screen :tiled
       items = [1, 2, 3]
@@ -53,7 +53,7 @@ class TestReadingReasons < Minitest::Test
 
     lines = reading_lines(game)
 
-    assert(lines.any? { |line| line.include?("reads past an Array's end to try as nil: 1") }, lines.join("\n"))
+    assert(lines.any? { |line| line.include?("reads past an Array's end that give nil: 1") }, lines.join("\n"))
     assert_match(/Found nothing new\z/, lines.last)
   end
 

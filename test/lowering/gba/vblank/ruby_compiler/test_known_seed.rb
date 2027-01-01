@@ -220,8 +220,7 @@ class TestKnownSeed < Minitest::Test
     Digest::SHA256.hexdigest(game.build_rom(console: :gba, from_cache: false, out: StringIO.new, err: StringIO.new).buffer.to_s)
   end
 
-  # A read past the end of an Array: tried as nil once the game settled. A line refuses the nil, and
-  # the read stops the game after all.
+  # A read past the end of an Array that the game does not test, which stops the game.
   private def game_reading_past_the_end
     runs_file = @runs_file
     VBlank.game("SEEDED", consoles: %i[gba]) do
@@ -609,36 +608,6 @@ class TestKnownSeed < Minitest::Test
     assert_match(/used: the game is unchanged/, @said.string)
   end
 
-  def test_a_build_again_to_keep_less_in_work_memory_keeps_its_stops
-    reading_past_the_end = proc do
-      screen :bitmap
-      ball = SeedBall.new(0)
-      items = [1, 2, 3]
-      game_loop do
-        ball.x += 1
-        items[0] = ball.x & 3
-        last = items[ball.x & 7]
-        fill_rect ball.x, 10, 8, 8, :white
-      end
-    end
-    options = VBlank::Cartridge::Options.new.with(console: :gba, consoles: %i[gba])
-    VBlank::RubyCompiler::KnownSeed.with(folder: @folder, forced: true) do
-      recording do
-        VBlank::Console.for(:gba).load_lowering
-        settled = VBlank::Cartridge::EvaluatedGame.new(VBlank.game_block(reading_past_the_end), options: options).settled_block
-        assert_predicate settled, :tried_nil_answers?, "the game's first build tries its read as nil"
-
-        unchanged = VBlank::Cartridge::EvaluatedGame.new(VBlank.game_block(reading_past_the_end), options: options).settled_block
-        assert_match(/used: the game is unchanged/, @said.string)
-        assert_predicate unchanged, :tried_nil_answers?, "a build from what was kept can be built again to keep less too"
-
-        stopping = VBlank::Cartridge::EvaluatedGame.new(settled.stopping_again([]), options: options).settled_block
-
-        refute_predicate stopping, :tried_nil_answers?, "kept findings took the stops away again"
-      end
-    end
-  end
-
   def test_a_last_round_another_vblank_kept_is_not_used
     first = digest_of_build
     change_what_is_kept { |settled| settled.with(library: settled.library.merge("files" => "another")) }
@@ -647,37 +616,6 @@ class TestKnownSeed < Minitest::Test
     assert_equal first, digest_of_build
     assert_operator setup_runs, :>, 1
     assert_match(/miss: VBlank changed/, @said.string)
-  end
-
-  # The line that refuses the nil is gone with the file's word, and nothing else of the program is:
-  # only the record of what was read tells the two apart (see the last test).
-  def test_a_read_no_longer_refused_is_nil_as_in_a_build_from_nothing
-    debug = File.join(@folder, "debug")
-    File.write(debug, "on")
-    stopping = digest_of(game_refusing_a_nil_by(debug))
-    File.write(debug, "off")
-
-    edited = digest_of(game_refusing_a_nil_by(debug))
-
-    refute_equal stopping, edited
-    assert_equal cartridge_digest(game_refusing_a_nil_by(debug)), edited
-  end
-
-  private def game_refusing_a_nil_by(debug)
-    VBlank.game("REFUSED", consoles: %i[gba]) do
-      screen :bitmap
-      refusing = File.read(debug) == "on"
-      ys = [4, 5, 6]
-      last = 0
-      t = 0
-      game_loop do
-        t += 1
-        u = ys[t % 4]
-        range = 0...u if refusing # rubocop:disable Lint/UselessAssignment
-        last += u if t % 4 != 3
-        fill_rect last % 200, 10, 8, 8, :white
-      end
-    end
   end
 
   # What is kept is one build's answer, so each of these builds has a place of its own for it, and
@@ -1011,9 +949,9 @@ class TestKnownSeed < Minitest::Test
   end
 
   # The limit KnownSeed states. What a command prints is nothing the build read, and where all it
-  # does is take away the reason a read stops the game, the program is the same with the stop kept:
-  # the game then stops where a build from nothing gives nil.
-  def test_an_unseen_input_that_only_takes_away_the_reason_for_a_stop_leaves_the_stop
+  # does is take away the one line that asks a read for nil, the program is the same with the nil
+  # kept: the game then plays on where a build from nothing stops.
+  def test_an_unseen_input_that_only_takes_away_the_test_of_a_read_leaves_its_nil
     path = File.join(@folder, "limit.rb")
     File.write(path, <<~GAME)
       VBlank.game "LIMIT", consoles: %i[gba] do
@@ -1025,7 +963,7 @@ class TestKnownSeed < Minitest::Test
         game_loop do
           t += 1
           u = ys[t % 4]
-          range = 0...u if debug
+          none = u.nil? if debug
           last = last + u if t % 4 != 3
           fill_rect last % 200, 10, 8, 8, :white
           48.times { |row| fill_rect row, 40, 1, 1, :red }

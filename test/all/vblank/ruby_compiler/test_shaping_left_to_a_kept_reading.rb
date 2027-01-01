@@ -28,9 +28,8 @@ class TestShapingLeftToAKeptReading < Minitest::Test
     runs
   end
 
-  # Its first reading finds the key, its second settles, and its third tries the read of `xs` as
-  # nil and is kept.
-  def test_a_reading_to_be_read_again_with_reads_giving_nil_is_not_shaped
+  # Its first reading finds the number the game changes, and its second is kept.
+  def test_a_reading_to_be_read_again_is_not_shaped
     shaped = shaped_readings do
       compiled_program do
         screen :tiled
@@ -65,14 +64,13 @@ class TestShapingLeftToAKeptReading < Minitest::Test
     assert_equal 0, shaped
   end
 
-  # A check of the compiler's refuses this game at the end of the reading that would try the read,
-  # and it is asked of the shaped program.
-  def test_a_game_refused_at_the_end_of_a_reading_is_shaped_though_it_has_reads_to_try
+  # A check of the compiler's refuses this game at the end of a reading, and it is asked of the
+  # shaped program.
+  def test_a_game_refused_at_the_end_of_a_reading_is_shaped
     assert_equal 1, readings_shaped_of_a_refused_game
   end
 
-  # A game refused for a `var` line's number held twice, with a read of +xs+ to try: how many of its
-  # readings were shaped.
+  # A game refused for a `var` line's number held twice: how many of its readings were shaped.
   private def readings_shaped_of_a_refused_game
     error = nil
     shaped = shaped_readings do
@@ -98,7 +96,7 @@ class TestShapingLeftToAKeptReading < Minitest::Test
     shaped
   end
 
-  def test_a_game_refused_as_its_program_is_shaped_is_refused_though_it_has_reads_to_try
+  def test_a_game_refused_as_its_program_is_shaped_is_refused_though_it_reads_past_an_end
     error = assert_raises(StandardError) do
       compiled_program do
         screen :tiled
@@ -119,29 +117,6 @@ class TestShapingLeftToAKeptReading < Minitest::Test
     assert_match(/`fib` calls itself, and a timer's `on_tick` runs it/, error.message)
   end
 
-  # The refusal is made only as the program is shaped, so the reading that tries the read of `xs`
-  # meets it first. Every read then stops the game, and the game read so again is refused the same.
-  def test_a_game_refused_as_it_is_shaped_by_a_reading_that_tries_reads_stops_building
-    error = assert_raises(VBlank::RubyCompiler::Refused) do
-      compiled_program do
-        screen :tiled
-        xs = [1, 2, 3]
-        a = Array.new(4, fast: true) { |i| Dot.new(i, i) }
-        b = Array.new(4, fast: false) { |i| Dot.new(i, 9) }
-        t = 0
-        game_loop do
-          t += 1
-          a[t % 4] = Dot.new(t & 63, 1)
-          b[t % 4] = Dot.new(t & 31, 9)
-          q = xs[t % 4]
-          (0..q).each { |n| t += n }
-        end
-      end
-    end
-
-    assert_match(/`fast: false` on `b`, beside `fast: true` on `a`/, error.message)
-  end
-
   # Two readings that ask for each other in turn: the one that would be the third is the first
   # again, though not the one just made.
   def test_a_build_stops_before_a_reading_it_made_before
@@ -150,9 +125,5 @@ class TestShapingLeftToAKeptReading < Minitest::Test
 
     assert_same second, VBlank::RubyCompiler.next_reading(first, nil, second)
     assert_raises(VBlank::IR::InvariantError) { VBlank::RubyCompiler.next_reading(second, nil, first.rebuilt_with) }
-
-    refused = first.rebuilt_with.after_refusal(ArgumentError.new("the refusal held"))
-    error = assert_raises(ArgumentError) { VBlank::RubyCompiler.next_reading(second, nil, refused) }
-    assert_equal "the refusal held", error.message
   end
 end

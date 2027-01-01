@@ -239,7 +239,6 @@ by each console that sounds one recording at a time: the Color and the Genesis),
 `test_plain_ruby_answers.rb`) and `ruby_answers_parts.rb` (that suite's Structs and parts, a game file),
 `random_walker.rb` (random plain Ruby games of methods and loops left part way, a seed a game, for the test
 that holds each to Ruby's own answer),
-`nil_try_games.rb` (games whose read is tried as nil and then has to stop),
 `first_pass_presses.rb` (presses counted from a game's first pass, for a game that sets up save
 records first),
 `power_on_frame_games.rb` (a screen held to a reading of `frames_since_power_on`, built with and without
