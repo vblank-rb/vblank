@@ -54,5 +54,6 @@ testing, and VBlank's gem carries its source only, never the core: that is downl
 
 The core is played through a small C extension, `RubyDOSEmulator::Machine`, which works in any
 Ractor; `rake compile` builds it, and `rake test` builds it first. Each `Core` loads a copy of
-the library of its own (see `CoreCopy`), and `destroy` shuts the machine and unloads it again, so a
-process that opens many machines does not grow.
+the library of its own (see `CoreCopy`), and `destroy` shuts the machine and unloads it again. A `Core`
+nobody destroyed is shut the same way when Ruby collects it, so a process that opens many machines does
+not grow.

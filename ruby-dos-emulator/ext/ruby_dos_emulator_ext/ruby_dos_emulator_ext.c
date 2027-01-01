@@ -121,6 +121,7 @@ struct machine {
     bool running;   /* inside retro_run, with Ruby's lock let go */
     char *directory; /* the core keeps the pointer it is handed, so this outlives every call */
     char *game_path;
+    size_t native_bytes; /* what the machine holds that Ruby was told of (#note_native_memory) */
 };
 
 /* Takes the program out, shuts the machine and closes its library. Shutting resumes the machine's own
@@ -134,6 +135,8 @@ static void shut(struct machine *m)
     m->library = NULL;
     m->game_loaded = false;
     m->started = false;
+    rb_gc_adjust_memory_usage(-(ssize_t)m->native_bytes);
+    m->native_bytes = 0;
 }
 
 static void machine_free(void *pointer)
@@ -145,11 +148,17 @@ static void machine_free(void *pointer)
     free(m);
 }
 
+static size_t machine_size(const void *pointer)
+{
+    const struct machine *m = pointer;
+    return sizeof(*m) + m->native_bytes;
+}
+
 static const rb_data_type_t machine_type = {
     .wrap_struct_name = "DOSBox machine",
     /* Not freed immediately: shutting the machine unwinds its stack and closes a library, which does
      * not belong in the middle of a sweep. */
-    .function = { .dmark = NULL, .dfree = machine_free, .dsize = NULL },
+    .function = { .dmark = NULL, .dfree = machine_free, .dsize = machine_size },
 };
 
 static VALUE machine_allocate(VALUE klass)
@@ -257,6 +266,16 @@ static VALUE machine_initialize(VALUE self, VALUE library, VALUE directory)
     m->call.init();
     m->started = true;
     return self;
+}
+
+/* Tells Ruby's collector the machine holds +bytes+ more that it cannot see, until the machine is shut. */
+static VALUE machine_note_native_memory(VALUE self, VALUE bytes)
+{
+    struct machine *m = open_machine(self);
+    size_t more = NUM2SIZET(bytes);
+    m->native_bytes += more;
+    rb_gc_adjust_memory_usage((ssize_t)more);
+    return Qnil;
 }
 
 /* Starts the machine from the configuration file at +path+: true when the core took it. */
@@ -456,8 +475,8 @@ static VALUE machine_memory_write(VALUE self, VALUE id, VALUE offset, VALUE byte
     return Qnil;
 }
 
-/* Shuts the machine and closes its library. Shutting a shut one does nothing. One nobody shut is shut
- * when Ruby frees it. */
+/* Shuts the machine and closes its library. Shutting a shut one does nothing. Core's finalizer shuts one
+ * nobody destroyed; a Machine used with no Core is shut when Ruby frees it. */
 static VALUE machine_close(VALUE self)
 {
     struct machine *m = machine_of(self);
@@ -518,6 +537,7 @@ void Init_ruby_dos_emulator_ext(void)
     rb_define_alloc_func(machine, machine_allocate);
     rb_define_method(machine, "initialize", machine_initialize, 2);
     rb_define_method(machine, "load_game", machine_load_game, 1);
+    rb_define_method(machine, "note_native_memory", machine_note_native_memory, 1);
     rb_define_method(machine, "set_controller_port_device", machine_set_controller_port_device, 2);
     rb_define_method(machine, "key_event", machine_key_event, 2);
     rb_define_method(machine, "clock_at", machine_clock_at, -1);

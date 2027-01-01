@@ -221,7 +221,10 @@ suite test holds to the interpreter's words, and the command line's console choi
 - its kit, a `Console::CheckedKit` subclass in `console/kit.rb`, and its entry in `KITS`;
 - its lowering, with a `CheckedRun` and a `HeadlessRun` on `CartridgeHeadlessRun`;
 - its cartridge class (`Cartridge::GBCROM`), its part of the reader (`Diagnostics::ColorReading`),
-  its emulator's opening (`Kit#open_core`), and its profiler;
+  its emulator's opening (`Kit#open_core`), and its profiler. An emulator of its own tells Ruby's
+  collector what it holds and has a finalizer that shuts it and removes its folders;
+  `test/lowering/gba/vblank/diagnostics/test_emulator_cleanup.rb` opens and drops every kit's, so a
+  new console is held to that without a line there;
 - its run's record in `Testing::Lowering::RUNS` (with `player: nil`), and in the Rakefile a task
   that builds its emulator core if it plays in an emulator of its own;
 - `Testing::Pictures::LINE_UPS`, once the one cartridge reader plays its cartridges;

@@ -56,6 +56,21 @@ module HandMadeProgram
      0xEB, 0xFE].pack("C*") + "OUT.BIN\0" # JMP $
   end
 
+  # Writes 100 of its own bytes over OUT.BIN (AH = 3Ch, which empties a file that is there, and 40h)
+  # and never closes it, then loops forever.
+  def rewrite_a_file_and_keep_it_open
+    [0xB4, 0x3C, # MOV AH,3Ch
+     0x31, 0xC9, # XOR CX,CX
+     0xBA, 0x17, 0x01, # MOV DX,0117h, where the name is
+     0xCD, 0x21, # INT 21h
+     0x89, 0xC3, # MOV BX,AX
+     0xB4, 0x40, # MOV AH,40h
+     0xB9, 0x64, 0x00, # MOV CX,100
+     0xBA, 0x00, 0x01, # MOV DX,0100h
+     0xCD, 0x21, # INT 21h
+     0xEB, 0xFE].pack("C*") + "OUT.BIN\0" # JMP $
+  end
+
   # Opens the expanded memory driver's device, EMMXXXX0 (AH = 3Dh, INT 21h), and never closes it.
   # When the open worked it puts a 1 in the byte at 0000:0600h. Then it loops forever.
   def open_the_ems_device

@@ -51,6 +51,13 @@ module RubyDOSEmulator
     # libretro's number for a keyboard (RETRO_DEVICE_KEYBOARD), as what is plugged into the first port.
     KEYBOARD = 3
 
+    # What one DOS machine holds that Ruby cannot see, in bytes, besides the PC's own memory:
+    # DOSBox's code, tables and video card memory. Measured as the resident memory a process gains
+    # for each machine it keeps, less the PC's memory (#native_bytes). Told to the collector
+    # (Machine#note_native_memory) so a machine nobody destroyed is collected, and its finalizer
+    # shuts it, before machines pile up.
+    NATIVE_BYTES = 47 * 1024 * 1024
+
     # The machine's memory in megabytes (DOSBox's own default) and whether it has the memory managers (XMS, and EMS: DOSBox's
     # BIOS reports no extended memory with either) every PC with HIMEM.SYS has, as DOSBox has it by default. A test of a program that wants memory past the first megabyte sets these
     # two environment variables for one run, to see it start with a manager, without one, and with too little memory.
@@ -91,13 +98,21 @@ module RubyDOSEmulator
     # HOLD after its name (see START_GATE_AT).
     def initialize(program, hold: false, in_place: false)
       @hold = hold
-      @dir = Dir.mktmpdir("ruby-dos-emulator")
-      folder = File.dirname(File.expand_path(program))
-      @lease = in_place ? nil : acquire_drive(folder)
-      @drive = @lease ? @lease.path : folder
       @frames = 0
       @held = []
+      @shutdown = Shutdown.new
+      ObjectSpace.define_finalizer(self, @shutdown)
+      started = false
+      @dir = @shutdown.dir = Dir.mktmpdir("ruby-dos-emulator")
+      folder = File.dirname(File.expand_path(program))
+      @lease = @shutdown.lease = in_place ? nil : DriveCache.lease(folder)
+      @drive = @lease ? @lease.path : folder
       start(File.basename(program))
+      started = true
+    ensure
+      # A machine that cannot start leaves nothing behind: not its library, not its folder, not its
+      # drive.
+      destroy if @shutdown && !started
     end
 
     # The keys held down, by name (KEYS), from the next frame on. Two names for one key (:ctrl and
@@ -268,60 +283,72 @@ module RubyDOSEmulator
 
     # Unloads the program, shuts the core and lets go of its library, and the machine's memory with it.
     def destroy
-      return unless @machine
+      @shutdown.call
+      ObjectSpace.undefine_finalizer(self)
+      @machine = nil
+    end
 
-      @machine.close
-      release
+    # Ruby shuts a machine nobody destroyed when it collects the Core, the same way #destroy shuts
+    # it. Ruby freeing the Machine alone is not enough: the machine's folder would stay on disk, and
+    # the lease on its drive would be let go whenever the collector came to the lease's own objects,
+    # which can be while the machine still runs. So the drive is given back only after the machine
+    # is shut.
+    #
+    # The finalizer must hold nothing that holds the Core, or the Core is never collected.
+    class Shutdown
+      attr_writer :dir, :lease, :copy, :machine
+
+      def initialize
+        @made_by = Process.pid
+      end
+
+      # A finalizer is handed the Core's object id, which is not needed here.
+      def call(_object_id = nil)
+        # A forked process has its parent's Cores too, and their folders and drives are the
+        # parent's.
+        return unless Process.pid == @made_by
+
+        @machine&.close
+        @machine = nil
+        @copy&.delete # Windows deletes no library that is loaded, so there the copy goes now
+        FileUtils.rm_rf(@dir) if @dir
+        @dir = nil
+        lease = @lease
+        @lease = nil
+        lease&.release # after the machine is shut, so nothing is writing
+      end
     end
 
     private
 
-    # The lease on a copy of +folder+, or nothing left behind when it cannot be made.
-    def acquire_drive(folder)
-      DriveCache.lease(folder)
-    rescue StandardError
-      FileUtils.rm_rf(@dir)
-      raise
-    end
-
-    # Opens a copy of the core of its own and starts the machine on +program+. A machine that cannot
-    # start leaves nothing behind: not its library, and not its folder.
+    # Opens a copy of the core of its own and starts the machine on +program+.
     def start(program)
-      @copy = CoreCopy.make
-      @machine = Machine.new(@copy.path, @dir)
+      @copy = @shutdown.copy = CoreCopy.make
+      @machine = @shutdown.machine = Machine.new(@copy.path, @dir)
       load_program(program)
+      @machine.note_native_memory(native_bytes)
       # The core asks for key presses when it is told what is plugged in, which it can only take once it has a machine.
       @machine.set_controller_port_device(0, KEYBOARD)
     rescue Machine::Unpatched
-      release
       raise LoadError, CoreLibrary.unpatched_message(CoreLibrary.path)
-    rescue StandardError, LoadError
-      release
-      raise
     ensure
       # At once, so a process that ends with the machine running leaves no file behind. Windows refuses,
       # and there a later machine deletes it (CoreCopy.make).
       @copy&.delete
     end
 
-    def release
-      @machine&.close
-      @machine = nil
-      @copy&.delete # Windows deletes no library that is loaded, so there the copy goes now
-      FileUtils.rm_rf(@dir)
-      lease = @lease
-      @lease = nil
-      lease&.release # after the machine is shut, so nothing is writing
-    end
-
     def memory(id) = @machine.memory(id)
+
+    def memory_megabytes = ENV.fetch(MEMORY_SETTING, DEFAULT_MEMORY_MEGABYTES)
+
+    def native_bytes = NATIVE_BYTES + (memory_megabytes.to_i * 1024 * 1024)
 
     # The DOSBox configuration this machine is made from (see the comment atop this class).
     def configuration(program)
       <<~CONF
         [dosbox]
         machine=svga_s3
-        memsize=#{ENV.fetch(MEMORY_SETTING, DEFAULT_MEMORY_MEGABYTES)}
+        memsize=#{memory_megabytes}
         [dos]
         xms=#{ENV.fetch(XMS_SETTING, 'true')}
         ems=#{ENV.fetch(XMS_SETTING, 'true')}
