@@ -283,6 +283,26 @@ class CopiedKinds
   end
 end
 
+# Walkers that each draw a number as they step: a long method with a `rand` in it.
+class CopiedWalkers
+  attr_reader :far
+
+  def initialize
+    @at = Array.new(16, 0)
+    @far = 0
+  end
+
+  def step(walker)
+    @at[walker] += 1 if rand(4) > 1
+    @far += @at[walker]
+    6.times do |way|
+      @far -= 3 if @far > 900 + way
+      @far += 1 if @at[walker] > way
+      @far &= 0x7FF
+    end
+  end
+end
+
 # The routines a method is built into, one for each number it was handed, made one where the game
 # gets smaller by much more than a pass gets longer (IR::CopiedRoutines).
 class TestCopiedRoutines < Minitest::Test
@@ -608,6 +628,35 @@ class TestCopiedRoutines < Minitest::Test
     end
 
     assert_equal 2, routines(program, "look_at").size
+  end
+
+  def test_copies_of_a_method_that_draws_a_number_are_one_routine
+    program = built_program(:compiled, &walking)
+
+    assert_equal 1, routines(program, "step", of: "CopiedWalkers").size
+  end
+
+  def test_the_one_routine_that_draws_a_number_draws_what_its_copies_drew
+    off = VBlank::RubyCompiler::Shortcuts.without(:copied_routines_merged)
+    merged = game_player.run(built_program(:compiled, &walking), frames: 6)
+    apart = game_player.run(built_program(:compiled, shortcuts: off, &walking), frames: 6)
+
+    assert_operator apart[:far], :>, 0
+    assert_equal apart[:far], merged[:far]
+  end
+
+  private def walking
+    proc do
+      walkers = CopiedWalkers.new
+      work = CopiedPassWork.new
+      far = turn = 0
+      game_loop do
+        turn += 1
+        work.work(turn)
+        16.times { |walker| walkers.step(walker) }
+        far = walkers.far
+      end
+    end
   end
 
   private

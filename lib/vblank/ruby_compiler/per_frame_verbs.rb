@@ -1428,7 +1428,9 @@ module VBlank
         origins = @ruby_compiler_routine_origins
         held_as = ->(name) { [@fraction_vars[name], @kept_widths[name], nil_flag?(name)] }
         before = @program.children.size
-        unnamed = IR::CopiedRoutines.merge!(@program, origins, temporaries_of_the_build,
+        # A `rand` draws into a variable of its own line, numbered anew at each call of a method.
+        draws = @variables.select { |name| name.start_with?("__rand_") }
+        unnamed = IR::CopiedRoutines.merge!(@program, origins, temporaries_of_the_build + draws,
                                             kept: instance_routines.keys, kept_as: held_as) do |name, like, source|
           ensure_var(name)
           note_hidden_variable(name, :handed, source: source)
