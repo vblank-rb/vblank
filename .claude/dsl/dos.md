@@ -15,6 +15,13 @@ built. Its maps, backgrounds and music together are held to 64K, and its tiles t
 game past that has the maps and tiles of each scene's own backgrounds read from its file as
 the scene starts, as a game reads a level: the read takes a moment, and the sound plays
 through it. The two figures then count what every scene shows and the biggest scene's own.
+A game with more code, pictures and tables than a PC of 4 MB holds has the code of each
+scene read from its file too, as the scene is called, so that it needs less of the PC's
+memory. The smallest scenes, up to 128K in all, stay in memory, so a change to a pause
+screen and back reads nothing. Two bigger scenes called in one pass read the file twice
+in every pass, so call one of them in a pass. A game that reading by scene cannot bring
+under that size, or does not make smaller, is kept whole. `rom.profile` refuses a game
+read this way: profile one scene in a smaller build (`slices.md`).
 `variants: { dos: :sixteen_bit }`
 makes a 16-bit one, for a 386, or for a machine that a memory manager or Windows already has in
 protected mode. Its code is held to 64K, and its pictures, tables, maps and music together to

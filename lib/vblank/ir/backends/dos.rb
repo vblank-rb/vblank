@@ -29,6 +29,7 @@ require_relative "dos/runtime/clock"
 require_relative "dos/runtime/sound"
 require_relative "dos/runtime/chip_logs"
 require_relative "dos/chip_logs"
+require_relative "dos/code_levels"
 require_relative "dos/runtime/samples"
 require_relative "dos/runtime/music"
 require_relative "dos/wake_moments" # each wake held to the machine's own clock, for the checked run
@@ -146,9 +147,11 @@ module VBlank
         # paragraphs from there. A profile names the routine an address is in from the first and finds where
         # DOS put the code from the second (Diagnostics::DOSProfiler).
         # +levels+ is the scenes whose maps and tiles are read from the file as each starts, in the
-        # order the file keeps them.
+        # order the file keeps them, and +code_levels+ those whose code is.
+        # +extended_bytes+ is what the program keeps above 1 MB.
         Places = Data.define(:variables, :lists, :runtime, :source_program, :code, :bytes, :routines, :sound_entries,
-                             :own_sound_entries, :labels, :data_segment, :second_picture, :levels) do
+                             :own_sound_entries, :labels, :data_segment, :second_picture, :levels, :code_levels,
+                             :extended_bytes) do
           # Where the runtime counts the times the game has waited for the screen.
           def waits_counted_at = runtime.fetch(Runtime::Frame::PASSES)
 
@@ -185,10 +188,20 @@ module VBlank
         # The most code a 16-bit program can have: it is one segment, reached by a 16-bit offset.
         MOST_CODE_BYTES = Console::DOSHardware::SEGMENT_SIZE
 
-        # +conventional_bytes+ is the most a flat build keeps below the first megabyte. A test
-        # gives a smaller figure to have a small game built as a big one is.
-        def initialize(conventional_bytes: MOST_CONVENTIONAL_BYTES)
+        # The most a program keeps above 1 MB before each scene's code is kept in its file
+        # (DOS::CodeLevels): what a PC of 4 MB has free there, which is the 3072K past the first
+        # megabyte less the 64K at its start that a memory manager keeps for DOS.
+        SMALL_PC_EXTENDED_BYTES = (3072 - 64) * 1024
+
+        # +conventional_bytes+ is the most a flat build keeps below the first megabyte,
+        # +small_pc_bytes+ the most above it before code is read a scene at a time, and
+        # +kept_scene_bytes+ the most of the smallest scenes' code that then stays in memory.
+        # A test gives smaller figures to have a small game built as a big one is.
+        def initialize(conventional_bytes: MOST_CONVENTIONAL_BYTES, small_pc_bytes: SMALL_PC_EXTENDED_BYTES,
+                       kept_scene_bytes: LevelScenes::MOST_KEPT_SCENE_BYTES)
           @conventional_bytes = conventional_bytes
+          @small_pc_bytes = small_pc_bytes
+          @kept_scene_bytes = kept_scene_bytes
         end
 
         # +program+ as an MZ EXE (Cartridge::DOSEXE), carrying its Places. The code is first,
@@ -200,21 +213,49 @@ module VBlank
         # The sprite table has a place for every sprite. Where the game's numbers then do not fit
         # the data segment, it has a place for each sprite one pass can show instead. Maps or
         # tiles past what the build keeps at once are read a level at a time (Lowering::Levels),
-        # where the game has two scenes or more whose backgrounds can be.
+        # where the game has two scenes or more whose backgrounds can be. A program that keeps
+        # more above 1 MB than a PC of 4 MB has reads each scene's code too, where that brings it
+        # under and makes it smaller, and otherwise is kept whole.
         def build(program, title: "VBLANK", cache: BuildCache.for(DOS, program))
-          build_with_sprite_table(program, title, cache, reads_levels: false)
+          build_whole_code(program, title, cache, code: :whole_if_small)
+        rescue CodeLevelsNeeded
+          build_reading_code(program, title, cache)
+        end
+
+        # How a try is built: +sprite_places+ the sprite table's places, +reads_levels+ whether
+        # each scene's maps and tiles are read as it starts, and +code+ how the code is kept:
+        # :whole_if_small, whole unless the program proves too big for a small PC, :by_scene, each
+        # scene's read as it is called, or :whole, whole whatever its size.
+        Settings = Data.define(:sprite_places, :reads_levels, :code)
+
+        # Raised by a build that keeps more above 1 MB than a small PC has, with scenes whose code
+        # can be read as each starts, and caught by #build.
+        class CodeLevelsNeeded < StandardError
+          def initialize = super("the code and art are more than a PC of 4 MB has above 1 MB")
+        end
+
+        # Raised by a build that reads code by scene where that would not bring the program under
+        # a small PC's size, or make it smaller, and caught by #build, which keeps it whole.
+        class CodeKeptWhole < StandardError
+          def initialize = super("reading code by scene would not help this program")
+        end
+
+        private def build_whole_code(program, title, cache, code:)
+          build_with_sprite_table(program, title, cache, reads_levels: false, code: code)
         rescue Lowering::ArtPastMemory
           raise unless scenes_with_a_level(program, cache) > 1
 
-          build_reading_levels(program, title, cache)
+          build_reading_levels(program, title, cache, code: code)
         end
 
-        # How a try is built: +sprite_places+ the sprite table's places, and +reads_levels+ whether
-        # each scene's maps and tiles are read as it starts.
-        Settings = Data.define(:sprite_places, :reads_levels)
+        private def build_reading_code(program, title, cache)
+          build_reading_levels(program, title, cache, code: :by_scene)
+        rescue CodeKeptWhole
+          build_whole_code(program, title, cache, code: :whole)
+        end
 
-        private def build_reading_levels(program, title, cache)
-          build_with_sprite_table(program, title, cache, reads_levels: true)
+        private def build_reading_levels(program, title, cache, code:)
+          build_with_sprite_table(program, title, cache, reads_levels: true, code: code)
         rescue Lowering::ArtPastMemory => still_past
           raise still_past.counting_one_level
         end
@@ -224,14 +265,15 @@ module VBlank
           Lowering::Levels.backgrounds_read_with_level(backgrounds, program, cache.plan).map(&:scene).uniq.size
         end
 
-        private def build_with_sprite_table(program, title, cache, reads_levels:)
+        private def build_with_sprite_table(program, title, cache, reads_levels:, code:)
           every_sprite = Lowering::Sprites.count_in(program)
-          build_with_settings(program, title, cache, settings: Settings.new(sprite_places: every_sprite, reads_levels: reads_levels))
+          settings = Settings.new(sprite_places: every_sprite, reads_levels: reads_levels, code: code)
+          build_with_settings(program, title, cache, settings: settings)
         rescue Memory::Full
           shown = sprite_places_shown_together(program)
           raise unless shown && shown < every_sprite
 
-          build_with_settings(program, title, cache, settings: Settings.new(sprite_places: shown, reads_levels: reads_levels))
+          build_with_settings(program, title, cache, settings: settings.with(sprite_places: shown))
         end
 
         # Whether the timer's and the card's interrupts are served while DOS works, so that sound
@@ -317,6 +359,7 @@ module VBlank
           Lowering::Sprites.reserve(memory, program, sprite_places: sprite_places)
           Lowering::Scenery.reserve(memory, program)
           Runtime::LevelReading.reserve(memory) if settings.reads_levels
+          Runtime::LevelReading.reserve_code(memory) if settings.code == :by_scene
           lowering = Lowering.new(program, memory: memory, cache: cache)
           flat = memory.screen.flat?
           asm = assembler(flat: flat)
@@ -369,6 +412,18 @@ module VBlank
             raise "the art changed size between two builds of one game"
           end
 
+          whole = asm
+          split = (split_code(asm, lowering) if code_moved && settings.code == :by_scene)
+          if split
+            Runtime::LevelReading.emit_code(split.resident, memory, split.levels,
+                                            art_level_bytes: lowering.level_art&.bytesize.to_i,
+                                            tail_bytes: extended_art.bytes, sound: Lowering::Sound.used_by?(program))
+            split.lay_room
+            asm = split.resident
+            raise CodeKeptWhole if code_kept_whole?(least: split.least_bytes + art.bytesize,
+                                                    read_by_scene: asm.here, whole: whole.here)
+          end
+
           # The bytes of the code DOS loads: all of it, or where the code moves above 1 MB, the
           # low part alone.
           loaded_code = code_moved ? asm.offset_of(Runtime::Flat::LOW_END) : asm.here
@@ -376,6 +431,7 @@ module VBlank
           layout = DOS.layout_after_code(art_segment: art_segment, art_bytes: art.bytesize, sound_bytes: lowering.sound_region.bytesize,
                                          art_in_file_tail: !extended_art.nil?)
           code_bytes = (asm.here + 15) / 16 * 16 # the code in the file's tail, where it moves
+          refuse_code_past_small_pc!(code_bytes + art.bytesize, cache, settings) if code_moved
           sounds_segment = layout.sounds_segment
           data_segment = layout.data_segment
           shown = DOS.picture_shown_after_data(memory.screen, second: second)
@@ -387,38 +443,83 @@ module VBlank
                                     art_bytes: art.bytesize, save_bytes: save_bytes,
                                     extended_art: extended_art)
           end
-          levels = lowering.level_art&.bytes || "".b # ahead of the code and art DOS does not load
+          art_levels = lowering.level_art&.bytes || "".b
+          file_bytes = art_levels.bytesize + split&.file_bytes.to_i # ahead of the code and art DOS does not load
           numbers = {}
           if extended_art
             header_bytes = Cartridge::DOSEXE.header_size_for(asm.segment_word_count)
             numbers = extended_art.numbers(code_bytes: code_bytes,
-                                           tail_at: header_bytes + layout.image_bytes + levels.bytesize)
+                                           tail_at: header_bytes + layout.image_bytes + file_bytes)
+            # The art's selector starts where the code ends, so the room is before it: a place
+            # below nought from there, which wraps round 4 GB to it.
+            numbers[:level_code_at] = (split.room_at - code_bytes) & 0xFFFF_FFFF if split
           end
           segments = { code: 0, art: art_segment, sounds: sounds_segment, data: data_segment,
                        back: data_segment + PICTURE_AFTER_DATA, shown: data_segment + shown,
                        save: data_segment + after_pictures }
-          assembled = asm.assemble(segments, numbers)
+          assembled, code_blocks = split ? split.assemble(segments, numbers) : [asm.assemble(segments, numbers), "".b]
           refuse_segment_words_past!(assembled, loaded_code) if code_moved
           places = Places.new(variables: lowering.variables, lists: lowering.lists,
                               runtime: Runtime.places(memory, sprites: sprite_places.positive?, view: view, sound: Lowering::Sound.used_by?(program),
                                                           samples: Lowering::Sound.samples?(program)),
                               source_program: program, code: asm.here,
                               bytes: ByteCounts.new(code: asm.here, data: art.bytesize + lowering.sound_region.bytesize),
-                              routines: DOS.game_routines(asm.labels, asm.here),
+                              routines: routines_of(whole, split),
                               sound_entries: lowering.sound_entries, own_sound_entries: lowering.own_sound_entries,
-                              labels: asm.labels, data_segment: data_segment,
+                              labels: split ? split.labels : asm.labels, data_segment: data_segment,
                               second_picture: second,
-                              levels: lowering.level_art&.blocks.to_a.map(&:scene))
+                              levels: lowering.level_art&.blocks.to_a.map(&:scene),
+                              code_levels: split ? scenes_of(split.levels.map(&:entry), cache) : [],
+                              extended_bytes: extended_bytes(extended_art, code_bytes, art.bytesize))
           image = assembled.bytes.byteslice(0, loaded_code).ljust(art_segment * 16, "\0") +
                   (extended_art ? lowering.sound_region : art + lowering.sound_region)
           overlay = if code_moved then assembled.bytes.ljust(code_bytes, "\0") + art
                     elsif extended_art then art
                     else "".b
                     end
-          Cartridge::DOSEXE.new(image, title: title, entry: [0, 0], overlay: levels + overlay,
+          Cartridge::DOSEXE.new(image, title: title, entry: [0, 0], overlay: code_blocks + art_levels + overlay,
                                 stack: [data_segment, 0xFFFE], relocations: assembled.segment_words.map { |at| [0, at] },
                                 extra_paragraphs: after_pictures + ((save_bytes.to_i + 15) / 16),
                                 built: places)
+        end
+
+        # The program in +asm+ cut so that each scene's code is read as it is called (CodeLevels).
+        # CodeKeptWhole where no scene's can be.
+        private def split_code(asm, lowering)
+          split = CodeLevels.new(asm, spans: lowering.routine_spans, entries: lowering.scene_routine_labels,
+                                      most_kept: @kept_scene_bytes)
+          raise CodeKeptWhole if split.levels.empty?
+
+          split
+        end
+
+        # Whether reading code by scene would not help: with every scene's read the program is
+        # +least+ bytes, still past a small PC, or the code that stays when read so is no smaller
+        # than the +whole+. A test of reading by scene in a game too small for it to help gives
+        # its own.
+        private def code_kept_whole?(least:, read_by_scene:, whole:)
+          least > @small_pc_bytes || read_by_scene >= whole
+        end
+
+        private def refuse_code_past_small_pc!(bytes, cache, settings)
+          return unless settings.code == :whole_if_small
+
+          raise CodeLevelsNeeded if bytes > @small_pc_bytes && cache.plan.scenes.size > 1
+        end
+
+        private def routines_of(whole, split)
+          routines = DOS.game_routines(whole.labels, whole.here)
+          split ? routines.map { |routine| split.moved(routine) } : routines
+        end
+
+        private def scenes_of(entries, cache)
+          cache.plan.scenes.keys.select { |scene| entries.include?(Lowering.routine_label(scene)) }
+        end
+
+        private def extended_bytes(extended_art, code_bytes, art_bytes)
+          return 0 unless extended_art
+
+          extended_art.code_moved? ? code_bytes + art_bytes : art_bytes
         end
 
         # +art+ made a whole number of paragraphs with noughts.

@@ -60,6 +60,7 @@ module VBlank
       def self.run(rom, frames: FRAMES, settle: SETTLE, keys: [])
         IR::Buttons.refuse_unholdable_buttons!(keys, Console::DOS)
         built = rom.built or raise ArgumentError, "this program carries no record of its build to play it from"
+        refuse_code_levels!(built)
         run = IR::Backends::DOS::HeadlessRun.new.hold(*keys).run(built.source_program, frames: settle + frames + 1)
         took = ((settle + 1)..(settle + frames)).to_h { |pass| [pass, run.frames_took(pass)] }
         Emulator.load_dos!
@@ -107,11 +108,22 @@ module VBlank
       # +routines+ is how many of a frame's routines each reading keeps.
       def self.run_tape(rom, tape:, frames:, routines: TapeProfile::ROUTINES_KEPT)
         places = rom.built or raise ArgumentError, "this program carries no record of its build to play it from"
+        refuse_code_levels!(places)
         Emulator.load_dos!
         meter = Meter.new(time: time_by_routine(places, timing_of(places)), file_name: FILE_NAME,
                           shown_at: places.runtime.fetch(IR::Backends::DOS::Runtime::Frame::SHOWN),
                           passes_at: places.waits_counted_at, routines: routines, places: places)
         TapeProfile.play(rom, tape: tape, frames: frames, meter: meter)
+      end
+
+      # A program that reads its code by scene runs one scene's routine and then another's at
+      # one address, so the time counted at an address cannot be given to a routine.
+      def self.refuse_code_levels!(places)
+        return if places.code_levels.empty?
+
+        raise ProfileError, "This game reads each scene's code from its file into the same memory, so a profile " \
+                            "cannot tell one scene's routines from another's. To profile it, build one scene of it " \
+                            "alone (`slices:`)."
       end
 
       # A tape's frames measured on the DOSBox core: the program is let go from its start before the first

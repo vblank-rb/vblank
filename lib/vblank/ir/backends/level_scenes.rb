@@ -10,6 +10,12 @@ module VBlank
       # How the program's bytes are split into levels is LevelPieces, and which level follows
       # which is LevelOrder.
       class LevelScenes
+        # The most bytes of scenes that stay in memory for being small, so that going to a pause
+        # screen or a menu and back reads nothing. What stays is read before the game's first
+        # picture, whether its scene is ever played or not, and takes memory from then on, so only
+        # what is small is worth that.
+        MOST_KEPT_SCENE_BYTES = 128 * 1024
+
         # +scenes+ is every scene's routine name, +kept+ those that stay in memory, and +handover+
         # the program's (IR::SceneHandover).
         def initialize(scenes:, kept:, handover:)

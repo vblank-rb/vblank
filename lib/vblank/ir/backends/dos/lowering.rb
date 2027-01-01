@@ -656,6 +656,12 @@ module VBlank
           # The label of the routine the game names +name+ (a `func`, or a scene).
           def self.routine_label(name) = "routine #{name}"
 
+          # Where each of the game's routines lies in the code, by its label (DOS::CodeLevels).
+          public def routine_spans = (@routine_spans ||= {})
+
+          # The label of each scene's routine.
+          public def scene_routine_labels = @plan.scenes.keys.map { |scene| Lowering.routine_label(scene) }
+
           # Each routine a run can reach, after the program itself: its statements and a return. Its
           # labels and the numbers of its own are named for it (#fresh_label, #keep_local), and
           # those numbers are kept in the data segment and not on the stack, which is why a program
@@ -664,9 +670,11 @@ module VBlank
             @plan.called.each do |name|
               @routine = Lowering.routine_label(name)
               @lowering_scene = (name if Modes.scene_func?(name)) # whose backgrounds a name means (#for_background)
+              start = @asm.here
               @asm.label(@routine)
               @plan.funcs.fetch(name).children.each { |node| emit_statement(node) }
               @asm.ret
+              routine_spans[@routine] = start...@asm.here
             end
             @routine = MAIN
             @lowering_scene = nil

@@ -17,6 +17,8 @@ module VBlank
           module LevelReading
             # Which level's maps and tiles are in memory, counted from 1; nought before the first.
             LOADED = "rt level loaded"
+            # The same for the code (DOS::CodeLevels).
+            CODE_LOADED = "rt level code loaded"
 
             # The AdLib's registers of how loud each operator is, the most they can take off, and
             # the Sound Blaster's command that stops a transfer of 8-bit samples.
@@ -25,6 +27,46 @@ module VBlank
             HALT_DMA = 0xD0
 
             def self.reserve(memory) = memory.reserve(LOADED, 4)
+
+            def self.reserve_code(memory) = memory.reserve(CODE_LOADED, 4)
+
+            # The routine that has the code of the level starting at +entry+ in memory when it
+            # returns. Changes what #routine_label's does.
+            def self.code_label(entry) = "rt_level_code #{entry}"
+
+            # The reading of the code +levels+ (DOS::CodeLevels), which the file keeps ahead of the
+            # +art_level_bytes+ of the levels' maps and tiles, and they ahead of the +tail_bytes+ of
+            # code and art. Their room is named level_code_at for the assembler, as an offset from
+            # the art's start. +sound+ is whether the program writes the sound chip.
+            def self.emit_code(asm, memory, levels, art_level_bytes:, tail_bytes:, sound:)
+              loaded = X86.mem(nil, memory[CODE_LOADED], size: 32)
+              back = levels.sum(&:bytesize) + art_level_bytes
+              levels.each.with_index(1) do |level, number|
+                asm.label(code_label(level.entry))
+                asm.cmp(loaded, number)
+                asm.je("rt_code_here")
+                asm.mov(loaded, number)
+                asm.mov(:eax, back)
+                asm.mov(:ebp, level.bytesize)
+                asm.jmp("rt_read_code")
+                back -= level.bytesize
+              end
+              asm.label("rt_code_here")
+              asm.ret
+              asm.label("rt_read_code")
+              asm.push(:es)
+              emit_seek(asm, memory, tail_bytes: tail_bytes)
+              asm.mov(:edi, X86.later(:level_code_at))
+              asm.call("rt_read_level_part")
+              asm.pop(:es)
+              asm.ret
+              emit_read_part(asm, memory) unless asm.label?("rt_read_level_part")
+              unless asm.label?("rt_level_here")
+                asm.label("rt_level_here")
+                asm.ret
+              end
+              emit_read_failure(asm, memory, sound: sound) unless asm.label?("rt_read_level_failed")
+            end
 
             # The routine that has +scene+'s level in memory when it returns. Changes EAX, EBX,
             # ECX, EDX, ESI, EDI and EBP.
@@ -57,10 +99,25 @@ module VBlank
             # rt_read_level: EBP bytes of maps and then EDX bytes of tiles, which start EAX bytes
             # before the file's last +tail_bytes+, read into the art.
             def self.emit_read_level(asm, memory, maps_at:, tiles_at:, tail_bytes:)
-              field = ->(name, size = 32) { Flat.real_field(memory, name, size) }
               asm.label("rt_read_level")
               asm.push(:es) # the picture's selector, which the copy up points elsewhere
               asm.push(:edx)
+              emit_seek(asm, memory, tail_bytes: tail_bytes)
+              asm.mov(:edi, maps_at)
+              asm.call("rt_read_level_part")
+              asm.pop(:ebp)
+              asm.mov(:edi, tiles_at)
+              asm.call("rt_read_level_part")
+              asm.pop(:es)
+              asm.ret
+              emit_read_part(asm, memory)
+            end
+            private_class_method :emit_read_level
+
+            # The file moved to EAX bytes before its last +tail_bytes+, and the file's handle left
+            # where a read takes it (Flat.emit_file_read).
+            def self.emit_seek(asm, memory, tail_bytes:)
+              field = ->(name, size = 32) { Flat.real_field(memory, name, size) }
               asm.mov(:ecx, tail_bytes)
               asm.add(:eax, :ecx)
               asm.neg(:eax)
@@ -74,20 +131,18 @@ module VBlank
               asm.call("rt_real_interrupt")
               asm.test(field.call(:flags), 1)
               asm.jne("rt_read_level_failed")
-              asm.mov(:edi, maps_at)
-              asm.call("rt_read_level_part")
-              asm.pop(:ebp)
-              asm.mov(:edi, tiles_at)
-              asm.call("rt_read_level_part")
-              asm.pop(:es)
-              asm.ret
+            end
+            private_class_method :emit_seek
+
+            # rt_read_level_part: the next EBP bytes of the file read to EDI bytes into the art.
+            def self.emit_read_part(asm, memory)
               asm.label("rt_read_level_part")
               asm.test(:ebp, :ebp)
               asm.je("rt_level_here")
               Flat.emit_file_read(asm, memory, label: "rt_read_level", failed: "rt_read_level_failed")
               asm.ret
             end
-            private_class_method :emit_read_level
+            private_class_method :emit_read_part
 
             # A level that cannot be read stops the game in words: its sound off, the screen in text
             # mode, the file's name, and what to do. The game has the machine's timer and keys by

@@ -126,7 +126,7 @@ module VBlank
           end
 
           # The selectors 32-bit code loads into a segment register for each named segment (#mov_segment).
-          attr_writer :selectors
+          attr_accessor :selectors
 
           def flat? = @flat
 
@@ -490,26 +490,69 @@ module VBlank
           # it reached the end).
           def cmps(size, rep: false, wide: false) = string_instruction(0xA6, size, rep, wide)
 
+          # The bytes from +from+ up to +to+ as a section of their own (Sections) named +name+,
+          # with the labels in them and the places they name. The last section takes the labels
+          # at the very end too.
+          def section(name, from:, to:)
+            inside = to == here ? (from..to) : (from...to)
+            Sections::Section.new(name: name, bytes: @bytes.byteslice(from...to),
+                                  labels: @labels.select { |_, at| inside.cover?(at) }.transform_values { |at| at - from },
+                                  fixups: @fixups.filter_map do |at, kind, label|
+                                    Sections::Fixup.new(offset: at - from, kind: kind, label: label, plus: 0) if (from...to).cover?(at)
+                                  end,
+                                  home: :any, holds: nil)
+          end
+
+          # +section+ laid here, its labels and the places it names with it.
+          def append(section)
+            start = here
+            section.labels.each do |name, at|
+              raise Error, "the label #{name.inspect} is named twice" if @labels.key?(name)
+
+              @labels[name] = start + at
+            end
+            section.fixups.each { |fixup| @fixups << [start + fixup.offset, fixup.kind, fixup.label] }
+            emit(section.bytes)
+          end
+
+          # Each jump and call made so far to a label of +instead+ goes to the label it gives. A
+          # label named any other way is refused, since that would go round the one given.
+          def redirect(instead)
+            @fixups.each do |fixup|
+              _at, kind, name = fixup
+              next unless instead.key?(name)
+              raise Error, "#{name.inspect} is named by more than a call, so it cannot be led elsewhere" unless kind == :near32
+
+              fixup[2] = instead[name]
+            end
+          end
+
           # The finished run: every jump's distance filled, and where each word that names a segment is.
           # +segments+ is the segment numbers to put in those words (the header adds the load place to each),
           # by name, and +numbers+ the numbers and strings known only now (Later), by name.
-          def assemble(segments = {}, numbers = {})
+          def assemble(segments = {}, numbers = {}) = assemble_placed(segments, numbers, origin: 0, outside: {})
+
+          # #assemble for a run that is part of a program: +origin+ is where its first byte runs,
+          # for code that is not at the start of the code segment, and +outside+ the place of each
+          # label it names that is not in it.
+          def assemble_placed(segments, numbers, origin:, outside:)
+            place = ->(name) { @labels.key?(name) ? origin + @labels[name] : outside.fetch(name) { offset_of(name) } }
             bytes = @bytes.dup
             words = []
             @fixups.each do |at, kind, name|
               case kind
               when :near
-                bytes[at, 2] = [offset_of(name) - (at + 2)].pack("s<")
+                bytes[at, 2] = [place.(name) - (origin + at + 2)].pack("s<")
               when :near32
-                bytes[at, 4] = [offset_of(name) - (at + 4)].pack("l<")
+                bytes[at, 4] = [place.(name) - (origin + at + 4)].pack("l<")
               when :offset32
-                bytes[at, 4] = [offset_of(name)].pack("V")
+                bytes[at, 4] = [place.(name)].pack("V")
               when :gate
                 # An interrupt gate's two halves of its routine's offset: the low word at +at+, the high at +at+ + 6.
-                bytes[at, 2] = [offset_of(name) & 0xFFFF].pack("v")
-                bytes[at + 6, 2] = [offset_of(name) >> 16].pack("v")
+                bytes[at, 2] = [place.(name) & 0xFFFF].pack("v")
+                bytes[at + 6, 2] = [place.(name) >> 16].pack("v")
               when :offset
-                bytes[at, 2] = [offset_of(name)].pack("v")
+                bytes[at, 2] = [place.(name)].pack("v")
               when :segment
                 bytes[at, 2] = [segments.fetch(name) { raise Error, "no segment is named #{name.inspect}" }].pack("v")
                 words << at

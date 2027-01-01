@@ -223,3 +223,169 @@ class TestDOSLevelsMoved < TestDOSLevels
     SlowMovedRun.new(conventional_bytes: limit_for(program, under: UNDER_SMALL_PLAIN_BYTES), halts: THREE_FRAMES)
   end
 end
+
+# A game past what a 4 MB PC has above 1 MB keeps each scene's code in its file too, and reads it
+# to one place as the scene is called, as the console's games loaded a level's code as an overlay.
+# The size that counts as too much is given small, so a small game is built that way.
+class TestDOSCodeByLevel < Minitest::Test
+  include DOSMovedBuild
+
+  DOS = VBlank::IR::Backends::DOS
+
+  # A slow-DOS checked run of a build that keeps each scene's code in the file.
+  class SplitRun < DOS::CheckedRun
+    include DOSSlowCalls::Run
+    include DOSMovedBuild::MovedCartridge
+
+    def initialize(small_pc_bytes:, **options)
+      super(**options)
+      @small_pc_bytes = small_pc_bytes
+    end
+
+    private def cartridge_builder
+      ReadsAnyway.new(conventional_bytes: @conventional_bytes, small_pc_bytes: @small_pc_bytes, kept_scene_bytes: 0)
+    end
+  end
+
+  # Reads every scene's code by scene however little that saves, for a game too small for it to
+  # help.
+  class ReadsAnyway < DOS
+    private def code_kept_whole?(**) = false
+  end
+
+  # More bytes than the padded pause's code takes, and fewer than the padded cave's or sea's.
+  PAUSE_AND_NO_MORE = 1000
+
+  # Passes 1 to 4 are the cave, 5 and 6 the pause, 7 to 9 the cave, 10 to 13 the sea, 14 and 15
+  # the pause, 16 to 18 the sea and 19 on the cave. The cave and the sea share a routine, the
+  # sea alone calls two more, and it waits part way through a pass. The pause has no background,
+  # so nothing but its code is read for it. +pause_lines+ and +lines+ are how many more sums the
+  # pause, and each of the other two, work out, which is code and nothing else.
+  private def code_game(pause_lines: 0, lines: 0)
+    VBlank.game("DOSCODE", consoles: %i[dos], variants: { dos: :none }) do
+      screen :tiled, backdrop: :black
+      image(:brick, "#" => :red, "." => :yellow) { TestDOSLevels::BRICK }
+      image(:waves, "#" => :white, "." => :blue) { TestDOSLevels::WAVES }
+      image(:leaf, "#" => :green, "." => :transparent) { TestDOSLevels::LEAF }
+      tiles :land, "b" => :brick, "l" => :leaf
+      tiles :water, "w" => :waves, "l" => :leaf
+      pass = 0
+      mode = 0
+      shared = 0
+      cave_sum = 0
+      sea_sum = 0
+      paused = 0
+      func(:count_up) { shared += pass }
+      func(:deeper) { sea_sum += shared * 3 }
+      func :deep do
+        sea_sum += 7
+        call :deeper
+      end
+      scene :cave do
+        cave = background :cave, tiles: :land, map: TestDOSLevels::CAVE_MAP
+        cave.scroll_to pass * 23, pass * 19
+        cave.set_tile pass * 5, 4, "l" if pass == 3
+        call :count_up
+        cave_sum += pass * 5
+        lines.times { |k| cave_sum += pass * k }
+      end
+      scene :sea do
+        sea = background :sea, tiles: :water, map: TestDOSLevels::SEA_MAP
+        sea.scroll_to pass * 27, pass * 17
+        sea.set_tile 60, 40, "l" if pass == 12
+        call :count_up
+        call :deep
+        wait_vblank if pass == 12
+        sea_sum += 1
+        lines.times { |k| sea_sum += pass * k }
+      end
+      scene :pause do
+        paused += pass
+        pause_lines.times { |k| paused += pass * k }
+      end
+      game_loop do
+        pass += 1
+        mode = 2 if pass == 5
+        mode = 0 if pass == 7
+        mode = 1 if pass == 10
+        mode = 2 if pass == 14
+        mode = 1 if pass == 16
+        mode = 0 if pass == 19
+        case mode
+        when 0 then call :cave
+        when 1 then call :sea
+        when 2 then call :pause
+        end
+      end
+    end.program(console: :dos)
+  end
+
+  def test_each_scenes_code_is_read_as_it_is_called_where_the_game_is_past_a_small_pc
+    program = code_game
+    run = split_run(program)
+    built = ReadsAnyway.new(conventional_bytes: code_limit(program), small_pc_bytes: 1, kept_scene_bytes: 0).build(program)
+
+    assert_equal %i[_scene_cave _scene_pause _scene_sea], built.built.code_levels.sort
+
+    run.run(program, frames: 150)
+
+    assert_operator run[:pass], :>=, 22, "the run did not come back to the cave"
+    # The run counts the setting up as a pass of its own, and the sea's wait in pass 12 as one
+    # more. The pauses, and the cave after the first, read nothing but code.
+    long = (1..run[:pass]).select { |pass| run.frames_took(pass) > 1 }
+    assert_empty [2, 6, 8, 11, 16, 18, 21] - long, "a scene's code was not read as it was called"
+    assert_empty long & [3, 4, 5, 7, 9, 10, 12, 17, 19, 20], "a scene's code was read again while it stayed"
+  end
+
+  def test_a_small_scenes_code_stays_in_memory_with_no_room_to_spare
+    program = code_game(pause_lines: 30, lines: 60)
+    limit = whole_build(program).built.extended_bytes - 1
+    all_read = split_build(program, small_pc_bytes: limit, kept_scene_bytes: 0).built.extended_bytes
+
+    built = split_build(program, small_pc_bytes: all_read, kept_scene_bytes: PAUSE_AND_NO_MORE)
+
+    assert_equal %i[_scene_cave _scene_sea], built.built.code_levels.sort
+  end
+
+  def test_a_game_still_past_a_small_pc_with_every_scene_read_is_kept_whole
+    program = code_game(pause_lines: 30, lines: 60)
+
+    built = split_build(program, small_pc_bytes: 1, kept_scene_bytes: 0)
+
+    assert_empty built.built.code_levels
+    assert_equal whole_build(program).bytes, built.bytes
+  end
+
+  def test_a_game_that_reading_by_scene_would_not_make_smaller_is_kept_whole
+    program = code_game
+    small = whole_build(program).built.extended_bytes - 1
+
+    built = split_build(program, small_pc_bytes: small, kept_scene_bytes: VBlank::IR::Backends::LevelScenes::MOST_KEPT_SCENE_BYTES)
+
+    assert_empty built.built.code_levels
+    assert_equal whole_build(program).bytes, built.bytes
+  end
+
+  # Every scene's routine runs from one place, so the time counted there is no one routine's.
+  def test_a_profile_of_a_game_read_by_scene_is_refused
+    program = code_game
+    rom = ReadsAnyway.new(conventional_bytes: code_limit(program), small_pc_bytes: 1, kept_scene_bytes: 0).build(program)
+
+    error = assert_raises(VBlank::ProfileError) { VBlank::Diagnostics::DOSProfiler.run(rom) }
+
+    assert_includes error.message, "`slices:`"
+  end
+
+  private def code_limit(program) = limit_for(program, under: TestDOSLevelsMoved::UNDER_SMALL_PLAIN_BYTES)
+
+  private def whole_build(program) = DOS.new(conventional_bytes: code_limit(program)).build(program)
+
+  private def split_build(program, small_pc_bytes:, kept_scene_bytes:)
+    DOS.new(conventional_bytes: code_limit(program), small_pc_bytes: small_pc_bytes,
+            kept_scene_bytes: kept_scene_bytes).build(program)
+  end
+
+  private def split_run(program)
+    SplitRun.new(conventional_bytes: code_limit(program), small_pc_bytes: 1, halts: TestDOSLevels::THREE_FRAMES)
+  end
+end
