@@ -2806,6 +2806,53 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  def test_a_hash_item_that_the_console_changes_above_the_loop_answers_as_ruby_does
+    agrees("repeat of += 8, = 9 and a whole-number key, and a func", reads: %i[a b c d], passes: 3) do
+      h = { x: 1 }
+      set = { x: 1 }
+      at = { 3 => 1 }
+      called = { x: 1 }
+      repeat(5) do
+        h[:x] += 8
+        at[3] += 8
+      end
+      repeat(2) { set[:x] = 9 }
+      func(:bump) { called[:x] += 8 }
+      call :bump
+      a = 0
+      b = 0
+      c = 0
+      d = 0
+      game_loop do
+        a = h[:x]
+        b = at[3]
+        c = set[:x]
+        d = called[:x]
+      end
+    end
+  end
+
+  def test_a_use_of_a_hash_item_that_the_console_changes_above_the_loop_is_refused
+    refused("a sum of its values", /`h\[:x\]` is used here/) do
+      h = { x: 1 }
+      repeat(5) { h[:x] += 8 }
+      total = h.values.sum
+      game_loop { total }
+    end
+    refused("added to on a later line", /`h\[:x\]` used above the loop/) do
+      h = { x: 1 }
+      repeat(5) { h[:x] += 8 }
+      h[:x] += 1
+      game_loop { h[:x] }
+    end
+    refused("frozen after a repeat", /The Hash of `h\[:x\]` is frozen here.*`5\.times` in place of `repeat\(5\)`/m) do
+      h = { x: 1 }
+      repeat(5) { h[:x] += 8 }
+      h.freeze
+      game_loop { h[:x] }
+    end
+  end
+
   def test_a_counted_field_that_only_the_game_reads_is_built
     agrees("a field counted once, twice, and in each of an Array", reads: %i[seen], passes: 2) do
       row = AnswerCountedField.new(self)

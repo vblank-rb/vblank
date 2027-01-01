@@ -1033,6 +1033,8 @@ module VBlank
       # later line of the setting up may use the number Ruby holds (StaleFields).
       def keep_field_from_setup(key, left, node, routines:, writer:)
         return if !key.is_a?(Places::FieldKey) || key.path == [:self]
+        # Whether a Hash holds a key is a flag, which no line reads by name.
+        return if key.name.is_a?(Places::HashPresent)
         # A build that did not know the field is played read its number as setup left it, and
         # another build follows. Nor is it known yet what a routine leaves that the last build did
         # not find.
@@ -1042,9 +1044,21 @@ module VBlank
         object = @ruby_compiler_places.object_of_key(key, selves_of(routines))
         return if object.nil? || object.frozen? || object.class.name.to_s.start_with?("VBlank::")
 
-        written = key.name.start_with?("@") ? key.name.to_s : @ruby_compiler_places.written_place([*key.path, key.name])
+        written = field_written(object, key)
         @ruby_compiler_places.stale_fields.note_console_write(object, key.name, written: written, known: left, writer: writer, statement: node,
                                                                 variable: @ruby_compiler_places.variable_of(key))
+      end
+
+      # How a message names the field of +key+ (a Places::FieldKey) of +object+: `h[:x]` for an item
+      # of a Hash.
+      def field_written(object, key)
+        if object.instance_of?(Hash)
+          name = key.name.is_a?(Places::HashPresent) ? key.name.key : key.name
+          return "#{@ruby_compiler_places.written_place(key.path)}[#{name.inspect}]"
+        end
+        return key.name.to_s if key.name.start_with?("@")
+
+        @ruby_compiler_places.written_place([*key.path, key.name])
       end
 
       # Is one of the routines +names+, or one they call, missing from +routines+, what the last
@@ -1102,12 +1116,17 @@ module VBlank
           next if key.is_a?(Places::Key) && key.file != setup.file
 
           use = StaleReads.use_after(setup, key, line) or next
-          written = key.is_a?(Places::Key) ? key.name : @ruby_compiler_places.written_place([*key.path, key.name])
+          written = key.is_a?(Places::Key) ? key.name : stale_read_written(key)
           raise Refused.at(Source.place(setup.file, use), "`#{written}` used above the loop after the console writes it",
                            why: "Line #{Messages::AuthorSource.path_and_line(writer).last} writes it on the console, " \
                                 "so Ruby still has the number from before.",
                            fix: "To fix this, use it in the `game_loop`, or keep the number in a local of the game block.")
         end
+      end
+
+      private def stale_read_written(key)
+        object = @ruby_compiler_places.object_of_key(key, [])
+        object.instance_of?(Hash) ? field_written(object, key) : @ruby_compiler_places.written_place([*key.path, key.name])
       end
 
       # The local of the setting up whose variable is named +variable_name+, or nil.

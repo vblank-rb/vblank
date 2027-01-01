@@ -25,7 +25,11 @@ module VBlank
         # The way out where the object was frozen: +found+ are the lines of the `freeze`
         # (Lines::FreezeLines).
         def freeze_words(found)
-          frozen = @field.name ? "object" : (Array === @field.object ? "Array" : "Hash")
+          frozen = case @field.object
+                   when Array then "Array"
+                   when Hash then "Hash"
+                   else "object"
+                   end
           which = found.certain ? "the `freeze` on line #{found.lines.first.number}" : "the `freeze` that freezes it"
           times_words || "take out #{which}. The console cannot change a frozen #{frozen}."
         end

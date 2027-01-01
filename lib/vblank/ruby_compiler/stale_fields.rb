@@ -185,7 +185,11 @@ module VBlank
       # What happened to the object of +field+, and the lines that can have frozen it (+found+,
       # a Lines::FreezeLines).
       def frozen_words(field, found)
-        subject = field.name ? "The object of `#{field.written}`" : "The #{Array === field.object ? 'Array' : 'Hash'} `#{field.written}`"
+        subject = case field.object
+                  when Array then "The Array `#{field.written}`"
+                  when Hash then "The Hash #{'of ' if field.name}`#{field.written}`"
+                  else "The object of `#{field.written}`"
+                  end
         first = found.lines.first
         return "#{subject} is frozen in setup, after the console changes it." unless first
 

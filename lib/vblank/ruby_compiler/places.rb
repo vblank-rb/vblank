@@ -1356,7 +1356,7 @@ module VBlank
       # +object+'s field +name+ set to +value+, as Ruby sets it: a make-once's answer, and what a
       # once changed put back.
       def self.set_field(object, name, value)
-        return object[name] = value if object.is_a?(Struct) && !name.start_with?("@")
+        return object[name] = value if object.instance_of?(Hash) || (object.is_a?(Struct) && !name.start_with?("@"))
 
         object.instance_variable_set(name, value) # rubocop:disable VBlank/ReachAround -- the compiler setting and putting back setup's parts
       end

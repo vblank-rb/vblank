@@ -519,7 +519,8 @@ module VBlank
       # The item of +hash+ at +key+, a key it holds or the default's: the variable of an item the game changes, or
       # what setup left there.
       def hash_item(node, hash, key)
-        return hash[key] unless @places.played_field?(hash, key)
+        # A frozen Hash has no variable to read: a write of it stops the game or refuses the build.
+        return hash[key] if hash.frozen? || !@places.played_field?(hash, key)
 
         @builder.note_walking_body(self)
         variable = @places.read_field(hash, key, place(node))
