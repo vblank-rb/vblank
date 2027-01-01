@@ -37,6 +37,9 @@ module VBlank
           # keeps the program's file open after the start.
           attr_accessor :reads_levels
 
+          # Whether the build reads its code a level at a time (DOS::CodeLevels).
+          attr_accessor :code_by_level
+
           def initialize(screen)
             @screen = screen
             @top = 0

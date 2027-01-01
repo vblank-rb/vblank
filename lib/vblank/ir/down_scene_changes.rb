@@ -66,7 +66,49 @@ module VBlank
         picks.include?(scene) || from.any? { |routine| scenes_picked_from(routine).include?(scene) }
       end
 
+      # Does +scene+ take turns with every other scene, and run only where a line picks it? It
+      # does where the lines that pick scenes all pick by one variable, each number of it picking
+      # the one scene, no two of the lines can run in one pass, and nothing else picks the scene
+      # or calls it by name. A console that reads a scene as it starts then reads one a pass.
+      def picked_alone?(scene)
+        # Kept: the answer reads the whole program, and a build asks once for each run of sprites.
+        (@picked_alone ||= {}).fetch(scene) do
+          @picked_alone[scene] = picks_take_turns? && !picked_from_other_scenes?(scene) &&
+                                 !routines_called(@program.walk).include?(scene)
+        end
+      end
+
       private
+
+      # Can a pass run no two scenes? The lines that pick them all go by one variable, no number
+      # of it names two scenes, and no two of the lines, or one of them twice, can run in a pass.
+      # Two lines cannot both run where they are on the two sides of one `if`.
+      def picks_take_turns?
+        return @picks_take_turns unless @picks_take_turns.nil?
+
+        numbers = @cases.flat_map(&:clauses).uniq
+        @picks_take_turns = @cases.map(&:var).uniq.size <= 1 && numbers.map(&:first).uniq.size == numbers.size &&
+                            @cases.none? { |choice| choice.clauses.map(&:first).uniq.size < choice.clauses.size } &&
+                            @cases.none? { |choice| runs_again_before_blank?(choice) } &&
+                            @cases.combination(2).all? { |one, other| on_two_sides_of_one_if?(one, other) }
+      end
+
+      def on_two_sides_of_one_if?(one, other)
+        above = lines_round(one)
+        there = lines_round(other)
+        meet = above.index { |line| there.any? { |its| its.equal?(line) } }
+        return false unless meet&.positive? && above[meet].kind == :if
+
+        across = there[there.index { |its| its.equal?(above[meet]) } - 1]
+        (above[meet - 1].kind == :else) != (across.kind == :else)
+      end
+
+      # +line+ and every line round it, the innermost first.
+      def lines_round(line)
+        lines = [line]
+        lines << lines.last.parent while lines.last.parent
+        lines
+      end
 
       def any_change_runs_while_down?(background, kinds)
         return false unless background.scene && on_arrival?(background)

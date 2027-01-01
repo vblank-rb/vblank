@@ -326,6 +326,7 @@ module VBlank
           sprite_places = settings.sprite_places
           memory = Memory.new(Screen.of(program))
           memory.reads_levels = settings.reads_levels
+          memory.code_by_level = settings.code == :by_scene
           code_moved = !extended_art.nil? && extended_art.code_moved?
           # A flat build goes back to real mode to call DOS for its art above 1 MB, its levels and
           # its save file.
@@ -487,7 +488,7 @@ module VBlank
         # CodeKeptWhole where no scene's can be.
         private def split_code(asm, lowering)
           split = CodeLevels.new(asm, spans: lowering.routine_spans, entries: lowering.scene_routine_labels,
-                                      most_kept: @kept_scene_bytes)
+                                      claims: lowering.level_placing_claims, most_kept: @kept_scene_bytes)
           raise CodeKeptWhole if split.levels.empty?
 
           split

@@ -52,7 +52,92 @@ module VBlank
             # The levels of a build that reads them, or nil.
             attr_reader :level_art
 
+            # A pass places each sprite with code of the sprite's own, which would stay in memory
+            # and grow with every level. So in a build that reads its code by level, the placing of
+            # a run of sprites one scene alone shows is a routine of its own, read with the scene's,
+            # and the game's loop calls it while the scene is picked.
+            LevelPlacing = Data.define(:routine, :scene_routine, :place)
+
+            # Each routine that places one scene's sprites, with that scene's routine.
+            def level_placing_claims = @level_placings.to_a.to_h { |placing| [placing.routine, placing.scene_routine] }
+
             private
+
+            # +items+, the sprites and runs of sprites to place, each written by the block.
+            def emit_placings_by_level(items, &place)
+              return items.each(&place) unless @memory.code_by_level && @routine == Lowering::MAIN
+
+              items.chunk_while { |one, following| same_placing_scene?(one, following) }.each do |run|
+                scene, picked = placing_scene(run.first)
+                next run.each(&place) unless scene
+
+                emit_level_placing_call(scene, picked) { run.each(&place) }
+              end
+            end
+
+            def same_placing_scene?(one, other)
+              scene, picked = placing_scene(one)
+              other_scene, other_picked = placing_scene(other)
+              scene == other_scene && picked&.to_h == other_picked&.to_h
+            end
+
+            # The routine of the scene +item+ is placed for, and the test among those its sprites
+            # are shown under that holds only while the scene is picked. Nil where they are not all
+            # one scene's under one such test, or a list the game made orders them, which is read
+            # whether or not any of them shows.
+            def placing_scene(item)
+              return if item.is_a?(Build::DrawOrder) && !order_read_by_slots?(item, lists_dropped_from_front)
+
+              sprites = item.is_a?(Build::DrawOrder) ? run_sprites(item) : [item]
+              scene = sprites.first&.scene
+              # Only where no pass runs two scenes: a second one's code would be read again here.
+              return unless scene && sprites.all? { |sprite| sprite.scene == scene } && @plan.handover.picked_alone?(scene)
+
+              tests = sprites.map { |sprite| factors_of(sprite.active).find { |test| picks_scene?(test, scene) } }
+              [Lowering.routine_label(scene), tests.first] if tests.all? && tests.map(&:to_h).uniq.one?
+            end
+
+            # The values +node+ multiplies: a sprite is shown where every one is one.
+            def factors_of(node)
+              node.kind == :binop && node.op == :* ? factors_of(node.lhs) + factors_of(node.rhs) : [node]
+            end
+
+            def picks_scene?(test, scene)
+              return false unless test.kind == :binop
+              return picks_scene?(test.lhs, scene) && picks_scene?(test.rhs, scene) if test.op == :or
+
+              test.op == :== && test.lhs.kind == :var_ref && test.rhs.kind == :int &&
+                scene_picking_values.include?([test.lhs.name, test.rhs.value, scene])
+            end
+
+            # Each variable, value and scene a choice between scenes names.
+            def scene_picking_values
+              @scene_picking_values ||= @program.walk.select { |node| Frames.scene_dispatch?(node) }.flat_map do |node|
+                node.clauses.map { |value, scene| [node.var, value, scene] }
+              end.to_set
+            end
+
+            def emit_level_placing_call(scene_routine, picked, &place)
+              @level_placings ||= []
+              routine = "#{scene_routine} sprites #{@level_placings.size}"
+              not_picked = fresh_label("level_sprites_not_picked")
+              jump_unless(picked, not_picked)
+              call_routine(routine)
+              place_label(not_picked)
+              @level_placings << LevelPlacing.new(routine: routine, scene_routine: scene_routine,
+                                                  place: -> { place.call })
+            end
+
+            def emit_level_placings
+              @level_placings.to_a.each do |placing|
+                @routine = placing.routine
+                start = @asm.here
+                @asm.label(@routine)
+                placing.place.call
+                @asm.ret
+                routine_spans[@routine] = start...@asm.here
+              end
+            end
 
             def read_with_level?(bg)
               return false unless @memory.reads_levels

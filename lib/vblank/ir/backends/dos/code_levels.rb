@@ -27,10 +27,12 @@ module VBlank
           private_constant :Cut
 
           # +asm+ is the whole program, +spans+ where each of its routines lies, +entries+ the
-          # scene routines a level can start at, and +most_kept+ how many bytes of the smallest
+          # scene routines a level can start at, +claims+ the routines the game's loop calls for
+          # one scene alone (each with its scene's), and +most_kept+ how many bytes of the smallest
           # levels stay in memory, so that a pause screen or a menu reads nothing.
-          def initialize(asm, spans:, entries:, most_kept:)
+          def initialize(asm, spans:, entries:, claims:, most_kept:)
             @asm = asm
+            @claims = claims
             cut = cut_into_sections(spans)
             split = split_keeping_small(cut, entries & spans.keys, most_kept)
             lay_resident(split.resident)
@@ -65,7 +67,9 @@ module VBlank
 
           # The code that stays, assembled, and the levels as the file keeps them.
           def assemble(segments, numbers)
-            placed = @levels.to_h { |level| [level.entry, @room_at + level.code.offset_of(level.entry)] }
+            placed = @reads.to_h do |label, level|
+              [label, @room_at + level.code.offset_of(label)]
+            end
             resident = @resident.assemble_placed(segments, numbers, origin: 0, outside: placed)
             stays = @resident.labels
             files = @levels.map do |level|
@@ -131,7 +135,7 @@ module VBlank
           def split_keeping_small(cut, entries, most_kept)
             split = lambda do |levels|
               LevelPieces.split(cut.sections, entries: levels, shared: cut.between, pinned: cut.between,
-                                              interrupting: cut.between.drop(1))
+                                              interrupting: cut.between.drop(1), claims: @claims)
             end
             whole = split.(entries)
             @least_bytes = whole.resident.sum(&:size) + whole.levels.values.map { |sections| sections.sum(&:size) }.max.to_i
@@ -164,13 +168,19 @@ module VBlank
             Level.new(entry: entry, code: code)
           end
 
+          # What the code that stays calls in a level, its scene's routine and each routine claimed
+          # for it, is led to a stub that has the level read first.
           def emit_stubs
-            redirected = @levels.to_h { |level| [level.entry, "level #{level.entry}"] }
+            @reads = @levels.flat_map do |level|
+              claimed = @claims.select { |_, entry| entry == level.entry }.keys
+              [level.entry, *claimed].map { |label| [label, level] }
+            end.to_h
+            redirected = @reads.to_h { |label, _| [label, "level #{label}"] }
             @resident.redirect(redirected)
-            redirected.each do |entry, stub|
-              @resident.label(stub)
-              @resident.call(Runtime::LevelReading.code_label(entry))
-              @resident.jmp(entry)
+            @reads.each do |label, level|
+              @resident.label(redirected.fetch(label))
+              @resident.call(Runtime::LevelReading.code_label(level.entry))
+              @resident.jmp(label)
             end
           end
         end

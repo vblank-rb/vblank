@@ -489,7 +489,9 @@ module VBlank
             def emit_sprites_placed(items)
               return emit_sprites_by_level(items) if sprites_stacked?
 
-              items.each { |item| item.is_a?(Build::DrawOrder) ? emit_ordered_run(item) : emit_sprite_placed(item) }
+              emit_placings_by_level(items) do |item|
+                item.is_a?(Build::DrawOrder) ? emit_ordered_run(item) : emit_sprite_placed(item)
+              end
             end
 
             # Sprites drawn into the view at their levels, placed a level at a time from the back, in the order they
@@ -500,7 +502,10 @@ module VBlank
               depths = stacked_picture.depths
               sprites = items.flat_map { |item| item.is_a?(Build::DrawOrder) ? run_sprites(item) : item }
               sprites.flat_map { |sprite| Stacking.levels_of(depths, sprite) }.uniq.sort.each do |level|
-                items.each do |item|
+                there = items.select do |item|
+                  item.is_a?(Build::DrawOrder) ? run_sprites(item).any? { |sprite| at_level?(sprite, level) } : at_level?(item, level)
+                end
+                emit_placings_by_level(there) do |item|
                   item.is_a?(Build::DrawOrder) ? emit_ordered_run(item, level) : emit_sprite_at_level(item, level)
                 end
               end

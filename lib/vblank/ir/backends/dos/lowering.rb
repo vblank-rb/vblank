@@ -676,8 +676,9 @@ module VBlank
               @asm.ret
               routine_spans[@routine] = start...@asm.here
             end
-            @routine = MAIN
             @lowering_scene = nil
+            emit_level_placings
+            @routine = MAIN
           end
 
           # --- what TimerSteps asks of a lowering ---

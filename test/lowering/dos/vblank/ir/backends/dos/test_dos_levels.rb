@@ -256,6 +256,47 @@ class TestDOSCodeByLevel < Minitest::Test
   # More bytes than the padded pause's code takes, and fewer than the padded cave's or sea's.
   PAUSE_AND_NO_MORE = 1000
 
+  # How many frames one read of a scene's code takes on the slow drive here.
+  READ_FRAMES = 6
+
+  # Two scenes picked by two lines run in one pass, so a pass reads each one's code. Their
+  # sprites' placing stays in the game's loop: in a routine of each scene's own it would read them
+  # both a second time, and take twice as long again.
+  def test_two_scenes_picked_in_one_pass_are_read_once_each
+    program = VBlank.game("DOSTWO", consoles: %i[dos], variants: { dos: :none }) do
+      screen :tiled, backdrop: :black
+      image(:leaf, "#" => :green, "." => :transparent) { TestDOSLevels::LEAF }
+      near = 0
+      far = 0
+      pass = 0
+      scene :cave do
+        bat = sprite :leaf, at: [10, 10]
+        bat.x += 1
+      end
+      scene :sea do
+        fish = sprite :leaf, at: [40, 40]
+        fish.y += 1
+      end
+      game_loop do
+        pass += 1
+        case near
+        when 0 then call :cave
+        end
+        case far
+        when 0 then call :sea
+        end
+        # Never reached, but without a line that changes them the two numbers are fixed ones,
+        # which only one line may pick by.
+        near = 1 if pass == 1000
+        far = 1 if pass == 1000
+      end
+    end.program(console: :dos)
+    run = SplitRun.new(conventional_bytes: code_limit(program), small_pc_bytes: 1, halts: TestDOSLevels::THREE_FRAMES)
+    run.run(program, frames: 120)
+
+    assert_operator (1..run[:pass]).map { |pass| run.frames_took(pass) }.max, :<, 3 * READ_FRAMES
+  end
+
   # Passes 1 to 4 are the cave, 5 and 6 the pause, 7 to 9 the cave, 10 to 13 the sea, 14 and 15
   # the pause, 16 to 18 the sea and 19 on the cave. The cave and the sea share a routine, the
   # sea alone calls two more, and it waits part way through a pass. The pause has no background,
@@ -387,5 +428,73 @@ class TestDOSCodeByLevel < Minitest::Test
 
   private def split_run(program)
     SplitRun.new(conventional_bytes: code_limit(program), small_pc_bytes: 1, halts: TestDOSLevels::THREE_FRAMES)
+  end
+end
+
+# The promise of reading a game a level at a time: what it keeps above 1 MB stays nearly the same
+# however many levels it has, each with sprites and code of its own.
+class TestDOSLevelGrowth < Minitest::Test
+  include DOSMovedBuild
+
+  DOS = VBlank::IR::Backends::DOS
+
+  # What a level here may still add to what stays: the start values of its twelve sprites, the
+  # tables that name their pictures and the game's own lines that pick it. The placing of its
+  # sprites alone is past this where it stays.
+  MOST_BYTES_A_LEVEL = 1536
+
+  # A game of +count+ levels, a few passes each. The first hands over to the second part way
+  # through a pass of its own, which still places the first's sprites.
+  private def many_levels(count)
+    VBlank.game("DOSGROW", consoles: %i[dos], variants: { dos: :none }) do
+      screen :tiled, backdrop: :black
+      image(:brick, "#" => :red, "." => :yellow) { TestDOSLevels::BRICK }
+      count.times { |k| image(:"hero#{k}", "#" => :green, "." => :transparent) { TestDOSLevels::LEAF } }
+      tiles :land, "b" => :brick
+      mode = :level0
+      pass = 0
+      total = 0
+      count.times do |k|
+        scene :"level#{k}" do
+          background :"ground#{k}", tiles: :land, map: ["bb", "bb"]
+          12.times do |n|
+            hero = sprite :"hero#{k}", at: [n * 17, (k * 13) + n]
+            hero.x += pass
+          end
+          total += pass * (k + 1)
+          mode = :level1 if k == 0 && pass == 4
+        end
+      end
+      game_loop do
+        pass += 1
+        count.times { |k| mode = :"level#{k}" if k > 1 && pass / 5 == k }
+        call mode
+      end
+    end.program(console: :dos)
+  end
+
+  def test_what_stays_above_1_mb_does_not_grow_with_the_levels
+    three, six = [3, 6].map { |count| built_past_a_small_pc(many_levels(count)) }
+
+    assert_equal 6, six.built.code_levels.size
+    assert_operator six.built.extended_bytes - three.built.extended_bytes, :<, 3 * MOST_BYTES_A_LEVEL
+
+    program = many_levels(6)
+    run = TestDOSCodeByLevel::SplitRun.new(conventional_bytes: code_moved_limit(program), small_pc_bytes: 1,
+                                           halts: TestDOSLevels::THREE_FRAMES)
+    run.run(program, frames: 250)
+    assert_operator run[:pass], :>=, 30, "the run did not reach the last level"
+  end
+
+  private def built_past_a_small_pc(program)
+    TestDOSCodeByLevel::ReadsAnyway.new(conventional_bytes: code_moved_limit(program), small_pc_bytes: 1,
+                                        kept_scene_bytes: 0).build(program)
+  end
+
+  # A limit below the first megabyte that moves the code above it too: just under what the game
+  # takes with its art moved.
+  private def code_moved_limit(program)
+    art_moved = DOS.new(conventional_bytes: limit_for(program)).build(program)
+    loaded_bytes(art_moved) + (art_moved.bytes.unpack1("@10v") * 16) - 2048
   end
 end
