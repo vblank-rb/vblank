@@ -706,7 +706,10 @@ class TestWordsOnceRun < Minitest::Test
       end
     end
 
-    assert_equal [{ 0 => "play" }, { 2 => "over" }, { 0 => "play" }, {}], screens_in_turn(program, 14)
+    # A console that places a pass's sprites before its wait goes on showing the scene run last
+    # (IR::Frames.loop_in_console_order).
+    after = VBlank::Console.described(game_console).sprites_placed_before_wait ? [] : [{}]
+    assert_equal [{ 0 => "play" }, { 2 => "over" }, { 0 => "play" }, *after], screens_in_turn(program, 14)
   end
 
   def test_a_line_passed_by_is_taken_down_at_the_waits_of_a_while_below_it
