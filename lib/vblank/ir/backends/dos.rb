@@ -206,9 +206,10 @@ module VBlank
         end
 
         # Whether the timer's and the card's interrupts are served while DOS works, so that sound
-        # plays on through a call to it (Runtime::ReflectedInterrupts). A build that reads as the
-        # game plays wants it, and none reads as the game plays yet.
-        private def reflects_interrupts?(_program) = false
+        # plays on through a call to it (Runtime::ReflectedInterrupts): a game that makes sound
+        # calls DOS as it plays where it saves, and a player hears a song stop for a save. A game
+        # that makes none does without the handlers and their stack.
+        private def reflects_interrupts?(program) = SaveLayout.named_by?(program) && Lowering::Sound.used_by?(program)
 
         # A test of a table with too few places gives one fewer than any pass shows.
         private def sprite_places_shown_together(program) = Lowering::Sprites.most_shown_together(program)
