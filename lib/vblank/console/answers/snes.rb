@@ -39,7 +39,12 @@ module VBlank
                         "off on those rows, so the build copies the picture to video memory on those " \
                         "rows and in the gap after each picture. Then a picture that changes many tiles " \
                         "in each pass shows sooner. With `pixel_size: 2` the rows are rows of the small " \
-                        "picture."),
+                        "picture.", limits: [
+            refused_part(:turning_screen,
+                         "this build does not use the layer that can turn yet. To fix this, " \
+                         "use `screen :tiled`.",
+                         because: :not_made)
+          ]),
           setting: works,
           feature?: works,
           built_for_computer?: works("false on a cartridge."),
@@ -93,7 +98,12 @@ module VBlank
                       "screen on a Super Nintendo.",
                       page_note: "`fade ..., by:` and `back_by:` move each of red, green " \
                                  "and blue by the same number of its 31, toward black also. " \
-                                 "The display's brightness stays at full for them."),
+                                 "The display's brightness stays at full for them.", limits: [
+            refused_part(:part_of_screen,
+                         "this build does not fade part of the screen yet. To fix this, fade " \
+                         "the whole screen: take out `under:`, `inside:` and `outside:`.",
+                         because: :not_made)
+          ]),
           tint: works,
           fade_in: works,
           fade_out: works,
@@ -109,7 +119,13 @@ module VBlank
                           "background held above a row (`above_row:`), the blocks go on through the split " \
                           "and do not start again. If a block starts above a status bar in blocks, its rows " \
                           "in the bar show the bar's layer above the bar's top row. That part of the layer " \
-                          "is empty unless the bar's map fills the whole layer, so the backdrop shows."),
+                          "is empty unless the bar's map fills the whole layer, so the backdrop shows.", limits: [
+            refused_part(:sprites_in_blocks,
+                         "its mosaic reaches the backgrounds only. To fix this, you must write " \
+                         "`sprites: false`.",
+                         because: :hardware,
+                         source: "fullsnes, \"SNES PPU BG Control\", \"2106h - MOSAIC\"")
+          ]),
           pixelate_in: works("see `pixelate`."),
           pixelate_out: works("see `pixelate`."),
           pixelate_size: works,
@@ -202,13 +218,14 @@ module VBlank
 
           # --- backgrounds and layers ---
           tiles: works("tiles of sixteen colours each."),
-          background: works("with `first_color_solid: true`, a tile's place 0 shows the first colour of its list, as on the Game Boy Color. " \
+          background: works("two backgrounds at a time, and a status bar or a background held above a row beside " \
+                            "them. A screen with three backgrounds and neither among them is refused before the " \
+                            "build. The backgrounds are scrolled and changed as on the Advance. " \
+                            "With `first_color_solid: true`, a tile's place 0 shows the first colour of its list, as on the Game Boy Color. " \
                             "A sprite behind such a background is refused, and so is changing its colours (`recolor`, `draw_with`): " \
                             "this build does not make them yet, nor `cells_in_front: true` on it where a sprite is in the game or another background is in front. " \
                             "With `cells_in_front: true`, each cell that the map marks is in front of every sprite, as the console draws a cell with its priority bit set. This build does not make it yet with a sprite behind a background, in a see-through layer, or on a background held above a row beside two others. " \
-                            "two backgrounds at a time, and a status bar or a background held above a row beside " \
-                            "them. A screen with three backgrounds and neither among them is refused before the " \
-                            "build. The backgrounds are scrolled and changed as on the Advance. A map bigger than " \
+                            "A map bigger than " \
                             "64×64 cells, or maps of different sizes, are brought into view as the view moves, up to " \
                             "8,192 cells each way. The maps `set_tile` changes fit in two halves of work memory, one " \
                             "of 32,768 cells and one of about 23,000, and no map is in both. A big map on the " \
@@ -253,7 +270,12 @@ module VBlank
                          "this build does not change the colours of a background that shows its first colour yet.", because: :not_made),
             refused_part(:solid_first_color_in_front,
                          "this build does not draw a background with both `first_color_solid: true` and `cells_in_front: true` yet, " \
-                         "where a sprite is in the game or another background is in front of it.", because: :not_made)
+                         "where a sprite is in the game or another background is in front of it.", because: :not_made),
+            refused_part(:turning_background,
+                         "this build does not use the layer that can turn yet. To fix this, " \
+                         "take away `rotate!` and `scale`, or draw each size or turn as a " \
+                         "picture of its own.",
+                         because: :not_made)
           ]),
           status_bar: works("beside one background, the bar is one of the two background layers. Beside two " \
                             "backgrounds, or beside a sprite behind a background, the bar is on the third layer. " \

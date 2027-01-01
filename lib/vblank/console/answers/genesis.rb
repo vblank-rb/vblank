@@ -54,7 +54,23 @@ module VBlank
                         "shows it from there, and otherwise its colour is copied in with the list's. " \
                         "`screen :rotozoom` is refused: a Genesis cannot turn a background. " \
                         "`pixel_size: 2` is refused: a Genesis cannot show a pixel bigger. " \
-                        "`shown_rows:` is refused: the build does not give up rows of the screen yet."),
+                        "`shown_rows:` is refused: the build does not give up rows of the screen yet.", limits: [
+            refused_part(:turning_screen,
+                         "it cannot turn a background. To fix this, use `screen :tiled`.",
+                         because: :hardware,
+                         source: "plutiedev, \"VDP register reference\""),
+            refused_part(:bigger_pixels,
+                         "it has no way to show a pixel bigger. To fix this, take out " \
+                         "`pixel_size:`, or give it only to a console that has it " \
+                         "(`built_for?`).",
+                         because: :hardware,
+                         source: "plutiedev, \"VDP register reference\""),
+            refused_part(:given_up_rows,
+                         "this build does not give up rows of the screen yet. To fix this, " \
+                         "take out `shown_rows:`, or give it only to a Super Nintendo " \
+                         "(`built_for?(:snes)`).",
+                         because: :not_made)
+          ]),
           setting: works,
           feature?: works,
           built_for_computer?: works("false on a cartridge."),
@@ -109,7 +125,12 @@ module VBlank
                       "screen on a Genesis.",
                       page_note: "`fade ..., by:` and `back_by:` move each of red, green " \
                                  "and blue by the same number of its 31, and the console shows " \
-                                 "the answer in its 8 levels."),
+                                 "the answer in its 8 levels.", limits: [
+            refused_part(:part_of_screen,
+                         "this build does not fade part of the screen yet. To fix this, fade " \
+                         "the whole screen: take out `under:`, `inside:` and `outside:`.",
+                         because: :not_made)
+          ]),
           tint: works,
           fade_in: works,
           fade_out: works,
@@ -224,9 +245,10 @@ module VBlank
 
           # --- backgrounds and layers ---
           tiles: works("tiles of fifteen colours each and see-through, from one of the four lists."),
-          background: works("with `first_color_solid: true`, a tile's place 0 shows the first colour of its list, as on the Game Boy Color. " \
+          background: works("two backgrounds at a time, scrolled and changed as on the Advance. " \
+                            "With `first_color_solid: true`, a tile's place 0 shows the first colour of its list, as on the Game Boy Color. " \
                             "Changing the colours of such a background (`recolor`, `draw_with`) is refused: this build does not make it yet, nor `cells_in_front: true` on it where a sprite is in the game or another background is in front. " \
-                            "two backgrounds at a time, scrolled and changed as on the Advance. `above_row:` is " \
+                            "`above_row:` is " \
                             "refused: this build does not make it yet. `hide` and `show` are refused: this build " \
                             "does not make them yet. `show_only_inside` is refused: a Genesis " \
                             "cannot hide a background outside a box. Its window plane takes the place of one " \
@@ -255,7 +277,13 @@ module VBlank
                          "this build does not draw a background with both `first_color_solid: true` and `cells_in_front: true` yet, " \
                          "where a sprite is in the game or another background is in front of it.", because: :not_made),
             refused_part(:sprite_behind,
-                         "this build does not draw a sprite behind a background yet.", because: :not_made)
+                         "this build does not draw a sprite behind a background yet.", because: :not_made),
+            refused_part(:turning_background,
+                         "it cannot turn or resize a background. To fix this, take away " \
+                         "`rotate!` and `scale`, or draw each size or turn as a picture of its " \
+                         "own.",
+                         because: :hardware,
+                         source: "plutiedev, \"VDP register reference\"")
           ]),
           status_bar: refused("this build does not make a status bar yet. To fix this, show the " \
                               "numbers with sprites, or leave `:genesis` out of `consoles:`.", because: :not_made),
@@ -267,7 +295,14 @@ module VBlank
           layers: works("a layer holds a background or sprites. A layer cannot be see-through: a Genesis " \
                         "cannot mix one layer into another, so `transparency:`, `shows:`, `shows_behind:` and " \
                         "`subtract: true` are refused. Its shadow and highlight make a cell or a sprite darker or " \
-                        "brighter by one fixed step. They cannot take one layer away from another."),
+                        "brighter by one fixed step. They cannot take one layer away from another.", limits: [
+            refused_part(:see_through,
+                         "it cannot show one layer through another, and it cannot take one " \
+                         "layer away from another. To fix this, take out `transparency:`, " \
+                         "`shows:`, `shows_behind:` and `subtract: true`.",
+                         because: :hardware,
+                         source: "plutiedev, \"Shadow/highlight\"")
+          ]),
           layer: works("see `layers`."),
 
           # --- text ---
@@ -387,7 +422,12 @@ module VBlank
                         "The chip has only certain rates, so a brightness fade can be a fifth longer or shorter " \
                         "than `brightness_lasts:` asks. " \
                         "When the songs use every voice, a note borrows one, and that part of the tune is " \
-                        "silent while the note sounds. So over a full song a chord plays only its first note."),
+                        "silent while the note sounds. So over a full song a chord plays only its first note.", limits: [
+            refused_part(:shaped_recording,
+                         "this build does not shape a recording yet. To fix this, take out the " \
+                         "`envelope:`.",
+                         because: :not_made)
+          ]),
           instrument: works("see `sample`."),
           chip_song: works("it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card."),
           chip_effect: works("see `chip_song`.")

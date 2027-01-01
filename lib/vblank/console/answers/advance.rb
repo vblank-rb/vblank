@@ -25,7 +25,14 @@ module VBlank
                         "resize. It shows that background bigger, and the build copies nothing. " \
                         "`shown_rows:` is refused: a Game Boy Advance can write its painted screen at any " \
                         "time, so rows that do not show give it no more time. To give up rows on a Super " \
-                        "Nintendo only, write `shown_rows:` when `built_for?(:snes)` is true."),
+                        "Nintendo only, write `shown_rows:` when `built_for?(:snes)` is true.", limits: [
+            refused_part(:given_up_rows,
+                         "it can write its painted screen at any time, so rows that do not " \
+                         "show give it no more time. To fix this, take out `shown_rows:`, or " \
+                         "give it only to a Super Nintendo (`built_for?(:snes)`).",
+                         because: :hardware,
+                         source: "GBATEK, \"LCD VRAM Overview\"")
+          ]),
           setting: works, feature?: works, built_for_computer?: works("false on a cartridge."),
           console: works,
           built_for?: works("true when asked about :gba."),
@@ -101,7 +108,13 @@ module VBlank
                         "A see-through layer cannot hold a background and a sprite on one screen. The display " \
                         "mixes a see-through sprite with one thing behind it, not two. Over the layer's own " \
                         "background, the sprite cannot also show what is behind the layer. The build refuses " \
-                        "such a layer."),
+                        "such a layer.", limits: [
+            refused_part(:subtract,
+                         "its display cannot take what is behind a layer away from the layer. " \
+                         "To fix this, take out `subtract: true`.",
+                         because: :hardware,
+                         source: "GBATEK, \"LCD I/O Color Special Effects\"")
+          ]),
           layer: works("see `layers`."),
           background: works("`first_color_solid: true` is refused: this build does not make it yet. " \
                             "`cells_in_front: true` is refused: an Advance keeps one priority for a whole background, and no priority for one cell. To put a whole background in front of the sprites, use `layers`. " \

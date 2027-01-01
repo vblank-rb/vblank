@@ -213,7 +213,8 @@ module VBlank
         # frame, for an amount the game works out. Only a console that blends by any amount can.
         when :see_through
           Question.new(verb: :layers, words: "This game changes how much one layer shows through another as the game runs",
-                       can: console.blends || (console.mixes_by_half && node.added == true), part: :changing_amount)
+                       can: console.blends || (console.mixes_by_half && node.added == true), part: :changing_amount,
+                       reason: changing_amount_reason(console))
         when :set_tile
           cell_written_now_question(node, console, bars) if node.now
         when :held, :pressed then button_question(node, console)
@@ -349,7 +350,8 @@ module VBlank
         questions = []
         if most && most > 1
           questions << Question.new(verb: :held, words: "This game takes up to #{most} players (`players:`)",
-                                    can: most <= console.controllers, part: :more_controllers)
+                                    can: most <= console.controllers, part: :more_controllers,
+                                    reason: more_controllers_reason(console))
         end
         if program.main_volume
           questions << Question.new(verb: :"sound:", words: "This game sets the main volume of all its sound (`sound: { main_volume: }`)",
@@ -391,11 +393,42 @@ module VBlank
         if has_button && player.is_a?(Integer) && player > 1
           controller = player == 2 ? "the second controller" : "controller #{player}"
           return Question.new(verb: :held, words: "This line reads #{controller} (`player: #{player}`)",
-                              can: player <= console.controllers, part: :more_controllers)
+                              can: player <= console.controllers, part: :more_controllers,
+                              reason: more_controllers_reason(console))
         end
 
         Question.new(verb: :held, words: "This line reads the #{node.button.inspect} button", can: has_button,
-                     part: :missing_button)
+                     part: :missing_button, reason: missing_button_reason(node.button))
+      end
+
+      def missing_button_reason(button)
+        lacked = case button
+                 when :l, :r then "shoulder buttons"
+                 when :x, :y then "X or Y button"
+                 else "#{button.inspect} button"
+                 end
+        "it has no #{lacked}. To fix this, read a button it has."
+      end
+
+      # This reason and the two below are the question's own and not a table's
+      # Limit: a Limit refuses its part on a line the console can play too, and these parts are
+      # asked of lines it plays.
+      def more_controllers_reason(console)
+        return "it has one controller. To fix this, take out `player:` and `players:`." if console.controllers == 1
+
+        "it reads #{console.controllers} controllers at most. " \
+          "To fix this, ask for no more than #{console.controllers} players."
+      end
+
+      def changing_amount_reason(console)
+        unless console.blends || console.mixes_by_half
+          return "it cannot show one layer through another. " \
+                 "To fix this, take out `transparency:`, `shows:` and `shows_behind:`."
+        end
+
+        amounts = console.name == :ps1 ? "set amounts" : "half"
+        "it mixes one layer into another only by #{amounts}, and cannot change that while the game runs. " \
+          "To fix this, write the amount as a number."
       end
 
       # The layers' declaration asks for a display that mixes one layer into another, and for a

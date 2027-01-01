@@ -49,7 +49,25 @@ module VBlank
                         "a Game Boy Color cannot turn or resize a background. " \
                         "`pixel_size: 2` is refused: a Game Boy Color cannot show a pixel bigger. " \
                         "`shown_rows:` is refused: a Game Boy Color cannot switch its screen off for some " \
-                        "rows only."),
+                        "rows only.", limits: [
+            refused_part(:turning_screen,
+                         "it cannot turn or resize a background. To fix this, use `screen " \
+                         ":tiled`.",
+                         because: :hardware,
+                         source: "Pan Docs, \"Scrolling\""),
+            refused_part(:bigger_pixels,
+                         "it has no way to show a pixel bigger. To fix this, take out " \
+                         "`pixel_size:`, or give it only to a console that has it " \
+                         "(`built_for?`).",
+                         because: :hardware,
+                         source: "Pan Docs, \"Scrolling\""),
+            refused_part(:given_up_rows,
+                         "it can switch off only the whole screen, and only between frames. To " \
+                         "fix this, take out `shown_rows:`, or give it only to a Super " \
+                         "Nintendo (`built_for?(:snes)`).",
+                         because: :hardware,
+                         source: "Pan Docs, \"LCD Control\", \"LCDC.7\"")
+          ]),
           setting: works,
           feature?: works,
           built_for_computer?: works("false on a cartridge."),
@@ -105,7 +123,14 @@ module VBlank
                       "reaches all of them. A Game Boy Color cannot fade part of the screen, so " \
                       "`under:`, `inside:` and `outside:` are refused.",
                       page_note: "`fade ..., by:` and `back_by:` move each of red, green " \
-                                 "and blue by the same number of its 31."),
+                                 "and blue by the same number of its 31.", limits: [
+            refused_part(:part_of_screen,
+                         "the whole picture reads the same lists of colors, so `under:`, " \
+                         "`inside:` and `outside:` are refused. To fix this, fade the whole " \
+                         "screen.",
+                         because: :hardware,
+                         source: "Pan Docs, \"Palettes\"")
+          ]),
           tint: works,
           fade_in: works,
           fade_out: works,
@@ -206,10 +231,11 @@ module VBlank
 
           # --- backgrounds and layers ---
           tiles: works("tiles of four colours each."),
-          background: works("With `first_color_solid: true`, a background from the data pack shows each bank's first colour where a tile has place 0, as the console's own background palette does, in place of the backdrop. `image ..., places:, colors: :list` takes it too, for a picture that a background or a status bar draws. Only cells of 8×8 pixels from tiles of four colours or fewer have it. Its tiles can take turns through pictures (`tile_pictures`). Also, `color_walk` keeps a list's first colour, so a fade of such a background is given lists of its own. Built as C, JavaScript or Ruby it is not made yet with a sprite behind the background or with `cells_in_front: true`. " \
+          background: works("one background at a time, scrolled and changed as on the Advance, and bent " \
+                            "row by row with `scroll_each_row`. " \
+                            "With `first_color_solid: true`, a background from the data pack shows each bank's first colour where a tile has place 0, as the console's own background palette does, in place of the backdrop. `image ..., places:, colors: :list` takes it too, for a picture that a background or a status bar draws. Only cells of 8×8 pixels from tiles of four colours or fewer have it. Its tiles can take turns through pictures (`tile_pictures`). Also, `color_walk` keeps a list's first colour, so a fade of such a background is given lists of its own. Built as C, JavaScript or Ruby it is not made yet with a sprite behind the background or with `cells_in_front: true`. " \
                             "With `cells_in_front: true`, each cell that the map marks is in front of every sprite, as the console draws a cell with its priority bit set. " \
-                            "one background at a time, scrolled and changed as on the Advance, and bent " \
-                            "row by row with `scroll_each_row`. A `background` line that runs while a painted " \
+                            "A `background` line that runs while a painted " \
                             "screen is up shows nothing over that screen, even in a pass that then leaves it. " \
                             "So the build warns about such a line. `above_row:` is refused: this build does not " \
                             "make it yet. `hide` and `show` are refused: this build does not make them yet. " \
@@ -240,7 +266,13 @@ module VBlank
                             "between frames. A pass keeps 160 cells, and the gap has time for about 60 of them. " \
                             "The others show as the display allows on the next frame.", limits: [
             refused_part(:changing_background_lists,
-                         "this build does not make a background that draws with several lists of colors that the game changes yet.", because: :not_made)
+                         "this build does not make a background that draws with several lists of colors that the game changes yet.", because: :not_made),
+            refused_part(:turning_background,
+                         "it cannot turn or resize a background. To fix this, take away " \
+                         "`rotate!` and `scale`, or draw each size or turn as a picture of its " \
+                         "own.",
+                         because: :hardware,
+                         source: "Pan Docs, \"Scrolling\"")
           ]),
           status_bar: works("the bar is a layer of its own beside the one background, so a game with a bar " \
                             "still has its background. The bar's tiles and the background's tiles share the " \
@@ -257,7 +289,13 @@ module VBlank
                               "of a pose is an even tile of the set with the next tile under it."),
           layers: works("a layer holds a background or sprites; a background in front of a sprite " \
                         "works. `transparency:`, `shows:`, `shows_behind:` and `subtract: true` are refused: " \
-                        "a Game Boy Color cannot show one layer through another."),
+                        "a Game Boy Color cannot show one layer through another.", limits: [
+            refused_part(:see_through,
+                         "it cannot show one layer through another. To fix this, take out " \
+                         "`transparency:`, `shows:`, `shows_behind:` and `subtract: true`.",
+                         because: :hardware,
+                         source: "Pan Docs, \"Palettes\"")
+          ]),
           layer: works("see `layers`."),
 
           # --- text ---
@@ -349,7 +387,12 @@ module VBlank
                          "`play_sample`.", because: :not_made)
           ]),
           songs: works("a part played on a recording is refused, as `song` says, so a recorded note with " \
-                       "`glides: true` is refused too. #{Answers::NOTE_VOICES}"),
+                       "`glides: true` is refused too. #{Answers::NOTE_VOICES}", limits: [
+            refused_part(:glides,
+                         "this build does not play a recording as a part of a song yet. To fix " \
+                         "this, take out `glides: true`.",
+                         because: :not_made)
+          ]),
           sound_effects: works("see `song` for recordings, so `cuts_own_notes: true` and `note_fade_out:` change nothing. " \
                                "A game can have " \
                                "as many effects as the " \
@@ -365,7 +408,13 @@ module VBlank
                         "`wave` or `stop_wave` said then takes effect as the recording ends, a wave the " \
                         "game was sounding comes back then, and so does a wave note a song is holding. A " \
                         "sound effect's wave part is not heard while a recording plays, and its next note " \
-                        "after the recording sounds."),
+                        "after the recording sounds.", limits: [
+            refused_part(:shaped_recording,
+                         "it plays one recording at a time on its wave voice, full on or off, " \
+                         "so a recording has no shape. To fix this, take out the `envelope:`.",
+                         because: :hardware,
+                         source: "Pan Docs, \"Audio Registers\", \"NR32\"")
+          ]),
           instrument: refused("this build does not play a recording as a part of a song on a Game Boy " \
                               "Color yet: a song's parts play on its square, wave and noise voices (see " \
                               "`song`). Write the part for the square or wave voice. An instrument made with `fm:` works "\

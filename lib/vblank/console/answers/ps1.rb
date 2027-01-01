@@ -62,7 +62,19 @@ module VBlank
                         "make `screen :rotozoom` yet: it refuses it and says so. `pixel_size: 2` " \
                         "is refused: the build does not show a painted screen bigger yet. `shown_rows:` is " \
                         "refused: a PlayStation can write its video memory at any time, so rows that do not " \
-                        "show give it no more time."),
+                        "show give it no more time.", limits: [
+            refused_part(:bigger_pixels,
+                         "this build does not show a painted screen bigger yet. To fix this, " \
+                         "take out `pixel_size:`, or give it only to a console that has it " \
+                         "(`built_for?`).",
+                         because: :not_made),
+            refused_part(:given_up_rows,
+                         "it can write its video memory at any time, so rows that do not show " \
+                         "give it no more time. To fix this, take out `shown_rows:`, or give " \
+                         "it only to a Super Nintendo (`built_for?(:snes)`).",
+                         because: :hardware,
+                         source: "psx-spx, \"Graphics Processing Unit (GPU)\"")
+          ]),
           setting: works,
           feature?: works,
           built_for_computer?: works("false on a PlayStation."),
@@ -158,7 +170,12 @@ module VBlank
                       "When the fade changes, the game changes that list. How the chip fades part of the screen (`inside:`, " \
                       "`outside:`, `under:`) is decided when that is made: until then the build refuses it and says so. " \
                       "`fade ..., by:` and `back_by:` move each of red, green and " \
-                      "blue by the same number of its 31, in the same lists of colours."),
+                      "blue by the same number of its 31, in the same lists of colours.", limits: [
+            refused_part(:part_of_screen,
+                         "this build does not fade part of the screen yet. To fix this, fade " \
+                         "the whole screen: take out `under:`, `inside:` and `outside:`.",
+                         because: :not_made)
+          ]),
           tint: works,
           fade_in: works,
           fade_out: works,
@@ -278,7 +295,13 @@ module VBlank
                                 because: :not_made),
           layers: works("a layer holds a background or sprites. #{SEE_THROUGH_AMOUNTS} An amount the game works " \
                         "out as it runs is refused too. A see-through layer of sprites is refused: this build does " \
-                        "not make it yet."),
+                        "not make it yet.", limits: [
+            refused_part(:subtract,
+                         "its graphics chip cannot take what is behind away from the layer. To " \
+                         "fix this, take out `subtract: true`.",
+                         because: :hardware,
+                         source: "psx-spx, \"Graphics Processing Unit (GPU)\", \"Semi-transparency\"")
+          ]),
           layer: works("see `layers`."),
 
           # --- text ---

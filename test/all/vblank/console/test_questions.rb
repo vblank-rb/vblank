@@ -90,6 +90,127 @@ class TestQuestions < Minitest::Test
     end
   end
 
+  # The parts a line can be refused for while its verb works, each with a game that asks for it.
+  PARTS_ASKED = %i[
+    turning_background turning_screen bigger_pixels given_up_rows see_through subtract changing_amount
+    part_of_screen glides shaped_recording sprites_in_blocks missing_button more_controllers
+  ].freeze
+
+  # A line refused for one part of a verb that works is told about that part, not everything the
+  # verb does.
+  def test_a_refused_part_of_a_verb_that_works_is_never_told_the_verbs_whole_answer
+    PARTS_ASKED.each do |part|
+      refused_somewhere = VBlank::Console.kits.sum do |kit|
+        program = part_program(kit.name, part_game(part))
+        refusals = kit.answers.refusals(program.walk, VBlank::Console.described(kit.name))
+        of_part = refusals.select { |refusal| refusal.part == part && !kit.answers.answer(refusal.verb).refused? }
+        of_part.each do |refusal|
+          refute_includes refusal.words, kit.answers.words_of(refusal.verb), "#{kit.title}: #{part}"
+        end
+        of_part.length
+      end
+
+      assert_operator refused_somewhere, :>, 0, "no console refused the game for #{part}"
+    end
+  end
+
+  def test_a_turning_background_on_the_color_is_refused_shortly_saying_what_to_do
+    words = VBlank::Console::Answers::Color
+            .refusals(part_program(:gbc, part_game(:turning_background)).walk, VBlank::Console.described(:gbc))
+            .select { |refusal| refusal.part == :turning_background }.map(&:words)
+
+    assert_equal 1, words.length
+    assert_match(/turns or resizes a background.*To fix this, take away `rotate!` and `scale`/, words.first)
+    assert_operator words.first.length, :<, 300
+  end
+
+  private def part_program(console, game)
+    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: console))
+    b.instance_eval(&game)
+    b.finalize_program
+    b.program
+  end
+
+  private def part_game(part)
+    case part
+    when :turning_background, :turning_screen
+      proc do
+        screen :rotozoom
+        image(:wall, "#" => :red) { Minitest::Test::SOLID_TILE }
+        tiles :set, "#" => :wall
+        room = background :room, tiles: :set, map: ["####", "####"]
+        game_loop { room.rotate!(room.angle + 1) }
+      end
+    when :bigger_pixels
+      proc do
+        screen :bitmap, pixel_size: 2
+        game_loop { nil }
+      end
+    when :given_up_rows
+      proc do
+        screen :bitmap, shown_rows: 16...96
+        game_loop { nil }
+      end
+    when :see_through then see_through_game
+    when :subtract then see_through_game(shows: 100, shows_behind: 100, subtract: true)
+    when :changing_amount then changing_amount_game
+    when :part_of_screen
+      proc do
+        game_loop { fade :black, 50, inside: [0, 0, 20, 20] }
+      end
+    when :glides then gliding_game
+    when :shaped_recording
+      proc do
+        boom = sample :boom, pcm: [60, -60] * 400, rate: 8000, envelope: { release: 0.25 }
+        game_loop { boom.play if pressed(:a) }
+      end
+    when :sprites_in_blocks
+      proc do
+        game_loop { pixelate 8 }
+      end
+    when :missing_button
+      proc do
+        game_loop { halt if held(:l) || held(:x) }
+      end
+    when :more_controllers
+      proc do
+        game_loop { halt if held(:a, player: 5) }
+      end
+    end
+  end
+
+  private def see_through_game(**amounts)
+    amounts = { transparency: 50 } if amounts.empty?
+    proc do
+      screen :tiled
+      image(:dot, "#" => :red) { Minitest::Test::SOLID_TILE }
+      layers :back, :glass
+      layer(:glass, **amounts) { sprite :dot, at: [0, 0] }
+      game_loop { nil }
+    end
+  end
+
+  private def changing_amount_game
+    proc do
+      screen :tiled
+      image(:dot, "#" => :red) { Minitest::Test::SOLID_TILE }
+      layers :back, :glass
+      mist = 50
+      layer(:glass, transparency: mist) { sprite :dot, at: [0, 0] }
+      game_loop { mist += 1 }
+    end
+  end
+
+  private def gliding_game
+    proc do
+      instrument :tone, pcm: [60, -60] * 400, rate: 8000, note: :C4
+      notes = [VBlank::Audio::Score::Note.new(at: 0, key: :C4), VBlank::Audio::Score::Note.new(at: 24, key: :C5, glides: true)]
+      music = songs :music, [VBlank::Audio::Score.new(parts: [VBlank::Audio::Score::Part.new(plays: :tone, notes: notes)])]
+      music.play 0
+      game_loop { nil }
+    end
+  end
+
   private def consoles_whose_table_says_no
     VBlank::Console.kits.select { |kit| yield(kit.answers) }.map(&:name)
   end

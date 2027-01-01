@@ -29,7 +29,9 @@ program a second ball, to show how. Every verb has one of three answers there:
 
 The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 
-- `screen` — works: `screen :bitmap` and `screen :tiled` work: the processor draws both into a picture in memory that the VGA card shows. The game's screen is the card's whole picture, 320 × 200 in mode 13h (the variant :mode_x is 320 × 240; :vesa_640x480 is 640 × 480, which is not made yet), so a game laid out from `screen_width` and `screen_height` fills it. A painted picture has a colour of fifteen bits in each pixel, kept as one of 256 colours in the card's palette. `tear_free: true` changes nothing: every painted screen is drawn in memory and sent to the card between frames, so none tears, what a game paints once stays painted, and `late:` has nothing to decide. `screen :rotozoom` works too: the processor draws the turned background. `pixel_size: 2` is refused: the build does not show a painted screen bigger yet.
+- `screen` — **partly**: `screen :bitmap` and `screen :tiled` work: the processor draws both into a picture in memory that the VGA card shows. The game's screen is the card's whole picture, 320 × 200 in mode 13h (the variant :mode_x is 320 × 240; :vesa_640x480 is 640 × 480, which is not made yet), so a game laid out from `screen_width` and `screen_height` fills it. A painted picture has a colour of fifteen bits in each pixel, kept as one of 256 colours in the card's palette. `tear_free: true` changes nothing: every painted screen is drawn in memory and sent to the card between frames, so none tears, what a game paints once stays painted, and `late:` has nothing to decide. `screen :rotozoom` works too: the processor draws the turned background. `pixel_size: 2` is refused: the build does not show a painted screen bigger yet.
+  - Bigger pixels (`pixel_size:`) — **refused**: this build does not show a painted screen bigger yet. To fix this, take out `pixel_size:`, or give it only to a console that has it (`built_for?`).
+  - Rows given up (`shown_rows:`) — **refused**: this build does not give up rows of the screen yet. To fix this, take out `shown_rows:`, or give it only to a Super Nintendo (`built_for?(:snes)`).
 - `setting` — works: the same as on the Advance.
 - `feature?` — works: the same as on the Advance.
 - `built_for_computer?` — works: false on DOS.
@@ -67,7 +69,8 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `grid` — works: the same as on the Advance.
 - `camera` — works: the same as on the Advance.
 - `redraw_on_change` — works: the same as on the Advance.
-- `fade` — works: `fade` and `tint` change the palette the card shows, so the whole picture changes at once. A fade under a layer (`under:`) is refused: the card's 320 × 200 screen shows each pixel as one of 256 palette colours and cannot mix a faded colour with one that is not. How a fade of part of the screen (`inside:`, `outside:`) is made is decided when that is made: until then the build refuses it and says so. `fade ..., by:` and `back_by:` move each of red, green and blue by the same number of its 31, in the same palette.
+- `fade` — **partly**: `fade` and `tint` change the palette the card shows, so the whole picture changes at once. A fade under a layer (`under:`) is refused: the card's 320 × 200 screen shows each pixel as one of 256 palette colours and cannot mix a faded colour with one that is not. How a fade of part of the screen (`inside:`, `outside:`) is made is decided when that is made: until then the build refuses it and says so. `fade ..., by:` and `back_by:` move each of red, green and blue by the same number of its 31, in the same palette.
+  - A fade of part of the screen (`under:`, `inside:`, `outside:`) — **refused**: this build does not fade part of the screen yet. To fix this, fade the whole screen: take out `under:`, `inside:` and `outside:`.
 - `tint` — works: see `fade`.
 - `fade_in` — works: the same as on the Advance.
 - `fade_out` — works: the same as on the Advance.
@@ -116,7 +119,8 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `canvas` — works: the same as on the Advance.
 - `tile_pictures` — works: the same as on the Advance.
 - `sprite_tiles` — works: the same as on the Advance.
-- `layers` — works: its 320 × 200 screen shows each pixel as one of 256 palette colours and mixes none, so `transparency:`, one layer seen through another, is refused. A layer's place in the stack works as on the Advance.
+- `layers` — **partly**: its 320 × 200 screen shows each pixel as one of 256 palette colours and mixes none, so `transparency:`, one layer seen through another, is refused. A layer's place in the stack works as on the Advance.
+  - One layer seen through another (`transparency:`) — **refused**: it cannot show one layer through another, because each pixel is one of 256 palette colors. To fix this, take out `transparency:`, `shows:`, `shows_behind:` and `subtract: true`.
 - `layer` — works: see `layers`.
 - `draw_text` — works: the same as on the Advance.
 - `draw_number` — works: see `draw_text`.
@@ -172,7 +176,8 @@ The Advance's answers are in `.claude/dsl/game-boy-advance.md`.
 - `music_volume` — works: the same as on the Advance.
 - `fade_music_in` — works: the same as on the Advance.
 - `fade_music_out` — works: the same as on the Advance.
-- `songs` — works: the same as on the Advance.
+- `songs` — **partly**: the same as on the Advance.
+  - A recorded note that glides (`glides: true`) — **refused**: this build does not glide a recorded note yet. To fix this, take out `glides: true`.
 - `sound_effects` — works: see `song`.
 - `sound_driver` — works: A rate it names says how often the driver wakes, not how sound effects count (`sound.md`). `effects_at_once:` works. `effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and a request's `sent_after_rows:` are refused: they set the sound driver of the Game Boy Advance, which a PC does not have.
 - `sample` — **partly**: the processor mixes recordings, up to eight at a time, each with its own loudness, and the Sound Blaster plays the mix.

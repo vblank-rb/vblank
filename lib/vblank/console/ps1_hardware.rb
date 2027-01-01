@@ -251,7 +251,7 @@ module VBlank
       # The ways a see-through layer's two shares (IR::SeeThrough.weights: sixteenths of the layer and of
       # what is behind it) are mixed by: half of each, all of each, and a quarter of the layer over all of
       # what is behind. B - F is no share of either, so no amount asks for it.
-      SEMI_TRANSPARENCY_MODES = { [8, 8] => 0, [16, 16] => 1, [4, 16] => 3 }.freeze
+      SEMI_TRANSPARENCY_MODES = Ractor.make_shareable({ [8, 8] => 0, [16, 16] => 1, [4, 16] => 3 })
       # ...and the two shares that need no mix: the layer whole over nothing of what is behind it, which is
       # the layer drawn as any other, and nothing of the layer over all of what is behind, which is the layer
       # not drawn at all.

@@ -39,7 +39,18 @@ module VBlank
                         "between frames, so none tears, what a game paints once stays painted, and `late:` has nothing to decide. " \
                         "`screen :rotozoom` " \
                         "works too: the processor draws the turned background. `pixel_size: 2` is refused: the " \
-                        "build does not show a painted screen bigger yet."),
+                        "build does not show a painted screen bigger yet.", limits: [
+            refused_part(:bigger_pixels,
+                         "this build does not show a painted screen bigger yet. To fix this, " \
+                         "take out `pixel_size:`, or give it only to a console that has it " \
+                         "(`built_for?`).",
+                         because: :not_made),
+            refused_part(:given_up_rows,
+                         "this build does not give up rows of the screen yet. To fix this, " \
+                         "take out `shown_rows:`, or give it only to a Super Nintendo " \
+                         "(`built_for?(:snes)`).",
+                         because: :not_made)
+          ]),
           setting: works, feature?: works,
           built_for_computer?: works("false on DOS."),
           console: works("it gives this console's own numbers (see `screen.md`)."),
@@ -88,7 +99,12 @@ module VBlank
                       "screen (`inside:`, `outside:`) is made is decided when that is made: until then the build " \
                       "refuses it and says so. " \
                       "`fade ..., by:` and `back_by:` move each of red, green and " \
-                      "blue by the same number of its 31, in the same palette."),
+                      "blue by the same number of its 31, in the same palette.", limits: [
+            refused_part(:part_of_screen,
+                         "this build does not fade part of the screen yet. To fix this, fade " \
+                         "the whole screen: take out `under:`, `inside:` and `outside:`.",
+                         because: :not_made)
+          ]),
           tint: works("see `fade`."),
           fade_in: works,
           fade_out: works,
@@ -191,7 +207,14 @@ module VBlank
           sprite_tiles: works,
           layers: works("its 320 × 200 screen shows each pixel as one of 256 palette colours and mixes none, so " \
                         "`transparency:`, one layer seen through another, is refused. A layer's place in the stack " \
-                        "works as on the Advance."),
+                        "works as on the Advance.", limits: [
+            refused_part(:see_through,
+                         "it cannot show one layer through another, because each pixel is one " \
+                         "of 256 palette colors. To fix this, take out `transparency:`, " \
+                         "`shows:`, `shows_behind:` and `subtract: true`.",
+                         because: :hardware,
+                         source: "FreeVGA, \"Accessing the VGA DAC Registers\"")
+          ]),
           layer: works("see `layers`."),
 
           # --- text ---
@@ -268,7 +291,12 @@ module VBlank
           music_volume: works,
           fade_music_in: works,
           fade_music_out: works,
-          songs: works,
+          songs: works(limits: [
+            refused_part(:glides,
+                         "this build does not glide a recorded note yet. To fix this, take out " \
+                         "`glides: true`.",
+                         because: :not_made)
+          ]),
           sound_effects: works("see `song`."),
           sound_driver: works("#{Answers::DRIVER_RATE} " \
                               "`effects_at_once:` works. `effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and a request's " \
