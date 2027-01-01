@@ -121,6 +121,10 @@ class TestSpritesMadeInTheLoop < Minitest::Test
     assert_empty wrong.first(3).map { |y, x| [x, y] }, "#{wrong.size} pixels are wrong on frame #{frame}#{", #{told}" if told}"
   end
 
+  # Whether the console keeps two pictures for the screen, so a clear one time is on one of the two
+  # and every other frame shows the other. A console that only ever shows a picture whole keeps one.
+  private def two_pages?(tear_free) = tear_free && VBlank::Console.described(game_console).painted_pages == 2
+
   # Each of +squares+ is a colour and where it is, with a width and a height where it is not a
   # sprite's square.
   private def picture_of(squares, ground)
@@ -608,24 +612,26 @@ class TestSpritesMadeInTheLoop < Minitest::Test
   def test_only_the_line_of_the_branch_that_ran_has_its_sprite_on_the_picture
     { apart: 40, overlapping: 20 }.to_a.product(TEAR_FREE_SETTINGS).each do |(told, across), tear_free|
       program = loop_sprite_game(tear_free: tear_free) do
-        { red_dot: :red, white_dot: :white }.each do |name, color|
-          image(name, "#" => color, "." => :transparent) { "#.......\n" + ("........\n" * 7) }
+        # Both white: black, the two grounds and one more are the four colours a Color's square
+        # holds.
+        %i[odd_dot even_dot].each do |name|
+          image(name, "#" => :white, "." => :transparent) { "#.......\n" + ("........\n" * 7) }
         end
         pass = 0
         game_loop do
           pass += 1
           if pass.odd?
             fill_rect 0, 0, 128, 80, :blue
-            sprite :white_dot, at: [across, 16]
+            sprite :odd_dot, at: [across, 16]
           else
             fill_rect 0, 0, 128, 80, :green
-            sprite :red_dot, at: [16, 16]
+            sprite :even_dot, at: [16, 16]
           end
         end
       end
 
       (2..9).each do |frame|
-        ground, dot = frame.odd? ? [:blue, [:white, across, 16, 1, 1]] : [:green, [:red, 16, 16, 1, 1]]
+        ground, dot = frame.odd? ? [:blue, [:white, across, 16, 1, 1]] : [:green, [:white, 16, 16, 1, 1]]
         assert_frame(program, frame, [dot], "#{told}, tear_free: #{tear_free}", ground: ground)
       end
     end
@@ -754,7 +760,7 @@ class TestSpritesMadeInTheLoop < Minitest::Test
   # --- a clear one time ---
 
   # The line stops at the third pass, and one clear on the fifth takes the sprite off for good. A
-  # tear-free screen keeps the other picture as it was, but for the sprite.
+  # tear-free screen of two pictures keeps the other as it was, but for the sprite.
   def test_one_clear_takes_off_one_whose_line_no_longer_runs
     TEAR_FREE_SETTINGS.each do |tear_free|
       program = loop_sprite_game(tear_free: tear_free) do
@@ -770,7 +776,7 @@ class TestSpritesMadeInTheLoop < Minitest::Test
 
       assert_frames(program, 2..4, [[:red, 16, 16]], "tear_free: #{tear_free}")
       (5..10).each do |frame|
-        ground = tear_free && frame.even? ? :black : :blue
+        ground = two_pages?(tear_free) && frame.even? ? :black : :blue
         assert_frame(program, frame, [], "tear_free: #{tear_free}", ground: ground)
       end
     end
@@ -796,7 +802,7 @@ class TestSpritesMadeInTheLoop < Minitest::Test
       assert_frames(program, 2..5, [[:red, 16, 16]], told)
       (6..15).each do |frame|
         squares = (8..11).cover?(frame) ? [[:red, 16, 16]] : []
-        ground = tear_free && frame.odd? ? :black : :blue
+        ground = two_pages?(tear_free) && frame.odd? ? :black : :blue
         assert_frame(program, frame, squares, told, ground: ground)
       end
     end
@@ -849,7 +855,7 @@ class TestSpritesMadeInTheLoop < Minitest::Test
 
       assert_frames(program, 2..4, [[:red, 16, 16]], "tear_free: #{tear_free}")
       (5..10).each do |frame|
-        ground = tear_free && frame.even? ? :black : :green
+        ground = two_pages?(tear_free) && frame.even? ? :black : :green
         assert_frame(program, frame, [], "tear_free: #{tear_free}", ground: ground)
       end
     end
@@ -936,7 +942,7 @@ class TestSpritesMadeInTheLoop < Minitest::Test
       end
 
       (8..11).each do |frame|
-        ground = tear_free && frame.odd? ? :black : :blue
+        ground = two_pages?(tear_free) && frame.odd? ? :black : :blue
         assert_frame(program, frame, [[:red, 16, 16], [:green, 20, 20]], "tear_free: #{tear_free}", ground: ground)
       end
     end
@@ -1148,7 +1154,7 @@ class TestSpritesMadeInTheLoop < Minitest::Test
               fill_rect 0, 0, 60, 60, :blue
               layer(:back) { sprite :red, at: [16, 16] }
             else
-              fill_rect 0, 0, 30, 60, :green
+              fill_rect 0, 0, 30, 60, :red # painted over by the blue, and no fifth colour for a Color
               layer(:front) { sprite :white, at: [20, 16] }
             end
           end
@@ -1319,7 +1325,7 @@ class TestSpritesMadeInTheLoop < Minitest::Test
       end
 
       (3..10).each do |frame|
-        ground = frame < 6 || (tear_free && frame.odd?) ? :black : :blue
+        ground = frame < 6 || (two_pages?(tear_free) && frame.odd?) ? :black : :blue
         assert_frame(program, frame, [], "#{told}, tear_free: #{tear_free}", ground: ground)
       end
     end
@@ -1512,7 +1518,7 @@ class TestSpritesMadeInTheLoop < Minitest::Test
   end
 
   def test_a_sprite_from_aseprite_stands_where_the_number_is_when_the_line_first_runs
-    file = VBlank.root.join("test/fixtures/aseprite/hero.json").to_s
+    file = VBlank.root.join("test/fixtures/aseprite/walker.json").to_s # two colours, which fit a Color's square
     worked_out, plain = [true, false].map do |worked|
       program = loop_sprite_game do
         n = 5
