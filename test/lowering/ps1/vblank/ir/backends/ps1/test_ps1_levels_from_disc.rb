@@ -1024,36 +1024,38 @@ class TestPS1LevelsFromDisc < Minitest::Test
   end
 
   # The kilobytes and the shape of the recordings of the game below: more together than the sound
-  # chip's 512K holds, and under it with any one level's.
+  # chip's 512K holds, and under it with any one level's beside :hum, which loops.
   RECORDINGS = {
-    cave: { kilobytes: 130, period: 4, height: 0x70 },
-    sea: { kilobytes: 130, period: 6, height: 0x50 },
-    water: { kilobytes: 200, period: 8, height: 0x30 },
-    sky: { kilobytes: 120, period: 10, height: 0x10 }
+    hum: { kilobytes: 150, period: 12, height: 0x60 },
+    cave: { kilobytes: 60, period: 4, height: 0x70 },
+    sea: { kilobytes: 300, period: 6, height: 0x50 },
+    water: { kilobytes: 120, period: 8, height: 0x30 },
+    sky: { kilobytes: 50, period: 10, height: 0x10 }
   }.freeze
 
   # Passes 1 to 3 are the cave, 4 to 7 the sea, 8 to 11 the sky, and from 12 the cave again. Each
-  # change of level comes while the recording the last level started is still sounding. The sea and
-  # the sky both play :water; :cave, :sea and :sky are each one level's.
+  # change of level comes while a recording an earlier level started is still sounding. The cave
+  # and the sky both play :water; :cave, :sea and :sky are each one level's.
   private def recordings_game
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
     b.instance_eval do
-      cave, sea, water, sky = RECORDINGS.map do |name, shape|
+      hum, cave, sea, water, sky = RECORDINGS.map do |name, shape|
         sample name, pcm: TestPS1LevelsFromDisc.square_recording(shape[:kilobytes], period: shape[:period], height: shape[:height]),
                      rate: 44_100
       end
       level = 0
       passes = 0
-      scene(:cave) { cave.play(pitch: :C5) if passes == 1 || passes == 12 }
-      scene(:sea) do
-        water.play(pitch: :C5) if passes == 4
-        sea.play(pitch: :C5) if passes == 5
+      scene(:cave) do
+        cave.play(pitch: :C5) if passes == 1 || passes == 12
+        water.play(pitch: :C5) if passes == 2
       end
+      scene(:sea) { sea.play(pitch: :C5) if passes == 5 }
       scene(:sky) do
         water.play(pitch: :C5) if passes == 8
         sky.play(pitch: :C5) if passes == 9
       end
       game_loop do
+        hum.play(loop: true) if passes == 0
         case level
         when 0 then call :cave
         when 1 then call :sea
@@ -1074,7 +1076,7 @@ class TestPS1LevelsFromDisc < Minitest::Test
   private def encoded_recordings
     RECORDINGS.to_h do |name, shape|
       pcm = self.class.square_recording(shape[:kilobytes], period: shape[:period], height: shape[:height])
-      [name, PS1::ADPCM.encode(pcm.map { |sample| sample << 8 }, loop: false)]
+      [name, PS1::ADPCM.encode(pcm.map { |sample| sample << 8 }, loop: name == :hum)]
     end
   end
 
@@ -1111,12 +1113,13 @@ class TestPS1LevelsFromDisc < Minitest::Test
     assert rom.disc, "sound memory cannot hold every recording, so the levels are read from the disc"
     assert_empty wrong.uniq.first(8), "[pass, recording] sounding from something else in sound memory"
     assert_operator run[:passes], :>, 14
-    { 2 => :cave, 5 => :water, 6 => :sea, 9 => :water, 10 => :sky, 13 => :cave }.each do |pass, name|
+    { 2 => :cave, 3 => :water, 6 => :sea, 9 => :water, 10 => :sky, 13 => :cave }.each do |pass, name|
       assert_includes heard, [pass, name]
     end
-    # A level's recordings are written over the last level's once those have stopped sounding: 2.6
-    # seconds of :cave, as the sea is read.
-    assert_operator (4..7).sum { |pass| run.frames_took(pass) }, :>=, 150, "the sea waited for :cave to end"
+    # A level's recordings are written over an earlier level's once those have stopped sounding:
+    # the sea's over the cave's and :water, and the sky's over the sea's.
+    assert_operator (4..7).sum { |pass| run.frames_took(pass) }, :>=, 100, "the sea waited for :water to end"
+    assert_operator (8..11).sum { |pass| run.frames_took(pass) }, :>=, 150, "the sky waited for :sea to end"
   end
 
   def test_looped_recordings_that_do_not_fit_are_refused_by_name
@@ -1147,5 +1150,178 @@ class TestPS1LevelsFromDisc < Minitest::Test
     assert_match(/508 KB/, error.message)
     assert_match(/looped recordings :engine \(300 KB\) and :rain \(200 KB\)/, error.message)
     refute_match(/:splash/, error.message)
+  end
+
+  # Recordings of the kilobytes and shapes in +shapes+, as the chip's sound memory holds them.
+  private def encoded(shapes)
+    shapes.to_h do |name, shape|
+      pcm = self.class.square_recording(shape[:kilobytes], period: shape[:period], height: shape[:height])
+      [name, PS1::ADPCM.encode(pcm.map { |sample| sample << 8 }, loop: false)]
+    end
+  end
+
+  # Plays +program+, and gives the [pass, recording] pairs sounding and those of them whose voice
+  # is not reading that recording's bytes.
+  private def run_listening(program, sounds, frames:)
+    run = PS1::CheckedRun.new
+    rom = run.build(program)
+    heard = []
+    wrong = []
+    run.each_vblank do |_frame|
+      run.active_samples.each do |name|
+        heard << [run[:passes], name]
+        wrong << [run[:passes], name] unless voice_reads?(run, sounds.fetch(name))
+      end
+    end
+    run.run(program, frames: frames)
+    assert rom.disc
+    assert_empty wrong.uniq.first(8), "[pass, recording] sounding from something else in sound memory"
+    [run, heard.uniq]
+  end
+
+  # :early and :later are played by scenes the game runs before its loop, :sky and :pit by scenes
+  # only the loop runs.
+  BEFORE_LOOP = {
+    early: { kilobytes: 150, period: 4, height: 0x70 },
+    later: { kilobytes: 140, period: 6, height: 0x50 },
+    sky: { kilobytes: 130, period: 8, height: 0x30 },
+    pit: { kilobytes: 130, period: 10, height: 0x10 }
+  }.freeze
+
+  private def before_loop_game
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
+    b.instance_eval do
+      early, later, sky, pit = BEFORE_LOOP.map do |name, shape|
+        sample name, pcm: TestPS1LevelsFromDisc.square_recording(shape[:kilobytes], period: shape[:period], height: shape[:height]),
+                     rate: 44_100
+      end
+      level = 0
+      passes = 0
+      scene(:cave) { early.play(pitch: :C5) if passes == 0 }
+      scene(:sea) { later.play(pitch: :C5) if passes == 0 }
+      scene(:sky) { sky.play if passes == 3 }
+      scene(:pit) { pit.play if passes == 9 }
+      repeat(2) do
+        case level
+        when 0 then call :cave
+        when 1 then call :sea
+        end
+        level += 1
+      end
+      game_loop do
+        case level
+        when 2 then call :sky
+        when 3 then call :pit
+        end
+        passes += 1
+        level = 3 if passes == 8
+        wait_vblank
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  # A scene run before the loop runs before any wait has ended, so nothing can wait for what it
+  # played to stop: its recordings are not written over, and stay in memory.
+  def test_a_recording_played_before_the_game_loop_stays_in_memory
+    _, heard = run_listening(before_loop_game, encoded(BEFORE_LOOP), frames: 700)
+
+    assert_includes heard, [2, :early]
+    assert_includes heard, [2, :later]
+    assert_includes heard, [5, :sky]
+  end
+
+  # :one and :two fit in sound memory together, and not in main memory beside the table.
+  TWO_LEVELS = {
+    one: { kilobytes: 150, period: 4, height: 0x70 },
+    two: { kilobytes: 150, period: 6, height: 0x50 }
+  }.freeze
+
+  private def short_of_main_memory_game
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
+    b.instance_eval do
+      one, two = TWO_LEVELS.map do |name, shape|
+        sample name, pcm: TestPS1LevelsFromDisc.square_recording(shape[:kilobytes], period: shape[:period], height: shape[:height]),
+                     rate: 44_100
+      end
+      words = table :big, Array.new(840_000) { |i| i & 0x7FFF }, width: :half
+      level = 0
+      passes = 0
+      sum = 0
+      scene(:cave) { one.play(pitch: :C5) if passes == 1 }
+      scene(:sea) { two.play(pitch: :C5) if passes == 5 }
+      game_loop do
+        case level
+        when 0 then call :cave
+        when 1 then call :sea
+        end
+        sum += words[passes]
+        passes += 1
+        level = 1 if passes == 3
+        wait_vblank
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  # Two levels that follow each other take opposite ends of the room for their recordings, so where
+  # both fit the second does not wait for the first's to end.
+  def test_two_levels_in_a_row_take_opposite_ends_of_sound_memory
+    run, heard = run_listening(short_of_main_memory_game, encoded(TWO_LEVELS), frames: 500)
+
+    assert_includes heard, [6, :one], "still sounding"
+    assert_includes heard, [6, :two]
+    # :one is six seconds long: the read alone takes a fraction of one.
+    assert_operator (4..6).sum { |pass| run.frames_took(pass) }, :<, 150, "the sea did not wait for :one"
+  end
+
+  # What a game short of room is told of the recordings that stay: played by the game loop, and,
+  # only where they could make up what is short, looped.
+  def test_a_refusal_names_what_of_the_recordings_would_make_room
+    played_by_loop = refused_game do
+      one = sample :one, pcm: TestPS1LevelsFromDisc.square_recording(300, period: 4, height: 0x70), rate: 44_100
+      two = sample :two, pcm: TestPS1LevelsFromDisc.square_recording(250, period: 6, height: 0x50), rate: 44_100
+      level = 0
+      scene(:cave) { clear_screen :black }
+      scene(:sea) { clear_screen :blue }
+      game_loop do
+        case level
+        when 0 then call :cave
+        when 1 then call :sea
+        end
+        one.play
+        two.play
+        wait_vblank
+      end
+    end
+    assert_match(/The recordings :one \(300 KB\) and :two \(250 KB\) play from the game loop/, played_by_loop.message)
+
+    too_big_anyway = refused_game do
+      hum = sample :hum, pcm: TestPS1LevelsFromDisc.square_recording(8, period: 4, height: 0x70), rate: 44_100
+      words = table :big, Array.new(600_000) { |i| i & 0xFFFF }, width: :word
+      level = 0
+      sum = 0
+      scene(:cave) { hum.play(loop: true) }
+      scene(:sea) { clear_screen :blue }
+      game_loop do
+        case level
+        when 0 then call :cave
+        when 1 then call :sea
+        end
+        sum += words[sum & 7]
+        wait_vblank
+      end
+    end
+    assert_match(/does not fit/, too_big_anyway.message)
+    refute_match(/looped/, too_big_anyway.message)
+  end
+
+  private def refused_game(&game)
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
+    b.instance_eval(&game)
+    b.finalize_program
+    assert_raises(PS1::LoweringError) { PS1::CheckedRun.new.build(b.program) }
   end
 end

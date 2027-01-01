@@ -22,6 +22,9 @@ RG_SPU_SLIDE_FRAMES_MOST = 1 << 20
 RG_BLOCK_LOOP_END = 1
 RG_BLOCK_LOOP_REPEAT = 2
 RG_BLOCK_LOOP_START = 4
+# A voice's address counts halfwords. The chip's wraps at the end of its 512K, but a build for a
+# computer keeps every recording, past that too, so this one goes on.
+RG_SPU_ADDRESS_MASK = 0x3FFFFF
 RG_FILTER_WEIGHTS = Ractor.make_shareable([[0, 0], [60, 0], [115, -52], [98, -55], [122, -60], *Array.new(11) { [0, 0] }])
 RG_SQUARE_LOOP_OF_EIGHTHS = [0, 0, 1, 1, 2, 2, 3, 3, 3].freeze
 RG_SPU_GENERAL_NUMBERS = 13
@@ -258,7 +261,7 @@ def rg_spu_decode(voice)
     voice.filter = (header >> 4) & 0xF
     voice.flags = (header >> 8) & 0xFF
     voice.loop = voice.address if voice.flags.anybits?(RG_BLOCK_LOOP_START) && voice.loop_held.zero?
-    voice.address = (voice.address + 1) & 0x3FFFF
+    voice.address = (voice.address + 1) & RG_SPU_ADDRESS_MASK
   end
 
   coded = rg_spu_memory_at(voice.address)
@@ -281,7 +284,7 @@ def rg_spu_decode(voice)
   end
   voice.write_at = (voice.write_at + 4) & (RG_SPU_RING - 1)
   voice.decoded += 4
-  voice.address = (voice.address + 1) & 0x3FFFF
+  voice.address = (voice.address + 1) & RG_SPU_ADDRESS_MASK
 end
 
 # --- the envelope ---

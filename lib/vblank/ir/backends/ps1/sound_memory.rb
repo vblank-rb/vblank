@@ -33,8 +33,9 @@ module VBlank
         #
         # Where a game's recordings do not all fit, and its levels are read from the disc, some are
         # sent to sound memory as their level is read (#move_to_levels), as the console's games sent
-        # a level's own sounds with the level. The loops that stay come first, and each level's are
-        # written after them, over the last level's.
+        # a level's own sounds with the level. The loops that stay come first. The rest of the
+        # chip's memory is the levels' room: each level's are written at its low end or at its high
+        # end, over what an earlier level wrote there.
         class SoundMemory
           # What does not fit in the chip's sound memory.
           Full = Class.new(LoweringError)
@@ -204,9 +205,13 @@ module VBlank
             end
           end
 
+          # The bytes of the levels' room where loops of +moved+ bytes go with their levels.
+          def room_for_levels(moved) = Console::PS1Hardware::SPU_RAM_BYTES - @next_free + moved
+
           # Sends the loops of each level of +levels+ (entry -> the loops' names) with the level,
-          # a copy in each that names it, and packs what stays.
-          def move_to_levels(levels)
+          # a copy in each that names it, and packs what stays. A level of +high+ ends where sound
+          # memory ends, and any other starts where what stays ends.
+          def move_to_levels(levels, high: [])
             # One level deep: a loop's name is itself an Array.
             @moved = levels.values.flat_map { |names| names }.to_h { |name| [name, true] }
             every = @loops
@@ -214,21 +219,36 @@ module VBlank
             @next_free = Console::PS1Hardware::SPU_FIRST_FREE
             every.each_value { |loop| keep(loop.name, loop.bytes) unless @moved.key?(loop.name) }
             @level_base = @next_free
-            @level_loops = levels.transform_values do |names|
-              at = @level_base
-              names.to_h do |name|
+            @level_loops = levels.to_h do |entry, names|
+              at = high.include?(entry) ? high_start(names.sum { |name| every.fetch(name).bytes.bytesize }) : @level_base
+              loops = names.to_h do |name|
                 loop = Loop.new(name: name, start: at / 8, bytes: every.fetch(name).bytes)
                 at += loop.bytes.bytesize
                 [name, loop]
               end
+              [entry, loops]
             end
+          end
+
+          # Where the level +entry+'s recordings are written, in 8-byte steps: [the first, the one
+          # past the last].
+          def level_span(entry)
+            loops = @level_loops.fetch(entry).values
+            [loops.first.start, loops.last.start + (loops.last.bytes.bytesize / 8)]
+          end
+
+          # Where each recording any level writes starts and where it ends, in 8-byte steps. Where
+          # two start alike, the longer one's end.
+          def level_extents
+            ends = @level_loops.values.flat_map(&:values).group_by(&:start)
+            ends.map { |start, loops| [start, start + (loops.map { _1.bytes.bytesize }.max / 8)] }
           end
 
           # Where the loop +name+ starts in sound memory while the level +entry+ is up, in 8-byte
           # steps; nil where it is not one of that level's.
           def level_start(entry, name) = @level_loops.fetch(entry, {})[@kept_as.fetch(name, name)]&.start
 
-          # What is written from #level_base as the level +entry+ is read.
+          # What is written as the level +entry+ is read (#level_span).
           def level_bytes(entry) = @level_loops.fetch(entry, {}).values.map(&:bytes).join
 
           # Refuses a game whose loops, with the level that has the most, come to more than the
@@ -297,6 +317,8 @@ module VBlank
             samples = @program.walk.select { |node| node.kind == :sample }
             VBlank::Audio::TwoOperatorSound.smaller_fix(samples, "make its recordings shorter, or use fewer of them")
           end
+
+          def high_start(bytes) = [Console::PS1Hardware::SPU_RAM_BYTES - bytes, @level_base].max
 
           def encode(samples, back, loop_from)
             @encoded[[samples, back, loop_from]] ||= ADPCM.encode(samples, loop: back.positive?, loop_from: loop_from)

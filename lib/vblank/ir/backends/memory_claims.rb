@@ -37,6 +37,9 @@ module VBlank
           @short = short
         end
 
+        # How many bytes over each part was.
+        attr_reader :short
+
         # The memories as they were (MemoryArea), so a listing of what was in them can be made;
         # worked out only when a listing asks, since a build also raises this to try again.
         def memory_areas = @memory&.areas(short: @short)

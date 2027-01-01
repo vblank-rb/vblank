@@ -761,6 +761,10 @@ module VBlank
           # from (runtime/rg_spu.c): the chip's numbers, where each loop starts, and the loops, the same
           # sound memory the console's own build makes (PS1::SPUTables). None for any other console.
           #
+          # A game with scenes can have more than the chip holds: the console's build reads a
+          # level's recordings with the level. A computer keeps them all, so only the console's own
+          # build refuses such a game.
+          #
           # A wave read from the start file has a loop of its own there, made of its stand-in, which the
           # runtime writes again from the file as the game starts (#build_start_file_wave_fills), so that
           # table is written then.
@@ -769,7 +773,7 @@ module VBlank
 
             count = waves_from_start_file.size
             memory = PS1::SoundMemory.new(@program, waveforms: waveforms[0...first_start_file_waveform], waves_from_file: count)
-            memory.refuse_overflow!
+            memory.refuse_overflow! if @program.walk.none? { |node| node.kind == :case }
             @spu_memory = memory
             laid_out = PS1::SoundMemory.laid_out_at_start(@program).values
             [sound_table("spu_rules", PS1::SPUTables.rules(@program.main_volume)),

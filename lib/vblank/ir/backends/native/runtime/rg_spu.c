@@ -191,6 +191,9 @@ extern const int32_t rg_game_spu_recordings[];
 #define SPU_SQUARE_SAMPLES (rg_game_spu_rules[7])
 #define SPU_WAVE_SAMPLES (rg_game_spu_rules[8])
 #define SPU_MEMORY_BASE (rg_game_spu_rules[9])
+/* A voice's address counts halfwords. The chip's wraps at the end of its 512K, but a build for a
+ * computer keeps every recording, past that too, so this one goes on. */
+#define SPU_ADDRESS_MASK 0x3FFFFF
 #define SPU_WHOLE_GAIN_SHIFT (rg_game_spu_rules[10])
 #define SPU_GAIN_TO_VOLUME_SHIFT (rg_game_spu_rules[11])
 #define SPU_GAUSS (&rg_game_spu_rules[12])
@@ -396,7 +399,7 @@ static void spu_decode(spu_voice *voice) {
     voice->filter = (header >> 4) & 0xF;
     voice->flags = (header >> 8) & 0xFF;
     if ((voice->flags & BLOCK_LOOP_START) && !voice->loop_held) voice->loop = voice->address;
-    voice->address = (voice->address + 1) & 0x3FFFF;
+    voice->address = (voice->address + 1) & SPU_ADDRESS_MASK;
   }
 
   int32_t coded = spu_memory_at(voice->address), shift = voice->shift;
@@ -417,7 +420,7 @@ static void spu_decode(spu_voice *voice) {
   }
   voice->write_at = (voice->write_at + 4) & (SPU_RING - 1);
   voice->decoded += 4;
-  voice->address = (voice->address + 1) & 0x3FFFF;
+  voice->address = (voice->address + 1) & SPU_ADDRESS_MASK;
 }
 
 /* --- the envelope (Beetle PSX, CalcVCDelta and SPU_RunEnvelope) --- */

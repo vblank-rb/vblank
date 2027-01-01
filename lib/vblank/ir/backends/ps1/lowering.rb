@@ -329,8 +329,7 @@ module VBlank
             collisions = collision_sections
             @level_data_sections = (faces + collisions).map(&:name)
             # Last: the level reads them after its code, maps and pictures, and which go with a
-            #   level
-            # is set before the sounds that stay are laid out.
+            # level is set before the sounds that stay are laid out.
             recordings = level_recording_sections
             @level_data_sections += recordings.map(&:name)
             [*code, *pictures, *painted, *color_sections, *faces, *sound_sections, *collisions, *recordings]

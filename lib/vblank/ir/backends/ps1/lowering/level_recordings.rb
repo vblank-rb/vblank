@@ -7,35 +7,50 @@ module VBlank
         class Lowering
           # The recordings that go with their level, in a program read by level whose recordings do
           # not all fit (SoundMemory#move_to_levels). Which can go is found from where the game
-          #   plays
-          # each; which of those do is the build's to pick (+levelled+).
+          # plays each; which of those do is the build's to pick (+levelled+).
           module LevelRecordings
             # A recording that can go with its levels: the name sound memory keeps its loop under,
             # the names it is declared under (+recordings+), its +bytes+, and the +entries+ of the
             # levels that play it.
             Levelled = Data.define(:loop_name, :recordings, :bytes, :entries)
 
-            # The recordings that can go with their level, the biggest first, as +split+
-            # (Backends::LevelPieces) has the code that plays them. One can where it is played once
-            # through, only by levels' code, and not by every level. One played looped, or by a song
-            # or a sound effect, stays: it can be sounding in any level.
+            # A loop that is only ever played once through: the name sound memory keeps it under,
+            # the names it is declared under, its bytes, and the routines that play it (+sites+).
+            Played = Data.define(:loop_name, :recordings, :bytes, :sites)
+
+            # The recordings that can go with their level, as +split+ (Backends::LevelPieces) has
+            # the code that plays them, in the order a build takes them. One can go where it is
+            # played once through, only by levels' code, not by every level, and by no scene that
+            # can run before the game loop: nothing can wait there for a sound to end. One played
+            # looped, or by a song or a sound effect, stays: it can be sounding in any level.
+            #
+            # The biggest come first, but one that would have two levels in a row write over the
+            # same bytes comes after those that would not.
             def recordings_by_level(split)
               return [] unless sound?
 
-              levels_of = split.levels.each_with_object({}) do |(entry, sections), found|
-                sections.each { |section| (found[section.name] ||= []) << entry }
-              end
-              held = looped_recordings | part_instruments
-              found = @sound_memory.once_through_loops.filter_map do |loop_name, names, bytes|
-                next if names.any? { |name| held.include?(name) }
+              levels_of = levels_of_sections(split)
+              early = routines_before_loop
+              found = once_through_played.filter_map do |played|
+                next unless only_in_levels?(played, levels_of, early)
 
-                sites = names.flat_map { |name| @recording_sites.fetch(name, {}).keys }.uniq
-                next if sites.empty? || !sites.all? { |site| levels_of.key?(site) }
+                entries = split.levels.keys & played.sites.flat_map { |site| levels_of.fetch(site) }
+                next if entries.size == split.levels.size
 
-                entries = split.levels.keys & sites.flat_map { |site| levels_of.fetch(site) }
-                Levelled.new(loop_name: loop_name, recordings: names, bytes: bytes, entries: entries) if entries.size < split.levels.size
+                Levelled.new(loop_name: played.loop_name, recordings: played.recordings, bytes: played.bytes, entries: entries)
               end
-              found.each_with_index.sort_by { |recording, at| [-recording.bytes, at] }.map(&:first)
+              apart_first(found.each_with_index.sort_by { |recording, at| [-recording.bytes, at] }.map(&:first))
+            end
+
+            # The names and bytes of the recordings that would go with their level but for the
+            # game loop, or a scene that can run before it, playing them.
+            def recordings_held_by_loop(split)
+              return [] unless sound?
+
+              levels_of = levels_of_sections(split)
+              early = routines_before_loop
+              once_through_played.reject { |played| only_in_levels?(played, levels_of, early) }
+                                 .map { |played| [played.recordings.first, played.bytes] }
             end
 
             # The section of each level's recordings, by the level's entry, for each level with
@@ -47,11 +62,10 @@ module VBlank
             def level_recordings_plan(entries)
               return if @levelled.empty?
 
-              moved = @levelled.flat_map(&:recordings)
               Runtime::LevelRecordings::Plan.new(
                 base: @sound_memory.level_base,
                 sources: entries.map { |entry| level_recordings.fetch(entry, 0) },
-                levelled: recording_names.map { |name| moved.include?(name) ? 1 : 0 },
+                ends: @sound_memory.level_extents,
                 places: Runtime.at(@memory, Runtime::Recordings::PLACES_STATE),
                 started: Runtime.at(@memory, Runtime::SoundClock::STARTED)
               )
@@ -61,6 +75,79 @@ module VBlank
 
             # Notes that the routine being made plays recording +name+ once through.
             def note_recording_site(name) = ((@recording_sites[name] ||= {})[@routine] = true)
+
+            # Each recording played once through that no song or effect plays and no line loops.
+            def once_through_played
+              held = looped_recordings | part_instruments
+              @sound_memory.once_through_loops.filter_map do |loop_name, names, bytes|
+                next if names.any? { |name| held.include?(name) }
+
+                sites = names.flat_map { |name| @recording_sites.fetch(name, {}).keys }.uniq
+                Played.new(loop_name: loop_name, recordings: names, bytes: bytes, sites: sites) unless sites.empty?
+              end
+            end
+
+            # Whether +played+ is played by levels' code alone, +levels_of+ each routine of which is
+            # known, and by none of the routines that can run before the game loop (+early+).
+            def only_in_levels?(played, levels_of, early)
+              played.sites.all? { |site| levels_of.key?(site) && !early.include?(site) }
+            end
+
+            def levels_of_sections(split)
+              split.levels.each_with_object({}) do |(entry, sections), found|
+                sections.each { |section| (found[section.name] ||= []) << entry }
+              end
+            end
+
+            # The routines that can run before the game loop starts: those the lines above it call,
+            # however deep.
+            def routines_before_loop
+              funcs = @program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
+              waiting = @program.children.take_while { |node| node.kind != :loop }
+              reached = {}
+              until waiting.empty?
+                node = waiting.shift
+                next if node.kind == :loop || node.kind == :func
+
+                Reach.routines_named([node]).each do |name|
+                  next if reached.key?(name) || !funcs.key?(name)
+
+                  reached[name] = true
+                  waiting.concat(funcs.fetch(name).children)
+                end
+                waiting.concat(node.children + node.operand_nodes)
+              end
+              reached.keys.to_set { |name| self.class.routine_label(name) }
+            end
+
+            def level_order = @level_order ||= LevelOrder.new(@program, level_entries.to_h { |entry| [entry, scene_of(entry)] })
+
+            # +found+ in turn, each time the first that leaves no two levels in a row writing over
+            # the same bytes, or the first of all where every one would.
+            def apart_first(found)
+              left = found.dup
+              chosen = []
+              until left.empty?
+                recording = left.find { |candidate| !levels_overlap?([*chosen, candidate]) } || left.first
+                chosen << left.delete(recording)
+              end
+              chosen
+            end
+
+            # Do two levels that follow each other write over the same bytes, where +moved+ go with
+            # their levels? Two on the same side of the room do; two on opposite sides do where
+            # they do not fit in it together.
+            def levels_overlap?(moved)
+              taken = moved.each_with_object(Hash.new(0)) do |recording, bytes|
+                recording.entries.each { |entry| bytes[entry] += recording.bytes }
+              end
+              room = @sound_memory.room_for_levels(moved.sum(&:bytes))
+              level_order.pairs.any? do |one, other|
+                next false if taken[one].zero? || taken[other].zero?
+
+                level_order.side(one) == level_order.side(other) || taken[one] + taken[other] > room
+              end
+            end
 
             def looped_recordings
               @program.walk.filter_map { |node| node.name if node.kind == :play_sample && node.loop }.uniq
@@ -74,9 +161,10 @@ module VBlank
                    .flat_map { |part| [part.instrument, *part.events.filter_map { |event| event[2] }] }.uniq
             end
 
-            # Each level's section of its recordings, read with the level: how many of the table's
-            # rows start somewhere of the level's, each such row's place in "recording_plays" and
-            # where it starts, then how many bytes go into sound memory, and those bytes
+            # Each level's section of its recordings, read with the level: where they are written
+            # in sound memory (SoundMemory#level_span), how many of the table's rows start
+            # somewhere of the level's, each such row's place in "recording_plays" and where it
+            # starts, then how many bytes go into sound memory, and those bytes
             # (Runtime::LevelRecordings).
             def level_recording_sections
               return [] if @levelled.empty?
@@ -84,7 +172,7 @@ module VBlank
               by_entry = @levelled.each_with_object({}) do |recording, found|
                 recording.entries.each { |entry| (found[entry] ||= []) << recording.loop_name }
               end
-              @sound_memory.move_to_levels(by_entry)
+              @sound_memory.move_to_levels(by_entry, high: by_entry.keys.select { |entry| level_order.side(entry) == 1 })
               by_entry.keys.map { |entry| level_recording_section(entry) }
             end
 
@@ -98,7 +186,7 @@ module VBlank
               label = level_recordings[entry] = "level recordings #{entry}"
               asm = R3000.new(label, holds: Sound::PLAYS)
               asm.label(label)
-              asm.data_words(starts.size, *starts.flatten, bytes.bytesize)
+              asm.data_words(*@sound_memory.level_span(entry), starts.size, *starts.flatten, bytes.bytesize)
               asm.data_bytes(bytes.bytes)
               asm.align
               asm.section

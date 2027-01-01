@@ -43,6 +43,7 @@ require_relative "backends/lowering_state"
 require_relative "backends/measured_on_copies"
 require_relative "backends/routine_cuts"
 require_relative "backends/sections"
+require_relative "backends/level_order"   # Which level follows which, in a program read by level
 require_relative "backends/level_pieces"  # What stays in memory, and what is one level's to read as it starts
 require_relative "backends/song_table"
 require_relative "backends/sound_wake_plan"

@@ -5,30 +5,30 @@ module VBlank
     module Backends
       class PS1
         module Runtime
-          # A level's recordings, which came from the disc with it, sent to sound memory
-          # (SoundMemory#level_base) as Runtime::Levels loads the level, for a game whose recordings
-          # do not all fit.
+          # A level's recordings, which came from the disc with it, sent to sound memory as
+          # Runtime::Levels loads the level, for a game whose recordings do not all fit.
           #
-          # They are written over the last level's, and one of those can still be sounding: a
-          # recording plays on through a change of scene, to its end or to a `stop_sample`. So the
-          # write waits for it. Only recordings played once through go with a level, so the wait
-          # ends, and the music goes on meanwhile. The drive's read comes first, so only what is
-          # left of the recording is waited for.
+          # They are written over what an earlier level wrote there, and one of those can still be
+          # sounding: a recording plays on through a change of scene, to its end or to a
+          # `stop_sample`. So the write waits for any voice whose bytes it would write over. Only
+          # recordings played once through go with a level, so the wait ends, and the music goes
+          # on meanwhile. The drive's read comes first, so only what is left of the recording is
+          # waited for.
           #
           # Sound memory is written through the queue, as at power-on
           # (Runtime::Sound#emit_queue_writes), but with the chip playing, so only SPUCNT's transfer
           # mode bits are changed, and back (psx-spx, "SPU RAM Manual Write").
           module LevelRecordings
-            # +base+ is the byte of sound memory the recordings go to, +sources+ each level's
-            # section of them (Lowering::LevelRecordings), nought for a level with none, in the
-            # order of the levels' numbers, and +levelled+ one for each recording that goes with a
-            # level and nought for each that stays, by the recording's number. +places+ is where the
+            # +base+ is the byte of sound memory the levels' room starts at, +sources+ each level's
+            # section of recordings (Lowering::LevelRecordings), nought for a level with none, in
+            # the order of the levels' numbers, and +ends+ where each recording any level writes
+            # starts and ends, in 8-byte steps (SoundMemory#level_extents). +places+ is where the
             # recordings' places are, from gp (Runtime::Recordings::PLACES_STATE), and +started+
             # where the word is that tells whether wakes run (Runtime::SoundClock::STARTED).
-            Plan = Data.define(:base, :sources, :levelled, :places, :started)
+            Plan = Data.define(:base, :sources, :ends, :places, :started)
 
             SOURCES = "level recording sources"
-            LEVELLED = "level recording flags"
+            ENDS = "level recording ends"
 
             module_function
 
@@ -36,69 +36,76 @@ module VBlank
             def emit(asm, plan)
               h = Console::PS1Hardware
               asm.label("rt_level_recordings")
-              asm.addiu(:sp, :sp, -4)
-              asm.sw(:ra, 0, :sp)
               asm.la(:t1, SOURCES)
               asm.sll(:t0, :a0, 2)
               asm.addu(:t1, :t1, :t0)
-              asm.lw(:t6, 0, :t1) # the level's section, or nought
+              asm.lw(:t9, 0, :t1) # the level's section, or nought
               asm.lui(:t8, h::IO >> 16)
-              asm.beq(:t6, :zero, "rt_level_recordings_done")
+              asm.beq(:t9, :zero, "rt_level_recordings_done")
               emit_wait(asm, plan)
               emit_rows_started(asm)
-              emit_write(asm, plan)
+              emit_write(asm)
               asm.label("rt_level_recordings_done")
-              asm.lw(:ra, 0, :sp)
-              asm.addiu(:sp, :sp, 4)
               asm.jr(:ra)
               asm.label(SOURCES)
               asm.data_words(*plan.sources)
-              asm.label(LEVELLED)
-              asm.data_bytes(plan.levelled)
-              asm.align
+              asm.label(ENDS)
+              asm.data_words(*plan.ends.flatten, 0, 0) # no recording starts at nought
             end
 
-            # Until no level's recording still sounds: no place holds one (one asked for in this
-            # pass has its place before the chip is told to play it), and no recording's voice that
-            # started in the levels' part of sound memory has any loudness left (the chip can still
-            # be reading a recording's end as its place comes free; psx-spx, "SPU ADSR", Current
-            # ADSR volume). The places move on at each wake, from the interrupt.
+            # Until no voice reads a level's recording from bytes about to be written: one whose
+            # start is in the levels' room, whose recording overlaps this level's span, and that a
+            # place holds (one asked for in this pass has its place before the chip is told to
+            # play it) or that still has loudness (the chip can still be reading a recording's end
+            # as its place comes free; psx-spx, "SPU ADSR", Current ADSR volume). The places move
+            # on at each wake, from the interrupt. t3 and t4 hold the level's span.
             def emit_wait(asm, plan)
               h = Console::PS1Hardware
               # Before the first pass's wait has ended no wake runs, so nothing would move a place
-              # on, and no voice has been started.
+              # on, and no voice has been started but by a recording that stays.
               asm.lw(:t0, plan.started, :gp)
               asm.beq(:t0, :zero, "rt_level_recordings_waited")
+              asm.lw(:t3, 0, :t9)
+              asm.lw(:t4, 4, :t9)
               asm.label("rt_level_recordings_wait")
               Runtime::Recordings::PLACES.times do |place|
-                free = "rt_level_place_free_#{place}"
-                asm.lw(:t0, plan.places + (place * Runtime::Recordings::PLACE_BYTES) + Runtime::Recordings::HELD, :gp)
-                asm.la(:t1, LEVELLED)
-                asm.beq(:t0, :zero, free)
-                asm.addu(:t1, :t1, :t0)
-                asm.lbu(:t1, -1, :t1) # the place keeps the recording's number and one
-                asm.bne(:t1, :zero, "rt_level_recordings_wait")
-                asm.label(free)
-              end
-              Runtime::Recordings::PLACES.times do |place|
-                voice = Runtime::Recordings::FIRST_VOICE + place
-                quiet = "rt_level_voice_quiet_#{place}"
-                asm.lhu(:t0, Runtime::Sound.spu_at(SPUWrites.register(voice, h::SPU_START)), :t8)
-                asm.li(:t1, plan.base / 8)
-                asm.sltu(:t0, :t0, :t1)
-                asm.bne(:t0, :zero, quiet)
-                asm.lhu(:t0, Runtime::Sound.spu_at(SPUWrites.register(voice, h::SPU_CURRENT_VOLUME)), :t8)
-                asm.bne(:t0, :zero, "rt_level_recordings_wait")
-                asm.label(quiet)
+                emit_voice_wait(asm, plan, place)
               end
               asm.label("rt_level_recordings_waited")
             end
 
+            def emit_voice_wait(asm, plan, place)
+              h = Console::PS1Hardware
+              voice = Runtime::Recordings::FIRST_VOICE + place
+              quiet = "rt_level_voice_quiet_#{place}"
+              find = "rt_level_voice_find_#{place}"
+              asm.lhu(:t0, Runtime::Sound.spu_at(SPUWrites.register(voice, h::SPU_START)), :t8)
+              asm.li(:t1, plan.base / 8)
+              asm.sltu(:t1, :t0, :t1)
+              asm.bne(:t1, :zero, quiet) # a recording that stays
+              asm.sltu(:t1, :t0, :t4)
+              asm.beq(:t1, :zero, quiet) # starts past what is written
+              asm.la(:t1, ENDS)
+              asm.label(find)
+              asm.lw(:t2, 0, :t1)
+              asm.beq(:t2, :zero, quiet)
+              asm.lw(:t5, 4, :t1)
+              asm.addiu(:t1, :t1, 8)
+              asm.bne(:t2, :t0, find)
+              asm.sltu(:t1, :t3, :t5)
+              asm.beq(:t1, :zero, quiet) # ends before what is written
+              asm.lw(:t0, plan.places + (place * Runtime::Recordings::PLACE_BYTES) + Runtime::Recordings::HELD, :gp)
+              asm.bne(:t0, :zero, "rt_level_recordings_wait")
+              asm.lhu(:t0, Runtime::Sound.spu_at(SPUWrites.register(voice, h::SPU_CURRENT_VOLUME)), :t8)
+              asm.bne(:t0, :zero, "rt_level_recordings_wait")
+              asm.label(quiet)
+            end
+
             # Each row of "recording_plays" for a recording of the level's given where it starts
-            # now, from the pairs at t6, leaving t6 past them.
+            # now, from the section at t9, leaving t6 past the pairs.
             def emit_rows_started(asm)
-              asm.lw(:t5, 0, :t6)
-              asm.addiu(:t6, :t6, 4)
+              asm.lw(:t5, 8, :t9)
+              asm.addiu(:t6, :t9, 12)
               asm.la(:t4, "recording_plays")
               asm.label("rt_level_recordings_row")
               asm.beq(:t5, :zero, "rt_level_recordings_rows_done")
@@ -112,11 +119,11 @@ module VBlank
               asm.label("rt_level_recordings_rows_done")
             end
 
-            # The bytes at t6, after the word that counts them, written into sound memory from the
-            # levels' part.
-            def emit_write(asm, plan)
+            # The bytes at t6, after the word that counts them, written into sound memory from where
+            # the section at t9 starts.
+            def emit_write(asm)
               h = Console::PS1Hardware
-              asm.li(:t0, plan.base / 8)
+              asm.lw(:t0, 0, :t9)
               asm.sh(:t0, Runtime::Sound.spu_at(h::SPU_TRANSFER_ADDRESS), :t8)
               asm.lw(:t7, 0, :t6)
               asm.addiu(:t2, :t6, 4)

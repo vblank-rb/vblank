@@ -252,6 +252,11 @@ module VBlank
                        "take that wait_vblank out."
         end
 
+        # A build by level that had no room with every recording in memory: its +scene_tiles+ and
+        # +picture_borders+, the program it +lowered+, the recordings that can go with their level,
+        # and the names and bytes of those the game loop keeps (#recordings_held_by_loop).
+        ShortOfRoom = Data.define(:scene_tiles, :picture_borders, :lowered, :recordings, :held_by_loop)
+
         # A program read by level: its EXE, how it was split, the lowering that did it, and the
         # bytes of memory it leaves free.
         ByLevel = Data.define(:exe, :split, :lowering, :spare)
@@ -273,24 +278,27 @@ module VBlank
             return link_by_level(lowered, split, title: title).tap { log_borders_dropped(title, failure) unless picture_borders }
           rescue SoundMemory::Full, Linker::TooBig => e
             failure = e
-            short_of_room << [scene_tiles, picture_borders, lowered, lowered.lowering.recordings_by_level(split)]
+            lowering = lowered.lowering
+            short_of_room << ShortOfRoom.new(scene_tiles: scene_tiles, picture_borders: picture_borders, lowered: lowered,
+                                             recordings: lowering.recordings_by_level(split),
+                                             held_by_loop: lowering.recordings_held_by_loop(split))
           rescue LoweringError => e
             failure = e
           end
-          short_of_room.each do |scene_tiles, picture_borders, _, recordings|
-            next if recordings.empty?
+          short_of_room.each do |short|
+            next if short.recordings.empty?
 
-            built = with_fewest_recordings_by_level(recordings) do |levelled|
-              lowered = lower(program, cache: cache, scene_tiles: scene_tiles, picture_borders: picture_borders,
+            built = with_fewest_recordings_by_level(short.recordings) do |levelled|
+              lowered = lower(program, cache: cache, scene_tiles: short.scene_tiles, picture_borders: short.picture_borders,
                                        kept_scenes: kept, levelled: levelled)
               link_by_level(lowered, split_into_levels(lowered), title: title)
             end
-            log_borders_dropped(title, failure) unless picture_borders
+            log_borders_dropped(title, failure) unless short.picture_borders
             return built
           rescue LoweringError => e
             failure = e
           end
-          refuse_naming_looped!(failure, short_of_room.last&.fetch(2))
+          refuse_naming_recordings!(failure, short_of_room.last)
         end
 
         # The block's build with as few of +recordings+, taken from the front, going with their
@@ -311,17 +319,44 @@ module VBlank
           built
         end
 
-        # +error+ raised, naming the looped recordings of +short+, a build short of room, where it
-        # is room that is short: they stay in memory whatever level is up.
-        def refuse_naming_looped!(error, short)
-          looped = short&.lowering&.sound_memory&.looped_recording_bytes
-          raise error if looped.nil? || looped.empty? || !(error.is_a?(SoundMemory::Full) || error.is_a?(Linker::TooBig))
+        # +error+ raised, with what of +short+'s recordings would make room, where it is room that
+        # is short: those the game loop keeps in memory, and the looped ones where they come to
+        # what is short.
+        def refuse_naming_recordings!(error, short)
+          raise error unless short && (error.is_a?(SoundMemory::Full) || error.is_a?(Linker::TooBig))
 
-          names = looped.map { |name, bytes| "#{name.inspect} (#{bytes.fdiv(1024).round} KB)" }
-          words = names.size == 1 ? "recording #{names.first} stays" : "recordings #{names[0..-2].join(', ')} and #{names.last} stay"
-          raise error, "#{error.message} The looped #{words} in memory for the whole game. A recording that " \
-                             "plays once can be read from the disc with its scene. To make room, make a looped " \
-                             "recording shorter, or play it without `loop: true`."
+          advice = [held_by_loop_advice(short.held_by_loop), looped_advice(error, short.lowered)].compact
+          raise error if advice.empty?
+
+          raise error, [error.message, *advice].join(" ")
+        end
+
+        def held_by_loop_advice(held)
+          return if held.empty?
+
+          names = recording_list(held)
+          one = held.size == 1
+          "The #{one ? 'recording' : 'recordings'} #{names} #{one ? 'plays' : 'play'} from the game loop, or before it, " \
+            "so #{one ? 'it stays' : 'they stay'} in memory for the whole game. A recording that only scenes play, " \
+            "once the game loop runs, can be read from the disc with its scene."
+        end
+
+        # Nil where the looped recordings are less than main memory is short by: to move them would
+        # not make the game fit.
+        def looped_advice(error, lowered)
+          looped = lowered.lowering.sound_memory&.looped_recording_bytes
+          return if looped.nil? || looped.empty?
+          return if error.is_a?(Linker::TooBig) && looped.sum(&:last) < error.short.fetch(Memory::MAIN_AREA, 0)
+
+          words = looped.size == 1 ? "recording #{recording_list(looped)} stays" : "recordings #{recording_list(looped)} stay"
+          "The looped #{words} in memory for the whole game. A recording that plays once can be read from " \
+            "the disc with its scene. To make room, make a looped recording shorter, or play it without `loop: true`."
+        end
+
+        # ":engine (300 KB) and :rain (200 KB)", of [name, bytes] pairs.
+        def recording_list(recordings)
+          names = recordings.map { |name, bytes| "#{name.inspect} (#{bytes.fdiv(1024).round} KB)" }
+          names.size == 1 ? names.first : "#{names[0..-2].join(', ')} and #{names.last}"
         end
 
         def split_into_levels(lowered)
