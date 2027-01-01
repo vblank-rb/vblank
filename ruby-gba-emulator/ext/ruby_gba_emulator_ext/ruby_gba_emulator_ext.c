@@ -418,6 +418,13 @@ mgba_core_cleanup(struct mgba_core *mc)
     free(mc->mixed.samples); /* mixed sound recorded and never taken */
     mc->mixed.samples = NULL;
     if (!mc->destroyed && mc->core) {
+        /* Must come before the core is deinited: detaching frees what the debugger holds while the
+         * processor it hangs from is still there, as mGBA's own teardown does. The struct is ours. */
+        if (mc->debugger) {
+            mc->core->detachDebugger(mc->core);
+            free(mc->debugger);
+            mc->debugger = NULL;
+        }
         mc->core->deinit(mc->core);
         mc->core = NULL;
     }
