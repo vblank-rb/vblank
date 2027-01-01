@@ -98,10 +98,10 @@ module VBlank
             # The places a reader of the running program is told of.
             def places(memory) = [PLACED, TABLE] + (turned?(memory) ? [TURNED] : [])
 
-            # +most+ is how many sprites the game has: no pass places more. +turned+ is whether any
-            # of them turns or changes size, +stacked+ whether they are drawn at their levels in the
-            # stack, and +in_front+ whether some of those are drawn over the picture rather than
-            # into the view.
+            # +most+ is how many places the table needs: no pass places more (DOS#build). +turned+
+            # is whether any of them turns or changes size, +stacked+ whether they are drawn at
+            # their levels in the stack, and +in_front+ whether some of those are drawn over the
+            # picture rather than into the view.
             def reserve(memory, most, turned: false, stacked: false, in_front: false)
               memory.reserve(TURNED, 4) if turned
               memory.reserve(LEVELS, most) if stacked
@@ -135,11 +135,20 @@ module VBlank
             # the picture's place in SI (ESI in a 32-bit program), x in EAX and y in ECX. A 16-bit
             # program reads its height from the picture now, since a sprite's pictures can be of
             # different sizes. Changes BX and BP.
+            #
+            # Where the table has fewer places than the game has sprites (DOS#build), a full one
+            # places nothing and comes back with the carry flag on, so that the caller leaves the
+            # last sprite placed alone.
             def emit_place(asm, memory)
               placed = X86.mem(nil, memory[PLACED], size: 16)
               entry = ->(part, size) { X86.mem(:bp, part, size: size) }
+              most = memory.most_sprites_placed
               asm.label("rt_sprite_place")
               asm.mov(:bp, placed)
+              if most
+                asm.cmp(:bp, most)
+                asm.jae("rt_sprite_place_full")
+              end
               asm.shl(:bp, entry_shift(memory))
               asm.add(:bp, memory[TABLE])
               asm.mov(entry.call(TURNS, 16), 0) if turned?(memory) # until rt_sprite_turned says it does
@@ -159,6 +168,12 @@ module VBlank
               asm.mov(entry.call(X, 32), :eax)
               asm.mov(entry.call(Y, 32), :ecx)
               asm.inc(placed)
+              asm.clc if most
+              asm.ret
+              return unless most
+
+              asm.label("rt_sprite_place_full")
+              asm.stc
               asm.ret
             end
 

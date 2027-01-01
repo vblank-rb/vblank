@@ -247,6 +247,72 @@ class TestDOSSprites < Minitest::Test
     end
   end
 
+  # A build whose count of the sprites a pass can show is one short, which no game's is, and the run
+  # of it.
+  class OnePlaceShort < DOS
+    private def sprite_places_shown_together(program) = super - 1
+  end
+
+  class OnePlaceShortRun < DOS::HeadlessRun
+    private def cartridge_builder = OnePlaceShort.new
+  end
+
+  # Three scenes of 60 sprites each, and numbers that leave the data segment no room for a table of
+  # all 180.
+  private def crowded_scenes
+    program_of do
+      screen :tiled, backdrop: :black
+      image(:dot, "#" => :red) { (["####"] * 4).join("\n") }
+      numbers = Array.new(13_000, 0)
+      order = [0, 1]
+      scene(:first) { 60.times { |at| sprite :"first#{at}", image: :dot, at: [at * 5, 8] } }
+      scene(:second) { 60.times { |at| sprite :"second#{at}", image: :dot, at: [at * 5, 40] } }
+      scene(:third) { 60.times { |at| sprite :"third#{at}", image: :dot, at: [at * 5, 72] } }
+      state = passes = 0
+      game_loop do
+        passes += 1
+        order[0] = 0
+        numbers[passes] = passes
+        state = (passes / 3) % 3
+        call({ 0 => :first, 1 => :second, 2 => :third }, number: state)
+      end
+    end
+  end
+
+  # A DOS program keeps its numbers in one 64K segment, and its table of sprites there too. Where a
+  # table of every sprite does not fit, the table has as many places as one pass can show: here one
+  # scene's.
+  def test_a_game_whose_scenes_have_more_sprites_than_the_segment_holds_keeps_places_for_one_scene
+    DOS::CheckedRun.new.run(crowded_scenes, frames: 12)
+  end
+
+  # A full table places no more sprites, so a count that was short would cost a sprite and not the
+  # game.
+  def test_a_full_sprite_table_places_no_more_and_the_game_runs_on
+    run = OnePlaceShortRun.new.run(crowded_scenes, frames: 12)
+    meant = VBlank::IR::Backends::Reference.new.run(crowded_scenes, frames: 12)
+
+    assert_equal 60, meant.sprites.size
+    assert_equal meant.sprites.first(59).map { |sprite| [sprite.x, sprite.y] }, run.sprites.map { |sprite| [sprite.x, sprite.y] }
+    assert_equal color(:red), run.screen.pixel(meant.sprites.first.x, meant.sprites.first.y)
+    assert_operator run[:passes], :>=, 10
+  end
+
+  # A list written by hand can name one sprite in every entry, so what a pass places is not counted
+  # from the scenes, and the table keeps a place for every sprite: here too many.
+  def test_a_crowded_game_with_a_draw_order_written_by_hand_keeps_a_place_for_every_sprite
+    program = crowded_scenes.copy
+    program.walk.select { |node| node.kind == :present_objects }.each do |drawn|
+      run = VBlank::IR::Build::DrawOrder.new(objects: drawn.names.first(2), order: :order)
+      ordered = VBlank::IR::Build.present_objects(drawn.names, orders: [run])
+      beside = drawn.parent.children
+      beside[beside.index(drawn)] = ordered
+      ordered.parent = drawn.parent
+    end
+
+    assert_raises(DOS::Memory::Full) { DOS.new.build(program) }
+  end
+
   def test_tiles_loaded_into_a_sprite_show_in_its_own_colours
     DOS::CheckedRun.new.run(loaded_ball, frames: 5)
   end

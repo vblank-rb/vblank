@@ -28,6 +28,11 @@ module VBlank
           # How long the game's save memory is, for a game that saves (Runtime::Saving).
           attr_accessor :save_bytes
 
+          # In a build whose sprite table has fewer places than the game has sprites, how many it
+          # has: a full table then places no more (Runtime::Sprites). Nil where every sprite has a
+          # place.
+          attr_accessor :most_sprites_placed
+
           def initialize(screen)
             @screen = screen
             @top = 0

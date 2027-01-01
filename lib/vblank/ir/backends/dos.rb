@@ -191,22 +191,38 @@ module VBlank
         # after it, in memory the loader gives beyond the file (EXTRA_PARAGRAPHS), cleared by
         # the program as it starts. A 32-bit program that does not fit below the first megabyte
         # keeps its art above it, and if it still does not fit, its code too (Runtime::Flat).
+        #
+        # The sprite table has a place for every sprite. Where the game's numbers then do not fit
+        # the data segment, it has a place for each sprite one pass can show instead.
         def build(program, title: "VBLANK", cache: BuildCache.for(DOS, program))
-          build_keeping_art(program, title, cache, extended_art: nil)
+          every_sprite = Lowering::Sprites.count_in(program)
+          build_with_sprite_places(program, title, cache, sprite_places: every_sprite)
+        rescue Memory::Full
+          shown = sprite_places_shown_together(program)
+          raise unless shown && shown < every_sprite
+
+          build_with_sprite_places(program, title, cache, sprite_places: shown)
+        end
+
+        # A test of a table with too few places gives one fewer than any pass shows.
+        private def sprite_places_shown_together(program) = Lowering::Sprites.most_shown_together(program)
+
+        private def build_with_sprite_places(program, title, cache, sprite_places:)
+          build_keeping_art(program, title, cache, extended_art: nil, sprite_places: sprite_places)
         rescue ExtendedMemoryNeeded => needed
-          build_with_art_above(program, title, cache, art_bytes: needed.art_bytes)
+          build_with_art_above(program, title, cache, art_bytes: needed.art_bytes, sprite_places: sprite_places)
         end
 
         # What a build writes its code with. A test of a build past 600K of code gives one that
         # pads a small game out to that.
         private def assembler(flat:) = X86.new(flat: flat)
 
-        private def build_with_art_above(program, title, cache, art_bytes:)
+        private def build_with_art_above(program, title, cache, art_bytes:, sprite_places:)
           art = Runtime::Flat::ExtendedArt.new(bytes: art_bytes)
-          build_keeping_art(program, title, cache, extended_art: art)
+          build_keeping_art(program, title, cache, extended_art: art, sprite_places: sprite_places)
         rescue CodeMoveNeeded
           code_and_art = Runtime::Flat::ExtendedCodeAndArt.new(art_bytes: art_bytes)
-          build_keeping_art(program, title, cache, extended_art: code_and_art)
+          build_keeping_art(program, title, cache, extended_art: code_and_art, sprite_places: sprite_places)
         end
 
         # Raised by a flat build with its art above the first megabyte that still does not fit
@@ -228,22 +244,22 @@ module VBlank
           end
         end
 
-        private def build_keeping_art(program, title, cache, extended_art:)
+        private def build_keeping_art(program, title, cache, extended_art:, sprite_places:)
           memory = Memory.new(Screen.of(program))
           code_moved = !extended_art.nil? && extended_art.code_moved?
           # A flat build goes back to real mode to call DOS for its art above 1 MB and for its save file.
           real_call = !extended_art.nil? || (memory.screen.flat? && SaveLayout.named_by?(program))
-          sprites = Lowering::Sprites.count_in(program)
+          memory.most_sprites_placed = sprite_places if sprite_places < Lowering::Sprites.count_in(program)
           walks = Lowering.walks_colors?(program)
           view = Lowering.shown_through_view?(program)
           outside_light = Lowering::Light.outside_of(program)
           # The player is shown a picture made from the game's: with sprites over it, the view
           # moved or in blocks, or a light's dark filled in.
-          second = sprites.positive? || view || !outside_light.nil?
+          second = sprite_places.positive? || view || !outside_light.nil?
           save_bytes = (SaveLayout.memory_of(program).size if SaveLayout.named_by?(program))
           front_level = Lowering::Scenery.front_sprite_level(program)
           Runtime.reserve(memory, saves: save_bytes, clock: Lowering::Clock.used_by?(program),
-                                  area: Lowering.area_used_by?(program), sprites: sprites,
+                                  area: Lowering.area_used_by?(program), sprites: sprite_places,
                                   walks: walks, view: view, light: !outside_light.nil?,
                                   turned: Lowering::Sprites.turned_in?(program),
                                   channel_fades: PaletteWalk.channel_fades?(program),
@@ -256,7 +272,7 @@ module VBlank
                                   real_call: real_call, extended_art: !extended_art.nil?,
                                   code_moved: code_moved)
           memory.reserve(Runtime::Frame::LAST_PASS, 4) if cache.plan.keeps_last_pass_number?
-          Lowering::Sprites.reserve(memory, program)
+          Lowering::Sprites.reserve(memory, program, sprite_places: sprite_places)
           Lowering::Scenery.reserve(memory, program)
           lowering = Lowering.new(program, memory: memory, cache: cache)
           flat = memory.screen.flat?
@@ -278,7 +294,7 @@ module VBlank
           lowering.emit(asm)
           Runtime.emit(asm, memory, palette: lowering.palette, starts: lowering.starts, pictures: lowering.pictures?,
                                     saves: lowering.saves?, clock: lowering.clock?, area: lowering.area?,
-                                    sprites: sprites.positive?, regions: lowering.regions?,
+                                    sprites: sprite_places.positive?, regions: lowering.regions?,
                                     walks: walks || !lowering.scene_palettes.nil?,
                                     scene_palettes: lowering.scene_palettes,
                                     view: view, second: second, light: outside_light,
@@ -335,7 +351,7 @@ module VBlank
           assembled = asm.assemble(segments, numbers)
           refuse_segment_words_past!(assembled, loaded_code) if code_moved
           places = Places.new(variables: lowering.variables, lists: lowering.lists,
-                              runtime: Runtime.places(memory, sprites: sprites.positive?, view: view, sound: Lowering::Sound.used_by?(program),
+                              runtime: Runtime.places(memory, sprites: sprite_places.positive?, view: view, sound: Lowering::Sound.used_by?(program),
                                                           samples: Lowering::Sound.samples?(program)),
                               source_program: program, code: asm.here,
                               bytes: ByteCounts.new(code: asm.here, data: art.bytesize + lowering.sound_region.bytesize),

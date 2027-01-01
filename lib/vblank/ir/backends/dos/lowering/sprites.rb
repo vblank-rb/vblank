@@ -61,10 +61,10 @@ module VBlank
             OFF_SHOWN = "sprites off while painted"
             OFF_SHOWN_BYTES = 6
 
-            # A place for each such list's number.
-            def self.reserve(memory, program)
-              if count_in(program).positive? && Modes.resolve(program).crosses_display_systems?
-                memory.reserve(OFF_SHOWN, count_in(program) * OFF_SHOWN_BYTES)
+            # A place for each such list's number. +sprite_places+ is how many the sprite table has.
+            def self.reserve(memory, program, sprite_places:)
+              if sprite_places.positive? && Modes.resolve(program).crosses_display_systems?
+                memory.reserve(OFF_SHOWN, sprite_places * OFF_SHOWN_BYTES)
               end
               color_lists_in(program).each_key { |name| memory.reserve(set_held_place(name), 4) }
               memory.reserve(HIDDEN, 4) if program.walk.any? { |node| node.kind == :hide_sprites }
@@ -76,6 +76,19 @@ module VBlank
             # needs none of the runtime's sprites.
             def self.count_in(program)
               program.walk.select { |node| node.kind == :object }.map(&:name).uniq.size + entries_past_runs(program)
+            end
+
+            # How many places the sprite table needs for a game where #count_in's do not fit the
+            # data segment (DOS#build): as many as the sprites of the pass that shows the most
+            # (IR::ShownTogether, as the consoles that hand out sprite rows on every pass count
+            # them). Nil where that is not known: a run whose list is walked as it is places a
+            # sprite for each entry, and one sprite can be in the list more than once.
+            def self.most_shown_together(program)
+              dropped = lists_dropped_from_front(program)
+              runs = program.walk.select { |node| node.kind == :present_objects }.flat_map { |node| node.orders.to_a }
+              return unless runs.all? { |run| DrawOrderWalk.read_by_slots?(run, dropped) }
+
+              SpriteRows.plan_shown_together(program) { 1 }.count
             end
 
             def self.entries_past_runs(program)
@@ -644,6 +657,7 @@ module VBlank
               registers.reverse_each { |register| @asm.pop(register) }
               @asm.mov(:dx, sprite_names.name_number(sprite.declared))
               @asm.call("rt_sprite_place")
+              @asm.jb(skip) if @memory.most_sprites_placed # the table was full
               emit_sprite_turned(sprite) if Sprites.turns?(sprite)
               emit_sprite_off_while_painted(sprite)
               if level
