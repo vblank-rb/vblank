@@ -249,6 +249,8 @@ module VBlank
                                          "to fill columns by a console chip's rules (`fill_columns_with`)")
         def mix_see_through_with(*) = raise(RunComparison::AsksTheInterpreter,
                                             "to mix a see-through layer by a console chip's rules (`mix_see_through_with`)")
+        def show_poses_instead = raise(RunComparison::AsksTheInterpreter,
+                                       "to draw poses as a console chip shows them (`show_poses_instead`)")
 
         # Which player the person at this machine is. A cartridge is never one machine of a match:
         # its person is always the first player, so that is the one answer it takes.
