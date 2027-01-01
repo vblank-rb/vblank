@@ -5,18 +5,34 @@ module VBlank
     module Backends
       class DOS
         class Lowering
-          # Maps and tiles read a level at a time. A place in a map or a background's record is 16
-          # bits, so every scene's maps together are held to 64K, and the tiles to what a cell can
-          # name. A game past either keeps the maps and tiles of each scene's own backgrounds in
-          # its file, and reads one scene's as it takes over, over the last one's, as a console's
-          # games read a level as it begins (Runtime::LevelReading). What every scene shows, and
-          # each background's record, stay in memory.
+          # Maps, tiles and sprite pictures read a level at a time. A place in a map or a
+          # background's record is 16 bits, so every scene's maps together are held to 64K, and the
+          # tiles to what a cell can name. A game past either keeps the maps and tiles of each
+          # scene's own backgrounds in its file, and reads one scene's as it takes over, over the
+          # last one's, as a console's games read a level as it begins (Runtime::LevelReading). What
+          # every scene shows, and each background's record, stay in memory.
           #
           # ### The art of such a build
           #
           # One scene's maps and tiles take the same places as the next one's: each is made past as
           # many noughts as what stays takes, so a place counted in it is the one it is read to,
           # and room for the biggest is left there.
+          #
+          # ### A level's own sprite pictures
+          #
+          # A build that reads its code by level reads the pictures only some levels' sprites show
+          # with each of those levels, since a sprite's table, which stays, names one place for its
+          # picture. The places are all in one room among the pictures, where two pictures overlap
+          # only if no level shows both, so what stays grows with the biggest level and not with
+          # the count of them. A level's are read before its scene runs, and before a sprite of it
+          # is placed: a line can change the number that shows a scene with no line picking it.
+          #
+          # This is done only where the scenes take turns (IR::DownSceneChanges#picked_alone?)
+          # and the game never waits part way through a pass (Backends::LevelScenes
+          # #sprites_with_level?). A picture the game also draws itself, or paints from sprite
+          # tiles, stays. One it compares (`overlaps?`) is read with the level whose routines alone
+          # compare it. One compared by the game's own lines, a handler, or a routine two scenes
+          # reach stays.
           #
           # ### Writing to a level's background
           #
@@ -27,17 +43,34 @@ module VBlank
             # One scene's maps and tiles as the file keeps them, each a whole number of dwords,
             # which is what is copied up at a time.
             Block = Data.define(:scene, :maps, :tiles) do
+              def bytes = maps + tiles
+
               def bytesize = maps.bytesize + tiles.bytesize
             end
 
-            # Every level's block, in the order the file keeps them, and where one is read to: its
-            # maps +maps_at+ bytes into the art, and its tiles +tiles_after+ bytes past where the
-            # tiles start.
-            LevelArt = Data.define(:blocks, :maps_at, :tiles_after) do
-              # The levels as the file has them, ahead of the code and art it ends with.
-              def bytes = blocks.map { |block| block.maps + block.tiles }.join
+            # One scene's sprite pictures as the file keeps them: runs of them as pairs of where
+            # each goes in the room for pictures and its bytes, each a whole number of dwords.
+            ScenePictures = Data.define(:scene, :runs) do
+              def bytes = runs.map(&:last).join
 
-              def bytesize = blocks.sum(&:bytesize)
+              def bytesize = runs.sum { |_at, run| run.bytesize }
+            end
+
+            # A sprite picture the levels of +scenes+ read, and no other: its key among the art's
+            # places, where it goes in the room for pictures, and its bytes.
+            LevelPicture = Data.define(:key, :scenes, :at, :bytes) do
+              def past = at + bytes.bytesize
+            end
+
+            # Every level's block and then every level's +pictures+, in the order the file keeps
+            # them, and where one is read to: its maps +maps_at+ bytes into the art, its tiles
+            # +tiles_after+ bytes past where the tiles start, and its pictures in the room that
+            # starts +pictures_at+ bytes into the art.
+            LevelArt = Data.define(:blocks, :maps_at, :tiles_after, :pictures, :pictures_at) do
+              # The levels as the file has them, ahead of the code and art it ends with.
+              def bytes = (blocks + pictures).map(&:bytes).join
+
+              def bytesize = (blocks + pictures).sum(&:bytesize)
             end
 
             # The ones of +backgrounds+ that can be read with their scene: each a scene's own,
@@ -52,6 +85,28 @@ module VBlank
             # The levels of a build that reads them, or nil.
             attr_reader :level_art
 
+            # How many bytes the pictures read with levels would take beyond the room they share,
+            # which is what a build that keeps them all has more of.
+            def level_picture_bytes_saved
+              pictures = @level_pictures.to_a
+              pictures.sum { |picture| picture.bytes.bytesize } - pictures.map(&:past).max.to_i
+            end
+
+            def level_pictures? = !@level_pictures.to_a.empty?
+
+            # +scene+'s sprite pictures read, where it has its own and another level's are in:
+            # before its routine runs, and before a sprite of it is placed.
+            def emit_pictures_read(scene)
+              at = @level_art&.pictures&.index { |pictures| pictures.scene == scene }
+              return unless at
+
+              read = fresh_label("pictures_read")
+              @asm.cmp(X86.mem(nil, @memory[Runtime::LevelReading::PICTURES_LOADED], size: 32), at + 1)
+              @asm.je(read)
+              @asm.call(Runtime::LevelReading.pictures_label(scene))
+              @asm.label(read)
+            end
+
             # A pass places each sprite with code of the sprite's own, which would stay in memory
             # and grow with every level. So in a build that reads its code by level, the placing of
             # a run of sprites one scene alone shows is a routine of its own, read with the scene's,
@@ -62,6 +117,87 @@ module VBlank
             def level_placing_claims = @level_placings.to_a.to_h { |placing| [placing.routine, placing.scene_routine] }
 
             private
+
+            # Each sprite picture some levels show and not all, given its place in the room at the
+            # start of the picture art, and the room left for the biggest level's.
+            def lay_level_pictures
+              @level_pictures = []
+              return unless @memory.code_by_level && flat?
+
+              pictures_by_showing_levels.sort_by.with_index { |(_, scenes), at| [-scenes.size, scenes.map(&:to_s).sort, at] }
+                                        .each { |(name, set), scenes| lay_level_picture(name, set, scenes) }
+              @picture_art << ("\0".b * @level_pictures.map(&:past).max.to_i)
+            end
+
+            # Each picture in each set of colours a level can read, as [name, set] => the levels
+            # whose sprites show it.
+            def pictures_by_showing_levels
+              return {} unless LevelScenes.new(scenes: @plan.scenes.keys, kept: [], handover: @plan.handover).sprites_with_level?
+
+              levels = @plan.scenes.keys.select { |scene| @plan.handover.picked_alone?(scene) }
+              shown = sprite_pictures_by_scene
+              with_sprites = shown.values.flat_map(&:to_a).uniq & levels
+              drawn = pictures_drawn_by(@program.walk.reject { |node| node.kind == :pixels_overlap })
+              add_comparing_scenes(shown)
+              shown.select do |(name, _set), scenes|
+                !drawn.include?(name) && !tile_poses.key?(name) && scenes.all? { |scene| levels.include?(scene) } &&
+                  scenes.size < with_sprites.size
+              end
+            end
+
+            # Every [name, set] a sprite shows, with the scenes of the sprites that show it, nil
+            # for a sprite of no scene.
+            def sprite_pictures_by_scene
+              sprite_objects.each_value.with_object({}) do |sprite, shown|
+                color_sets(sprite).each do |set|
+                  sprite.poses.each { |name| (shown[[name, set]] ||= Set.new) << sprite.scene }
+                end
+              end
+            end
+
+            # A compare reads both its pictures as it runs, so the scene that runs it reads them
+            # too: nil, which keeps them, where no one scene alone does.
+            def add_comparing_scenes(shown)
+              @program.walk.select { |node| node.kind == :pixels_overlap }.each do |node|
+                scene = @plan.handover.only_scene_running(node)
+                (node.a_poses + node.b_poses).each { |name| shown[[name, nil]]&.add(scene) }
+              end
+            end
+
+            # The first place in the room clear of every picture a level of +scenes+ also reads.
+            def lay_level_picture(name, set, scenes)
+              image = picture_image(name)
+              pixels = set ? recolored_pixels(name, set) : (0...(image.width * image.height)).map { |at| image.color_at(at) if image.drawn_at?(at) }
+              bytes = [image.width, image.height].pack("v2") +
+                      pixels.map { |color| color ? palette_entry(color) : Runtime::TRANSPARENT }.pack("C*")
+              bytes = in_whole_dwords(bytes)
+              at = 0
+              @level_pictures.select { |other| other.scenes.intersect?(scenes) }.sort_by(&:at).each do |other|
+                at = [at, other.past].max if other.at < at + bytes.bytesize
+              end
+              key = set ? [:recolored, name, set] : name
+              @art_places[key] = at
+              @picture_art_keys << key
+              @level_pictures << LevelPicture.new(key: key, scenes: scenes, at: at, bytes: bytes)
+            end
+
+            # Each level's runs of pictures, after the levels' blocks.
+            def add_level_pictures_to_levels
+              return if @level_pictures.empty?
+
+              runs = @plan.scenes.keys.filter_map do |scene|
+                own = @level_pictures.select { |picture| picture.scenes.include?(scene) }
+                ScenePictures.new(scene: scene, runs: picture_runs(own)) unless own.empty?
+              end
+              @level_art ||= LevelArt.new(blocks: [], maps_at: 0, tiles_after: 0, pictures: [], pictures_at: 0)
+              @level_art = @level_art.with(pictures: runs)
+            end
+
+            # +pictures+ as runs of places that follow one another, each read in one go.
+            def picture_runs(pictures)
+              pictures.sort_by(&:at).chunk_while { |one, following| one.past == following.at }
+                      .map { |run| [run.first.at, run.map(&:bytes).join] }
+            end
 
             # +items+, the sprites and runs of sprites to place, each written by the block.
             def emit_placings_by_level(items, &place)
@@ -168,7 +304,8 @@ module VBlank
                 Block.new(scene: scene, maps: in_whole_dwords(@art.byteslice(art.bytesize..)),
                           tiles: in_whole_dwords(@tile_art.byteslice(tiles.bytesize..)))
               end
-              @level_art = LevelArt.new(blocks: blocks, maps_at: art.bytesize, tiles_after: tiles.bytesize)
+              @level_art = LevelArt.new(blocks: blocks, maps_at: art.bytesize, tiles_after: tiles.bytesize,
+                                        pictures: [], pictures_at: 0)
               @art = art << ("\0".b * blocks.map { |block| block.maps.bytesize }.max)
               @tile_art = tiles << ("\0".b * blocks.map { |block| block.tiles.bytesize }.max)
               @map_rows_at = map_rows

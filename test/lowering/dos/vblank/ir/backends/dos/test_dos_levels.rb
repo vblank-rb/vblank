@@ -432,35 +432,54 @@ class TestDOSCodeByLevel < Minitest::Test
 end
 
 # The promise of reading a game a level at a time: what it keeps above 1 MB stays nearly the same
-# however many levels it has, each with sprites and code of its own.
+# however many levels it has, each with pictures, sprites and code of its own.
 class TestDOSLevelGrowth < Minitest::Test
   include DOSMovedBuild
 
   DOS = VBlank::IR::Backends::DOS
 
-  # What a level here may still add to what stays: the start values of its twelve sprites, the
-  # tables that name their pictures and the game's own lines that pick it. The placing of its
-  # sprites alone is past this where it stays.
+  # What a level here may still add to what stays: the start values of its sprites, the tables
+  # that name their pictures and the game's own lines that pick it. The placing of its sprites
+  # or a picture of its own is past this where either stays.
   MOST_BYTES_A_LEVEL = 1536
 
-  # A game of +count+ levels, a few passes each. The first hands over to the second part way
-  # through a pass of its own, which still places the first's sprites.
-  private def many_levels(count)
+  # A picture of a level's own: a square of +side+ pixels whose dots are where no other level's
+  # are.
+  def self.portrait(level, side)
+    Array.new(side) { |y| Array.new(side) { |x| (x + (y * (level + 2))) % 5 < 2 ? "#" : "." }.join }.join("\n")
+  end
+
+  # A game of +count+ levels, a few passes each, with sprites of a level's own picture, which it
+  # compares with one of a picture it shares with its neighbour. The first hands over to the second
+  # part way through a pass of its own, which still places the first's sprites. With +waits+, the
+  # third waits part way through its first pass, which still shows the second's.
+  private def many_levels(count, waits: false)
     VBlank.game("DOSGROW", consoles: %i[dos], variants: { dos: :none }) do
       screen :tiled, backdrop: :black
       image(:brick, "#" => :red, "." => :yellow) { TestDOSLevels::BRICK }
-      count.times { |k| image(:"hero#{k}", "#" => :green, "." => :transparent) { TestDOSLevels::LEAF } }
+      count.times { |k| image(:"hero#{k}", "#" => :green, "." => :transparent) { TestDOSLevelGrowth.portrait(k, 48) } }
+      (count / 2.0).ceil.times do |k|
+        image(:"friend#{k}", "#" => :white, "." => :transparent) { TestDOSLevelGrowth.portrait(k + 3, 24) }
+      end
       tiles :land, "b" => :brick
       mode = :level0
       pass = 0
       total = 0
+      hits = 0
       count.times do |k|
-        scene :"level#{k}" do
+        # The second loads first, so the pass that takes it over places its sprites without
+        # running it.
+        scene :"level#{k}", loads_first: k == 1 do
           background :"ground#{k}", tiles: :land, map: ["bb", "bb"]
           12.times do |n|
             hero = sprite :"hero#{k}", at: [n * 17, (k * 13) + n]
             hero.x += pass
           end
+          friend = sprite :"friend#{k / 2}", at: [10, 100]
+          friend.x += pass
+          probe = sprite :"hero#{k}", at: [12, 60]
+          hits += 1 if probe.overlaps?(friend)
+          wait_vblank if waits && k == 2 && pass == 10
           total += pass * (k + 1)
           mode = :level1 if k == 0 && pass == 4
         end
@@ -484,6 +503,17 @@ class TestDOSLevelGrowth < Minitest::Test
                                            halts: TestDOSLevels::THREE_FRAMES)
     run.run(program, frames: 250)
     assert_operator run[:pass], :>=, 30, "the run did not reach the last level"
+  end
+
+  # A wait part way through a pass can come before the pass places the sprites of the level it
+  # has just taken over, and shows those of the level before: their pictures must still be there.
+  def test_a_game_that_waits_part_way_through_a_pass_shows_the_last_levels_sprites
+    program = many_levels(3, waits: true)
+    run = TestDOSCodeByLevel::SplitRun.new(conventional_bytes: code_moved_limit(program), small_pc_bytes: 1,
+                                           halts: TestDOSLevels::THREE_FRAMES)
+    run.run(program, frames: 120)
+
+    assert_operator run[:pass], :>=, 12, "the run did not reach the level that waits"
   end
 
   private def built_past_a_small_pc(program)

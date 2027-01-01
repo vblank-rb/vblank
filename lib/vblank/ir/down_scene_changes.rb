@@ -78,6 +78,13 @@ module VBlank
         end
       end
 
+      # The one scene whose pass alone can run the line +node+ is on: nil where the game's own
+      # lines or a handler can run it too, or more than one scene.
+      def only_scene_running(node)
+        routine = DownSceneChanges.routine_holding(node)
+        routine && dispatched_scenes.find { |scene| !routines_beside(scene).include?(routine) }
+      end
+
       private
 
       # Can a pass run no two scenes? The lines that pick them all go by one variable, no number

@@ -421,8 +421,6 @@ module VBlank
                                             tail_bytes: extended_art.bytes, sound: Lowering::Sound.used_by?(program))
             split.lay_room
             asm = split.resident
-            raise CodeKeptWhole if code_kept_whole?(least: split.least_bytes + art.bytesize,
-                                                    read_by_scene: asm.here, whole: whole.here)
           end
 
           # The bytes of the code DOS loads: all of it, or where the code moves above 1 MB, the
@@ -432,7 +430,6 @@ module VBlank
           layout = DOS.layout_after_code(art_segment: art_segment, art_bytes: art.bytesize, sound_bytes: lowering.sound_region.bytesize,
                                          art_in_file_tail: !extended_art.nil?)
           code_bytes = (asm.here + 15) / 16 * 16 # the code in the file's tail, where it moves
-          refuse_code_past_small_pc!(code_bytes + art.bytesize, cache, settings) if code_moved
           sounds_segment = layout.sounds_segment
           data_segment = layout.data_segment
           shown = DOS.picture_shown_after_data(memory.screen, second: second)
@@ -444,6 +441,9 @@ module VBlank
                                     art_bytes: art.bytesize, save_bytes: save_bytes,
                                     extended_art: extended_art)
           end
+          # After the memory check, which moves the code above 1 MB first where it must.
+          refuse_code_past_small_pc!((code_moved ? code_bytes : 0) + art.bytesize, cache, settings) if extended_art
+          refuse_reading_that_gains_nothing!(whole, split, lowering, art_bytes: art.bytesize, code_moved: code_moved) if settings.code == :by_scene
           art_levels = lowering.level_art&.bytes || "".b
           file_bytes = art_levels.bytesize + split&.file_bytes.to_i # ahead of the code and art DOS does not load
           numbers = {}
@@ -489,15 +489,25 @@ module VBlank
         private def split_code(asm, lowering)
           split = CodeLevels.new(asm, spans: lowering.routine_spans, entries: lowering.scene_routine_labels,
                                       claims: lowering.level_placing_claims, most_kept: @kept_scene_bytes)
-          raise CodeKeptWhole if split.levels.empty?
-
-          split
+          split unless split.levels.empty?
         end
 
-        # Whether reading code by scene would not help: with every scene's read the program is
-        # +least+ bytes, still past a small PC, or the code that stays when read so is no smaller
-        # than the +whole+. A test of reading by scene in a game too small for it to help gives
-        # its own.
+        # Reading by scene is judged by everything read so, code and pictures together, as bytes
+        # above 1 MB: CodeKeptWhole where nothing can be, or where it does not help.
+        private def refuse_reading_that_gains_nothing!(whole, split, lowering, art_bytes:, code_moved:)
+          code = ->(bytes) { code_moved ? bytes : 0 }
+          here = (split ? split.resident : whole).here
+          least = code.(split ? split.least_bytes : whole.here) + art_bytes
+          nothing_read = !split && !lowering.level_pictures?
+          return unless nothing_read || code_kept_whole?(least: least, read_by_scene: code.(here) + art_bytes,
+                                                         whole: code.(whole.here) + art_bytes + lowering.level_picture_bytes_saved)
+
+          raise CodeKeptWhole
+        end
+
+        # Whether reading by scene would not help: with every scene's read the program is +least+
+        # bytes, still past a small PC, or what stays when read so is no smaller than the +whole+.
+        # A test of reading by scene in a game too small for it to help gives its own.
         private def code_kept_whole?(least:, read_by_scene:, whole:)
           least > @small_pc_bytes || read_by_scene >= whole
         end

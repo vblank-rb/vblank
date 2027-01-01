@@ -647,6 +647,7 @@ module VBlank
               emit_value(sprite.active)
               @asm.cmp(:eax, 1)
               @asm.jne(skip)
+              emit_pictures_read(sprite.scene) if sprite.scene
               if recolored
                 emit_color_set_offset(sprite)
                 @asm.push(flat? ? :eax : :ax)

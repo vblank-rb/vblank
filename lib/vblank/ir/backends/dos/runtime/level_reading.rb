@@ -17,6 +17,8 @@ module VBlank
           module LevelReading
             # Which level's maps and tiles are in memory, counted from 1; nought before the first.
             LOADED = "rt level loaded"
+            # The same for the sprite pictures.
+            PICTURES_LOADED = "rt level pictures loaded"
             # The same for the code (DOS::CodeLevels).
             CODE_LOADED = "rt level code loaded"
 
@@ -26,7 +28,14 @@ module VBlank
             TOO_QUIET_TO_HEAR = 0x3F
             HALT_DMA = 0xD0
 
-            def self.reserve(memory) = memory.reserve(LOADED, 4)
+            def self.reserve(memory)
+              memory.reserve(LOADED, 4)
+              memory.reserve(PICTURES_LOADED, 4)
+            end
+
+            # The routine that has +scene+'s sprite pictures in memory when it returns. Changes
+            # what #routine_label's does.
+            def self.pictures_label(scene) = "rt_pictures #{scene}"
 
             def self.reserve_code(memory) = memory.reserve(CODE_LOADED, 4)
 
@@ -93,8 +102,36 @@ module VBlank
               asm.label("rt_level_here")
               asm.ret
               emit_read_level(asm, memory, maps_at: level_art.maps_at, tiles_at: tiles_at, tail_bytes: tail_bytes)
+              emit_read_pictures(asm, memory, level_art, back: back, tail_bytes: tail_bytes) unless level_art.pictures.empty?
               emit_read_failure(asm, memory, sound: sound)
             end
+
+            # Each level's sprite pictures, which the file keeps after the levels' maps and tiles,
+            # +back+ bytes before the code and art.
+            def self.emit_read_pictures(asm, memory, level_art, back:, tail_bytes:)
+              loaded = X86.mem(nil, memory[PICTURES_LOADED], size: 32)
+              level_art.pictures.each.with_index(1) do |pictures, level|
+                asm.label(pictures_label(pictures.scene))
+                asm.cmp(loaded, level)
+                asm.je("rt_level_here")
+                asm.mov(loaded, level)
+                asm.push(:es)
+                asm.mov(:eax, back)
+                asm.call("rt_level_seek")
+                pictures.runs.each do |at, run|
+                  asm.mov(:edi, level_art.pictures_at + at)
+                  asm.mov(:ebp, run.bytesize)
+                  asm.call("rt_read_level_part")
+                end
+                asm.pop(:es)
+                asm.ret
+                back -= pictures.bytesize
+              end
+              asm.label("rt_level_seek")
+              emit_seek(asm, memory, tail_bytes: tail_bytes)
+              asm.ret
+            end
+            private_class_method :emit_read_pictures
 
             # rt_read_level: EBP bytes of maps and then EDX bytes of tiles, which start EAX bytes
             # before the file's last +tail_bytes+, read into the art.

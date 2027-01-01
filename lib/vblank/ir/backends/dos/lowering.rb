@@ -388,6 +388,7 @@ module VBlank
             @picture_art_keys.each { |key| @art_places[key] += base }
             @picture_place_slots.each { |at| @picture_art[at, 4] = [@picture_art[at, 4].unpack1("V") + base].pack("V") }
             @block_table_start[1] += base if @block_table_start
+            @level_art = @level_art.with(pictures_at: base) if @level_art
             @art << @picture_art
           end
 
@@ -411,9 +412,12 @@ module VBlank
             @picture_art = flat? ? "".b : @art
             @picture_art_keys = []
             @picture_place_slots = []
+            lay_level_pictures
             make_text_pictures
             make_digit_pictures
             drawn_pictures.each do |name|
+              next if @art_places.key?(name) # one read with its level (#lay_level_pictures)
+
               image = picture_image(name)
               keep_in_picture_art(name) do
                 put_picture(image.width, image.height, (0...(image.width * image.height)).map do |at|
@@ -427,6 +431,7 @@ module VBlank
             make_tables unless flat?
             make_sprite_tile_art
             make_scenery_art
+            add_level_pictures_to_levels
             return unless flat?
 
             # What a place of 16 bits reaches (a background's maps and record, the music and the
@@ -795,6 +800,7 @@ module VBlank
               emit_scene_palette(scene)
               emit_scene_arrival(scene)
               jump_unless(Build.var_ref(at_power_on), done)
+              emit_pictures_read(scene)
               @asm.call(label)
               @asm.jmp(done)
             else
@@ -803,6 +809,7 @@ module VBlank
               emit_scene_arrival(scene)
             end
             @asm.label(staying)
+            emit_pictures_read(scene)
             @asm.call(label)
             @asm.label(done)
           end
