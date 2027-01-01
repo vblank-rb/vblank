@@ -125,6 +125,7 @@ module PlainUnpackingRoutines
   end
 
   private def declare_every_stand_in_verb(slots)
+    console = game_console
     slots.colors :copied, at: MadeUpOriginal::PALETTE_AT, count: 16
     slots.numbers :bytes, count: 8, width: :byte, signed: false
     slots.numbers :halves, count: 4, width: :half, signed: true
@@ -159,7 +160,7 @@ module PlainUnpackingRoutines
       copy.count_written 12
       pack[:bytes][4] = list[1]
       pack[:bytes][5] = list[2] + list[5]
-      pack[:bytes][6] = built_for?(:gba) ? 1 : 2
+      pack[:bytes][6] = built_for?(console) ? 1 : 2
       pack[:bytes][7] = 3
       ramp = table(:ramp, [-3, -2, -1, 0, 1, 2])
       repeat(3) { |i| list[i] = ramp[i * 4] }
