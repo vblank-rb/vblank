@@ -419,7 +419,12 @@ module VBlank
       # The nodes held directly in this node's operands — a value it reads, an `.else` — for a
       # walk that has to carry something down to them or bring something up from them, which #walk
       # cannot (ShownTogether#facts).
-      def operand_nodes = node_fields.flat_map { |field| Array(operand_named(field)).flatten.grep(Node) }
+      # Passes ask this of every node, so it makes the one Array it gives back and no other.
+      def operand_nodes
+        found = []
+        node_fields.each { |field| add_nodes_held(operand_named(field), found) }
+        found
+      end
 
       # Attach a nested statement, wiring its parent back-reference so the tree
       # is navigable in both directions.
@@ -774,6 +779,14 @@ module VBlank
         when Node then value.copy
         when Array then value.map { |element| copy_operand(element) }
         else value
+        end
+      end
+
+      # Adds to +found+ the nodes that +value+ is or holds, in Arrays at any depth.
+      def add_nodes_held(value, found)
+        case value
+        when Node then found << value
+        when Array then value.each { |element| add_nodes_held(element, found) }
         end
       end
 
