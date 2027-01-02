@@ -16,6 +16,61 @@ class TestSNESBigRoutines < Minitest::Test
   # cut, which is short of a bank (Lowering::MOST_ROUTINE_BYTES).
   MANY = 4000
 
+  # Enough pairs of statements in one walk's `if` that the walk's routine is cut.
+  PAIRS = 600
+
+  # A pool walked once with an `if` too big to stay in its routine: what the `if` holds is cut into
+  # parts, written after the walk, and each part reads and writes the thing the walk is on. The
+  # game is written with one pair, `m = (m + t.id) & 0x7FFF` and `t.y += 1`, and the program is
+  # given the rest as copies of it, since a loop in the game would not make the routine any bigger.
+  # Where +adds+, each turn also adds a thing while there are fewer than five, and the walk
+  # reaches what it adds.
+  private def walked_in_parts(adds: false)
+    game = VBlank.game_block(proc do
+      screen :bitmap
+      things = pool :thing, id: 0, y: 0, capacity: 6
+      3.times { |at| things.spawn(id: at + 1) }
+      m = 0
+      done = false
+      game_loop do
+        unless done
+          things.each(reach_pushed: adds) do |t|
+            if t.id > 0
+              m = (m + t.id) & 0x7FFF
+              t.y += 1
+            end
+            things.spawn(id: 4) if adds && things.count < 5
+          end
+          done = true
+        end
+      end
+    end)
+    options = VBlank::Cartridge::Options.new(console: :snes)
+    with_pairs(VBlank::Cartridge::EvaluatedGame.new(game, options: options).program)
+  end
+
+  # A copy of +node+ and all it holds, in which the walk's `if` holds its pair PAIRS times over.
+  private def with_pairs(node)
+    children = node.children.to_a
+    children *= PAIRS if node.kind == :if && children.any? { |each| writes_y?(each) }
+    operands = node.attrs.transform_values { |value| value.is_a?(VBlank::IR::Node) ? with_pairs(value) : value }
+    node.class.new(children: children.map { |child| with_pairs(child) }, source: node.source, **operands)
+  end
+
+  private def writes_y?(node) = node.kind == :list_set && node.name.to_s.end_with?("_y") && node.value.kind == :binop
+
+  def test_a_walk_whose_routine_is_cut_keeps_the_thing_it_is_on_in_each_part
+    run = game_player.run(walked_in_parts, frames: 4)
+
+    assert_equal [PAIRS] * 3, run.pool(:thing, :y).compact
+  end
+
+  def test_a_walk_that_adds_and_is_cut_keeps_the_thing_it_is_on_in_each_part
+    run = game_player.run(walked_in_parts(adds: true), frames: 4)
+
+    assert_equal [PAIRS] * 5, run.pool(:thing, :y).compact
+  end
+
   private def additions(name, count) = Array.new(count) { Build.add(name, 1) }
 
   private def checked(*body, frames: 2)

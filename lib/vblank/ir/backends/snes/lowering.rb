@@ -910,12 +910,7 @@ module VBlank
           # --- statements ---
 
           def statement(node)
-            if node.is_a?(RoutineCuts::PartCall)
-              # A part cut off a body too big for a bank is written in a section of its own, which
-              # sets X from a walk's stored place (#scaled_current_read?).
-              note_scaled_current_read
-              return call_routine(node.label)
-            end
+            return call_routine(node.label) if node.is_a?(RoutineCuts::PartCall)
             return if @cancelled_steps.include?(node)
 
             emit_statement(node)
@@ -2168,7 +2163,9 @@ module VBlank
             top = fresh("walk")
             done = fresh("walk_done")
             body = @plan.walk_body(node)
-            current = scaled_current(walk, body, at, links.stride) unless walk_slot_read_after?(node)
+            # A part cut off the body is written apart, after the walk, and reads the walk's variable.
+            slot_written = walk_slot_read_after?(node) || holds_part_call?(body)
+            current = scaled_current(walk, body, at, links.stride) unless slot_written
             starts = walk_start_sources(node)
             counted = body.any? { |child| child.walk.any? { |each| each.attrs.values.flatten.include?(node.index) } }
             store_number(index, 0) if counted
@@ -2192,6 +2189,16 @@ module VBlank
             @asm.jump(top)
             @asm.label(done)
             emit_walk_index_kept_below(index, folded(node.count)) if counted
+          end
+
+          # Whether any of +statements+, or of what they hold, was cut off into a part of its own
+          # (RoutineCuts#children_of).
+          private def holds_part_call?(statements)
+            statements.any? do |each|
+              next true if each.is_a?(RoutineCuts::PartCall)
+
+              %i[if loop repeat].include?(each.kind) && children_of(each).any? { |held| holds_part_call?(held) }
+            end
           end
 
           # One turn of a walk stepped the console's way (#emit_stepped_walk): the walk, where its
