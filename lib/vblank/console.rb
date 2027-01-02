@@ -10,6 +10,7 @@
 require_relative "console/original_formats"  # How a console's games keep tiles, colours and numbers
 require_relative "console/hardware"          # Register addresses, flags and memory map
 require_relative "console/sample_clock"      # The rates a console's mix of recordings can run at
+require_relative "console/speaker_output"    # How loud a chip's voices are on a computer, and its capacitor
 require_relative "console/description"       # What a game can tell about a console: screen, buttons, sprites
 require_relative "console/variant"           # Hardware only some copies of a console have
 require_relative "console/gbc_hardware"      # The Game Boy Color's addresses, flags and memory map

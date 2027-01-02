@@ -96,6 +96,19 @@
 #define RG_VOICES_READ_SOUND_MEMORY 0
 #endif
 
+/* How far one step of a voice's loudness moves a sample, and one step of the mixer's byte; and how much
+ * of its charge the capacitor each speaker is heard through keeps a sample, in 65536ths, or 0 for a
+ * console with none (Console::SpeakerOutput, which says where each console's come from). */
+#ifndef RG_VOICE_STEP
+#define RG_VOICE_STEP 1092
+#endif
+#ifndef RG_RECORDING_STEP
+#define RG_RECORDING_STEP 128
+#endif
+#ifndef RG_CHARGE_KEPT
+#define RG_CHARGE_KEPT 0
+#endif
+
 /* How many pieces of sprites the console draws on one line of the screen, the rest of the line's
  * left out, or 0 where every piece is drawn (Console::Description#sprite_pieces_drawn_a_line). */
 #ifndef RG_SPRITE_PIECES_A_LINE

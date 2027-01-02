@@ -33,8 +33,11 @@ module VBlank
         module StateFields
           # +with_screen_of_its_own+ marks a field only a game given a screen of its own size keeps
           # (Console::Description#screen_of_its_own), so every other game's states read as before.
-          Field = Data.define(:name, :count, :with_save_memory, :feature, :with_screen_of_its_own) do
-            def initialize(name:, count:, with_save_memory: false, feature: nil, with_screen_of_its_own: false)
+          # +with_capacitor+ marks one only a game of a console whose speakers are heard through a
+          # capacitor keeps (Console::SpeakerOutput#capacitor?), for the same reason.
+          Field = Data.define(:name, :count, :with_save_memory, :feature, :with_screen_of_its_own, :with_capacitor) do
+            def initialize(name:, count:, with_save_memory: false, feature: nil, with_screen_of_its_own: false,
+                           with_capacitor: false)
               super
             end
           end
@@ -165,6 +168,9 @@ module VBlank
             Field.new(name: "sound.noise", count: NOISE_NUMBERS),
             Field.new(name: "sound.own", count: :own_sounds), # each sound of the game's own kept: its kind and number
             Field.new(name: "sound.frame", count: :made_samples), # a frame part made: two numbers a sample the voices have made
+            # The charge of the capacitor each speaker is heard through, the left's and the right's,
+            # in 65536ths of a sample's step.
+            Field.new(name: "sound.charge", count: 2, with_capacitor: true),
             # The sound chip of a console whose voices read sound memory (runtime/rg_spu.c), all nought
             # on any other: the voices a song struck, the game struck in this pass and in the pass
             # before, and whose loudness the pass set; those to start and to let go; the chip's
@@ -195,11 +201,12 @@ module VBlank
 
           # The fields a game's state holds besides its own, in order: those of a game that reaches
           # save memory with +save_memory+, else the rest, and of the runtime features named in
-          # +features+, and of a game given a screen of its own with +screen_of_its_own+.
-          def self.kept(save_memory:, features: [], screen_of_its_own: false)
+          # +features+, of a game given a screen of its own with +screen_of_its_own+, and of a
+          # console whose speakers have a capacitor with +capacitor+.
+          def self.kept(save_memory:, features: [], screen_of_its_own: false, capacitor: false)
             FIELDS.select do |field|
               (save_memory || !field.with_save_memory) && (field.feature.nil? || features.include?(field.feature)) &&
-                (screen_of_its_own || !field.with_screen_of_its_own)
+                (screen_of_its_own || !field.with_screen_of_its_own) && (capacitor || !field.with_capacitor)
             end
           end
         end

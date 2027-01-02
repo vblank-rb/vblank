@@ -115,13 +115,32 @@ class TestNativeSoundWakePlacement < Minitest::Test
     end
   end
 
+  # The levels a voice stood at, from what its speaker played: a console whose speakers are heard
+  # through a capacitor goes on sinking to nought after a note, so the capacitor is undone. This
+  # replays the runtime's own whole-number charge from the run's first sample
+  # (through_the_capacitor in rg_sound.c): the speaker's sample is the level less the charge,
+  # rounded to a whole step, and only one level rounds to it. So each level comes back exactly, and
+  # a voice standing even one unit above nought between two notes is not quiet.
+  def levels_before_the_capacitor(recording, speaker)
+    return recording.samples unless speaker.capacitor?
+
+    kept = speaker.charge_kept_at(recording.rate)
+    charge = 0
+    recording.samples.map do |sample|
+      level = ((sample * 65_536) + charge + 32_767) >> 16
+      from = level * 65_536
+      charge = from - (((from - charge) * kept) >> 16)
+      level
+    end
+  end
+
   # The line of its frame each note starts at in the desktop build's +voice+.
   def note_start_lines(program, console, voice)
     recording = VBlank::Diagnostics::SoundRecording.of(program, on: :native, frames: FRAMES, only: voice)
-    samples = recording.samples
+    samples = levels_before_the_capacitor(recording, console.speaker_output)
     per_frame = recording.rate * Rational(console.cycles_a_frame, console.cycles_a_second)
-    # The desktop build's voice is exactly nought until a note starts, so a note starts at the first
-    # sample that is not, after a stretch of nought longer than half a frame.
+    # The desktop build's voice stands at exactly nought until a note starts, so a note starts at
+    # the first sample that is not, after a stretch of nought longer than half a frame.
     quiet = 0
     starts = []
     samples.each_with_index do |sample, at|

@@ -145,15 +145,20 @@ static inline void game_voice_let_go(int32_t voice);
 static inline void spu_waveform_put_in(int32_t which);
 static inline void spu_slide_started(int32_t voice);
 
-/* How much one step of loudness moves the speaker. Two voices at their loudest then swing
- * through half of what a sample can hold. All four at once, at their loudest, can ask for more
+/* How much one step of loudness moves the speaker (rg_console.h). On most consoles two voices at
+ * their loudest then swing through half of what a sample can hold, and all four can ask for more
  * than a sample holds, and the sum is then held at the end of what it can (see
  * rg_sound_render_frame). */
-#define STEP_SIZE 1092
+#define STEP_SIZE RG_VOICE_STEP
 
-/* How much one step of the mixer's byte moves the speaker: its loudest, 127, is about half of
- * what a sample holds, as two console voices at their loudest are. */
-#define MIX_STEP 128
+/* How much one step of the mixer's byte moves the speaker: on most consoles its loudest, 127, is about
+ * half of what a sample holds, as two console voices at their loudest are. */
+#define MIX_STEP RG_RECORDING_STEP
+
+/* Whether each speaker is heard through a capacitor (through_the_capacitor). Each voice is then the
+ * level the chip makes, from nought up, and the capacitor centres the sum; with none, each voice is
+ * centred by itself. */
+#define HAS_CAPACITOR (RG_CHARGE_KEPT != 0)
 
 /* A frame is RG_CONSOLE_TICKS_A_FRAME ticks of the console's clock (rg_console.h), as rg_sdl.c
  * has it. A frame's samples are that share of a second's, and the part of a sample left over is
@@ -321,14 +326,16 @@ static int32_t eighth_is_high(int32_t eighths_high, int32_t eighth) {
   }
 }
 
-/* One sample of a voice. High and low are set either side of nought by how long each lasts, so
- * a wave averages nought whatever its tone and starting or stopping one does not jolt the
- * speaker to one side. */
+/* One sample of a voice. On a console with a capacitor it stands from nought up, as the chip makes
+ * it, and the capacitor centres it. With none, high and low are set either side of nought by how
+ * long each lasts, so a wave averages nought whatever its tone and starting or stopping one does not
+ * jolt the speaker to one side. */
 static int32_t square_sample(square_voice *square) {
   if (square->wave_ticks == 0 || stays_silent(&square->loudness)) return 0;
 
   int32_t high = eighth_is_high(square->eighths_high, square->eighth);
-  int32_t sample = STEP_SIZE * square->loudness.volume * (high ? 8 - square->eighths_high : -square->eighths_high) / 8;
+  int32_t loudest = STEP_SIZE * square->loudness.volume;
+  int32_t sample = HAS_CAPACITOR ? (high ? loudest : 0) : loudest * (high ? 8 - square->eighths_high : -square->eighths_high) / 8;
 
   /* An eighth of a wave lasts wave_ticks / 8 ticks, and a sample lasts the clock's ticks a
    * second over the samples a second: kept as whole numbers by counting in ticks times samples
@@ -399,12 +406,14 @@ static void wave_switch_off(void) {
   wave.wave_ticks = 0;
 }
 
-/* One sample of the voice. Each step is set either side of the middle of the whole waveform at
- * this loudness, so a wave averages nought whatever its shape, as a square voice's does. */
+/* One sample of the voice. On a console with a capacitor each step stands from nought up. With
+ * none, it is set either side of the middle of the whole waveform at this loudness, so a wave
+ * averages nought whatever its shape, as a square voice's does. */
 static int32_t wave_sample(void) {
   if (wave.wave_ticks == 0) return 0;
 
-  int32_t sample = STEP_SIZE * ((WAVE_STEPS * wave_step_cut(wave.steps[wave.step])) - wave.cut_sum) / WAVE_STEPS;
+  int32_t level = wave_step_cut(wave.steps[wave.step]);
+  int32_t sample = HAS_CAPACITOR ? STEP_SIZE * level : STEP_SIZE * ((WAVE_STEPS * level) - wave.cut_sum) / WAVE_STEPS;
 
   /* A step lasts wave_ticks / 32 ticks: counted, like a square voice's eighth, in ticks times
    * samples a second. */
@@ -542,6 +551,22 @@ static int32_t at_main_volume(int32_t sum) {
   return (int32_t)(((int64_t)sum * MAIN_VOLUME) / MAIN_VOLUME_LOUDEST);
 }
 
+/* A speaker's sample as it leaves the capacitor: the level less the charge, which then is the level
+ * less RG_CHARGE_KEPT 65536ths of that difference (mGBA gb/audio.c, GBAudioSample). +charge+ is in
+ * 65536ths of a sample's step, one for each speaker, and runs on from frame to frame. It comes after
+ * the main volume, as on the chip (Pan Docs, "Audio details").
+ *
+ * The difference is kept in those 65536ths too. Taken from the whole sample, a level held still would
+ * never come all the way back: a 65536th's share of a small sample rounds to none. */
+static int64_t left_charge, right_charge;
+
+static int32_t through_the_capacitor(int32_t level, int64_t *charge) {
+  if (!HAS_CAPACITOR) return level;
+  int64_t from = (int64_t)level * 65536, above = from - *charge;
+  *charge = from - ((above * RG_CHARGE_KEPT) >> 16);
+  return (int32_t)((above + 32768) >> 16);
+}
+
 #include "rg_spu.c"
 
 /* ### Making a frame's sound in parts
@@ -626,8 +651,8 @@ int32_t rg_sound_render_frame(int16_t *left, int16_t *right) {
       on_left += sample;
       on_right += sample;
     }
-    left[i] = held_in_range(at_main_volume(on_left));
-    right[i] = held_in_range(at_main_volume(on_right));
+    left[i] = held_in_range(through_the_capacitor(at_main_volume(on_left), &left_charge));
+    right[i] = held_in_range(through_the_capacitor(at_main_volume(on_right), &right_charge));
   }
   return count;
 }
@@ -890,6 +915,9 @@ static fading_volume loudness_from(const int64_t *at) {
   return (fading_volume){(int32_t)at[0], (int32_t)at[1], (int32_t)at[2], at[3] != 0};
 }
 
+/* More charge than any sum of the voices and the mixer leaves, and few enough bits to work on. */
+#define CHARGE_MOST ((int64_t)1 << 40)
+
 /* The console voices' fields (Computer::StateFields "sound" and the rest), then each sound
  * feature's (rg_hook_visit_sound_state). +heard_only+ is a test's, not the game's, and stays. */
 void rg_sound_visit_state(void) {
@@ -973,6 +1001,14 @@ void rg_sound_visit_state(void) {
   rg_state_numbers("sound.frame", made, made_count * 2);
   for (int32_t i = 0; i < made_count; i++) frame_voices_left[i] = (int32_t)made[2 * i], frame_voices_right[i] = (int32_t)made[(2 * i) + 1];
   free(own);
+
+#if RG_CHARGE_KEPT != 0
+  int64_t charges[2] = {left_charge, right_charge};
+  rg_state_numbers("sound.charge", charges, 2);
+  if (charges[0] < -CHARGE_MOST || charges[0] > CHARGE_MOST || charges[1] < -CHARGE_MOST || charges[1] > CHARGE_MOST)
+    rg_state_refuse_damaged("a speaker holds a charge it cannot");
+  left_charge = charges[0], right_charge = charges[1];
+#endif
 
   rg_spu_visit_state();
   rg_hook_visit_sound_state();

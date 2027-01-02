@@ -94,8 +94,9 @@ module VBlank
             NATIVE_SHIFT = 2
             NATIVE_STEP_BITS = 7
 
-            # How much one step of the noise voice's volume moves the speaker, half of rg_sound.c's STEP_SIZE of 1092, as the
-            # hiss swings that far either way (noise_sample).
+            # How much one step of the noise voice's volume moves the speaker: half of 1092, the step of a voice in a
+            # computer's build of a console with no capacitor (Console::CENTRED_SPEAKER), as the hiss swings that far
+            # either way (noise_sample).
             NOISE_STEP = 546
 
             # The samples in one half of the buffer: the interrupt comes this often. A mix must be done within a half's

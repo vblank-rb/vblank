@@ -31,7 +31,8 @@ module VBlank
           # read it from (a shell's parts, Native#build_desktop_shell). The buttons a player's
           # number keeps are every console's, since a build refuses a button its console lacks
           # before there is a game to play.
-          def values(console, start_up: true) = screen_values(console).merge(console_values(console, start_up), clock_values(console), StartFileNumbers.names)
+          def values(console, start_up: true) = screen_values(console)
+            .merge(console_values(console, start_up), clock_values(console), speaker_values(console), StartFileNumbers.names)
 
           # The screen's sizes and where the game's sits in it. Kept apart from the rest: one hash
           # literal of every pair is deep enough on Ruby's stack that YJIT (Ruby 4.0.9, arm64)
@@ -49,6 +50,18 @@ module VBlank
           # when a run names none (IR::Clock::UNTOLD_START), in seconds from the start of 1970.
           def clock_values(console)
             { "RG_CLOCK_ALWAYS_PRESENT" => console.clock_always_present, "RG_CLOCK_UNTOLD_SECONDS" => IR::Clock::UNTOLD_START.to_i }
+          end
+
+          # The samples a second the runtimes play at (RG_SOUND_RATE in each rg_sound).
+          SPEAKER_RATE = 48_000
+
+          # How loud the console's voices and recordings are, and what the capacitor each speaker is
+          # heard through keeps of its charge a sample, in 65536ths, or 0 for none
+          # (Console::SpeakerOutput).
+          def speaker_values(console)
+            speaker = console.speaker_output
+            { "RG_VOICE_STEP" => speaker.voice_step, "RG_RECORDING_STEP" => speaker.recording_step,
+              "RG_CHARGE_KEPT" => speaker.charge_kept_at(SPEAKER_RATE) }
           end
 
           # The rest #values tells of +console+.

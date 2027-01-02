@@ -40,10 +40,12 @@ RG_BEEP_VOICE = 2
 RG_WAVE_STEPS = 32
 RG_VOLUMES = 16
 
-# How much one step of loudness moves the speaker, and one step of the mixer's byte: two voices at
-# their loudest swing through half of what a sample holds, and so does the mixer at its loudest.
-RG_STEP_SIZE = 1092
-RG_MIX_STEP = 128
+# How much one step of loudness moves the speaker (RG_VOICE_STEP), and one step of the mixer's byte
+# (RG_RECORDING_STEP), come from the console (Console::SpeakerOutput), and so does RG_CHARGE_KEPT:
+# what the capacitor each speaker is heard through keeps of its charge a sample, in 65536ths, or 0
+# for a console with none (rg_sound.c's through_the_capacitor).
+RG_HAS_CAPACITOR = RG_CHARGE_KEPT != 0
+RG_CHARGE_MOST = 1 << 40
 
 # The frame sequencer ticks 64 times a second, and a note's volume steps count its ticks, so a note
 # struck part way through one has a shorter first step (rg_sound.c says why, and where the first
@@ -176,7 +178,7 @@ class RgHiss
     return 0 if @step_ticks == 0 || @loudness.stays_silent?
     return @held_sample if @held_sample >= 0
 
-    @heard_high != 0 ? RG_STEP_SIZE * @loudness.volume : 0
+    @heard_high != 0 ? RG_VOICE_STEP * @loudness.volume : 0
   end
 
   def start(step_ticks, bits, volume, fade, sequencer_left)
@@ -198,6 +200,8 @@ def rg_sound_setup
   @rg_hiss = RgHiss.new
   @rg_heard_only = 0 # a test listening to one voice: its number, or 0 for every voice
   @rg_sides = [0] * (RG_NOISE_VOICE + 1) # each voice's speaker: RG_PAN_LEFT, RG_PAN_RIGHT, or 0 for both
+  @rg_left_charge = 0 # what the capacitor each speaker is heard through holds, in 65536ths of a sample's step
+  @rg_right_charge = 0
   @rg_sample_carry = 0 # the part of a sample left over from the last frame, in console cycles
   @rg_frame_samples = 0   # the samples in the frame being made, 0 before it has begun
   @rg_frame_samples_made = 0    # how many of them the voices have made
@@ -248,12 +252,18 @@ def rg_eighth_is_high(eighths_high, eighth)
   end
 end
 
-# One sample of a square voice, high and low set either side of nought by how long each lasts.
+# One sample of a square voice. On a console with a capacitor it stands from nought up, and the
+# capacitor centres it; with none, high and low are set either side of nought by how long each lasts.
 def rg_square_sample(square)
   return 0 if square.wave_ticks == 0 || square.loudness.stays_silent?
 
   high = rg_eighth_is_high(square.eighths_high, square.eighth)
-  sample = rg_sound_quotient(RG_STEP_SIZE * square.loudness.volume * (high ? 8 - square.eighths_high : -square.eighths_high), 8)
+  loudest = RG_VOICE_STEP * square.loudness.volume
+  sample = if RG_HAS_CAPACITOR
+             high ? loudest : 0
+           else
+             rg_sound_quotient(loudest * (high ? 8 - square.eighths_high : -square.eighths_high), 8)
+           end
 
   eighth_length = square.wave_ticks * RG_SOUND_RATE
   square.eighth_progress += rg_square_clock_hz * 8
@@ -300,13 +310,18 @@ def rg_wave_switch_off
   @rg_wave.wave_ticks = 0
 end
 
-# One sample of the wave voice, each step set either side of the middle of the whole waveform.
+# One sample of the wave voice. On a console with a capacitor each step stands from nought up; with
+# none, it is set either side of the middle of the whole waveform.
 def rg_wave_sample
   wave = @rg_wave
   return 0 if wave.wave_ticks == 0
 
-  sample = rg_sound_quotient(RG_STEP_SIZE * ((RG_WAVE_STEPS * rg_wave_step_cut(wave.steps[wave.step])) - wave.cut_sum),
-                             RG_WAVE_STEPS)
+  level = rg_wave_step_cut(wave.steps[wave.step])
+  sample = if RG_HAS_CAPACITOR
+             RG_VOICE_STEP * level
+           else
+             rg_sound_quotient(RG_VOICE_STEP * ((RG_WAVE_STEPS * level) - wave.cut_sum), RG_WAVE_STEPS)
+           end
   step_length = wave.wave_ticks * RG_SOUND_RATE
   wave.step_progress += rg_wave_clock_hz * RG_WAVE_STEPS
   while wave.step_progress >= step_length
@@ -499,12 +514,14 @@ def rg_sound_render_frame
   left, right = frame
   frame_voices_left = @rg_frame_voices_left
   frame_voices_right = @rg_frame_voices_right
+  left_charge = @rg_left_charge
+  right_charge = @rg_right_charge
   i = 0
   while i < count
     on_left = frame_voices_left[i]
     on_right = frame_voices_right[i]
     if mixed_count > 0 # the recordings play from both
-      sample = (mixed[i * mixed_count / count] * RG_MIX_STEP) >> mixed_shift
+      sample = (mixed[i * mixed_count / count] * RG_RECORDING_STEP) >> mixed_shift
       on_left += sample
       on_right += sample
     end
@@ -512,10 +529,20 @@ def rg_sound_render_frame
       on_left = rg_at_main_volume(on_left, main_volume)
       on_right = rg_at_main_volume(on_right, main_volume)
     end
+    if RG_HAS_CAPACITOR
+      above = (on_left << 16) - left_charge
+      left_charge = (on_left << 16) - ((above * RG_CHARGE_KEPT) >> 16)
+      on_left = (above + 32_768) >> 16
+      above = (on_right << 16) - right_charge
+      right_charge = (on_right << 16) - ((above * RG_CHARGE_KEPT) >> 16)
+      on_right = (above + 32_768) >> 16
+    end
     left[i] = on_left < -32768 ? -32768 : (on_left > 32767 ? 32767 : on_left)
     right[i] = on_right < -32768 ? -32768 : (on_right > 32767 ? 32767 : on_right)
     i += 1
   end
+  @rg_left_charge = left_charge
+  @rg_right_charge = right_charge
   frame
 end
 
@@ -769,6 +796,7 @@ def rg_sound_visit_state
   rg_visit_noise_fields
   rg_visit_own_sound_fields
   rg_visit_made_frame_fields
+  rg_visit_charge_fields if RG_HAS_CAPACITOR # kept only for a console with a capacitor
   rg_spu_visit_state
   rg_hook_visit_sound_state
 end
@@ -818,6 +846,13 @@ def rg_visit_made_frame_fields
     @rg_frame_voices_left[at] = sample.left
     @rg_frame_voices_right[at] = sample.right
   end
+end
+
+# "sound.charge": what each speaker's capacitor holds, the left's and the right's.
+def rg_visit_charge_fields
+  charges = rg_state_numbers("sound.charge", [@rg_left_charge, @rg_right_charge])
+  rg_state_refuse_damaged("a speaker holds a charge it cannot") unless charges.all? { |charge| charge.abs <= RG_CHARGE_MOST }
+  @rg_left_charge, @rg_right_charge = charges
 end
 
 def rg_visit_square_fields

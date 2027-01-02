@@ -132,6 +132,6 @@ class TestNativeSoundPhase < Minitest::Test
     console = console_voice(program, voice, frames: frames + SoundComparison::MOST_FRAMES_APART)
     native = through_the_emulators_output(native_voice(program, voice, frames: frames),
                                           hand_hz: program.described_console.voice_output_hz)
-    VBlank::Diagnostics::SoundMatch.compare(console, native, gain_db: native_gain_db).lag_seconds
+    VBlank::Diagnostics::SoundMatch.compare(console, native, gain_db: native_gain_db(program)).lag_seconds
   end
 end

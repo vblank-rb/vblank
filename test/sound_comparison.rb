@@ -211,7 +211,7 @@ module SoundComparison
   # where the game is racing something of its own; "The console starts its game a frame or two
   # after the desktop build" in .claude/testing/native-sound.md says how to hold one so it does not.
   def assert_native_sounds_like_the_console(program, frames:, buttons: {}, voices: SQUARE_VOICES, side: :left, dac_pop: [])
-    gain = native_gain_db
+    gain = native_gain_db(program)
     voices.each do |voice|
       console = console_voice(program, voice, frames: frames + MOST_FRAMES_APART, buttons: buttons, side: side)
       native = through_the_emulators_output(native_voice(program, voice, frames: frames, buttons: buttons, side: side),
@@ -229,7 +229,7 @@ module SoundComparison
   def console_voice(program, voice, frames:, buttons: {}, side: :left)
     samples = console_samples(program, frames: frames, buttons: buttons, only: voice, side: side)
     Heard.new(kind: kind_of(voice), samples: voice == :wave ? without_drift(samples) : samples,
-              rate: CONSOLE_RATE, full_jump: full_jump(:console))
+              rate: CONSOLE_RATE, full_jump: full_jump(:console, program))
   end
 
   # The emulator's samples with its drift taken back out: the sound as the voice made it, before
@@ -256,7 +256,7 @@ module SoundComparison
   def native_voice(program, voice, frames:, buttons: {}, side: :left)
     Heard.new(kind: kind_of(voice), samples: native_samples(program, frames: frames, buttons: buttons, only: voice,
                                                                      side: side),
-              rate: Native::HeadlessRun::SOUND_RATE, full_jump: full_jump(:native))
+              rate: Native::HeadlessRun::SOUND_RATE, full_jump: full_jump(:native, program))
   end
 
   private
@@ -318,19 +318,25 @@ module SoundComparison
     moved.zero? ? period : moved
   end
 
-  # How far the wave jumps on a square note at full volume, on the console or the desktop build:
-  # found by playing one, once, and kept. Each has its own, since how loud "full" comes out is a
-  # setting of whatever plays it and not something the two have to agree on. Every voice is
-  # measured in it: the console mixes its four voices on one scale, and so does the desktop build.
-  def full_jump(side)
-    # Must build the program before store_if_absent: a build calls store_if_absent itself, which
-    # cannot be nested.
+  # A square note held at full volume, as +console_name+ plays it. Build it before asking for a
+  # number kept by store_if_absent: a build calls store_if_absent itself, which cannot be nested.
+  def full_note_as(console_name)
     program = program_of do
       song(:full) { volume FULL_VOLUME; note :A4, :whole }
       play_song :full
       game_loop {}
     end
-    Ractor.store_if_absent(:"sound_comparison_full_jump_#{side}") do
+    program.tap { |full| full.console = console_name }
+  end
+
+  # How far the wave jumps on a square note at full volume, on the console or the desktop build:
+  # found by playing one, once, and kept. Each has its own, since how loud "full" comes out is a
+  # setting of whatever plays it and not something the two have to agree on. Every voice is
+  # measured in it: the console mixes its four voices on one scale, and so does the desktop build.
+  # It is played as +compared+'s console, since each console has a scale of its own.
+  def full_jump(side, compared)
+    program = full_note_as(compared.described_console.name)
+    Ractor.store_if_absent(:"sound_comparison_full_jump_#{side}_#{compared.described_console.name}") do
       samples = side == :console ? console_samples(program, frames: 30) : native_samples(program, frames: 30)
       voice = Heard.new(kind: :square, samples: samples, rate: side == :console ? CONSOLE_RATE : Native::HeadlessRun::SOUND_RATE,
                         full_jump: 1)
@@ -373,16 +379,12 @@ module SoundComparison
   # playing one, once, on each and kept. How loud "full" comes out is a setting of whatever plays
   # it and not something the two have to agree on, so the comparison allows for the one difference
   # measured (SoundMatch.compare, +gain_db+). Every voice is read by it: the console mixes its four
-  # voices on one scale, and so does the desktop build.
-  def native_gain_db
-    # Must build the program before store_if_absent: a build calls store_if_absent itself, which
-    # cannot be nested.
-    program = program_of do
-      song(:full) { volume FULL_VOLUME; note :A4, :whole }
-      play_song :full
-      game_loop {}
-    end
-    Ractor.store_if_absent(:sound_comparison_native_gain_db) do
+  # voices on one scale, and so does the desktop build. It is played as +compared+'s console: the
+  # desktop plays the Color as loud as its cartridge, and the Advance louder
+  # (Console::SpeakerOutput).
+  def native_gain_db(compared)
+    program = full_note_as(compared.described_console.name)
+    Ractor.store_if_absent(:"sound_comparison_native_gain_db_#{compared.described_console.name}") do
       levels = [[:console, CONSOLE_RATE], [:native, Native::HeadlessRun::SOUND_RATE]].map do |side, rate|
         samples = side == :console ? console_samples(program, frames: 30) : native_samples(program, frames: 30)
         VBlank::Diagnostics::SoundMatch.loudness_db(Heard.new(kind: :square, samples: samples, rate: rate, full_jump: 1),

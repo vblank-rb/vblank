@@ -220,7 +220,7 @@ module StateImageTests
       tinted = state_run.writing_state_after(30)
       frames_seen(tinted, program, frames: 31)
       [state_run, *other_runs].each { |reader| assert_plays_on_from(tinted.state, program, unbroken, reader: reader, from: 30, frames: 20) }
-      assert_runtime_fields(state, VBlank::IR::Backends::Computer::StateFields.kept(save_memory: false, features: %i[fades pixelation]))
+      assert_runtime_fields(state, kept_fields(program, save_memory: false, features: %i[fades pixelation]))
     end
   end
 
@@ -254,7 +254,7 @@ module StateImageTests
 
       assert_operator unbroken.map(&:last).uniq.length, :>, 20, "the light moves"
       [state_run, *other_runs].each { |reader| assert_plays_on_from(state, program, unbroken, reader: reader) }
-      assert_runtime_fields(state, VBlank::IR::Backends::Computer::StateFields.kept(save_memory: false, features: %i[light tiled]))
+      assert_runtime_fields(state, kept_fields(program, save_memory: false, features: %i[light tiled]))
     end
   end
 
@@ -322,7 +322,7 @@ module StateImageTests
     assert_plays_on_from(state, program, unbroken)
     other_runs.each { |other| assert_plays_on_from(state, program, unbroken, reader: other) }
     features = game_console == :gba ? %i[fades tiled] : %i[tiled]
-    assert_runtime_fields(state, VBlank::IR::Backends::Computer::StateFields.kept(save_memory: false, features: features))
+    assert_runtime_fields(state, kept_fields(program, save_memory: false, features: features))
   end
 
   # A game of the rarer scenery: a wall told now and then to draw with other colours, whose cells
@@ -457,7 +457,7 @@ module StateImageTests
     assert_operator unbroken.map(&:last).uniq.length, :>, 10, "the game's picture moves"
     assert_plays_on_from(state, program, unbroken)
     other_runs.each { |other| assert_plays_on_from(state, program, unbroken, reader: other) }
-    assert_runtime_fields(state, VBlank::IR::Backends::Computer::StateFields.kept(save_memory: false, features: %i[tiled sprites]))
+    assert_runtime_fields(state, kept_fields(program, save_memory: false, features: %i[tiled sprites]))
   end
 
   # A game that sounds: a song on all four voices coming round, a part on each speaker, its volume
@@ -618,7 +618,7 @@ module StateImageTests
     mixes = VBlank::Console.described(game_console).recordings_at_once.positive?
     refute unbroken[:mixed].flatten.all?(&:zero?), "the mixer sounds" if mixes
     assert_runtime_fields(unbroken_run.state,
-                          VBlank::IR::Backends::Computer::StateFields.kept(save_memory: false, features: mixes ? %i[mix music] : %i[music]))
+                          kept_fields(program, save_memory: false, features: mixes ? %i[mix music] : %i[music]))
 
     [state_run, *other_runs].each do |reader|
       resumed = sound_heard(reader.starting_from_state(unbroken_run.state), program, frames: FRAMES_ON)
@@ -715,9 +715,15 @@ module StateImageTests
   end
 
   def test_the_runtimes_fields_are_the_ones_every_runtime_keeps
-    _, state = unbroken_with_state(state_game)
+    program = state_game
+    _, state = unbroken_with_state(program)
 
-    assert_runtime_fields(state, VBlank::IR::Backends::Computer::StateFields.kept(save_memory: true))
+    assert_runtime_fields(state, kept_fields(program, save_memory: true))
+  end
+
+  # The fields a state of +program+ holds besides the game's own (Computer::StateFields.kept).
+  private def kept_fields(program, **)
+    VBlank::IR::Backends::Computer::StateFields.kept(capacitor: program.described_console.speaker_output.capacitor?, **)
   end
 
   # The runtime's fields in +state+ are +fields+, in order, each holding the numbers it says.
@@ -757,11 +763,12 @@ module StateImageTests
   end
 
   def test_a_game_with_no_save_memory_keeps_no_save_fields
+    program = counting_game
     run = state_run.writing_state_after(2)
-    run.run(counting_game, frames: 3)
+    run.run(program, frames: 3)
     runtime = runtime_field_names(run.state)
 
-    assert_equal VBlank::IR::Backends::Computer::StateFields.kept(save_memory: false).map(&:name), runtime
+    assert_equal kept_fields(program, save_memory: false).map(&:name), runtime
   end
 
   # A game given a screen of its own, whose second scene shows a smaller one: the state is taken in
@@ -790,8 +797,8 @@ module StateImageTests
     program = scene_sized_game
     unbroken, state = unbroken_with_state(program)
 
-    assert_equal "vblank-state #{VBlank::IR::Backends::Computer::StateFile::SCREEN_OF_ITS_OWN_VERSION}", state.lines[0].chomp
-    assert_runtime_fields(state, VBlank::IR::Backends::Computer::StateFields.kept(save_memory: false, screen_of_its_own: true))
+    assert_equal "vblank-state #{VBlank::IR::Backends::Computer::StateFile.version_of(program)}", state.lines[0].chomp
+    assert_runtime_fields(state, kept_fields(program, save_memory: false, screen_of_its_own: true))
     assert_includes state, "screen.shown_size\t2 240 160"
     other_runs.each { |other| assert_plays_on_from(state, program, unbroken, reader: other) }
   end
@@ -821,7 +828,7 @@ module StateImageTests
     _, state = unbroken_with_state(program)
     fingerprint = VBlank::Network::Fingerprint.of(program, title: "")
 
-    assert_equal "vblank-state #{VBlank::IR::Backends::Computer::StateFile::VERSION}", state.lines[0].chomp
+    assert_equal "vblank-state #{VBlank::IR::Backends::Computer::StateFile.version_of(program)}", state.lines[0].chomp
     assert_equal "build #{fingerprint.console} #{fingerprint.digest}", state.lines[1].chomp
   end
 

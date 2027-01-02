@@ -203,7 +203,7 @@ module VBlank
                    else
                      Statements::Int.new(info.loop_length.positive? ? info.loop_length : info.length)
                    end
-            levels = VBlank::Audio::Sound::MIX_LEVELS
+            levels = @program.described_console.mix_levels
             [eval_call("rg_mix_play", Statements::Int.new(@sound_log.recording_number(node.name)), step,
                        Statements::Int.new(levels.fetch(node.volume, levels[:full])), back,
                        Statements::Int.new(node.loop ? 1 : 0))]
@@ -504,7 +504,7 @@ module VBlank
             row = [node.name, frequency, IR::ChipSounds.volume(node.volume)]
             number = IR::ChipSounds.rows(@program, chip_plays).index(row)
             info = Assets::Sample.of(@sound_log.recording(node.name))
-            levels = VBlank::Audio::Sound::MIX_LEVELS
+            levels = @program.described_console.mix_levels
             [eval_call("rg_mix_chip_play", Statements::Int.new(number), Statements::Int.new(@sound_log.recording_number(node.name)),
                        Statements::Int.new(Mixing.step(info, frequency, mix_clock.rate)),
                        Statements::Int.new(levels.fetch(node.volume, levels[:full])))]
@@ -849,11 +849,19 @@ module VBlank
           # switched on, as the interpreter's does.
           def sound_rules_table
             sound = VBlank::Audio::Sound
-            quarters = (0..15).map { |volume| sound.wave_level_quarters(sound.wave_level(volume)) }
+            quarters = (0..15).map { |volume| wave_quarters(sound.wave_level(volume)) }
             sound_table("sound_rules", [sound::SQUARE_CLOCK_HZ, sound::WAVE_CLOCK_HZ, sound::NOISE_CLOCK_HZ,
                                         @program.described_console.voice_output_hz, Tunes::FULL_LEVEL,
                                         Tunes::LEVEL_SHIFT, *quarters,
                                         Tunes::ORDER_MASK, Tunes::COUNTED_A_FRAME, @program.main_volume || MAIN_VOLUME_NONE])
+          end
+
+          # How many quarters of each step the wave voice plays at loudness +level+: all four for
+          # three quarters on a console whose voice has no such loudness, as its cartridge plays it.
+          def wave_quarters(level)
+            return 4 if level == :three_quarter && !@program.described_console.wave_plays_three_quarters
+
+            VBlank::Audio::Sound.wave_level_quarters(level)
           end
 
           # The sound rules' main volume where the game named none (rg_sound.c's MAIN_VOLUME).
@@ -914,7 +922,7 @@ module VBlank
             sound = VBlank::Audio::Sound
             rows = @sound_log.waves.map do |wave|
               [waveform_number(wave.fetch(:shape)), sound.wave_voice_ticks(wave.fetch(:frequency)),
-               sound.wave_level_quarters(wave.fetch(:volume))]
+               wave_quarters(wave.fetch(:volume))]
             end
             sound_table("waves", [rows.size, *rows.flatten])
           end

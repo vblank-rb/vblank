@@ -2123,6 +2123,7 @@ module VBlank
 
           @mixer.start_clock(clock: @console.sample_clock(IR::Mixing.requested_rate(program)),
                              shapes: IR::Mixing.shapes_any_note?(program), voices: @console.recordings_at_once,
+                             levels: @console.mix_levels,
                              full_depth: IR::Mixing.full_depth?(program))
         end
 

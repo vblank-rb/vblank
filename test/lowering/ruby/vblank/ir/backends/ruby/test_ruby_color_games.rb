@@ -80,10 +80,12 @@ class TestRubyColorGames < Minitest::Test
   end
 
   # Of every two neighbouring samples from the hiss's first, the share that stand the same way.
-  # The noise voice is either at its level or at nought, so nought is half of the hiss, not silence.
+  # The noise voice is either at its level or at nought, and goes between the two in one sample. The
+  # capacitor the Color is heard through moves both, slowly, so a turn is read from the jump.
   private def neighbours_alike(samples)
-    pairs = samples.drop_while(&:zero?).each_cons(2).to_a
-    pairs.count { |a, b| a.zero? == b.zero? }.fdiv(pairs.size)
+    jumps = samples.drop_while(&:zero?).each_cons(2).map { |a, b| (a - b).abs }
+    turn = jumps.max / 2
+    jumps.count { |jump| jump < turn }.fdiv(jumps.size)
   end
 
   # The Color's clock keeps no date, so before the game sets it, it reads as never set.

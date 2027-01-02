@@ -310,7 +310,8 @@ module VBlank
               refuse_too_many_recording_bytes!
             end
 
-            # rg_sound.c's STEP_SIZE: how far one step of loudness moves the speaker.
+            # How far one step of loudness moves the speaker: the voice step of a computer's build of a
+            # console with no capacitor (Console::CENTRED_SPEAKER).
             STEP_SIZE = 1092
 
             # Each waveform a `wave` names, at each loudness it is played at, as the bytes the mix reads as a recording

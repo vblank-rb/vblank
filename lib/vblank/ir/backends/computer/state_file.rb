@@ -28,11 +28,22 @@ module VBlank
           # ("screen.shown_size"), so its states are of a version of their own and every other game's
           # read as before.
           SCREEN_OF_ITS_OWN_VERSION = 2
+          # A game of a console whose speakers are heard through a capacitor keeps its charge
+          # ("sound.charge"), and is of a version of its own for the same reason, or of another
+          # where it has a screen of its own as well.
+          CAPACITOR_VERSION = 3
+          CAPACITOR_AND_SCREEN_VERSION = 4
 
           module_function
 
           # The version of +program+'s states.
-          def version_of(program) = program.described_console.screen_of_its_own ? SCREEN_OF_ITS_OWN_VERSION : VERSION
+          def version_of(program)
+            console = program.described_console
+            capacitor = console.speaker_output.capacitor?
+            return capacitor ? CAPACITOR_AND_SCREEN_VERSION : SCREEN_OF_ITS_OWN_VERSION if console.screen_of_its_own
+
+            capacitor ? CAPACITOR_VERSION : VERSION
+          end
 
           # What a build of +program+ is told, by the name each runtime reads it as.
           def values(program)

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "hardware"
+require_relative "speaker_output"
 require_relative "dos_hardware"
 require_relative "genesis_hardware"
 
@@ -251,7 +252,8 @@ module VBlank
                               :loop_draws_for_own_screen_only, :loses_painting_on_tiles,
                               :drops_backgrounds_across_turning_screen,
                               :start_number_statement_bytes, :start_table_copy_bytes, :kept_digits_in_bytes,
-                              :beep_has_own_voice, :light_steps) do
+                              :beep_has_own_voice, :light_steps, :speaker_output, :wave_plays_three_quarters,
+                              :own_mix_levels) do
       # +light_steps+ is how many steps of brightness a shape's color is darkened in, where no
       # shading lights its place (IR::ShapeLight). Few on a console whose screen holds only
       # so many colors, each step being a color more; one for each level of a color where nothing
@@ -497,6 +499,17 @@ module VBlank
       # beep plays on the voice of a song's second square part, and the build warns of a game that
       # has both (Guardrails::Checks::ChannelConflict). A computer's build keeps no voice for beeps
       # whatever this says, so it warns too (IR::Nodes::Program#described_build).
+      #
+      # +speaker_output+ is how loud a computer's build plays the console's voices and recordings,
+      # and the capacitor it hears them through (SpeakerOutput).
+      #
+      # +own_mix_levels+ is how loud a game's `play` of a recording is at each volume it names, out of
+      # 512, where the console's own cartridge plays them at other shares than
+      # Audio::Sound::MIX_LEVELS, which is what nil stands for.
+      #
+      # +wave_plays_three_quarters+ marks a console whose wave voice has a loudness of three
+      # quarters. Where it is false the cartridge plays that one at full, and a computer's build
+      # does too.
       def initialize(code_cache_bytes: nil, quick_code_bytes: nil, variable_read_nodes: 1, slot_at_variable_nodes: 1, face_fill_skips_outside_window: false, face_fill_by_row_middles: true,
                      pixel_size: 1, shows_bigger_pixels: false, bigger_pixels_fade_areas: false, bigger_pixels_pixelate: false, bigger_pixels_camera: false, pose_lists: :one, sprites_in_blocks: true,
                      voices_read_sound_memory: false, big_background_tiles: false, shown_rows: nil,
@@ -518,9 +531,12 @@ module VBlank
                      sound_player_steps_slides: false, background_lines_hidden_while_painted: :none, loop_draws_for_own_screen_only: false,
                      loses_painting_on_tiles: false, drops_backgrounds_across_turning_screen: false,
                      start_number_statement_bytes: 20, start_table_copy_bytes: 114,
-                     sound_phase_read: nil, unused_voice_db: nil, kept_digits_in_bytes: false,
+                     sound_phase_read: nil, unused_voice_db: nil, speaker_output: CENTRED_SPEAKER, wave_plays_three_quarters: true, own_mix_levels: nil, kept_digits_in_bytes: false,
                      beep_has_own_voice: false, light_steps: 8,
                      **rest) = super
+
+      # How loud a game's `play` of a recording is here at each volume (+own_mix_levels+).
+      def mix_levels = own_mix_levels || VBlank::Audio::Sound::MIX_LEVELS
 
       # What one wake of this console's sound program adds to its count of the frames of a note's
       # shapes, at +wakes_a_second+ (Audio::ShapeClock), or nil where it steps them once a wake.
@@ -775,6 +791,16 @@ module VBlank
                             # (test_gbc_quietest_note.rb); only a click as quiet as that pop is not
                             # a note.
                             unused_voice_db: -68.17,
+                            speaker_output: COLOR_SPEAKER,
+                            # NR32 has full, half, a quarter and nothing (Pan Docs, "Audio
+                            # Registers").
+                            wave_plays_three_quarters: false,
+                            # A recording plays on that voice (GBC::Runtime::Clips::LEVELS): its
+                            # fifteen levels at full and at three quarters, 7 of them at half and 3
+                            # at a quarter, the chip dropping the remainder. Three quarters is one
+                            # short of 512 so that a run can still name the volume a sounding voice
+                            # was played at.
+                            own_mix_levels: { full: 512, three_quarter: 511, half: 239, quarter: 102, mute: 0 }.freeze,
                             buttons: %i[a b select start right left up down].freeze, controllers: 1,
                             holds_background_above_row: false, background_box: nil, cells_in_front: true, sprites_over_cells_in_front: false,
                             draws_solid_first_colour: true,

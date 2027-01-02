@@ -143,6 +143,7 @@ module VBlank
             @late = []    # the recordings asked for and not yet started (#start_late)
             @log = log
             @slots = Array.new(Audio::Sound::MIXER_VOICES) # until the clock sets the console's own (#start_clock)
+            @levels = LOUDNESS                             # ...and its loudness at each volume
             @chip_voices = [] # a chip voice -> the recording standing in for its note (#start_chip)
             @endings = {}   # a slot -> how its last note left it free (Place#ended)
             @starts = Hash.new(0) # a slot -> how many notes have started on it (Place#starts)
@@ -171,12 +172,15 @@ module VBlank
           # volume moves (see #rescale_music). Until this is set there is no mix. +voices+ is how
           # many recordings the console sounds together (Console::Description#recordings_at_once):
           # a play past that is dropped rather than stealing one already sounding.
+          # +levels+ is how loud the console plays a recording at each volume
+          # (Console::Description#mix_levels).
           # +full_depth+ mixes the program a second time at sixteen bits, as a computer's build
           # mixes it (#full_depth_slices).
-          def start_clock(clock:, shapes:, voices:, full_depth: false)
+          def start_clock(clock:, shapes:, voices:, levels:, full_depth: false)
             @clock = clock
             @shapes = shapes
             @slots = Array.new(voices)
+            @levels = levels
             @full_depth = full_depth
           end
 
@@ -299,7 +303,7 @@ module VBlank
             Voice.new(name: node.name, owner: GAME, volume: node.volume,
                       ticket: [node.loop ? 1 : 0, @tickets += 1],
                       **recording_fields(node.name, frequency, back,
-                                         LOUDNESS.fetch(node.volume, LOUDNESS[:full]), info.envelope))
+                                         @levels.fetch(node.volume, @levels[:full]), info.envelope))
           end
 
           # A sound of the game's whose voice is stopped, or taken by a note, before any of it is

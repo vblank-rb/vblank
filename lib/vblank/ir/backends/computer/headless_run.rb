@@ -98,7 +98,7 @@ module VBlank
           def self.picture_check(shown) = RunComparison.picture_check(shown)
 
           # How many numbers a second the sound the program makes comes as (RG_SOUND_RATE).
-          SOUND_RATE = 48_000
+          SOUND_RATE = ConsoleNumbers::SPEAKER_RATE
 
           # Every variable as the run ended, each moment of the run, and the sound log in the
           # interpreter's words (see SoundLog) — which, read from an input script or a watching
@@ -404,7 +404,7 @@ module VBlank
 
           def volume_of(name)
             _, loudness, = @mixing.find { |recording, _, _, owner| owner == GAME_OWNS && recording_name(recording) == name }
-            loudness && VBlank::Audio::Sound::MIX_LEVELS.key(loudness)
+            loudness && @console.mix_levels.key(loudness)
           end
 
           # Whose each sounding voice is, in the same order: :game, [:song, lane], or the sound
