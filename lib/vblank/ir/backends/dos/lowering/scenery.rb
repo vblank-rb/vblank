@@ -49,10 +49,39 @@ module VBlank
 
               backgrounds = backgrounds_in(program)
               Runtime::Scenery.reserve(memory, backgrounds.size, held: holds_cells?(program), runs: paints_tiles?(program),
-                                                                 blocks: blocks_in?(program))
+                                                                 blocks: blocks_in?(program), covers: !covering(program).empty?)
               Runtime::SpriteBlocks.reserve(memory) if sprites_in_blocks?(program)
               bends_in(program).each_key { |name| memory.reserve(bend_rows_place(name), memory.screen.height * 4) }
             end
+
+            # The numbers of +program+'s backgrounds that can cover the screen, so that the backdrop
+            # need not be filled under them (Runtime::ViewCover): on a screen of tiles with no
+            # status bar and no background shown alone, which leave rows to the backdrop. Such a one
+            # has a map that comes round and is drawn whole across the screen (not turned, held
+            # above a row nor bent), with a tile in every cell of its grid.
+            def self.covering(program)
+              return [] unless tiled?(program)
+
+              backgrounds = backgrounds_in(program)
+              return [] if backgrounds.any? { |bg| bg.bar? || bg.alone }
+
+              bent = bends_in(program)
+              backgrounds.each_index.select do |number|
+                bg = backgrounds[number]
+                next false if bg.streams? || bg.affine || bg.above_row || bent.key?(bg.name)
+
+                [bg.map, *bg.maps].any? { |map| every_cell_filled?(map) }
+              end
+            end
+
+            def self.every_cell_filled?(map)
+              cols, rows = TileMap.grid(map)
+              (0...rows).all? do |r|
+                row = map.fetch(r, [])
+                (0...cols).all? { |c| row[c] }
+              end
+            end
+            private_class_method :every_cell_filled?
 
             # The game's bends (`scroll_rows`), by the name of the background each bends: the last it is given, in
             # the order the backgrounds were first bent, and only for a background on a screen (Reference
@@ -140,7 +169,8 @@ module VBlank
                 cells: scenery_kinds.include?(:set_tile), held: Scenery.holds_cells?(@program),
                 maps: scenery_kinds.include?(:show_map) || scenery_backgrounds.any? { |bg| put_back_on_arrival?(bg) },
                 scene_at: (place_of(@scene) if @scene), crosses: crosses_screens?, up_only: tiled_screen?,
-                runs: Scenery.paints_tiles?(@program), tiles_at: tiles_at, cells_at: (tiles_at if @memory.far_art) }
+                runs: Scenery.paints_tiles?(@program), tiles_at: tiles_at, cells_at: (tiles_at if @memory.far_art),
+                covers: Scenery.covering(@program).map { |number| @art_places.fetch([:background, number]) } }
             end
 
             private

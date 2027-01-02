@@ -246,12 +246,13 @@ module VBlank
 
             def field(name) = RECORD.index(name) * 2
 
-            def reserve(memory, backgrounds, held: false, runs: false, blocks: false)
+            def reserve(memory, backgrounds, held: false, runs: false, blocks: false, covers: false)
               WORDS.each { |name| memory.reserve(name, 4) }
               memory.reserve(TURN_TILES, 4) if memory.screen.flat?
               BLOCK_WORDS.each { |name| memory.reserve(name, 4) } if blocks
               RUN_WORDS.each { |name| memory.reserve(name, 4) } if runs
               memory.reserve(STATES, backgrounds * STATE_BYTES)
+              ViewCover.reserve(memory, backgrounds) if covers
               return unless held
 
               [HELD_COUNT, HELD_AT, HELD_KEPT].each { |name| memory.reserve(name, 4) }
@@ -278,9 +279,10 @@ module VBlank
             # turn, as a Turned. +scene_at+ is where the number of the scene up is kept, in a game
             # with scenes. +crosses+ is whether the game shows both kinds of screen, and +up_only+
             # whether it shows a screen of tiles, where the view holds only the backgrounds put up.
+            # +covers+ is the record of each background that can cover the screen (ViewCover).
             def emit(asm, memory, levels:, backgrounds:, cells: false, held: false, maps: false,
                      runs: false, bars: [], alone: [], live_bends: nil, turned: [], scene_at: nil,
-                     crosses: false, up_only: false, tiles_at: nil, cells_at: nil)
+                     crosses: false, up_only: false, tiles_at: nil, cells_at: nil, covers: [])
               showing = Showing.new(scene_at: scene_at, up_only: up_only)
               emit_requests(asm, memory, backgrounds, held: held, crosses: crosses, tiles: up_only)
               emit_paint_run(asm, memory, tiles_at) if runs
@@ -288,7 +290,8 @@ module VBlank
               emit_held(asm, memory) if held
               emit_show_map(asm, memory, cells_at) if maps
               emit_backdrop(asm, memory)
-              emit_view(asm, memory, levels, backgrounds, bars, alone, live_bends, showing)
+              emit_view(asm, memory, levels:, backgrounds:, bars:, alone:, live_bends:, showing:, covers:)
+              ViewCover.emit_solid(asm, memory, cells_at) unless covers.empty?
               emit_clipped_window(asm, memory, showing)
               emit_blocked_window(asm, memory) if blocks?(memory)
               emit_wipe(asm, memory)
@@ -432,6 +435,7 @@ module VBlank
               asm.cmp(cell, :dx)
               asm.je("rt_scenery_set_cell_done")
               asm.mov(cell, :dx)
+              ViewCover.emit_note_cell(asm, memory, "rt_scenery_set_cell") if ViewCover.used?(memory)
               asm.pop(:gs)
               asm.mov(at(memory, BUILT), 0)
               asm.jmp("rt_scenery_request")
@@ -566,6 +570,7 @@ module VBlank
               asm.jne("rt_scenery_show_map_row")
               asm.label("rt_scenery_show_map_laid")
               saved.reverse_each { |register| asm.pop(register) }
+              ViewCover.emit_note(asm, memory, ViewCover::NOT_LOOKED) if ViewCover.used?(memory) # another map's cells
               asm.pop(:gs)
               asm.mov(at(memory, BUILT), 0)
               asm.jmp("rt_scenery_request")
@@ -723,7 +728,7 @@ module VBlank
             # would make the same picture, and is left. Sprites that are drawn into the view build
             # it again (rt_scenery_rebuild): at every placing, or, where some are drawn over it
             # instead, when one of those in it has changed.
-            def emit_view(asm, memory, levels, backgrounds, bars, alone, live_bends, showing)
+            def emit_view(asm, memory, levels:, backgrounds:, bars:, alone:, live_bends:, showing:, covers:)
               asm.label("rt_scenery_view")
               asm.cmp(at(memory, BUILT), 0)
               asm.je("rt_scenery_view_build")
@@ -755,7 +760,11 @@ module VBlank
               asm.mov(at(memory, BUILT), 1)
               asm.mov(:al, at(memory, BACKDROP, 8))
               asm.mov(at(memory, BUILT_BACKDROP, 8), :al)
-              emit_fill_with_backdrop(asm, memory, "rt_scenery_view")
+              if covers.empty?
+                emit_fill_with_backdrop(asm, memory, "rt_scenery_view")
+              else
+                ViewCover.emit_view_backdrop(asm, memory, covers:, showing:)
+              end
               asm.push(:gs)
               asm.mov_segment(:ax, :art)
               asm.mov(:gs, :ax)
