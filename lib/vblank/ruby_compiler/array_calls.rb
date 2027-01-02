@@ -383,6 +383,7 @@ module VBlank
         return played_array_call(node, Walk::PlayedArray.new(items: receiver.map { |item| taken(item) }.freeze), name, arguments) if whole_array_of_played_asked?(receiver, name, arguments, keywords)
         # Ruby sorts written numbers while building, and the new Array is like any the game writes.
         return make_array(node, receiver.sort.map { |item| taken(item) }) if sort_of_numbers?(receiver, name, arguments)
+        return stop_at_nil_place(node) if name == :fetch && arguments.size.between?(1, 2) && arguments.first.nil?
         return known_array_call(node, receiver, name, arguments, keywords).tap { |item| note_item_used(item, receiver) } unless receiver.is_a?(ArrayRoom)
 
         refuse_array_call!(node, name, receiver) unless keywords.empty?
@@ -933,6 +934,9 @@ module VBlank
 
         "#{at} >= -#{size} && #{at} < #{size}"
       end
+
+      # The stop for `fetch` at +node+ given nil for its place, in the words Ruby raises.
+      def stop_at_nil_place(node) = @builder.stop_here!("#{place(node)}: no implicit conversion from nil to integer (TypeError)")
 
       # Is +node+ `fetch` of an Array, given a place, and perhaps a value?
       def array_fetch?(node, receiver, arguments)

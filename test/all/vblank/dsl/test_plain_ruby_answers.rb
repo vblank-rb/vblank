@@ -18222,6 +18222,24 @@ class TestPlainRubyAnswers < Minitest::Test
         i += 1
       end
     end
+    stops("fetch of a place that index did not find", /no implicit conversion from nil to integer \(TypeError\)/, passes: 3) do
+      missing = FETCHED_MODELS.index { |model| model.speed == -1 }
+      i = out = 0
+      game_loop do
+        i += 1
+        out = FETCHED_MODELS.fetch(missing).speed if i == 2
+      end
+    end
+    stops("fetch of a place that index did not find, in an Array the game changes", /no implicit conversion from nil to integer \(TypeError\)/, passes: 3) do
+      numbers = [3, 4]
+      missing = numbers.index(9)
+      i = out = 0
+      game_loop do
+        i += 1
+        numbers[0] = i
+        out = numbers.fetch(missing) if i == 2
+      end
+    end
     agrees("fetch(j) { } where j is a number by then", reads: %i[i out], passes: 4) do
       i = out = 0
       game_loop do
