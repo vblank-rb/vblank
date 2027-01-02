@@ -6,11 +6,12 @@ module VBlank
       class DOS
         class Lowering
           # Maps, tiles and sprite pictures read a level at a time. A place in a map or a
-          # background's record is 16 bits, so every scene's maps together are held to 64K, and the
-          # tiles to what a cell can name. A game past either keeps the maps and tiles of each
-          # scene's own backgrounds in its file, and reads one scene's as it takes over, over the
-          # last one's, as a console's games read a level as it begins (Runtime::LevelReading). What
-          # every scene shows, and each background's record, stay in memory.
+          # background's record is 16 bits, so the build holds every scene's maps together to 64K
+          # where it can, and the tiles to what a cell can name. A game past either keeps the maps
+          # and tiles of each scene's own backgrounds in its file, and reads one scene's as it takes
+          # over, over the last one's, as a console's games read a level as it begins
+          # (Runtime::LevelReading). What every scene shows, and each background's record, stay in
+          # memory.
           #
           # ### The art of such a build
           #

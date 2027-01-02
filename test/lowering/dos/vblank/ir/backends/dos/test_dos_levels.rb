@@ -175,14 +175,21 @@ class TestDOSLevels < Minitest::Test
       image(:brick, "#" => :red, "." => :yellow) { BRICK }
       image(:leaf, "#" => :green, "." => :transparent) { LEAF }
       tiles :land, "b" => :brick, "l" => :leaf
+      pass = 0
       mode = 0
       scene :huge do
-        background :huge, tiles: :land, map: HUGE_MAP, held: true
+        huge = background :huge, tiles: :land, map: { one: HUGE_MAP, two: HUGE_MAP.reverse }, held: true
+        huge.scroll_to pass * 97, pass * 101
+        huge.set_tile 90, 90, "l" if pass == 6
+        huge.show_map :two if pass == 5
       end
       scene :small do
         background :small, tiles: :land, map: ["bl", "lb"]
       end
       game_loop do
+        pass += 1
+        mode = 1 if pass == 8
+        mode = 0 if pass == 11
         case mode
         when 0 then call :huge
         when 1 then call :small
@@ -191,11 +198,16 @@ class TestDOSLevels < Minitest::Test
     end.program(console: :dos)
   end
 
-  def test_a_level_too_big_by_itself_is_refused_saying_what_the_figure_counts
-    error = assert_raises(DOS::LoweringError) { DOS.new.build(game_of_a_level_too_big_by_itself) }
+  # A level past one segment by itself has its cells read with its tiles, through 32 bits.
+  def test_a_level_too_big_by_itself_is_read_and_played
+    program = game_of_a_level_too_big_by_itself
+    run = slow_run(program)
 
-    assert_match(/maps, backgrounds and music are \d+ bytes/, error.message)
-    assert_includes error.message, "what all the scenes share and the biggest scene's own"
+    assert_equal %i[_scene_huge _scene_small], build_of(program).built.levels
+
+    run.run(program, frames: 120)
+
+    assert_operator run[:pass], :>=, 14, "the run did not come back to the big level"
   end
 
   private def build_of(program) = DOS.new.build(program)

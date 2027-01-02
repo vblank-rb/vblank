@@ -443,6 +443,7 @@ module VBlank
             lay_picture_art
             lay_tile_art
             make_tables
+            lay_music_notes if @memory.far_art
           end
 
           # The sound's tables that are read with 16-bit places: the songs, and the card's table of
@@ -461,8 +462,9 @@ module VBlank
             @art << @tile_art
             return if @tile_art.bytesize / Runtime::Scenery::TILE_UNIT < Runtime::Scenery::NO_TILE - 1
 
-            raise ArtPastMemory.new("This game's tiles are #{@tile_art.bytesize} bytes. The DOS build can place #{Runtime::Scenery::NO_TILE * Runtime::Scenery::TILE_UNIT / 1024}K of them. " \
-                                 "To fix this, use fewer or smaller tiles.", part: "tiles past 1 MB")
+            what, fix = @memory.far_art ? ["tiles and maps", "tiles, or smaller maps"] : %w[tiles tiles]
+            raise ArtPastMemory.new("This game's #{what} are #{@tile_art.bytesize} bytes. The DOS build can place #{Runtime::Scenery::NO_TILE * Runtime::Scenery::TILE_UNIT / 1024}K of them. " \
+                                 "To fix this, use fewer or smaller #{fix}.", part: "tiles past 1 MB")
           end
 
           # Where a flat build's tile pixels start in the art, or nil in a build that keeps them with the rest.

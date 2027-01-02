@@ -140,7 +140,7 @@ module VBlank
                 cells: scenery_kinds.include?(:set_tile), held: Scenery.holds_cells?(@program),
                 maps: scenery_kinds.include?(:show_map) || scenery_backgrounds.any? { |bg| put_back_on_arrival?(bg) },
                 scene_at: (place_of(@scene) if @scene), crosses: crosses_screens?, up_only: tiled_screen?,
-                runs: Scenery.paints_tiles?(@program), tiles_at: tiles_at }
+                runs: Scenery.paints_tiles?(@program), tiles_at: tiles_at, cells_at: (tiles_at if @memory.far_art) }
             end
 
             private
@@ -256,10 +256,13 @@ module VBlank
                 record = @scenery_records.fetch(number)
                 field = ->(name) { record.fetch(Runtime::Scenery::RECORD.index(name)) }
                 Runtime::Scenery::Turned.new(record: @art_places.fetch([:background, number]), tile_w: bg.tile_w, tile_h: bg.tile_h,
-                                             cols: field.call(:cols), rows: field.call(:rows), cells: field.call(:cells),
+                                             cols: field.call(:cols), rows: field.call(:rows), cells: cells_place(field.call(:cells)),
                                              mixed: field.call(:mixed), mask_delta: field.call(:mask_delta), tiles_at: tiles_at)
               end
             end
+
+            # Where a turning background's cells are, from the word its record holds.
+            def cells_place(word) = @memory.far_art ? tiles_at + (word * Runtime::Scenery::TILE_UNIT) : word
 
             # Reference#exec_affine_background: the angle and the size worked out, kept with the point it turns about,
             # and the map moved from the screen's corner where the game named a point of the map; the background then
@@ -393,11 +396,9 @@ module VBlank
             # +map+'s cells, +cols+ across and +rows+ down, into the art segment: a word a cell, where its tile's pixels
             # are in +places+, and NO_TILE where the map has none. Answers where they start.
             def put_cells(map, cols, rows, places)
-              start = @art.bytesize
-              @art << Array.new(rows) do |r|
+              put_cell_bytes(Array.new(rows) do |r|
                 Array.new(cols) { |c| (tile = map.fetch(r, [])[c]) ? places.fetch(tile) : Runtime::Scenery::NO_TILE }
-              end.flatten.pack("v*")
-              start
+              end.flatten.pack("v*"))
             end
 
             # +map+'s own cells into the art segment as declared, each row as long as the map's row and no longer, for
@@ -409,7 +410,18 @@ module VBlank
             def put_map_rows(map, places)
               none = Runtime::Scenery::NO_TILE
               cells = map.flatten.map { |tile| tile ? places.fetch(tile) : none }.pack("v*")
-              (@map_rows_at ||= {})[cells] ||= @art.bytesize.tap { @art << cells }
+              (@map_rows_at ||= {})[cells] ||= put_cell_bytes(cells)
+            end
+
+            # A map's cells put in the art, and the word that names where: its place in the art
+            # segment, or, with the cells past its first 64K (Memory#far_art), among the tile
+            # pixels, from a unit of its own and counted in them as a tile's place is.
+            def put_cell_bytes(bytes)
+              return @art.bytesize.tap { @art << bytes } unless @memory.far_art
+
+              unit = Runtime::Scenery::TILE_UNIT
+              @tile_art << ("\0".b * (-@tile_art.bytesize % unit))
+              (@tile_art.bytesize / unit).tap { @tile_art << bytes << ("\0".b * (-bytes.bytesize % unit)) }
             end
 
             # Whether the game hands +bg+ another of its maps (Reference#exec_show_map), so each is kept as declared.

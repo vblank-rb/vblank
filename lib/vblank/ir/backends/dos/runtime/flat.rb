@@ -222,9 +222,11 @@ module VBlank
           #
           # ### What is not made yet
           #
-          # Variables past 64K, and the maps, background records and music of the art past its
-          # first 64K, are held to the limits of the 16-bit build (pictures, tile pixels and
-          # tables are reached by 32-bit places). The Sound Blaster's DMA buffer must stay in
+          # Variables past 64K, and the background records, sound effects and songs' tables of
+          # the art past its first 64K, are held to the limits of the 16-bit build. Pictures,
+          # tile pixels and tables are reached by 32-bit places, and so are the maps' cells and
+          # the songs' notes of a game whose maps and music pass 64K (Memory#far_art). The Sound
+          # Blaster's DMA buffer must stay in
           # the first megabyte and not cross a 64K boundary, because the DMA chip counts 16
           # bits of address and has 24 in all: that is a place in the numbers' segment, and a
           # hardware address is its base added to its offset

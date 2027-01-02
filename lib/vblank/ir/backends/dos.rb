@@ -108,8 +108,8 @@ module VBlank
       # - A 32-BIT PROGRAM. The plain build switches the machine into protected mode by itself and
       #   runs on a 486 there (Runtime::Flat), since an ordinary game's code passes the 64K one
       #   real-mode segment holds. It still needs no extender. The numbers stay in one segment of
-      #   64K, and so do the pictures, which are reached by a place of 16 bits; the code, the
-      #   tables and the tiles' pixels do not. 16-bit real mode is the variant :sixteen_bit, for a
+      #   64K; the code, pictures, tables and tiles' pixels do not, nor do maps and songs once
+      #   they pass it. 16-bit real mode is the variant :sixteen_bit, for a
       #   386 or a machine a memory manager or Windows already has in protected mode. Mode X is
       #   a 32-bit program too: its picture is more than 64K, and is reached a row a selector
       #   (Runtime::Rows). The 640 x 480 screen is not made yet.
@@ -217,16 +217,19 @@ module VBlank
         # more above 1 MB than a PC of 4 MB has reads each scene's code too, where that brings it
         # under and makes it smaller, and otherwise is kept whole.
         def build(program, title: "VBLANK", cache: BuildCache.for(DOS, program))
-          build_whole_code(program, title, cache, code: :whole_if_small)
-        rescue CodeLevelsNeeded
-          build_reading_code(program, title, cache)
+          build_as_kept(program, title, cache, far_art: false)
+        rescue Lowering::ArtPastMemory => past
+          raise unless past.part == NEAR_ART_PAST_SEGMENT_PART && Screen.of(program).flat?
+
+          build_with_far_art(program, title, cache)
         end
 
         # How a try is built: +sprite_places+ the sprite table's places, +reads_levels+ whether
-        # each scene's maps and tiles are read as it starts, and +code+ how the code is kept:
-        # :whole_if_small, whole unless the program proves too big for a small PC, :by_scene, each
-        # scene's read as it is called, or :whole, whole whatever its size.
-        Settings = Data.define(:sprite_places, :reads_levels, :code)
+        # each scene's maps and tiles are read as it starts, +code+ how the code is kept
+        # (:whole_if_small, whole unless the program proves too big for a small PC, :by_scene, each
+        # scene's read as it is called, or :whole, whole whatever its size), and +far_art+ whether
+        # the maps' cells and the songs' notes are past the art's first 64K (Memory#far_art).
+        Settings = Data.define(:sprite_places, :reads_levels, :code, :far_art)
 
         # Raised by a build that keeps more above 1 MB than a small PC has, with scenes whose code
         # can be read as each starts, and caught by #build.
@@ -240,22 +243,41 @@ module VBlank
           def initialize = super("reading code by scene would not help this program")
         end
 
-        private def build_whole_code(program, title, cache, code:)
-          build_with_sprite_table(program, title, cache, reads_levels: false, code: code)
+        # The code kept whole, unless the program proves too big for that.
+        private def build_as_kept(program, title, cache, far_art:)
+          build_whole_code(program, title, cache, code: :whole_if_small, far_art: far_art)
+        rescue CodeLevelsNeeded
+          build_reading_code(program, title, cache, far_art: far_art)
+        end
+
+        # For a 32-bit program whose maps and music do not fit the art's first 64K even with a
+        # level in at a time. A game with levels still reads them.
+        private def build_with_far_art(program, title, cache)
+          return build_as_kept(program, title, cache, far_art: true) unless scenes_with_a_level(program, cache) > 1
+
+          begin
+            build_reading_levels(program, title, cache, code: :whole_if_small, far_art: true)
+          rescue CodeLevelsNeeded
+            build_reading_code(program, title, cache, far_art: true)
+          end
+        end
+
+        private def build_whole_code(program, title, cache, code:, far_art:)
+          build_with_sprite_table(program, title, cache, reads_levels: false, code: code, far_art: far_art)
         rescue Lowering::ArtPastMemory
           raise unless scenes_with_a_level(program, cache) > 1
 
-          build_reading_levels(program, title, cache, code: code)
+          build_reading_levels(program, title, cache, code: code, far_art: far_art)
         end
 
-        private def build_reading_code(program, title, cache)
-          build_reading_levels(program, title, cache, code: :by_scene)
+        private def build_reading_code(program, title, cache, far_art:)
+          build_reading_levels(program, title, cache, code: :by_scene, far_art: far_art)
         rescue CodeKeptWhole
-          build_whole_code(program, title, cache, code: :whole)
+          build_whole_code(program, title, cache, code: :whole, far_art: far_art)
         end
 
-        private def build_reading_levels(program, title, cache, code:)
-          build_with_sprite_table(program, title, cache, reads_levels: true, code: code)
+        private def build_reading_levels(program, title, cache, code:, far_art:)
+          build_with_sprite_table(program, title, cache, reads_levels: true, code: code, far_art: far_art)
         rescue Lowering::ArtPastMemory => still_past
           raise still_past.counting_one_level
         end
@@ -265,9 +287,9 @@ module VBlank
           Lowering::Levels.backgrounds_read_with_level(backgrounds, program, cache.plan).map(&:scene).uniq.size
         end
 
-        private def build_with_sprite_table(program, title, cache, reads_levels:, code:)
+        private def build_with_sprite_table(program, title, cache, reads_levels:, code:, far_art:)
           every_sprite = Lowering::Sprites.count_in(program)
-          settings = Settings.new(sprite_places: every_sprite, reads_levels: reads_levels, code: code)
+          settings = Settings.new(sprite_places: every_sprite, reads_levels: reads_levels, code: code, far_art: far_art)
           build_with_settings(program, title, cache, settings: settings)
         rescue Memory::Full
           shown = sprite_places_shown_together(program)
@@ -327,6 +349,7 @@ module VBlank
           memory = Memory.new(Screen.of(program))
           memory.reads_levels = settings.reads_levels
           memory.code_by_level = settings.code == :by_scene
+          memory.far_art = settings.far_art
           code_moved = !extended_art.nil? && extended_art.code_moved?
           # A flat build goes back to real mode to call DOS for its art above 1 MB, its levels and
           # its save file.
@@ -396,6 +419,7 @@ module VBlank
                                     shown_sorts: Lowering::Lists.shown_sorted_in?(program), packs: Lowering::Lists.packed_in?(program),
                                     overlaps: Lowering.overlaps_in?(program), scenery: lowering.scenery_plan,
                                     sound: Lowering::Sound.used_by?(program), music_table_at: lowering.music_table_at,
+                                    music_apart_notes: lowering.music_apart_notes,
                                     effects: Lowering::Sound.effect_count(program),
                                     driver_timer: Lowering::Sound.driver_timer(program),
                                     music_level: Lowering::Sound.follows_level?(program), main_volume: program.main_volume,
@@ -582,10 +606,12 @@ module VBlank
         # The most art a 16-bit program can have: its pictures, tables, maps and music are one
         # segment, since a place in them is a word. A 32-bit program holds only its maps, their
         # records and its music to that much, which a word names there too, and keeps its pictures
-        # and tables past it with places of 32 bits. Asked by the lowering as soon as the art is
-        # made, before any instruction names a place in it, since a place past the segment's end
-        # fits no 16-bit offset, and again by the build once a 16-bit program's art is rounded up to
-        # whole paragraphs.
+        # and tables past it with places of 32 bits. One whose maps and music pass that much is
+        # built again with the maps' cells among the tile pixels and the songs' notes after them
+        # (Memory#far_art), which leaves the records and the tables of the songs. Asked by the
+        # lowering as soon as the art is made, before any instruction names a place in it, since a
+        # place past the segment's end fits no 16-bit offset, and again by the build once a 16-bit
+        # program's art is rounded up to whole paragraphs.
         MOST_ART_BYTES = Console::DOSHardware::SEGMENT_SIZE
         ART_PAST_SEGMENT_PART = "pictures and tables past one segment of #{MOST_ART_BYTES / 1024}K".freeze
         NEAR_ART_PAST_SEGMENT_PART = "maps and music past one segment of #{MOST_ART_BYTES / 1024}K".freeze
@@ -599,13 +625,16 @@ module VBlank
                                          part: ART_PAST_SEGMENT_PART)
         end
 
-        # What a 32-bit program's words reach, +bytes+ of it: its maps, their records and its music.
+        # What a 32-bit program's words reach, +bytes+ of it: its maps, their records and its music,
+        # or, with the cells and notes kept past them (Memory#far_art), the records and tables
+        # alone. An author reads this only of the second, since #build answers the first by keeping
+        # the cells and notes past them.
         def self.refuse_too_much_near_art!(bytes)
           return if bytes <= MOST_ART_BYTES
 
-          raise Lowering::ArtPastMemory.new("This game's maps, backgrounds and music are #{bytes} bytes. The DOS build keeps them " \
-                                         "in one segment of #{MOST_ART_BYTES}. To fix this, use smaller maps or fewer and " \
-                                         "shorter songs.", part: NEAR_ART_PAST_SEGMENT_PART)
+          raise Lowering::ArtPastMemory.new("This game's sound effects, backgrounds and tables of songs are #{bytes} bytes. The DOS build " \
+                                         "keeps them in one segment of #{MOST_ART_BYTES}. To fix this, use fewer or shorter sound " \
+                                         "effects, or fewer backgrounds.", part: NEAR_ART_PAST_SEGMENT_PART)
         end
 
         # A 16-bit program's save memory, +bytes+ of it, is one segment, counted in words.

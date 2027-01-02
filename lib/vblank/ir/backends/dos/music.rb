@@ -54,6 +54,11 @@ module VBlank
 
           LoweringError = DOS::LoweringError
 
+          # Songs' notes kept apart from their table, +at+ bytes into the art, past what a word
+          # reaches (Memory#far_art). The player copies the note that is due to +copy_at+, near the
+          # start of the art, and reads it there as it reads a note of the table.
+          ApartNotes = Data.define(:at, :copy_at)
+
           # The table of words, with the writes of every note under the main volume the voicing names.
           def words(voicing, **, &)
             @song_writes = ChipWrites.under(voicing.main_volume)

@@ -186,7 +186,7 @@ module VBlank
             end
 
             # Where the table's own words are, read from the table at +table_at+ in the art segment.
-            def self.emit(asm, memory, table_at:, effects: false, timer: nil, level: false, changes: NO_CHANGES)
+            def self.emit(asm, memory, table_at:, apart_notes: nil, effects: false, timer: nil, level: false, changes: NO_CHANGES)
               at = ->(name, disp = 0) { X86.mem(nil, memory[name] + disp, size: 32) }
               word = ->(name) { X86.mem(nil, memory[name], size: 16) }
               table = ->(base, disp) { X86.mem(base, disp, seg: :es, size: 16) }
@@ -199,7 +199,7 @@ module VBlank
               emit_song_step(asm, at, timer) if timer
               emit_switch(asm, at, table, table_at, timer)
               emit_quiet(asm, memory, at, word, table, table_at, effects)
-              emit_song_frame(asm, memory, at, word, table, table_at, effects, timer)
+              emit_song_frame(asm, memory, at, word: word, table: table, table_at: table_at, effects: effects, timer: timer, apart_notes: apart_notes)
               emit_group(asm, table, memory.reserved?(Samples::VOICE_TABLE))
               emit_level(asm, memory, at, table, table_at, timer) if level
               emit_changes(asm, memory, at, table, table_at, effects, changes, level) if changes.any?
@@ -1083,7 +1083,7 @@ module VBlank
 
             # rt_music_song_frame: each part's next note, if its frame is this one, and then the frame on
             # (Reference::Player#play_song_frame and #advance_song_frame).
-            def self.emit_song_frame(asm, memory, at, word, table, table_at, effects, timer)
+            def self.emit_song_frame(asm, memory, at, word:, table:, table_at:, effects:, timer:, apart_notes:)
               m = SongTable
               asm.label("rt_music_song_frame")
               # A new music volume reaches the notes sounding before anything else this frame, held or not.
@@ -1119,9 +1119,13 @@ module VBlank
               asm.mov(:eax, X86.mem(:si, memory[CURSORS], size: 32))
               asm.cmp(:ax, :cx)
               asm.jae("rt_music_part_next")
-              asm.shl(:ax, 4)
-              asm.add(:dx, :ax)
-              asm.add(:dx, table_at)
+              if apart_notes
+                emit_copy_apart_note(asm, apart_notes)
+              else
+                asm.shl(:ax, 4)
+                asm.add(:dx, :ax)
+                asm.add(:dx, table_at)
+              end
               asm.mov(:si, :dx)
               asm.mov(:ax, table.call(:si, m::NOTE_FRAME))
               asm.cmp(:ax, word.call(FRAME))
@@ -1185,6 +1189,22 @@ module VBlank
               PARTS.times { |part| asm.mov(at.call(CURSORS, part * 4), 0) }
               asm.label("rt_music_song_done")
               asm.ret
+            end
+
+            # DX = the number of a part's first note and EAX = its cursor: the note that is due,
+            # kept apart (+apart_notes+), copied near through 32 bits. DX = the copy's place, and
+            # EAX and the rest of EDX nought.
+            def self.emit_copy_apart_note(asm, apart_notes)
+              asm.movzx(:edx, :dx)
+              asm.add(:edx, :eax)
+              asm.shl(:edx, 4)
+              asm.add(:edx, apart_notes.at)
+              (0...SongTable::NOTE_BYTES).step(4) do |byte|
+                asm.mov(:eax, X86.mem(:edx, byte, seg: :es, size: 32))
+                asm.mov(X86.mem(nil, apart_notes.copy_at + byte, seg: :es, size: 32), :eax)
+              end
+              asm.mov(:edx, apart_notes.copy_at)
+              asm.xor(:eax, :eax)
             end
 
             # rt_music_group: SI = the place of a group of commands in the art segment. Each is three

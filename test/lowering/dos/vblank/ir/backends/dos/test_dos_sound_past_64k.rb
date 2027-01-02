@@ -89,8 +89,7 @@ class TestDOSSoundPast64k < Minitest::Test
     assert_equal beside_one, card_writes(logging(5))
   end
 
-  # Maps of nearly 64K, and a song that takes what is near past it. The song is read with 16-bit
-  # places, so it counts with the maps.
+  # Maps of nearly 64K, and a song that takes what is near past it.
   private def maps(songs:)
     built do
       screen :tiled
@@ -109,10 +108,53 @@ class TestDOSSoundPast64k < Minitest::Test
     end
   end
 
-  def test_near_art_that_passes_64k_with_its_music_is_refused_in_plain_words
-    DOS.new.build(maps(songs: false))
-    error = assert_raises(DOS::LoweringError) { DOS.new.build(maps(songs: true)) }
+  def test_a_game_whose_maps_and_music_pass_64k_together_plays_both
+    assert_equal card_writes(maps(songs: false)), []
+    refute_empty card_writes(maps(songs: true))
+  end
 
-    assert_match(/maps, backgrounds and music are \d+ bytes.*shorter songs/, error.message)
+  # Songs alone past 64K, sixteen bytes a note, the one played last of all: its notes lie past the
+  # first 64K of them. It wobbles, and an effect is struck over it. A turning background reads its
+  # cells from where a build past 64K keeps them.
+  private def long_songs
+    built do
+      screen :rotozoom, backdrop: :black
+      image(:checker, "#" => :yellow, "." => :blue) { (["####....", "....####"] * 4).join("\n") }
+      tiles :floor, "c" => :checker
+      floor = background :floor, tiles: :floor, map: Array.new(16) { "c " * 8 }
+      %i[first second].each do |name|
+        song(name) do
+          tempo 150
+          voice(:lead) { 2100.times { |n| note %i[C4 D4 E4 F4 G4][n % 5], :eighth } }
+        end
+      end
+      song(:last) do
+        tempo 150
+        voice(:lead) do |voice|
+          voice.vibrato depth: 12, speed: 4, after: 2
+          600.times { |n| voice.note %i[A4 C5 E5][n % 3], :eighth }
+        end
+      end
+      ping = sound_effects :pings, [VBlank::Audio::Score.new(
+        parts: [VBlank::Audio::Score::Part.new(plays: nil, notes: [VBlank::Audio::Score::Note.new(at: 0, key: 84, length: 4)])],
+        tempo: 150, ticks_per_beat: 4, priority: 1
+      )]
+      pass = 0
+      game_loop do
+        pass += 1
+        play_song :last if pass == 2
+        ping.play 0 if pass == 30
+        music_volume 60 if pass == 45
+        floor.rotate! pass * 3
+      end
+    end
+  end
+
+  # The checked run holds every write to the card to the interpreter's sound log.
+  def test_songs_past_64k_play_as_the_interpreter_logs_them
+    run = DOS::CheckedRun.new
+    run.run(long_songs, frames: 90)
+
+    assert_operator run.opl_writes.size, :>, 60
   end
 end

@@ -8,13 +8,17 @@ processor draws, colours of fifteen bits and lists of 256. A frame is one vertic
 the card: 70 a second in mode 13h, 60 in the taller modes. The build makes an MZ EXE, the file
 DOS loads and DOSBox runs.
 
-It is a 32-bit program for a 486. Its code, pictures and tables can be as large as
+It is a 32-bit program for a 486. Its code, pictures, tables and songs can be as large as
 the PC's memory holds. Its recordings, save memory and the pictures on the screen
 stay in the first 640K, and a game that does not fit there is refused when it is
-built. Its maps, backgrounds and music together are held to 64K, and its tiles to 1 MB. A
-game past that has the maps and tiles of each scene's own backgrounds read from its file as
-the scene starts, as a game reads a level: the read takes a moment, and the sound plays
-through it. The two figures then count what every scene shows and the biggest scene's own.
+built. Its tiles are held to 1 MB. Its songs can have 65,535 notes
+in all, where a song that repeats counts each of its notes twice. A game whose
+maps, backgrounds and music pass 64K, or whose tiles pass 1 MB, has the maps and tiles
+of each scene's own backgrounds read from its file as the scene starts, as a game reads
+a level: the read takes a moment, and the sound plays through it. A game still past 64K
+that way, or with one scene or none, keeps its maps with its tiles, and the 1 MB then
+counts both. With scenes read that way, the 1 MB counts what every scene shows and the
+biggest scene's own.
 A game with more code, pictures and tables than a PC of 4 MB holds has the code of each
 scene read from its file too, as the scene is called, so that it needs less of the PC's
 memory. The smallest scenes, up to 128K in all, stay in memory, so a change to a pause

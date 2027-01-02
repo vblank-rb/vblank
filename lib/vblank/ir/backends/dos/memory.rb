@@ -40,6 +40,11 @@ module VBlank
           # Whether the build reads its code a level at a time (DOS::CodeLevels).
           attr_accessor :code_by_level
 
+          # Whether a 32-bit build keeps its maps' cells and its songs' notes past the art's first
+          # 64K, where 32-bit places reach them: what a game whose maps and music do not fit there
+          # needs, and no other.
+          attr_accessor :far_art
+
           def initialize(screen)
             @screen = screen
             @top = 0

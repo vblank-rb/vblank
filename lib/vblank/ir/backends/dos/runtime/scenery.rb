@@ -280,13 +280,13 @@ module VBlank
             # whether it shows a screen of tiles, where the view holds only the backgrounds put up.
             def emit(asm, memory, levels:, backgrounds:, cells: false, held: false, maps: false,
                      runs: false, bars: [], alone: [], live_bends: nil, turned: [], scene_at: nil,
-                     crosses: false, up_only: false, tiles_at: nil)
+                     crosses: false, up_only: false, tiles_at: nil, cells_at: nil)
               showing = Showing.new(scene_at: scene_at, up_only: up_only)
               emit_requests(asm, memory, backgrounds, held: held, crosses: crosses, tiles: up_only)
               emit_paint_run(asm, memory, tiles_at) if runs
-              emit_set_cell(asm, memory) if cells
+              emit_set_cell(asm, memory, cells_at) if cells
               emit_held(asm, memory) if held
-              emit_show_map(asm, memory) if maps
+              emit_show_map(asm, memory, cells_at) if maps
               emit_backdrop(asm, memory)
               emit_view(asm, memory, levels, backgrounds, bars, alone, live_bends, showing)
               emit_clipped_window(asm, memory, showing)
@@ -296,7 +296,15 @@ module VBlank
               emit_fill_rows(asm, memory)
               emit_window(asm, memory, turned)
               emit_stamp(asm, memory)
-              emit_map_row(asm, memory, tiles_at)
+              emit_map_row(asm, memory, tiles_at, cells_at: cells_at)
+            end
+
+            # Into +register+, where the cells are that the word +word+ names, for cells past the
+            # art segment's first 64K, among the tile pixels (+cells_at+, where those start).
+            def emit_cells_address(asm, register, word, cells_at:)
+              asm.movzx(register, word)
+              asm.shl(register, TILE_UNIT_SHIFT)
+              asm.add(register, cells_at)
             end
 
             def at(memory, name, size = 32) = X86.mem(nil, memory[name], size: size)
@@ -392,7 +400,7 @@ module VBlank
             # other changes nothing, where the interpreter changes its map and owes the view. The two views are the
             # same picture, and the interpreter builds the view again at the pass's end anyway in a game that
             # changes cells (Reference @repaints).
-            def emit_set_cell(asm, memory)
+            def emit_set_cell(asm, memory, cells_at)
               record = ->(name) { X86.mem(:si, field(name), seg: :gs, size: 16) }
               asm.label("rt_scenery_set_cell")
               asm.push(:gs)
@@ -410,11 +418,20 @@ module VBlank
               asm.movzx(:ebx, record.call(:cols))
               asm.imul(:ebx, :ecx)
               asm.add(:ebx, :eax)
-              asm.add(:bx, :bx)
-              asm.add(:bx, record.call(:cells))
-              asm.cmp(X86.mem(:bx, 0, seg: :gs, size: 16), :dx)
+              if cells_at
+                asm.add(:ebx, :ebx)
+                asm.push(:eax)
+                emit_cells_address(asm, :eax, record.call(:cells), cells_at: cells_at)
+                asm.add(:ebx, :eax)
+                asm.pop(:eax)
+              else
+                asm.add(:bx, :bx)
+                asm.add(:bx, record.call(:cells))
+              end
+              cell = X86.mem(cells_at ? :ebx : :bx, 0, seg: :gs, size: 16)
+              asm.cmp(cell, :dx)
               asm.je("rt_scenery_set_cell_done")
-              asm.mov(X86.mem(:bx, 0, seg: :gs, size: 16), :dx)
+              asm.mov(cell, :dx)
               asm.pop(:gs)
               asm.mov(at(memory, BUILT), 0)
               asm.jmp("rt_scenery_request")
@@ -502,7 +519,7 @@ module VBlank
             # rt_scenery_show_map, with SI at a background's record: its map number EAX copied into its cells as
             # declared, every change made to them gone, and the view owed (Reference#exec_show_map). A number that
             # names none of its maps changes nothing.
-            def emit_show_map(asm, memory)
+            def emit_show_map(asm, memory, cells_at)
               record = ->(name) { X86.mem(:si, field(name), seg: :gs, size: 16) }
               asm.label("rt_scenery_show_map")
               asm.push(:gs)
@@ -514,13 +531,19 @@ module VBlank
               asm.shl(:ax, 2)
               asm.mov(:bx, record.call(:maps))
               asm.add(:bx, :ax)
-              [:si, :di, :bp, :ds, :es].each { |register| asm.push(register) }
+              saved = cells_at ? %i[esi edi bp ds es] : %i[si di bp ds es]
+              saved.each { |register| asm.push(register) }
               asm.mov(:ax, X86.mem(:bx, 2, seg: :gs, size: 16))
               asm.mov(record.call(:lengths), :ax)
               asm.mov(:dx, record.call(:cols))
               asm.mov(:bp, record.call(:rows))
-              asm.mov(:di, record.call(:cells))
-              asm.mov(:si, X86.mem(:bx, 0, seg: :gs, size: 16))
+              if cells_at
+                emit_cells_address(asm, :edi, record.call(:cells), cells_at: cells_at)
+                emit_cells_address(asm, :esi, X86.mem(:bx, 0, seg: :gs, size: 16), cells_at: cells_at)
+              else
+                asm.mov(:di, record.call(:cells))
+                asm.mov(:si, X86.mem(:bx, 0, seg: :gs, size: 16))
+              end
               asm.mov(:bx, :ax) # each row's length, from here on
               asm.push(:gs)
               asm.pop(:ds)
@@ -529,18 +552,20 @@ module VBlank
               asm.test(:bp, :bp)
               asm.je("rt_scenery_show_map_laid") # a map of no rows has nothing to lay
               asm.label("rt_scenery_show_map_row")
-              asm.mov(:cx, X86.mem(:bx, 0, size: 16))
+              # A wide string instruction counts in the whole of ECX.
+              count = ->(from) { cells_at ? asm.movzx(:ecx, from) : asm.mov(:cx, from) }
+              count.call(X86.mem(:bx, 0, size: 16))
               asm.add(:bx, 2)
               asm.mov(:ax, :dx)
               asm.sub(:ax, :cx)
-              asm.movs(16, rep: true)
-              asm.mov(:cx, :ax)
+              asm.movs(16, rep: true, wide: !cells_at.nil?)
+              count.call(:ax)
               asm.mov(:ax, NO_TILE)
-              asm.stos(16, rep: true)
+              asm.stos(16, rep: true, wide: !cells_at.nil?)
               asm.dec(:bp)
               asm.jne("rt_scenery_show_map_row")
               asm.label("rt_scenery_show_map_laid")
-              [:es, :ds, :bp, :di, :si].each { |register| asm.pop(register) }
+              saved.reverse_each { |register| asm.pop(register) }
               asm.pop(:gs)
               asm.mov(at(memory, BUILT), 0)
               asm.jmp("rt_scenery_request")
@@ -1704,9 +1729,13 @@ module VBlank
             # the edge; and the pixels go four at a time: a solid tile's copied, and one with see-through pixels
             # laid with its mask (the picture kept where the mask is set, the tile's pixel put in where it is not).
             # While the row is drawn DS is the art, and the row's own numbers are read through SS.
-            def emit_map_row(asm, memory, tiles_at = nil)
+            def emit_map_row(asm, memory, tiles_at = nil, cells_at: nil)
               half = ->(name) { at(memory, name, 16) }
               kept = ->(name) { X86.mem(nil, memory[name], seg: :ss, size: 16) }
+              # The pointer along the row's cells, and where the row starts and ends: words, or
+              # whole addresses for cells past the art segment's first 64K.
+              cell = cells_at ? :ebx : :bx
+              edge = ->(name) { X86.mem(nil, memory[name], seg: :ss, size: cells_at ? 32 : 16) }
               record = ->(name) { X86.mem(:si, field(name), seg: :gs, size: 16) }
               asm.label("rt_scenery_map_row")
               asm.push(:si)
@@ -1728,11 +1757,20 @@ module VBlank
               asm.movzx(:ecx, record.call(:cols))
               asm.imul(:eax, :ecx)
               asm.shl(:eax, 1)
-              asm.add(:ax, record.call(:cells))
-              asm.mov(half.call(ROW_BEGIN), :ax)
-              asm.shl(:cx, 1)
-              asm.add(:ax, :cx)
-              asm.mov(half.call(ROW_END), :ax)
+              if cells_at
+                emit_cells_address(asm, :ebx, record.call(:cells), cells_at: cells_at)
+                asm.add(:eax, :ebx)
+                asm.mov(at(memory, ROW_BEGIN), :eax)
+                asm.shl(:ecx, 1)
+                asm.add(:eax, :ecx)
+                asm.mov(at(memory, ROW_END), :eax)
+              else
+                asm.add(:ax, record.call(:cells))
+                asm.mov(half.call(ROW_BEGIN), :ax)
+                asm.shl(:cx, 1)
+                asm.add(:ax, :cx)
+                asm.mov(half.call(ROW_END), :ax)
+              end
               asm.movzx(:eax, record.call(:tile_w))
               asm.mov(half.call(TILE_W), :ax)
               asm.imul(:eax, :edx)
@@ -1777,9 +1815,9 @@ module VBlank
               asm.label("rt_scenery_map_row_column")
               asm.cmp(:eax, :ebx)
               asm.jae("rt_scenery_map_row_done") # right of a map that does not come round: nothing at all
-              asm.mov(:bx, :ax)
-              asm.add(:bx, :bx)
-              asm.add(:bx, half.call(ROW_BEGIN)) # the cell, from here on
+              asm.mov(cell, cells_at ? :eax : :ax)
+              asm.add(cell, cell)
+              asm.add(cell, cells_at ? at(memory, ROW_BEGIN) : half.call(ROW_BEGIN)) # the cell, from here on
               asm.push(:dx)
               asm.push(:cx)
               Rows.emit_row_start(asm, memory, :ebp)
@@ -1803,8 +1841,8 @@ module VBlank
               asm.mov(:cx, :bp)
               asm.label("rt_scenery_map_row_run_kept")
               asm.sub(:bp, :cx)
-              asm.mov(:ax, X86.mem(:bx, 0, size: 16))
-              asm.add(:bx, 2)
+              asm.mov(:ax, X86.mem(cell, 0, size: 16))
+              asm.add(cell, 2)
               asm.cmp(:ax, NO_TILE)
               asm.je("rt_scenery_map_row_empty")
               if tiles_at
@@ -1833,7 +1871,7 @@ module VBlank
               asm.jmp("rt_scenery_map_row_next")
 
               asm.label("rt_scenery_map_row_mixed")
-              asm.push(:bx)
+              asm.push(cell)
               # The mask is a fixed distance past its tile's pixels. A flat build reads both through 32-bit registers.
               source, mask = tiles_at ? %i[esi ebx] : %i[si bx]
               if tiles_at
@@ -1879,15 +1917,15 @@ module VBlank
               asm.dec(:cx)
               asm.jmp("rt_scenery_map_row_one")
               asm.label("rt_scenery_map_row_laid")
-              asm.pop(:bx)
+              asm.pop(cell)
               # On to the next cell without asking whether it starts a run of solid tiles: a
               # see-through tile is most often followed by another, and a solid one drawn here asks
               # after its own run.
-              asm.cmp(:bx, kept.call(ROW_END))
+              asm.cmp(cell, edge.call(ROW_END))
               asm.jb("rt_scenery_map_row_after_mixed")
               asm.cmp(kept.call(WRAPS), 0)
               asm.je("rt_scenery_map_row_finished")
-              asm.mov(:bx, kept.call(ROW_BEGIN))
+              asm.mov(cell, edge.call(ROW_BEGIN))
               asm.label("rt_scenery_map_row_after_mixed")
               asm.mov(:dx, kept.call(ROW_OFFSET))
               asm.mov(:cx, kept.call(TILE_W))
@@ -1898,11 +1936,11 @@ module VBlank
               asm.label("rt_scenery_map_row_empty")
               asm.add(:di, :cx)
               asm.label("rt_scenery_map_row_next")
-              asm.cmp(:bx, kept.call(ROW_END))
+              asm.cmp(cell, edge.call(ROW_END))
               asm.jb("rt_scenery_map_row_same_round")
               asm.cmp(kept.call(WRAPS), 0)
               asm.je("rt_scenery_map_row_finished") # past the right of a map that does not come round
-              asm.mov(:bx, kept.call(ROW_BEGIN))
+              asm.mov(cell, edge.call(ROW_BEGIN))
               asm.label("rt_scenery_map_row_same_round")
               asm.mov(:dx, kept.call(ROW_OFFSET))
               asm.mov(:cx, kept.call(TILE_W))
@@ -1913,7 +1951,7 @@ module VBlank
               # pays nothing for that loop, and so is a tile wider than the loops there are.
               asm.cmp(:cx, WHOLE_TILE_WIDTHS.max)
               asm.ja("rt_scenery_map_row_run")
-              asm.mov(:ax, X86.mem(:bx, 0, size: 16))
+              asm.mov(:ax, X86.mem(cell, 0, size: 16))
               asm.cmp(:ax, kept.call(MIXED))
               asm.jb("rt_scenery_map_row_start_of_run")
               asm.cmp(:ax, NO_TILE)
@@ -1926,7 +1964,7 @@ module VBlank
                 asm.je("rt_scenery_map_row_whole_#{width}")
               end
               asm.jmp("rt_scenery_map_row_run")
-              WHOLE_TILE_WIDTHS.each { |width| emit_whole_tiles(asm, memory, width, tiles_at: tiles_at) }
+              WHOLE_TILE_WIDTHS.each { |width| emit_whole_tiles(asm, memory, width, tiles_at: tiles_at, cells_at: cells_at) }
               asm.label("rt_scenery_map_row_finished")
               asm.pop(:ds)
               asm.label("rt_scenery_map_row_done")
@@ -1945,8 +1983,10 @@ module VBlank
             # the row to go (BP), and leaves at the first tile that is see-through in places, and
             # where less than a tile is left, for rt_scenery_map_row_run to draw with CX and DX as
             # it takes them. DS is the art.
-            def emit_whole_tiles(asm, memory, width, tiles_at:)
+            def emit_whole_tiles(asm, memory, width, tiles_at:, cells_at:)
               kept = ->(name) { X86.mem(nil, memory[name], seg: :ss, size: 16) }
+              cell = cells_at ? :ebx : :bx
+              edge = ->(name) { X86.mem(nil, memory[name], seg: :ss, size: cells_at ? 32 : 16) }
               tag = "rt_scenery_map_row_whole_#{width}"
               shift = width.bit_length - 1
               asm.label(tag)
@@ -1968,9 +2008,10 @@ module VBlank
               asm.mov(:cx, :bp)
               asm.shr(:cx, shift)
               asm.je("#{tag}_left")
-              asm.mov(:ax, kept.call(ROW_END))
-              asm.sub(:ax, :bx)
-              asm.shr(:ax, 1)
+              count_left = cells_at ? :eax : :ax
+              asm.mov(count_left, edge.call(ROW_END))
+              asm.sub(count_left, cell)
+              asm.shr(count_left, 1)
               asm.cmp(:cx, :ax)
               asm.jbe("#{tag}_counted")
               asm.mov(:cx, :ax)
@@ -1980,7 +2021,7 @@ module VBlank
               asm.sub(:bp, :ax) # their pixels, all at once
 
               asm.label("#{tag}_tile")
-              asm.mov(:ax, X86.mem(:bx, 0, size: 16))
+              asm.mov(:ax, X86.mem(cell, 0, size: 16))
               asm.cmp(:ax, kept.call(MIXED)) # a cell with no tile (NO_TILE) is past it too
               asm.jae("#{tag}_not_solid")
               if tiles_at
@@ -1993,14 +2034,14 @@ module VBlank
               end
               (width / 4).times { asm.movs(32, wide: !tiles_at.nil?) }
               asm.label("#{tag}_drawn")
-              asm.add(:bx, 2)
+              asm.add(cell, 2)
               asm.dec(:cx)
               asm.jne("#{tag}_tile")
-              asm.cmp(:bx, kept.call(ROW_END))
+              asm.cmp(cell, edge.call(ROW_END))
               asm.jb("#{tag}_count") # the screen's row has less than a tile left
               asm.cmp(kept.call(WRAPS), 0)
               asm.je("rt_scenery_map_row_finished") # past the right of a map that does not come round
-              asm.mov(:bx, kept.call(ROW_BEGIN))
+              asm.mov(cell, edge.call(ROW_BEGIN))
               asm.jmp("#{tag}_count")
 
               asm.label("#{tag}_not_solid")

@@ -213,7 +213,7 @@ module VBlank
           # view, or nil (Sprites.emit).
           def emit(asm, memory, palette:, starts:, pictures:, saves:, clock:, area:, sprites:, regions:, walks:, second:, view: false, light: nil,
                    channel_fades: false, scene_palettes: nil, front_level: nil,
-                   columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, shown_sorts: false, packs: false, overlaps: false, scenery: nil, sound: false, music_table_at: nil, effects: 0, driver_timer: nil, music_level: false, main_volume: nil, music_changes: Music::NO_CHANGES, samples: nil, extended_art: nil, real_call: !extended_art.nil?, reflected: nil,
+                   columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, shown_sorts: false, packs: false, overlaps: false, scenery: nil, sound: false, music_table_at: nil, music_apart_notes: nil, effects: 0, driver_timer: nil, music_level: false, main_volume: nil, music_changes: Music::NO_CHANGES, samples: nil, extended_art: nil, real_call: !extended_art.nil?, reflected: nil,
                    level_art: nil)
             starts += whole_screen_area(memory) if area
             starts += [[memory[Frame::CHANGED_TOP], memory.screen.height]]
@@ -226,7 +226,7 @@ module VBlank
             Clock.emit(asm, memory) if clock
             Sound.emit(asm, memory) if sound
             Samples.emit(asm, memory, samples) if samples
-            Music.emit(asm, memory, table_at: music_table_at, effects: effects.positive?, timer: driver_timer, level: music_level, changes: music_changes) if music_table_at
+            Music.emit(asm, memory, table_at: music_table_at, apart_notes: music_apart_notes, effects: effects.positive?, timer: driver_timer, level: music_level, changes: music_changes) if music_table_at
             emit_frame(asm, memory, saves, second, walks, frame_begins, scenery: !scenery.nil?, bends: bends, sound: sound,
                                                                         music: !music_table_at.nil?, samples: !samples.nil?)
             palettes = [palette, *scene_palettes]

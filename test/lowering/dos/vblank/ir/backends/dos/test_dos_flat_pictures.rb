@@ -56,20 +56,26 @@ class TestDOSFlatPictures < Minitest::Test
     refute_match(/smaller/, error.message)
   end
 
-  # What a word still reaches in a 32-bit program, the maps of its backgrounds among it, is held to
-  # 64K.
-  def test_a_32_bit_game_with_maps_past_64k_is_told_to_use_smaller_maps
-    game = VBlank.game("DOSGAME", consoles: %i[dos]) do
-      screen :tiled
+  # A 32-bit program reads its maps through 32 bits, so a scene's can be past 64K. Each of these
+  # two is 72,200 bytes, and the view goes to their far end.
+  def test_a_32_bit_game_with_maps_past_64k_plays_them
+    program = VBlank.game("DOSGAME", consoles: %i[dos]) do
+      screen :tiled, backdrop: :black
       image(:ground, "#" => :gray) { (["#" * 8] * 8).join("\n") }
-      tiles :plain, "#" => :ground
-      map = ["#" * 128] * 128
-      3.times { |number| background :"field#{number}", tiles: :plain, map: map }
-      game_loop {}
-    end
-    error = assert_raises(DOS::LoweringError) { DOS.new.build(game.program(console: :dos, variant: :none)) }
+      image(:stud, "#" => :red, "." => :blue) { (["#..#....", ".##....."] * 4).join("\n") }
+      tiles :plain, "#" => :ground, "s" => :stud
+      one = Array.new(190) { |r| Array.new(190) { |c| (((r * 3) + c) % 5).zero? ? "s" : "#" }.join }
+      field = background :field, tiles: :plain, map: { one: one, two: one.reverse }
+      step = 0
+      game_loop do
+        step += 1
+        field.scroll_to step * 170, step * 185
+        field.set_tile 180, 188, "s" if step == 8
+        field.show_map :two if step == 5
+      end
+    end.program(console: :dos, variant: :none)
 
-    assert_match(/maps, backgrounds and music are \d+ bytes.*smaller maps/, error.message)
+    DOS::CheckedRun.new.run(program, frames: 10)
   end
 
   # The art keeps a picture's width and height in a word each.

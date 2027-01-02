@@ -119,6 +119,10 @@ module VBlank
             # Where the songs' table is in the art segment, or nil for a program with no songs.
             attr_reader :music_table_at
 
+            # Where the songs' notes are, in a build that keeps them apart from their table
+            # (Memory#far_art), or nil.
+            attr_reader :music_apart_notes
+
             # The recordings the program plays, one after another each from a paragraph (16 bytes) of its own,
             # for a segment of their own after the pictures (Runtime::Samples reads them there).
             attr_reader :sound_region
@@ -493,8 +497,31 @@ module VBlank
             def make_music_table
               return unless @music
 
+              reserve_apart_note(@art.bytesize) if @memory.far_art
               @music_table_at = @art.bytesize
-              @art << @music.section(@music.words(sound_voicing) { |entry| sound_entry_number(entry) })
+              @art << @music.section(@music.words(sound_voicing, notes_apart: @memory.far_art) { |entry| sound_entry_number(entry) })
+            end
+
+            # The place near the start of the art that the player copies a due note to.
+            def reserve_apart_note(at)
+              @music_apart_note_copy = at
+              @art << ("\0".b * SongTable::NOTE_BYTES)
+            end
+
+            # The songs' notes after everything else. A part names its first by its number, a word.
+            def lay_music_notes
+              return unless @music
+
+              notes = @music.apart_note_words
+              count = notes.size * 2 / SongTable::NOTE_BYTES
+              if count > 0xFFFF
+                raise NotMadeYet.new("This game's songs have #{count} notes and rests. A song that repeats keeps its " \
+                                     "notes twice, so that count holds them twice. The DOS build counts them to #{0xFFFF}. " \
+                                     "To fix this, use fewer or shorter songs.", part: Music::PART)
+              end
+
+              @music_apart_notes = Music::ApartNotes.new(at: @art.bytesize, copy_at: @music_apart_note_copy)
+              @art << @music.section(notes)
             end
 
             def sound_voicing = @sound_voicing ||= Sound.voicing_for(@program, @music)
