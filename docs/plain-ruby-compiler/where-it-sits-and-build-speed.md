@@ -199,6 +199,9 @@ says it was not built.
 | Write the compiler so that YJIT leaves compiled code less often: `kind === x` in place of `x.is_a?(kind)`, and every field of `Walk` set in `initialize` | Built and measured. The exits fell from 15.1 million to 84,000 over two readings and the time did not move; one shape for `Walk` moved it by less than 1%. |
 | Build with ZJIT in place of YJIT | A build takes about a third more instructions than with YJIT (the table above). |
 | Keep a copy of a long Array and compare it with `eql?`, so that a turn of a setup loop beside it does not ask each item again | Not built. It takes about 7 instructions a number where asking takes 390, and only one test has both a long Array and a long setup loop. |
+| In a reading that is to be thrown away, leave out the passes of `Builder#finalize_program` that shape what no later reading asks | Not built. A return put in before them, as a trial, built two PlayStation slices in about 6% fewer instructions, with the same bytes. It is not proven safe. The step that decides the next reading reads the tree those passes change (the routines called, what a handler names, what setup calls), and the bounded names note facts from the writes that those passes add. |
+| Gather the statements `IR::Reach` finds under a node into one Array, in place of an Array for each node joined into its parent's | It took 0.7% fewer instructions on a PlayStation slice. |
+| Keep an index of list declarations by name for `Builder#declared_list_node` | Not built. The search is up to 4.7% of a large game's build: a list declared among the statements run at power-on is found only after a walk of the whole program. An index must lose each line that a reading takes back, and no sure way to keep one was found. |
 
 
 ## Why it replaced the source rewrite
