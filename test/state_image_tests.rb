@@ -533,6 +533,30 @@ module StateImageTests
     assert_sound_comes_back(sounding_game(on_timer: true))
   end
 
+  # On the driver's timer the game's own sound is heard as its pass ends and put on its voice as the
+  # next frame starts, so a state written between the two holds it, already heard.
+  def test_a_beep_heard_and_not_yet_on_its_voice_comes_back_from_the_state
+    tune = SoundMomentsGame.tune
+    program = state_program("STATE14") do
+      screen :bitmap
+      sound_driver interrupts_per_second: 100
+      music = songs :music, [tune]
+      n = 0
+      game_loop do
+        n += 1
+        music.play 0 if n == 2
+        beep 880, duty: :half, decay: :slow if n > 30
+      end
+    end
+    unbroken_run = state_run.writing_state_after(STATE_AFTER)
+    unbroken = sound_heard(unbroken_run, program, frames: STATE_AFTER + 20)
+
+    [state_run, *other_runs].each do |reader|
+      resumed = sound_heard(reader.starting_from_state(unbroken_run.state), program, frames: 20)
+      SPEAKERS.each { |side| assert_equal unbroken[side].last(resumed[side].length), resumed[side], "the #{side} speaker after the state" }
+    end
+  end
+
   # A game whose sound driver first wakes two seconds in sends its music volume as each pass ends, and no
   # wake picks one up before then. Each takes the place of the one before, which the same wake would hear
   # only to hear the next: so after 60 passes the state keeps two requests, that volume and the song the
