@@ -61,6 +61,12 @@ module VBlank
       # a lowering that draws what they draw its own way makes none of them.
       def routines_called_from(program, roots, without: [])
         funcs = program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
+        routines_called_among(funcs, roots, without: without)
+      end
+
+      # ::routines_called_from for a caller that has the program's routines by name already, in
+      # +funcs+: one that asks about many roots finds them once.
+      def routines_called_among(funcs, roots, without: [])
         reached = []
         waiting = routines_named(statements_from(*roots))
         until waiting.empty?

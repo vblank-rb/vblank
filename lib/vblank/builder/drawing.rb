@@ -927,8 +927,15 @@ module VBlank
       # Whether the game shows tiled screens alone: its `screen` lines, and the screen each scene
       # that paints draws on. A scene with no line of its own that paints nothing shows no screen.
       def every_screen_tiled?
-        lines = @program.walk.select { |node| node.kind == :screen }.map(&:mode)
-        painting = @scene_screens.select { |name, _mode| scene_paints?(name) }
+        lines = []
+        routines = {} # by name, found once for every scene
+        @program.walk do |node|
+          case node.kind
+          when :screen then lines << node.mode
+          when :func then routines[node.name] = node
+          end
+        end
+        painting = @scene_screens.select { |name, _mode| scene_paints?(name, routines) }
         (lines + painting.values).uniq == [:tiled]
       end
 
@@ -939,11 +946,11 @@ module VBlank
       ].freeze # :nodoc:
 
       # Whether the scene called +name+ paints, by a line of its own or of a routine it calls.
-      def scene_paints?(name)
-        routines = @program.walk.select { |node| node.kind == :func }.to_h { |func| [func.name, func] }
+      # +routines+ is the program's routines by name.
+      def scene_paints?(name, routines)
         scene = routines[name] or return false
 
-        called = IR::Reach.routines_called_from(@program, [scene]).map { |routine| routines.fetch(routine) }
+        called = IR::Reach.routines_called_among(routines, [scene]).map { |routine| routines.fetch(routine) }
         IR::Reach.statements_from(scene, *called).any? { |node| PAINTING_STATEMENTS.include?(node.kind) }
       end
 
