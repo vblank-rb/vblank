@@ -137,8 +137,8 @@ module VBlank
       #
       # In the game's own code, the console draws the number as the game plays, so each draw can
       # differ. In a method that setup calls, such as `initialize`, Ruby picks the number once, as
-      # the game is built, and every player gets that same number. `sample` and `shuffle` are the
-      # same.
+      # the game is built, and every player gets that same number. Ruby's `sample` and
+      # `shuffle` are the same.
       #
       # ```ruby
       # class Enemy
