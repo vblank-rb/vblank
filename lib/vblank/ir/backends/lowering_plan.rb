@@ -327,19 +327,21 @@ module VBlank
 
         # Whether a routine that statements +body+ call, or any it calls in turn, reads the variable +name+.
         def routine_reads_variable?(body, name)
+          nodes_of_called_routines(body).any? { |node| node.kind == :var_ref && node.name == name }
+        end
+
+        # Every node of the routines that statements +body+ call, and of those they call in turn.
+        def nodes_of_called_routines(body)
           queue = Reach.routines_named(body.flat_map { |child| child.walk.to_a })
-          seen = []
+          nodes_by_routine = {}
           until queue.empty?
             routine = queue.shift
-            next if seen.include?(routine) || !@funcs.key?(routine)
+            next if nodes_by_routine.key?(routine) || !@funcs.key?(routine)
 
-            seen << routine
-            nodes = @funcs.fetch(routine).walk.to_a
-            return true if nodes.any? { |node| node.kind == :var_ref && node.name == name }
-
-            queue.concat(Reach.routines_named(nodes))
+            nodes_by_routine[routine] = @funcs.fetch(routine).walk.to_a
+            queue.concat(Reach.routines_named(nodes_by_routine[routine]))
           end
-          false
+          nodes_by_routine.values.flatten(1)
         end
 
         # Whether the walk +walk+ (IR::WalkShape) stops at the thing that was last when it began, where a lowering steps

@@ -1185,6 +1185,122 @@ class TestDrawnArrays < Minitest::Test
     end
   end
 
+  # The body calls a routine that walks the same Array before it adds: each walk keeps its own
+  # place.
+  def test_a_walk_that_adds_and_calls_a_routine_walking_the_same_array
+    agrees("call :sum_up in drops.each that adds", reads: %i[m total], passes: 4, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      drops = Array.new(capacity: 8)
+      m = 0
+      total = 0
+      func(:sum_up) do
+        total = 0
+        drops.each { |each| total += each.x * each.y }
+      end
+      game_loop do
+        drops << DrawnDrop.new(1, 2, 1) if drops.empty?
+        m = 0
+        drops.each do |drop|
+          drops << DrawnDrop.new(drop.x + 1, 3, 1) if drops.size < 6 && drop.y > 2
+          call :sum_up
+          m = (m * 7) + total + drop.x
+          drop.y += 1
+          drops << DrawnDrop.new(drop.x + 2, 2, 1) if drops.size < 4
+        end
+      end
+    end
+  end
+
+  # A thing removed in the turn that adds one: the first, one in the middle, and the last, which
+  # then is both gone and the one whose link leads on. An Array's own walk refuses a removal, so
+  # this is asked of the pool under it, whose walk is the same (Pool#each, `reach_pushed:`); Ruby's
+  # `each` over things only marked as gone gives the same order.
+  def test_a_walk_reaches_the_thing_added_in_the_turn_that_removes_one
+    { 1 => [1234, 234], 2 => [1234, 134], 3 => [1234, 124] }.each do |gone, orders|
+      program = built_program(:compiled) do
+        TestDrawnArrays.drawn_screen(self)
+        things = pool :thing, id: 0, capacity: 6
+        3.times { |at| things.spawn(id: at + 1) }
+        passes = 0
+        first = 0
+        order = 0
+        game_loop do
+          order = 0
+          things.each(reach_pushed: true) do |thing|
+            order = (order * 10) + thing.id
+            if passes == 0 && thing.id == gone
+              thing.remove
+              things.spawn(id: 4)
+            end
+          end
+          first = order if passes == 0
+          passes += 1
+        end
+      end
+      run = game_player.run(program, frames: 4)
+
+      assert_equal orders, [run[:first], run[:order]], "thing #{gone} removed"
+    end
+  end
+
+  # The same three, with the thing removed by a walk inside the turn: nothing in the turn hands the
+  # outer walk's thing to a verb, so a lowering that keeps that thing only in a register or as a
+  # place of its own, and not as a variable (SNES::Lowering#scaled_current), does so here.
+  def test_a_walk_reaches_the_thing_added_in_a_turn_where_another_walk_removes_one
+    { 1 => [1234, 234], 2 => [1234, 134], 3 => [1234, 124] }.each do |gone, orders|
+      program = built_program(:compiled) do
+        TestDrawnArrays.drawn_screen(self)
+        things = pool :thing, id: 0, capacity: 6
+        3.times { |at| things.spawn(id: at + 1) }
+        passes = 0
+        first = 0
+        order = 0
+        game_loop do
+          order = 0
+          things.each(reach_pushed: true) do |thing|
+            order = (order * 10) + thing.id
+            if passes == 0 && thing.id == gone
+              things.each { |other| other.remove if other.id == gone }
+              things.spawn(id: 4)
+            end
+          end
+          first = order if passes == 0
+          passes += 1
+        end
+      end
+      run = game_player.run(program, frames: 4)
+
+      assert_equal orders, [run[:first], run[:order]], "thing #{gone} removed"
+    end
+  end
+
+  # The thing is compared with another after the add, when nothing the walk loaded before the body
+  # is left.
+  def test_a_walk_that_adds_tells_its_thing_from_another_after_the_add
+    program = built_program(:compiled) do
+      TestDrawnArrays.drawn_screen(self)
+      things = pool :thing, id: 0, met: 0, capacity: 6
+      2.times { |at| things.spawn(id: at + 1) }
+      order = 0
+      met = 0
+      game_loop do
+        things.each do |mover|
+          order = 0
+          things.each(reach_pushed: true) do |other|
+            things.spawn(id: other.id + 2) if things.count < 5
+            other.met += 1 if other.index != mover.index
+            order = (order * 10) + other.id
+          end
+        end
+        met = 0
+        things.each { |thing| met = (met * 10) + thing.met }
+      end
+    end
+    run = game_player.run(program, frames: 2)
+
+    assert_equal [12_345, 55_666], [run[:order], run[:met]]
+  end
+
   # Ruby grows an Array that a walk adds to; the console's has the room it was given, and stops naming it.
   def test_an_add_meeting_a_full_array_in_a_walk_stops_the_game
     stops("drops << in drops.each past capacity", /drops.*(room|full)|(room|full).*drops/i, passes: 3, on: COMPILER) do

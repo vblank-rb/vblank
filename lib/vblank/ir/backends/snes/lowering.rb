@@ -2150,34 +2150,34 @@ module VBlank
             # the walk stops on it alone (LoweringPlan#chain_changed_during_walks?), keeping no last.
             last = place_of(keep_local(:walk_last, every_turn: true)) if @plan.walk_stops_at_last?(walk)
             at = place_of(walk.at)
-            # A walk that reaches what its body adds keeps where it is, to read the link after the body (WalkTurn#here).
-            here = place_of(keep_local(:walk_here, every_turn: true)) if walk.reaches_added?
             index = place_of(node.index)
             # X, INC and DEC reach only the first 64K by their short address; a walk whose numbers
             # went further is walked the tree's way, from the copies of the chain's ends it makes.
-            if [ahead, last, at, here, index].compact.any? { |place| place > 0xFFFF }
+            if [ahead, last, at, index].compact.any? { |place| place > 0xFFFF }
               walk_starts.each { |set, walked| emit_assignment(set) if walked.equal?(node) }
               return emit_control_flow_statement(node)
             end
 
             top = fresh("walk")
             done = fresh("walk_done")
+            turn_start = fresh("walk_on") if walk.reaches_added?
             body = @plan.walk_body(node)
             # A part cut off the body is written apart, after the walk, and reads the walk's variable.
             slot_written = walk_slot_read_after?(node) || holds_part_call?(body)
-            current = scaled_current(walk, body, at, links.stride) unless slot_written
+            current = scaled_current(walk, body, at: at, stride: links.stride, ahead: ahead) unless slot_written
             starts = walk_start_sources(node)
             counted = body.any? { |child| child.walk.any? { |each| each.attrs.values.flatten.include?(node.index) } }
             store_number(index, 0) if counted
             emit_slot_scaled(kept_place_of(starts.fetch(walk.ahead, walk.ahead)), ahead, shifts)
             emit_slot_scaled(kept_place_of(starts.fetch(walk.last, walk.last)), last, shifts) if last
             current&.partners&.each { |name, scaled| emit_slot_scaled(place_of(name), scaled, shifts) }
-            turn = WalkTurn.new(walk: walk, at: at, ahead: ahead, last: last, here: here, shifts: shifts, current: current, body: body)
+            turn = WalkTurn.new(walk: walk, at: at, ahead: ahead, last: last, shifts: shifts, current: current, body: body)
             @asm.label(top)
             @asm.ldx(at_place(ahead))
             @asm.branch_long(:bmi, done)
+            @asm.label(turn_start) if turn_start
             if current
-              @asm.stx(at_place(current.scaled)) if scaled_current_read?(turn)
+              @asm.stx(at_place(current.scaled)) if current.stored? && scaled_current_read?(turn)
             else
               @asm.txa
               shifts.times { @asm.lsr }
@@ -2186,7 +2186,14 @@ module VBlank
             end
             emit_walk_turn(turn)
             @asm.inc(at_place(index)) if counted
-            @asm.jump(top)
+            if turn_start
+              # A holds the next thing's place still, and TAX sets N from it (undisbeliever.net,
+              # "65816 Opcodes", "Transfer Registers"), so the turn ends with no load of it again.
+              @asm.tax
+              @asm.branch_long(:bpl, turn_start)
+            else
+              @asm.jump(top)
+            end
             @asm.label(done)
             emit_walk_index_kept_below(index, folded(node.count)) if counted
           end
@@ -2203,20 +2210,21 @@ module VBlank
 
           # One turn of a walk stepped the console's way (#emit_stepped_walk): the walk, where its
           # variable, the thing ahead and the last are kept, how far a slot is shifted to its place,
-          # the ScaledCurrent or nil, and the body. +here+ is where the walk keeps the place X holds, for the link read after
-          # a body that may add; nil where the link is read before it.
-          WalkTurn = Data.define(:walk, :at, :ahead, :last, :here, :shifts, :current, :body)
+          # the ScaledCurrent or nil, and the body.
+          WalkTurn = Data.define(:walk, :at, :ahead, :last, :shifts, :current, :body)
 
           # A turn after X is set to the thing's place: the link to the next thing read, then the
-          # body, with X noted as the place.
+          # body, with X noted as the place. A walk that reaches what its body adds reads the link
+          # after the body, as the thing may be the last and the body its link's first writer. Until
+          # then +ahead+ still holds the place X was loaded from, in memory of the walk's own, so
+          # whatever the body does to X one LDX brings the place back.
           def emit_walk_turn(turn)
             links = list_slots(turn.walk.links)
             @asm.note_x_holds([turn.at, links.stride])
             width = @lists.fetch(turn.walk.links)[2]
-            if turn.here
-              @asm.stx(at_place(turn.here))
+            if turn.walk.reaches_added?
               with_scaled_current(turn.walk.at, turn.current) { turn.body.each { |child| statement(child) } }
-              @asm.ldx(at_place(turn.here))
+              @asm.ldx(at_place(turn.ahead))
               @asm.note_x_holds([turn.at, links.stride])
               return emit_walk_link_read(links, width, turn.ahead, nil, turn.shifts)
             end
@@ -2294,25 +2302,38 @@ module VBlank
           #
           # +scaled+ is where X is stored each turn, +stride+ the pool's, and +partners+ the other
           # things compared with it, by their variables, each with where its scaled place is kept.
-          ScaledCurrent = Data.define(:at, :scaled, :stride, :partners)
+          # In a walk that reaches what its body adds, +scaled+ is the walk's own number for the
+          # next thing, which holds the place X was loaded from until the body is over, so nothing
+          # is stored (#emit_walk_turn).
+          ScaledCurrent = Data.define(:at, :scaled, :stride, :partners, :stored) do
+            # Is X stored at +scaled+ each turn? Not where +scaled+ is the walk's number for the
+            # next thing, which holds the place already.
+            def stored? = stored
+          end
 
           # The ScaledCurrent for +walk+ whose +body+ reads its variable (at +at+) only so, or nil.
-          def scaled_current(walk, body, at, stride)
+          # +ahead+ is where the walk keeps the next thing's place. Adding a thing calls the pool's
+          # own routines, so a walk that reaches what its body adds may call, and everything its
+          # calls can run is asked too.
+          def scaled_current(walk, body, at:, stride:, ahead:)
             partners = []
             nodes = body.flat_map { |child| child.walk.to_a }
-            return if nodes.any? { |each| each.callees.any? || names?(each, walk.at, :var_ref) }
+            called = walk.reaches_added? ? @plan.nodes_of_called_routines(body) : []
+            return if nodes.any? { |each| (each.callees.any? && !walk.reaches_added?) || names?(each, walk.at, :var_ref) }
+            return if called.any? { |each| each.attrs.values.flatten.include?(walk.at) }
 
             nodes.each do |each|
               operands = each.attrs.values.flatten.grep(Node).select { |operand| operand.kind == :var_ref && operand.name == walk.at }
               next if operands.empty?
               return unless slot_index_read?(each, operands, stride)
 
-              partner = compared_partner(each, walk, nodes)
+              partner = compared_partner(each, walk, nodes + called)
               return unless partner || each.kind != :binop
 
               partners << partner if partner
             end
-            ScaledCurrent.new(at: at, scaled: place_of(keep_local(:walk_at_scaled, every_turn: true)), stride: stride,
+            scaled = walk.reaches_added? ? ahead : place_of(keep_local(:walk_at_scaled, every_turn: true))
+            ScaledCurrent.new(at: at, scaled: scaled, stride: stride, stored: !walk.reaches_added?,
                               partners: partners.uniq.to_h { |name| [name, place_of(keep_local(:walk_partner_scaled, every_turn: true))] })
           end
 
