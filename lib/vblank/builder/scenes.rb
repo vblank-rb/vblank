@@ -166,6 +166,17 @@ module VBlank
       # end
       # ```
       #
+      # ### Big games on the PlayStation and DOS
+      #
+      # These two load a program into memory. Where a game is too big for that, the build has each
+      # scene's code, maps and pictures read from the disc or the program's file as the scene
+      # starts. There is nothing to write for it.
+      #
+      # The game waits while a scene is read. The smallest scenes, up to 128K in all, stay in
+      # memory, so a pause screen opens and closes with no wait. Call only one big scene in a pass:
+      # two would each be read again in every pass. `rom.profile` refuses a DOS game read this way,
+      # so profile one scene in a smaller build (`slices:`).
+      #
       # * `name` - the scene's name, as a symbol.
       # * `fast:` - the same as for `func`. It also covers the routine the build makes to write
       #   the scene's moving sprites: `false` keeps both in the cartridge, `true` insists on both.

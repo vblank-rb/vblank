@@ -288,8 +288,8 @@ module VBlank
         not_yet("Disc audio mixed through the sound chip"),
         not_yet("16-bit recordings"),
         not_yet("A probe that reads the sound chip's memory"),
-        not_yet("A game bigger than memory, played from the disc"),
-        not_yet("A disc image a console or emulator starts"),
+        driven("A game bigger than memory, each scene read from the disc as it starts", :scene),
+        driven("A disc image a console or emulator starts"),
         driven("Digital pad on port 1", :held, :pressed),
         driven("Pad read at low cost"),
         driven("L2 and R2, and the pad's own names for its buttons", :held, :pressed, :pulled),
@@ -310,7 +310,7 @@ module VBlank
         driven("Numbers, lists, functions, scenes and maths"),
         driven("Fractions"),
         driven("Data packs from the player's own copy"),
-        not_yet("Profiling and probes")
+        driven("Profiling and probes")
       ])
 
       DOS = Target.new("DOS", :dos, [
@@ -328,10 +328,11 @@ module VBlank
         driven("Sprites put in order by a list", :draw_in_order),
         not_yet("A screen of tiles with other colours"),
         not_yet("Sprites and backgrounds that turn and resize in blocks"),
-        not_yet("Spotlight and iris"),
+        driven("Spotlight and iris, black outside the light", :spotlight, :iris_in, :iris_out),
+        not_yet("A spotlight with the dark partly lit"),
         not_yet("3D places"),
-        not_yet("AdLib FM music and sound effects"),
-        not_yet("Sound Blaster recordings"),
+        driven("AdLib FM music and sound effects", :song, :play_song, :beep, :define_sound, :chip_song),
+        driven("Sound Blaster recordings", :sample, :instrument),
         driven("The keyboard read as a pad", :held, :pressed),
         not_yet("A joystick"),
         driven("Saves kept in a file beside the program", :save_var, :save_data),
@@ -339,7 +340,8 @@ module VBlank
         driven("Frame timers", :timer, :every, :after),
         driven("Numbers, lists, functions, scenes and maths"),
         driven("Data packs from the player's own copy", :data_pack),
-        not_yet("Profiling")
+        driven("A game bigger than memory, each scene read from its file as it starts", :scene),
+        driven("Profiling")
       ])
 
       DESKTOP = Target.new("Desktop program", nil, [

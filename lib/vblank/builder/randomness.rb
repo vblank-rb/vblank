@@ -133,6 +133,25 @@ module VBlank
       # star_x = rand(24) * 10       # a column ten pixels apart
       # ```
       #
+      # ### Picked once, or picked as the game plays
+      #
+      # In the game's own code, the console draws the number as the game plays, so each draw can
+      # differ. In a method that setup calls, such as `initialize`, Ruby picks the number once, as
+      # the game is built, and every player gets that same number. `sample` and `shuffle` are the
+      # same.
+      #
+      # ```ruby
+      # class Enemy
+      #   def initialize
+      #     @x = rand(240)           # picked once, as the game is built
+      #   end
+      #
+      #   def come_back
+      #     @x = rand(240)           # drawn each time the game calls this as it plays
+      #   end
+      # end
+      # ```
+      #
       # * `limit_or_range` - how many numbers to draw from, counted from 0: a whole number above 0. Or an
       #   ordinary Ruby range to draw from. The number, and each end of the range, is written in the program,
       #   or in a plain Ruby game is picked by the game from values the build can list, such as a record's.
