@@ -696,8 +696,9 @@ module VBlank
       # Does the game block itself declare the local +name+ (and not the code around it)?
       def declares?(name) = @block.locals.include?(name)
 
-      # The Places::Key of the game block's own local +name+.
-      def key(name) = Places::Key.new(file: @file, scope_start: block_start, name: name)
+      # The Places::Key of the game block's own local +name+. Setup asks for the same names over
+      # and over, and the file and the block never change, so each name's key is made once.
+      def key(name) = (@keys ||= {})[name] ||= Places::Key.new(file: @file, scope_start: block_start, name: name)
 
       private def block_start = @block.location.start_offset
 
